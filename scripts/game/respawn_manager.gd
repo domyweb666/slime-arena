@@ -42,6 +42,9 @@ func time_until_respawn(character: SlimeCharacter) -> float:
 
 
 func _on_character_died(victim: SlimeCharacter, _killer: SlimeCharacter) -> void:
+	# 命用完了，或已經到了不再復活的那一圈：出局，不排復活。
+	if not _match.can_respawn(victim):
+		return
 	_waiting[victim] = _cfg.respawn_delay
 
 

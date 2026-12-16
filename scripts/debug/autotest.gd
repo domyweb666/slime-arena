@@ -55,10 +55,14 @@ func _run() -> void:
 		_set_ai_enabled(false)
 		# 單項測試期間對戰時間不走（不縮圈）、不自動出書，才不會互相干擾。
 		_set_match_clock_enabled(false)
+		# 單項測試會讓假人死很多次，先把命數調到用不完；命數與出局有自己的測試。
+		var saved_lives := _cfg.lives
+		_cfg.lives = 999
 		await _test_keyboard_move()
 		await _test_mouse_slash()
 		await _test_cooldown()
 		await _test_two_hits_kill()
+		await _test_crowded_landing()
 		await _test_player_death()
 		await _test_touch_sticks()
 		await _test_respawn_invuln()
@@ -87,8 +91,10 @@ func _run() -> void:
 		await _test_ai_items()
 		await _test_item_death_clear()
 		_cfg.pickup_mode = saved_mode
+		await _test_lives_and_elimination()
+		_cfg.lives = saved_lives
 		_set_match_clock_enabled(true)
-		await _test_match_to_kill_target()
+		await _test_full_match()
 	_report()
 
 
@@ -237,6 +243,54 @@ func _test_two_hits_kill() -> void:
 	_check(_dummy.is_alive() and _dummy.health.hp == _cfg.max_hp, "敵人死後復活、血量回滿")
 	await _wait(0.2)
 	await _shot("11_enemy_respawned")
+
+
+## 好幾隻跳同一點：飛在空中的人打不到；後落地的打到先落地還在收招的；同一刻落地的互相都打到。
+func _test_crowded_landing() -> void:
+	_park_enemies()
+	await _settle()
+	var first := _gm.characters[2]
+	var second := _gm.characters[3]
+	var spot := Vector3(0, 0, -3)
+	_ready_fighter(_player, Vector3(0, 0, 4))
+
+	# 先出手的 first 跳到 spot；second 站在 spot 原地起跳，first 落地那一刻 second 還在空中。
+	_ready_fighter(first, spot + Vector3(-3, 0, 0))
+	_ready_fighter(second, spot)
+	_gm.camera_rig.snap_to_target()
+	_cast(first, spot)
+	await _until(func() -> bool:
+		return first.state == SlimeCharacter.State.AIRBORNE and first.slash._air_time * (1.0 - first.slash.air_progress()) < 0.25, 2.0)
+	_cast(second, spot)
+	await _until(func() -> bool: return first.state != SlimeCharacter.State.AIRBORNE, 2.0)
+	await _frames(1)
+	_check(
+		second.state == SlimeCharacter.State.AIRBORNE and second.health.hp == _cfg.max_hp,
+		"空中打不到：先落地的人砸不到還在空中的人（血量 %d）" % second.health.hp,
+	)
+	await _until(func() -> bool: return first.health.hp < _cfg.max_hp, 2.0)
+	_check(
+		first.health.hp == _cfg.max_hp - _cfg.slash_damage and second.health.hp == _cfg.max_hp,
+		"後落地的打到先落地的人（先落地 %d、後落地 %d）" % [first.health.hp, second.health.hp],
+	)
+	await _settle()
+
+	# 兩隻從兩邊等距跳到同一點，同一刻落地：互相都打到。
+	_ready_fighter(first, spot + Vector3(-3, 0, 0))
+	_ready_fighter(second, spot + Vector3(3, 0, 0))
+	_cast(first, spot)
+	_cast(second, spot)
+	await _until(func() -> bool: return first.health.hp < _cfg.max_hp or second.health.hp < _cfg.max_hp, 2.0)
+	await _frames(2)
+	_check(
+		first.health.hp == _cfg.max_hp - _cfg.slash_damage and second.health.hp == _cfg.max_hp - _cfg.slash_damage,
+		"同一刻落地的兩隻互相都打到（%d、%d）" % [first.health.hp, second.health.hp],
+	)
+	await _settle()
+	_ready_fighter(first, spot + Vector3(-3, 0, 0))
+	_ready_fighter(second, spot + Vector3(3, 0, 0))
+	_park_enemies()
+	await _settle()
 
 
 func _test_player_death() -> void:
@@ -1539,12 +1593,146 @@ func _test_item_death_clear() -> void:
 	await _settle()
 
 
-## AI 全開、時間快轉，玩家掛機，直到有人 11 殺。這場用「書和道具都有」模式，順便看 AI 撿箱子、用道具。
-func _test_match_to_kill_target() -> void:
+## 命數與出局：命用完出局不再復活、排名與 HUD 標出局、最後一圈開始縮之後死了直接出局、玩家出局進觀戰。
+func _test_lives_and_elimination() -> void:
+	await _settle()
+	var mm := _gm.match_manager
+	var saved_lives := _cfg.lives
+	var banner := _hud_label("Banner")
+	var kills_label := _hud_label("KillsLabel")
+	var respawn_label := _hud_label("RespawnLabel")
+	var home := Vector3(0, 0, 1.5)
+	_ready_fighter(_player, home)
+
+	# 兩條命：死第一次會復活，死第二次出局。
+	_cfg.lives = 2
+	_dummy.deaths = 0
+	_ready_fighter(_dummy, Vector3(-3, 0, -2))
+	_kill_by_zone(_dummy)
+	_check(mm.lives_left(_dummy) == 1 and not mm.is_eliminated(_dummy), "兩條命：死一次還剩 1 條、沒出局")
+	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
+	_check(_dummy.is_alive(), "還有命就會復活")
+	var dummy_rank := _rank_label_of(_dummy)
+	_check(dummy_rank != null and dummy_rank.text.ends_with("♥1"), "排名欄顯示剩幾條命（%s）" % (dummy_rank.text if dummy_rank else "找不到"))
+	_ready_fighter(_dummy, Vector3(-3, 0, -2))
+	_kill_by_zone(_dummy)
+	_check(mm.is_eliminated(_dummy), "命用完就出局")
+	var others := _gm.characters.size() - 1
+	_check(
+		banner.visible and banner.text == "%s 出局，剩 %d 人" % [_dummy.display_name, others],
+		"別人出局時 HUD 跳出「%s」" % banner.text,
+	)
+	await _wait(_cfg.respawn_delay + 1.0)
+	_check(not _dummy.is_alive(), "出局的人不會復活")
+	var ranking := mm.get_ranking()
+	_check(ranking[ranking.size() - 1] == _dummy, "出局的人排名掉到最後")
+	dummy_rank = _rank_label_of(_dummy)
+	_check(dummy_rank != null and dummy_rank.text.ends_with("出局"), "排名欄標出局（%s）" % (dummy_rank.text if dummy_rank else "找不到"))
+	_check(mm.is_running(), "還有好幾個人沒出局，比賽繼續")
+	_revive(_dummy, Vector3(-3, 0, -2))
+
+	# 玩家只剩一條命：被圈扣死就出局，畫面中間寫觀戰中。
+	_cfg.lives = 1
+	_player.deaths = 0
+	_ready_fighter(_player, home)
+	_kill_by_zone(_player)
+	await _frames(2)
+	_check(
+		mm.is_eliminated(_player) and banner.text == GameHUD.ZONE_DEATH_TEXT + "，出局",
+		"玩家出局，HUD 跳出「%s」" % banner.text,
+	)
+	await _wait(_cfg.respawn_delay + 0.5)
+	_check(
+		not _player.is_alive() and respawn_label.visible and respawn_label.text == GameHUD.SPECTATE_TEXT,
+		"玩家出局後不復活，畫面寫「%s」" % respawn_label.text,
+	)
+	_check(kills_label.text.ends_with("出局"), "左上角寫出局（%s）" % kills_label.text)
+	_revive(_player, home)
+
+	# 最後一圈開始縮的那一刻起，命再多死了也直接出局。
+	_cfg.lives = 999
+	var cutoff: float = _cfg.zone_round_shrink_at[_cfg.no_respawn_from_round - 1]
+	var closed := [0]
+	var on_closed := func() -> void: closed[0] += 1
+	mm.respawn_closed.connect(on_closed)
+	# 單項測試期間對戰時鐘是關的，這段要開著，跨過那一刻才會發訊號。
+	mm.process_mode = Node.PROCESS_MODE_INHERIT
+	# 跳到後期圈很小，其他人可能站在圈外；先讓大家無敵，免得被圈扣死。
+	for character in _gm.characters:
+		character.invuln_left = 100.0
+	await _set_match_elapsed(cutoff - 1.0)
+	_check(mm.respawn_open() and closed[0] == 0, "第 %d 圈開始縮之前還能復活" % _cfg.no_respawn_from_round)
+	_check(kills_label.text.ends_with("條命"), "左上角寫剩幾條命（%s）" % kills_label.text)
+	await _set_match_elapsed(cutoff + 0.5)
+	_check(not mm.respawn_open() and closed[0] == 1, "第 %d 圈開始縮之後不能復活" % _cfg.no_respawn_from_round)
+	_check(
+		banner.visible and banner.text == GameHUD.RESPAWN_CLOSED_TEXT,
+		"不再復活時 HUD 跳出「%s」" % banner.text,
+	)
+	_check(kills_label.text.ends_with("不能再復活"), "左上角改寫不能再復活（%s）" % kills_label.text)
+	var late := _gm.characters[2]
+	late.deaths = 0
+	_ready_fighter(late, _gm.safe_zone.center + Vector3(2, 0, 0))
+	_kill_by_zone(late)
+	_check(mm.is_eliminated(late), "不再復活之後，命再多死了也直接出局")
+	await _wait(_cfg.respawn_delay + 1.0)
+	_check(not late.is_alive(), "不再復活之後死掉的人沒有復活")
+	mm.respawn_closed.disconnect(on_closed)
+	mm.process_mode = Node.PROCESS_MODE_DISABLED
+	await _set_match_elapsed(0.0)
+	_revive(late, Vector3(3, 0, -2))
+
+	_cfg.lives = saved_lives
+	for character in _gm.characters:
+		character.deaths = 0
+		character.invuln_left = 0.0
+	_ready_fighter(_player, home)
+	await _settle()
+
+
+## 用圈外傷害把角色一次扣死（沒有擊殺者）。
+func _kill_by_zone(character: SlimeCharacter) -> void:
+	character.invuln_left = 0.0
+	character.take_zone_damage(_cfg.max_hp)
+
+
+## 測試用：把出局的人放回場上（正式遊戲裡出局不能撤銷）。
+func _revive(character: SlimeCharacter, point: Vector3) -> void:
+	_gm.match_manager._eliminated.erase(character)
+	character.deaths = 0
+	if not character.is_alive():
+		character.respawn(point)
+	_ready_fighter(character, point)
+
+
+## HUD 右上角排名欄裡寫著這個角色的那一行。
+func _rank_label_of(character: SlimeCharacter) -> Label:
+	for i in _gm.characters.size():
+		var label := _hud_label("Rank%d" % (i + 1))
+		if label.visible and label.text.contains(character.display_name):
+			return label
+	return null
+
+
+## AI 全開、時間快轉，玩家掛機，打到分出勝負（最後活著的人，或時間到活著的人裡擊殺最多）。
+## 這場用「書和道具都有」模式，順便看 AI 撿箱子、用道具。每次死亡都檢查出局規則。
+func _test_full_match() -> void:
 	var saved_mode := _cfg.pickup_mode
 	_cfg.pickup_mode = GameConfig.PickupMode.BOTH
 	for character in _gm.characters:
 		character.kills = 0
+		character.deaths = 0
+	var mm := _gm.match_manager
+	var cutoff: float = _cfg.zone_round_shrink_at[_cfg.no_respawn_from_round - 1]
+	var rule_broken: Array[String] = []
+	var eliminations := [0]
+	var on_death := func(victim: SlimeCharacter, _killer: SlimeCharacter, eliminated: bool) -> void:
+		var should := victim.deaths >= _cfg.lives or mm.elapsed() >= cutoff
+		if eliminated != should:
+			rule_broken.append("%s 第 %d 次死（第 %.0f 秒）出局=%s" % [victim.display_name, victim.deaths, mm.elapsed(), eliminated])
+		if eliminated:
+			eliminations[0] += 1
+	mm.death_resolved.connect(on_death)
 	_set_ai_enabled(true)
 	_gm.feedback.base_time_scale = FAST_FORWARD
 	var hits := [0]
@@ -1583,8 +1771,17 @@ func _test_match_to_kill_target() -> void:
 			await _shot("31_full_match_zone")
 			_gm.feedback.base_time_scale = FAST_FORWARD
 	_gm.feedback.base_time_scale = 1.0
+	mm.death_resolved.disconnect(on_death)
 	var winner := _gm.match_manager.winner
 	_check(not _gm.match_manager.is_running(), "對戰會結束")
+	_check(rule_broken.is_empty(), "完整對戰：每次死亡都照規則出局（命用完或第 %d 圈之後）%s" % [
+		_cfg.no_respawn_from_round, "" if rule_broken.is_empty() else "：" + "；".join(rule_broken),
+	])
+	_check(eliminations[0] > 0, "完整對戰：有人出局（共 %d 人）" % eliminations[0])
+	var eliminated_alive := false
+	for character in _gm.characters:
+		eliminated_alive = eliminated_alive or (mm.is_eliminated(character) and character.is_alive())
+	_check(not eliminated_alive, "完整對戰：出局的人到最後都沒有復活")
 	_check(hits[0] > 0, "AI 會主動攻擊並命中（共命中 %d 次）" % hits[0])
 	_check(books_taken[0] > 0, "完整對戰：會出技能書而且有人撿（共撿走 %d 本）" % books_taken[0])
 	_check(items_taken[0] > 0, "完整對戰（書和道具都有）：會出問號箱而且有人撿（共撿 %d 個）" % items_taken[0])
@@ -1598,36 +1795,62 @@ func _test_match_to_kill_target() -> void:
 	_check(saw_shrink[0], "完整對戰：安全區有開始縮小（結束時半徑 %.1f）" % _gm.safe_zone.radius)
 	_check(saw_concealed, "完整對戰：有人躲進草叢隱身過")
 	_check(saw_flattened, "完整對戰：有草叢被跳斬壓平過")
-	var by_kills := winner != null and winner.kills == _cfg.kill_target
-	var by_time := winner != null and is_zero_approx(_gm.match_manager.time_left) and winner == _gm.match_manager.get_ranking()[0]
-	_check(by_kills or by_time, "勝負判定正確：%s 以 %d 殺獲勝（剩 %.0f 秒，%s）" % [
-		winner.display_name, winner.kills, _gm.match_manager.time_left, "先到目標殺數" if by_kills else "時間到最高分",
+	var survivors := mm.survivors()
+	var last_one := winner != null and survivors.size() == 1 and survivors[0] == winner
+	var by_time := (
+		winner != null and is_zero_approx(mm.time_left) and not mm.is_eliminated(winner)
+		and winner == mm.get_ranking()[0]
+	)
+	_check(last_one or by_time, "勝負判定正確：%s 獲勝（%d 殺，剩 %.0f 秒，%s）" % [
+		winner.display_name if winner else "沒有人", winner.kills if winner else 0, mm.time_left,
+		"最後活著的人" if last_one else "時間到，活著的人裡擊殺最多",
 	])
+	_check(mm.get_ranking()[0] == winner, "結算排名第一是贏家")
 	_check(_player.controls_locked, "結束後鎖住操作")
 	_cfg.pickup_mode = saved_mode
 	await _real_wait(2.0)
 	await _shot("16_result")
 
 
-## 把目標殺數調到不可能，跑滿 180 秒，確認時間到會結束（平手則進加時再分勝負）。
+## 跑滿 180 秒，確認時間到會結束：命數調到用不完，到了不再復活的那一圈之前讓大家休戰（全員無敵），
+## 撐到時間到。活著的人擊殺數一樣就進加時，加時解除休戰，死了直接出局，先分出唯一領先者或剩一人就結束。
 func _test_time_up() -> void:
-	_cfg.kill_target = 999
+	_cfg.lives = 999
+	var mm := _gm.match_manager
+	var cutoff: float = _cfg.zone_round_shrink_at[_cfg.no_respawn_from_round - 1]
 	_gm.feedback.base_time_scale = FAST_FORWARD
 	var saw_overtime := [false]
-	_gm.match_manager.overtime_started.connect(func() -> void: saw_overtime[0] = true)
+	mm.overtime_started.connect(func() -> void: saw_overtime[0] = true)
+	var overtime_deaths: Array[bool] = []
+	mm.death_resolved.connect(func(_v: SlimeCharacter, _k: SlimeCharacter, eliminated: bool) -> void:
+		if mm.state == MatchManager.State.OVERTIME:
+			overtime_deaths.append(eliminated))
 	var boxes_seen := false
 	var button_seen := false
+	var truce := false
 	var deadline := Time.get_ticks_msec() + 240000
-	while _gm.match_manager.is_running() and Time.get_ticks_msec() < deadline:
+	while mm.is_running() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 		boxes_seen = boxes_seen or not get_tree().get_nodes_in_group(ItemBox.GROUP).is_empty()
 		button_seen = button_seen or _gm.hud.item_button.visible
+		var in_overtime := mm.state == MatchManager.State.OVERTIME
+		var want_truce := mm.elapsed() >= cutoff - 2.0 and not in_overtime
+		if want_truce or (truce and in_overtime):
+			truce = want_truce
+			for character in _gm.characters:
+				character.invuln_left = 1000.0 if truce else 0.0
 	_gm.feedback.base_time_scale = 1.0
+	var survivors := mm.survivors()
+	survivors.sort_custom(mm._ranks_higher)
 	var ranking := _gm.match_manager.get_ranking()
 	_check(not _gm.match_manager.is_running(), "180 秒時間到，對戰結束")
 	_check(is_zero_approx(_gm.match_manager.time_left), "計時器歸零")
-	_check(_gm.match_manager.winner == ranking[0], "擊殺數最高者獲勝（%s，%d 殺）" % [ranking[0].display_name, ranking[0].kills])
-	_check(ranking.size() < 2 or ranking[0].kills > ranking[1].kills, "勝者擊殺數唯一最高（有無進加時：%s）" % saw_overtime[0])
+	_check(mm.winner == ranking[0] and not mm.is_eliminated(mm.winner), "活著的人裡擊殺最多的獲勝（%s，%d 殺）" % [ranking[0].display_name, ranking[0].kills])
+	_check(
+		survivors.size() < 2 or survivors[0].kills > survivors[1].kills,
+		"勝者是活著的人裡擊殺數唯一最高（剩 %d 人，有無進加時：%s）" % [survivors.size(), saw_overtime[0]],
+	)
+	_check(not overtime_deaths.has(false), "加時賽死掉的人直接出局（加時死了 %d 次）" % overtime_deaths.size())
 	_check(
 		absf(_gm.safe_zone.radius - _cfg.zone_round_radius.back()) < 0.01,
 		"跑滿時間後安全區停在最後一圈的半徑（%.1f）" % _gm.safe_zone.radius,
@@ -1651,6 +1874,13 @@ func _test_after_restart() -> void:
 	_check(_gm.match_manager.is_running(), "再來一局：新的一場開始了")
 	_check(_gm.match_manager.time_left > _cfg.match_duration - 2.0, "再來一局：計時器重設（%.0f 秒）" % _gm.match_manager.time_left)
 	_check(total_kills == 0, "再來一局：擊殺數歸零")
+	var total_deaths := 0
+	for character in _gm.characters:
+		total_deaths += character.deaths
+	_check(
+		total_deaths == 0 and _gm.match_manager.survivors().size() == _gm.characters.size(),
+		"再來一局：命數回滿、沒有人出局",
+	)
 	_check(not _player.controls_locked and _player.is_alive(), "再來一局：玩家可以操作")
 	_check(is_equal_approx(Engine.time_scale, 1.0), "再來一局：時間速度正常")
 	_check(_gm.hud.move_stick.visible and _gm.hud.aim_stick.visible, "再來一局：搖桿回來了")

@@ -1,9 +1,9 @@
 class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
-## 上方：剩餘時間、11 殺目標、自己的擊殺與血量、持有的技能書、所有人的排名。
+## 上方：剩餘時間、勝利條件、自己的擊殺與剩幾條命、血量、持有的技能書、所有人的排名（含命數與出局）。
 ## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左上方的道具鈕、離開安全區的警告。
-## 中間：擊殺／被擊殺／撿到書／撿到道具／縮圈的提示、復活倒數。對戰結束後換成結算畫面。
+## 中間：擊殺／被擊殺／出局／撿到書／撿到道具／縮圈／不再復活的提示、復活倒數或出局觀戰。對戰結束後換成結算畫面。
 ## 道具鈕只在撿取模式有道具時出現（GameConfig.pickup_mode）。
 
 signal restart_requested
@@ -26,6 +26,11 @@ const ZONE_SHRINK_TEXT := "安全區開始縮小"
 const ZONE_ANNOUNCE_TEXT := "下一圈出現了（白線），%d 秒後開始縮"
 const ZONE_WARNING_TEXT := "離開安全區了，會持續扣血"
 const ZONE_DEATH_TEXT := "倒在安全區外"
+const GOAL_TEXT := "最後活著的人獲勝"
+## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
+const RESPAWN_CLOSED_TEXT := "安全區開始縮小，死了不再復活"
+const SPECTATE_TEXT := "你出局了，觀戰中"
+const OUT_COLOR := Color(0.6, 0.62, 0.68)
 ## 圈外警告離畫面底部多高（在兩支搖桿中間偏上）。
 const ZONE_WARNING_BOTTOM := 150.0
 const ZONE_WARNING_HEIGHT := 44.0
@@ -98,7 +103,8 @@ func setup(
 	_match.overtime_started.connect(_on_overtime_started)
 	_zone.shrink_started.connect(_on_zone_shrink_started)
 	_zone.next_zone_announced.connect(_on_next_zone_announced)
-	GameEvents.character_died.connect(_on_character_died)
+	_match.death_resolved.connect(_on_death_resolved)
+	_match.respawn_closed.connect(_on_respawn_closed)
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.item_acquired.connect(_on_item_acquired)
 
@@ -125,7 +131,12 @@ func _update_timer() -> void:
 
 
 func _update_player_info() -> void:
-	_kills_label.text = "擊殺 %d / %d" % [_player.kills, _cfg.kill_target]
+	var life_text := "剩 %d 條命" % _match.lives_left(_player)
+	if _match.is_eliminated(_player):
+		life_text = "出局"
+	elif not _match.respawn_open():
+		life_text = "不能再復活"
+	_kills_label.text = "擊殺 %d｜%s" % [_player.kills, life_text]
 	_hp_fill.size.x = HP_BAR_SIZE.x * _player.health.ratio()
 	var books := _player.inventory.list()
 	for i in _book_labels.size():
@@ -145,7 +156,11 @@ func _update_ranking() -> void:
 		if not label.visible:
 			continue
 		var character := ranking[i]
-		label.text = "%d. %s　%d" % [i + 1, character.display_name, character.kills]
+		if _match.is_eliminated(character):
+			label.text = "%d. %s　%d　出局" % [i + 1, character.display_name, character.kills]
+			label.add_theme_color_override(&"font_color", OUT_COLOR)
+			continue
+		label.text = "%d. %s　%d　♥%d" % [i + 1, character.display_name, character.kills, _match.lives_left(character)]
 		label.add_theme_color_override(&"font_color", character.body_color.lerp(Color.WHITE, 0.35))
 
 
@@ -166,6 +181,10 @@ func _update_item_button() -> void:
 
 
 func _update_respawn() -> void:
+	if _match.is_eliminated(_player):
+		_respawn_label.visible = _match.is_running()
+		_respawn_label.text = SPECTATE_TEXT
+		return
 	var waiting := _respawn.time_until_respawn(_player)
 	_respawn_label.visible = waiting > 0.0 and _match.is_running()
 	if _respawn_label.visible:
@@ -179,14 +198,20 @@ func _update_zone_warning() -> void:
 	)
 
 
-func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
+func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, eliminated: bool) -> void:
+	# 出局時在後面補一句，讓大家知道場上還剩幾個人。
+	var out_text := ""
+	if eliminated:
+		out_text = "，出局" if victim == _player else "，%s 出局，剩 %d 人" % [victim.display_name, _match.survivors().size()]
 	if killer == _player:
-		_show_banner("擊殺 %s！" % victim.display_name, KILL_COLOR)
+		_show_banner("擊殺 %s！%s" % [victim.display_name, out_text.trim_prefix("，")], KILL_COLOR)
 	elif victim == _player and killer != null:
-		_show_banner("被 %s 擊殺" % killer.display_name, DEATH_COLOR)
+		_show_banner("被 %s 擊殺%s" % [killer.display_name, out_text], DEATH_COLOR)
 	elif victim == _player:
 		# 沒有擊殺者：是在安全區外被扣到死。
-		_show_banner(ZONE_DEATH_TEXT, DEATH_COLOR)
+		_show_banner(ZONE_DEATH_TEXT + out_text, DEATH_COLOR)
+	elif eliminated:
+		_show_banner("%s 出局，剩 %d 人" % [victim.display_name, _match.survivors().size()], OUT_COLOR.lightened(0.3))
 
 
 func _on_book_acquired(character: SlimeCharacter, book_type: int) -> void:
@@ -212,11 +237,18 @@ func _on_item_acquired(character: SlimeCharacter, item_type: int) -> void:
 
 
 func _on_zone_shrink_started() -> void:
+	if not _match.respawn_open():
+		_show_banner(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
+		return
 	_show_banner(ZONE_SHRINK_TEXT, ZONE_COLOR)
 
 
 func _on_next_zone_announced(seconds: float) -> void:
 	_show_banner(ZONE_ANNOUNCE_TEXT % roundi(seconds), Color.WHITE)
+
+
+func _on_respawn_closed() -> void:
+	_show_banner(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
 
 
 func _on_overtime_started() -> void:
@@ -262,7 +294,7 @@ func _build_top_center() -> void:
 	_timer_label.text = "3:00"
 	column.add_child(_timer_label)
 	var goal := _make_label(20, Color(0.9, 0.92, 1.0))
-	goal.text = "先拿 %d 殺獲勝" % _cfg.kill_target
+	goal.text = GOAL_TEXT
 	column.add_child(goal)
 
 
@@ -274,6 +306,7 @@ func _build_top_left() -> void:
 	column.add_theme_constant_override(&"separation", 6)
 	_root.add_child(column)
 	_kills_label = _make_label(34, KILL_COLOR)
+	_kills_label.name = "KillsLabel"
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	column.add_child(_kills_label)
 
@@ -310,6 +343,7 @@ func _build_top_right() -> void:
 	_root.add_child(column)
 	for i in _cfg.ai_count + 1:
 		var label := _make_label(24, Color.WHITE)
+		label.name = "Rank%d" % (i + 1)
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		column.add_child(label)
 		_rank_labels.append(label)
@@ -324,6 +358,7 @@ func _build_center() -> void:
 	_root.add_child(_banner)
 
 	_respawn_label = _make_label(32, Color.WHITE)
+	_respawn_label.name = "RespawnLabel"
 	_respawn_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	_respawn_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_respawn_label.hide()

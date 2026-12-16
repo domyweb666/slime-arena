@@ -214,6 +214,12 @@ func _land() -> void:
 	_character.state = SlimeCharacter.State.RECOVERY
 	_cast_time = 0.0
 	_character.visual.on_land(1.0)
+	# 同一刻落地的人要互相都打得到：這一幀所有落地的人先全部站到地上，這一幀最後才一起結算。
+	# （直接結算的話，先算到的人會趁後面那個還算「在空中」打不到他，變成看排列順序決定誰贏。）
+	_resolve_landing.call_deferred()
+
+
+func _resolve_landing() -> void:
 	var result := DamageSystem.circle_attack(
 		_character, cast_target, _cast_radius, _cfg.slash_damage
 	)

@@ -24,6 +24,8 @@ var move_input := Vector2.ZERO
 var facing := Vector3.BACK
 var visual_height := 0.0
 var kills := 0
+## 死過幾次（用掉幾條命）。
+var deaths := 0
 ## 對戰結束後鎖住操作。
 var controls_locked := false
 ## 復活後的無敵還剩幾秒。這段時間打不到他、圈外不扣血，他也放不出跳斬。
@@ -291,6 +293,7 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
 	_knockback_stun = 0.0
 	inventory.clear()
 	items.clear()
+	deaths += 1
 	GameEvents.character_died.emit(self, killer)
 
 
