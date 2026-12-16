@@ -21,3 +21,11 @@ signal character_respawned(character: SlimeCharacter)
 signal book_acquired(character: SlimeCharacter, book_type: int)
 ## 在安全區外被扣血。
 signal zone_damaged(victim: SlimeCharacter, damage: int)
+## 撿到問號箱、抽到道具。item_type 是 PowerItem.Type。
+signal item_acquired(character: SlimeCharacter, item_type: int)
+## 用掉身上的道具。
+signal item_used(character: SlimeCharacter, item_type: int)
+## 果凍護盾擋下一次跳斬（defender 的護盾破掉，attacker 被彈開）。
+signal shield_blocked(defender: SlimeCharacter, attacker: SlimeCharacter)
+## 有人踩到黏液地雷被黏住。
+signal mine_triggered(victim: SlimeCharacter, placer: SlimeCharacter, at: Vector3)

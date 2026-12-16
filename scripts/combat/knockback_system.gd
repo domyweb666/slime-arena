@@ -1,13 +1,15 @@
 class_name Knockback
 extends Node
 ## 擊飛：沿著指定方向滑出去（先快後慢），同時彈起一個拋物線高度。
-## 距離、時間、高度都在 GameConfig 的「擊飛與眩暈」。
+## 時間、高度在 GameConfig 的「擊飛與眩暈」；距離由呼叫的人給（跳斬用 knockback_distance，
+## 震地、撞到果凍護盾彈回來用「道具」那組的距離）。
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
 var _direction := Vector3.ZERO
 var _time := 0.0
 var _start_height := 0.0
+var _distance := 0.0
 
 
 func _ready() -> void:
@@ -16,9 +18,11 @@ func _ready() -> void:
 	_cfg = Cfg.data
 
 
-## start_height：被打當下如果人在空中，從那個高度開始掉。
-func start(direction: Vector3, start_height: float) -> void:
+## start_height：被打當下如果人在空中，從那個高度開始掉。distance：這次滑出去幾公尺。
+func start(direction: Vector3, start_height: float, distance: float) -> void:
+	assert(distance >= 0.0, "擊飛距離不能是負的：%.2f" % distance)
 	_direction = Vector3(direction.x, 0.0, direction.z).normalized()
+	_distance = distance
 	_time = 0.0
 	_start_height = start_height
 
@@ -32,7 +36,7 @@ func update(delta: float) -> bool:
 	_time += delta
 	var ratio := progress()
 	# 位移曲線是 1-(1-u)²，所以速度是它的微分：一開始最快，線性降到 0。
-	var speed := _cfg.knockback_distance * 2.0 * (1.0 - ratio) / _cfg.knockback_time
+	var speed := _distance * 2.0 * (1.0 - ratio) / _cfg.knockback_time
 	_character.velocity = _direction * speed
 	_character.move_and_slide()
 	_character.keep_in_arena()

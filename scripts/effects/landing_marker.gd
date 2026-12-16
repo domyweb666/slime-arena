@@ -20,7 +20,7 @@ func _ready() -> void:
 	assert(_character != null, "LandingMarker 要先呼叫 setup() 再加進場景")
 	var color := OWN_COLOR if _character.is_local_player else ENEMY_COLOR
 	_ring = GroundRing.new()
-	_ring.set_radius(Cfg.data.slash_radius)
+	_ring.set_radius(_character.slash.cast_radius())
 	_ring.set_ring_width(0.08)
 	_ring.set_colors(Color(color, 0.95), Color(color, 0.35))
 	_ring.set_fill_ratio(0.0)

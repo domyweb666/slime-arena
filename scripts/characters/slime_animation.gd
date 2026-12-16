@@ -27,6 +27,12 @@ const INVULN_BLINK_PERIOD := 0.14
 ## 瞬發跳斬在空中的前傾角度（一般跳斬是翻滾，瞬發改成壓低身體衝過去）。
 const INSTANT_LEAN := 0.75
 const EYE_COLOR := Color(0.05, 0.05, 0.07)
+## 「變大」時身體長大／縮回的速度（每秒變化多少倍）。
+const GROW_SPEED := 4.0
+## 果凍護盾：包住身體的半透明泡泡，半徑是身體的幾倍、顏色、快沒了開始閃的秒數。
+const SHIELD_RADIUS_RATIO := 1.45
+const SHIELD_COLOR := Color(0.45, 0.85, 1.0, 0.3)
+const SHIELD_BLINK_TIME := 1.0
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -40,6 +46,7 @@ var _lean: Node3D
 var _squash: Node3D
 var _spin: Node3D
 var _body_material: ShaderMaterial
+var _shield: MeshInstance3D
 
 var _stretch := 1.0
 var _stretch_velocity := 0.0
@@ -48,6 +55,8 @@ var _clock := 0.0
 var _last_height := 0.0
 ## 復活時從 0 長回 1。
 var _appear := 1.0
+## 「變大」的目前倍數（1 = 正常）。
+var _grow := 1.0
 
 
 func _ready() -> void:
@@ -58,6 +67,7 @@ func _ready() -> void:
 	_clock = randf() * 10.0
 	_build_shadow()
 	_build_body()
+	_build_shield()
 
 
 ## 每幀更新（角色沒被 Hit Stop 凍住時）。
@@ -97,8 +107,10 @@ func update_visual(delta: float) -> void:
 
 	_step_spring(stretch_target, delta)
 	_appear = move_toward(_appear, 1.0, delta * 4.0)
+	var grow_target := _cfg.grow_body_scale if _character.items.is_grown() else 1.0
+	_grow = move_toward(_grow, grow_target, delta * GROW_SPEED)
 	var wide := 1.0 / sqrt(_stretch)
-	_squash.scale = Vector3(wide, _stretch, wide) * maxf(_appear, 0.001)
+	_squash.scale = Vector3(wide, _stretch, wide) * maxf(_appear, 0.001) * _grow
 	_squash.position = Vector3.ZERO
 
 	_height_pivot.position.y = height + hop
@@ -113,7 +125,8 @@ func update_visual(delta: float) -> void:
 		_spin.visible = fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
 
 	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
-	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE * lerpf(1.0, 0.6, lifted)
+	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE * lerpf(1.0, 0.6, lifted) * _grow
+	_update_shield()
 	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
 
 	_flash = maxf(_flash - delta / _cfg.hit_flash_time, 0.0)
@@ -168,6 +181,23 @@ func play_respawn() -> void:
 	_last_height = 0.0
 	_spin.rotation.x = 0.0
 	_body_material.set_shader_parameter(&"flash", 0.0)
+
+
+## 「變大」的目前倍數（1 = 正常大小）。
+func grow_scale() -> float:
+	return _grow
+
+
+## 果凍護盾泡泡：有護盾才顯示，跟著身體大小，最後一秒閃爍。
+func _update_shield() -> void:
+	var shield_left := _character.items.shield_left
+	_shield.visible = shield_left > 0.0
+	if not _shield.visible:
+		return
+	if shield_left < SHIELD_BLINK_TIME:
+		_shield.visible = fmod(_clock, 0.2) < 0.12
+	_shield.scale = Vector3.ONE * _grow
+	_shield.position.y = _radius * _grow
 
 
 ## 彈簧拆成小步算，慢動作或掉幀時才不會爆掉。
@@ -244,6 +274,25 @@ func _build_body() -> void:
 	mouth.name = "Mouth"
 	mouth.position = Vector3(0.0, 0.04, 1.0).normalized() * _radius * 0.98
 	mouth.scale = Vector3(1.5, 0.5, 0.5)
+
+
+func _build_shield() -> void:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = SHIELD_COLOR
+	var sphere := SphereMesh.new()
+	sphere.radius = _radius * SHIELD_RADIUS_RATIO
+	sphere.height = _radius * SHIELD_RADIUS_RATIO * 2.0
+	sphere.radial_segments = 24
+	sphere.rings = 12
+	_shield = MeshInstance3D.new()
+	_shield.name = "Shield"
+	_shield.mesh = sphere
+	_shield.material_override = material
+	_shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shield.visible = false
+	_height_pivot.add_child(_shield)
 
 
 func _add_pivot(parent: Node3D, pivot_name: String) -> Node3D:

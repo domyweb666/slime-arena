@@ -23,6 +23,8 @@ var _cast_time := 0.0
 var _windup_time := 0.0
 var _air_time := 0.0
 var _jump_height := 0.0
+## 這一下的攻擊圈半徑（出手當下決定；「變大」中途結束也不會縮）。
+var _cast_radius := 0.0
 ## 這一下是不是瞬發跳斬（出手當下有那本書）。
 var _cast_instant := false
 ## 有一次免冷卻的額外出手可以用（二段跳斬的第二下、連鎖跳斬擊殺後的下一下）。
@@ -45,6 +47,11 @@ func is_ready() -> bool:
 ## 手上有一次免冷卻的額外出手（HUD 用）。
 func has_followup() -> bool:
 	return _followup_ready
+
+
+## 目前這一下的攻擊圈半徑（落點圈、落地震波、AI 閃避用）。
+func cast_radius() -> float:
+	return _cast_radius
 
 
 ## 目前這一下是瞬發跳斬（外觀用：不翻滾、身體前傾）。
@@ -167,6 +174,7 @@ func _start_cast(target: Vector3) -> void:
 	var offset := cast_target - _cast_start
 	var distance := offset.length()
 	_cast_instant = _has_instant_book()
+	_cast_radius = _character.slash_radius()
 	_windup_time = _windup_time_for(_cast_instant)
 	_air_time = _air_time_for(distance, _cast_instant)
 	_jump_height = _cfg.slash_jump_height_base + distance * _cfg.slash_jump_height_per_unit
@@ -192,7 +200,7 @@ func _land() -> void:
 	_cast_time = 0.0
 	_character.visual.on_land(1.0)
 	var result := DamageSystem.circle_attack(
-		_character, cast_target, _cfg.slash_radius, _cfg.slash_damage
+		_character, cast_target, _cast_radius, _cfg.slash_damage
 	)
 	var books := _character.inventory
 	# 二段跳斬：冷卻好的那一下落地後，送一次額外出手（額外那一下本身不再送）。

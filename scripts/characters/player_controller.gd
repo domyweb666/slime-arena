@@ -3,14 +3,15 @@ extends Node
 ## 玩家輸入：把鍵盤滑鼠與手機雙搖桿都翻成同一組指令（移動向量＋瞄準點），交給角色。
 ## 戰鬥邏輯只有一套，在 SlimeCharacter / JumpSlash 裡；這裡不做任何判定。
 ##
-## 電腦：WASD 或方向鍵移動；按住滑鼠右鍵瞄準、放開施放。
-## 手機：左搖桿移動；右搖桿拖曳瞄準、放開施放（拉回中心放開 = 取消）。
+## 電腦：WASD 或方向鍵移動；按住滑鼠右鍵瞄準、放開施放；Q 用道具。
+## 手機：左搖桿移動；右搖桿拖曳瞄準、放開施放（拉回中心放開 = 取消）；點道具鈕用道具。
 
 const ACTIONS := {
 	&"move_left": [KEY_A, KEY_LEFT],
 	&"move_right": [KEY_D, KEY_RIGHT],
 	&"move_up": [KEY_W, KEY_UP],
 	&"move_down": [KEY_S, KEY_DOWN],
+	&"use_item": [KEY_Q],
 }
 ## 右搖桿拉不到這個比例就放開，視為取消。
 const AIM_CANCEL_THRESHOLD := 0.22
@@ -33,12 +34,13 @@ func _ready() -> void:
 	_register_actions()
 
 
-## 由 GameManager 把鏡頭與兩支搖桿交進來。
-func setup(camera: Camera3D, move_stick: TouchStick, aim_stick: TouchStick) -> void:
+## 由 GameManager 把鏡頭、兩支搖桿、道具鈕交進來。
+func setup(camera: Camera3D, move_stick: TouchStick, aim_stick: TouchStick, item_button: ItemButton) -> void:
 	_camera = camera
 	_move_stick = move_stick
 	_aim_stick = aim_stick
 	_aim_stick.released.connect(_on_aim_stick_released)
+	item_button.tapped.connect(_use_item)
 
 
 func _process(_delta: float) -> void:
@@ -49,6 +51,9 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"use_item") and not event.is_echo():
+		_use_item()
+		return
 	if event is InputEventMouseMotion:
 		_mouse_position = event.position
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
@@ -60,6 +65,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			# 放開前用最後的滑鼠位置再對一次落點。
 			_character.slash.update_aim(_mouse_ground_point())
 			_character.slash.release()
+
+
+func _use_item() -> void:
+	_character.items.use()
 
 
 func _update_move() -> void:

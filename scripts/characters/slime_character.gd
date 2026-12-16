@@ -31,6 +31,7 @@ var invuln_left := 0.0
 
 var health: HealthComponent
 var inventory: SkillInventory
+var items: ItemSlot
 var slash: JumpSlash
 var knockback: Knockback
 var hit_stop: HitStop
@@ -75,6 +76,10 @@ func _ready() -> void:
 	inventory.name = "SkillInventory"
 	add_child(inventory)
 
+	items = ItemSlot.new()
+	items.name = "ItemSlot"
+	add_child(items)
+
 	slash = JumpSlash.new()
 	slash.name = "JumpSlash"
 	add_child(slash)
@@ -92,6 +97,7 @@ func _process(delta: float) -> void:
 		return
 
 	slash.tick_cooldown(delta)
+	items.tick(delta)
 	invuln_left = maxf(invuln_left - delta, 0.0)
 	match state:
 		State.FREE:
@@ -148,8 +154,25 @@ func receive_hit(attacker: SlimeCharacter, damage: int, push_direction: Vector3)
 		_enter_dead(attacker, push_direction)
 	else:
 		state = State.KNOCKBACK
-		knockback.start(push_direction, visual_height)
+		knockback.start(push_direction, visual_height, _cfg.knockback_distance)
 	return lethal
+
+
+## 被推開（震地、跳斬撞到別人的果凍護盾被彈回來）：不扣血，走跟擊飛同一套，只是距離自己給。
+## 落地後照樣有一般的短暫硬直。
+func push_away(direction: Vector3, distance: float) -> void:
+	if not is_alive():
+		return
+	slash.interrupt()
+	state = State.KNOCKBACK
+	knockback.start(direction, visual_height, distance)
+
+
+## 現在的跳斬攻擊圈半徑：吃了「變大」時放大。
+func slash_radius() -> float:
+	if items.is_grown():
+		return _cfg.slash_radius * _cfg.grow_slash_radius_scale
+	return _cfg.slash_radius
 
 
 ## 在安全區外被扣血。沒有攻擊者：不擊飛，扣到死也不算任何人的擊殺。
@@ -267,6 +290,7 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
 	_death_shown = false
 	_knockback_stun = 0.0
 	inventory.clear()
+	items.clear()
 	GameEvents.character_died.emit(self, killer)
 
 

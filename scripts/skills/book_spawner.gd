@@ -1,7 +1,7 @@
 class_name BookSpawner
 extends Node
 ## 技能書出書機：對戰進行中定時在安全區內隨機放一本書，場上同時不超過上限。
-## 間隔與上限在 GameConfig 的「技能書」。
+## 間隔與上限在 GameConfig 的「技能書」。撿取模式是「只有道具」時完全不出。
 
 const PICKUP_SCENE := preload("res://scenes/skills/BookPickup.tscn")
 ## 書離牆與安全區邊緣至少幾公尺。
@@ -29,7 +29,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if not _match.is_running():
+	if not _cfg.books_enabled() or not _match.is_running():
 		return
 	_spawn_left -= delta
 	if _spawn_left > 0.0:

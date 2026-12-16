@@ -4,6 +4,9 @@ extends Resource
 ## 要調手感：在 Godot 編輯器點開 resources/game_config.tres，右邊 Inspector 直接改數字。
 ## 程式其他地方一律從 Cfg.data 讀，不准另外寫死。
 
+## 場上出什麼可以撿的：只有技能書／技能書和道具都有／只有道具。
+enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
+
 @export_group("對戰")
 ## 一場的秒數。
 @export var match_duration := 180.0
@@ -118,6 +121,37 @@ extends Resource
 ## 致命跳斬：打中一次之後這本書就用掉（關掉則拿著到死都一擊必殺）。
 @export var lethal_book_single_use := true
 
+@export_group("道具")
+## 場上出什麼：BOOKS_ONLY 只有技能書（不出問號箱、沒有道具鈕）；BOTH 兩種各照各的計時出；
+## ITEMS_ONLY 只有問號箱（不出技能書）。命令列可以覆寫：-- --pickup-mode=books|both|items
+@export var pickup_mode := PickupMode.BOOKS_ONLY
+## 開場多久出第一個問號箱，之後每隔多久出一個。
+@export var item_first_spawn_delay := 6.0
+@export var item_spawn_interval := 8.0
+## 場上最多同時幾個問號箱。
+@export var item_max_on_field := 3
+## 走到多近算撿到。
+@export var item_pickup_radius := 1.0
+## 抽道具的權重，依擊殺排名分三檔。陣列順序固定是：果凍護盾、彈簧、黏液地雷、震地、變大。
+## 領先＝擊殺數最高的人；落後＝擊殺數最低的人；其他人（含大家同分時）算中段。
+@export var item_weights_leading: Array[int] = [35, 10, 30, 20, 5]
+@export var item_weights_middle: Array[int] = [20, 20, 20, 20, 20]
+@export var item_weights_trailing: Array[int] = [5, 30, 10, 20, 35]
+## 果凍護盾：最多撐幾秒；擋下跳斬後，攻擊者被彈開幾公尺。
+@export var shield_duration := 6.0
+@export var shield_bounce_distance := 3.0
+## 黏液地雷：放在地上能留幾秒、踩到的判定半徑、黏住（定身）幾秒。
+@export var mine_lifetime := 12.0
+@export var mine_trigger_radius := 1.0
+@export var mine_root_time := 1.5
+## 震地：以自己為中心多大範圍、把人往外推幾公尺。不扣血。
+@export var quake_radius := 4.5
+@export var quake_push_distance := 5.0
+## 變大：持續幾秒、身體放大幾倍、跳斬攻擊圈放大幾倍。
+@export var grow_duration := 6.0
+@export var grow_body_scale := 1.5
+@export var grow_slash_radius_scale := 1.4
+
 @export_group("縮圈")
 ## 開場多久開始第一次縮圈。
 @export var zone_start_delay := 40.0
@@ -166,3 +200,13 @@ extends Resource
 @export var ai_dodge_reaction := 0.18
 ## AI 多久重新挑一次目標。
 @export var ai_retarget_interval := 1.2
+
+
+## 這個模式會不會出技能書。
+func books_enabled() -> bool:
+	return pickup_mode != PickupMode.ITEMS_ONLY
+
+
+## 這個模式會不會出問號箱（以及顯示道具鈕）。
+func items_enabled() -> bool:
+	return pickup_mode != PickupMode.BOOKS_ONLY

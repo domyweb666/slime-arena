@@ -31,6 +31,16 @@ const LAND_RING_STRONG_WIDTH_RATIO := 3.3
 const LAND_RING_GROUND_STRETCH := 3.4
 ## 撿書的星星爆開在角色頭頂上方，高度 = 身體半徑 × 這個倍數。
 const PICKUP_HEIGHT_RATIO := 1.6
+## 道具特效（都重複用現有素材）：護盾與變大用復活光、彈簧與放地雷用塵土、震地用落地震波圈、
+## 護盾擋下用命中火花、踩到地雷用死亡煙霧（小一號）。
+const SHIELD_VFX_WIDTH := 2.6
+const GROW_VFX_WIDTH := 3.2
+const SPRING_VFX_WIDTH := 2.0
+const MINE_VFX_WIDTH := 1.8
+const BLOCK_VFX_WIDTH := 3.0
+const MINE_TRIGGER_VFX_WIDTH := 2.4
+## 震地的震波圈：一格畫布寬 = 震地半徑 × 這個倍數。
+const QUAKE_RING_WIDTH_RATIO := 2.6
 
 ## 測試用：整體時間倍率（平常是 1）。慢動作會乘在這個上面。
 var base_time_scale := 1.0:
@@ -59,6 +69,10 @@ func _ready() -> void:
 	GameEvents.character_respawned.connect(_on_character_respawned)
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.zone_damaged.connect(_on_zone_damaged)
+	GameEvents.item_acquired.connect(_on_item_acquired)
+	GameEvents.item_used.connect(_on_item_used)
+	GameEvents.shield_blocked.connect(_on_shield_blocked)
+	GameEvents.mine_triggered.connect(_on_mine_triggered)
 
 
 func _exit_tree() -> void:
@@ -96,7 +110,7 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 	var volume := _volume_for(involved)
 	var has_hit := not victims.is_empty()
 
-	_spawn_land_ring(center, has_hit)
+	_spawn_land_ring(center, attacker.slash.cast_radius(), has_hit)
 	SpriteVfx.spawn(self, VFX_DUST, center, LAND_DUST_WIDTH)
 	Sfx.play(&"land", volume)
 
@@ -178,11 +192,62 @@ func _on_zone_damaged(victim: SlimeCharacter, _damage: int) -> void:
 		Sfx.play(&"hurt", ZONE_HURT_VOLUME_DB)
 
 
-## 落地震波圈：平貼地面，大小跟著攻擊半徑走；有打中人時更大。
-func _spawn_land_ring(center: Vector3, strong: bool) -> void:
+## 撿到問號箱：跟撿書一樣頭頂星星爆開，自己撿到才有聲音。
+func _on_item_acquired(character: SlimeCharacter, _item_type: int) -> void:
+	var origin := character.global_position + Vector3.UP * (_cfg.body_radius * PICKUP_HEIGHT_RATIO)
+	SpriteVfx.spawn(self, VFX_PICKUP, origin, PICKUP_WIDTH)
+	if character.is_local_player:
+		Sfx.play(&"pickup", -3.0, 1.15)
+
+
+## 用道具：每種道具一個特效加一個音效（都是現有素材）。
+func _on_item_used(character: SlimeCharacter, item_type: int) -> void:
+	var at := character.global_position
+	var volume := _volume_for(character.is_local_player)
+	match item_type as PowerItem.Type:
+		PowerItem.Type.SHIELD:
+			SpriteVfx.spawn(self, VFX_RESPAWN, at, SHIELD_VFX_WIDTH)
+			Sfx.play(&"respawn", volume - 4.0, 1.3)
+		PowerItem.Type.SPRING:
+			SpriteVfx.spawn(self, VFX_DUST, at, SPRING_VFX_WIDTH)
+			Sfx.play(&"jump", volume - 2.0, 1.4)
+		PowerItem.Type.MINE:
+			SpriteVfx.spawn(self, VFX_DUST, at, MINE_VFX_WIDTH)
+			Sfx.play(&"death", volume - 8.0, 1.4)
+		PowerItem.Type.QUAKE:
+			SpriteVfx.spawn(
+				self, VFX_LAND_RING, at, _cfg.quake_radius * QUAKE_RING_WIDTH_RATIO,
+				SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
+			)
+			SpriteVfx.spawn(self, VFX_DUST, at, LAND_DUST_WIDTH)
+			_camera_rig.add_shake(_cfg.shake_hit * (1.0 if character.is_local_player else _cfg.bystander_shake_scale))
+			Sfx.play(&"land", volume + 1.0, 0.8)
+		PowerItem.Type.GROW:
+			SpriteVfx.spawn(self, VFX_RESPAWN, at, GROW_VFX_WIDTH)
+			Sfx.play(&"respawn", volume - 2.0, 0.7)
+
+
+## 跳斬撞到果凍護盾：擋下的人身上爆火花、攻擊者被彈開。
+func _on_shield_blocked(defender: SlimeCharacter, attacker: SlimeCharacter) -> void:
+	var origin := defender.global_position + Vector3.UP * (_cfg.body_radius + defender.visual_height)
+	SpriteVfx.spawn(self, VFX_HIT, origin, BLOCK_VFX_WIDTH)
+	var involved := defender.is_local_player or attacker.is_local_player
+	_camera_rig.add_shake(_cfg.shake_land * (1.0 if involved else _cfg.bystander_shake_scale))
+	Sfx.play(&"deny", _volume_for(involved), 0.8)
+
+
+## 踩到黏液地雷：一團煙霧加水花聲。
+func _on_mine_triggered(victim: SlimeCharacter, placer: SlimeCharacter, at: Vector3) -> void:
+	var involved := victim.is_local_player or placer.is_local_player
+	SpriteVfx.spawn(self, VFX_DEATH, at + Vector3.UP * _cfg.body_radius, MINE_TRIGGER_VFX_WIDTH)
+	Sfx.play(&"death", _volume_for(involved) - 2.0, 1.2)
+
+
+## 落地震波圈：平貼地面，大小跟著這一下的攻擊半徑走（吃了「變大」會比較大）；有打中人時更大。
+func _spawn_land_ring(center: Vector3, radius: float, strong: bool) -> void:
 	var ratio := LAND_RING_STRONG_WIDTH_RATIO if strong else LAND_RING_WIDTH_RATIO
 	SpriteVfx.spawn(
-		self, VFX_LAND_RING, center, _cfg.slash_radius * ratio,
+		self, VFX_LAND_RING, center, radius * ratio,
 		SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
 	)
 

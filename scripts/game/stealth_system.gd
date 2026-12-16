@@ -92,9 +92,10 @@ func _on_character_hit(
 
 ## 跳斬落點圈壓到草叢：那一叢被壓平。
 func _on_slash_landed(
-	_attacker: SlimeCharacter, center: Vector3, _victims: Array, _kills: int
+	attacker: SlimeCharacter, center: Vector3, _victims: Array, _kills: int
 ) -> void:
-	var reach := _cfg.slash_radius + _cfg.grass_radius * FLATTEN_OVERLAP_RATIO
+	# 攻擊圈半徑用這一下實際的（吃了「變大」會比較大）。
+	var reach := attacker.slash.cast_radius() + _cfg.grass_radius * FLATTEN_OVERLAP_RATIO
 	for patch in _patches:
 		var offset := patch.global_position - center
 		offset.y = 0.0

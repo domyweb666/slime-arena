@@ -1,6 +1,7 @@
 extends Node
 ## 自動試玩（開發驗證用，正常遊玩不會載入）。
-## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、打到 11 殺結束
+## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、
+##                                                 撿取模式、問號箱與五個道具、打到 11 殺結束（這場用「書和道具都有」）
 ##       godot --path . -- --autotest --timeup   → 跑滿 180 秒、時間到結束
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
 
@@ -22,6 +23,8 @@ var _dummy: SlimeCharacter
 var _game_clock := 0.0
 ## 縮圈測試用：每一次圈外扣血的紀錄 { "victim", "damage", "at" }。
 var _zone_hits: Array[Dictionary] = []
+## 道具測試用：每一次用道具的紀錄 { "character", "type" }。
+var _item_uses: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -69,6 +72,21 @@ func _run() -> void:
 		await _test_grass_stealth()
 		await _test_aim_color_invulnerable()
 		await _test_knockback_toward_edge()
+		await _test_pickup_modes()
+		await _test_item_roll_weights()
+		# 道具的單項測試都在「書和道具都有」模式下跑（道具鈕才會出現），跑完還原。
+		var saved_mode := _cfg.pickup_mode
+		_cfg.pickup_mode = GameConfig.PickupMode.BOTH
+		await _test_item_box_pickup()
+		await _test_item_shield()
+		await _test_item_spring()
+		await _test_item_mine()
+		await _test_item_quake()
+		await _test_item_grow()
+		await _test_item_button()
+		await _test_ai_items()
+		await _test_item_death_clear()
+		_cfg.pickup_mode = saved_mode
 		_set_match_clock_enabled(true)
 		await _test_match_to_kill_target()
 	_report()
@@ -962,8 +980,472 @@ func _test_knockback_toward_edge() -> void:
 	_cfg.knockback_edge_bias = saved_edge_bias
 
 
-## AI 全開、時間快轉，玩家掛機，直到有人 11 殺。
+## 撿取模式：三種模式各自出不出技能書、問號箱，道具鈕顯不顯示。
+func _test_pickup_modes() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(0, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	var saved_mode := _cfg.pickup_mode
+	var saved_book_interval := _cfg.book_spawn_interval
+	var saved_item_interval := _cfg.item_spawn_interval
+	# 出書、出箱的間隔暫時調很短，等一下下就看得出來會不會出。
+	_cfg.book_spawn_interval = 0.15
+	_cfg.item_spawn_interval = 0.15
+	_gm.book_spawner.process_mode = Node.PROCESS_MODE_INHERIT
+	_gm.item_spawner.process_mode = Node.PROCESS_MODE_INHERIT
+	var modes := {
+		GameConfig.PickupMode.BOOKS_ONLY: "只有技能書",
+		GameConfig.PickupMode.BOTH: "書和道具都有",
+		GameConfig.PickupMode.ITEMS_ONLY: "只有道具",
+	}
+	var shot_index := 41
+	for mode: GameConfig.PickupMode in modes:
+		await _clear_pickups()
+		_cfg.pickup_mode = mode
+		# 出書機、出箱機的倒數直接歸零（測試才不用等開場的第一次延遲）。
+		_gm.book_spawner._spawn_left = 0.0
+		_gm.item_spawner._spawn_left = 0.0
+		await _wait(0.8)
+		var books := get_tree().get_nodes_in_group(BookPickup.GROUP).size()
+		var boxes := get_tree().get_nodes_in_group(ItemBox.GROUP).size()
+		var label: String = modes[mode]
+		_check(
+			(books > 0) == _cfg.books_enabled() and (boxes > 0) == _cfg.items_enabled(),
+			"撿取模式「%s」：技能書 %d 本、問號箱 %d 個" % [label, books, boxes],
+		)
+		_check(
+			_gm.hud.item_button.visible == _cfg.items_enabled(),
+			"撿取模式「%s」：道具鈕%s" % [label, "顯示" if _cfg.items_enabled() else "不顯示"],
+		)
+		await _shot("%d_pickup_mode_%d" % [shot_index, mode])
+		shot_index += 1
+	_set_match_clock_enabled(false)
+	_cfg.book_spawn_interval = saved_book_interval
+	_cfg.item_spawn_interval = saved_item_interval
+	_cfg.pickup_mode = saved_mode
+	await _clear_pickups()
+
+
+## 抽道具：排名分檔正確，落後的人比較容易抽到強的（變大、彈簧）。
+func _test_item_roll_weights() -> void:
+	var saved_kills: Array[int] = []
+	for character in _gm.characters:
+		saved_kills.append(character.kills)
+		character.kills = 1
+	_check(PowerItem.band_for(_player) == PowerItem.Band.MIDDLE, "抽道具：大家同分時都算中段")
+	_player.kills = 3
+	_dummy.kills = 0
+	_check(
+		PowerItem.band_for(_player) == PowerItem.Band.LEADING
+		and PowerItem.band_for(_dummy) == PowerItem.Band.TRAILING
+		and PowerItem.band_for(_gm.characters[2]) == PowerItem.Band.MIDDLE,
+		"抽道具：擊殺最多＝領先、最少＝落後、其他＝中段",
+	)
+	var rolls := 3000
+	var strong := {PowerItem.Band.LEADING: 0, PowerItem.Band.TRAILING: 0}
+	for band: PowerItem.Band in strong:
+		for i in rolls:
+			var type := PowerItem.roll(band)
+			if type == PowerItem.Type.GROW or type == PowerItem.Type.SPRING:
+				strong[band] += 1
+	_check(
+		strong[PowerItem.Band.TRAILING] > strong[PowerItem.Band.LEADING] * 2,
+		"抽道具：落後的人抽到變大或彈簧 %d 次，領先的人 %d 次（各抽 %d 次）" % [
+			strong[PowerItem.Band.TRAILING], strong[PowerItem.Band.LEADING], rolls,
+		],
+	)
+	for i in _gm.characters.size():
+		_gm.characters[i].kills = saved_kills[i]
+
+
+## 撿問號箱：走過去撿到、箱子消失、道具鈕與橫幅顯示；身上有道具時走過去不撿，箱子留著。
+func _test_item_box_pickup() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 2))
+	_player.items.clear()
+	_gm.camera_rig.snap_to_target()
+	var box := _gm.item_spawner.spawn_at(Vector3(0, 0, 2))
+	await _wait(0.5)
+	_check(
+		box.is_in_group(ItemBox.GROUP) and not _player.items.has_item(),
+		"問號箱出現在地上，還沒走到不會撿到",
+	)
+	await _shot("44_item_box_on_ground")
+	_key(KEY_D, true)
+	await _until(func() -> bool: return _player.items.has_item(), 2.0)
+	_key(KEY_D, false)
+	_check(_player.items.has_item(), "走過去撿到問號箱，抽到道具")
+	await _wait(0.3)
+	_check(not is_instance_valid(box), "撿到後地上的問號箱消失")
+	var held := _player.items.held as PowerItem.Type
+	var banner := _hud_label("Banner")
+	_check(
+		_gm.hud.item_button.item_type == held
+		and banner.visible and banner.text.begins_with("取得 %s" % PowerItem.display_name(held)),
+		"撿到時道具鈕顯示道具、跳出橫幅：%s" % banner.text,
+	)
+	await _shot("45_item_picked_hud")
+
+	# 身上有道具：再走過一個箱子，不會撿、箱子留著、道具沒變。
+	var again := _gm.item_spawner.spawn_at(_player.global_position + Vector3(2.5, 0, 0))
+	var closest := INF
+	_key(KEY_D, true)
+	var walk_until := _game_clock + 0.8
+	while _game_clock < walk_until and is_instance_valid(again):
+		closest = minf(closest, _player.flat_distance_to(again.global_position))
+		await get_tree().process_frame
+	_key(KEY_D, false)
+	await _frames(3)
+	_check(
+		is_instance_valid(again) and closest < _cfg.item_pickup_radius * 0.5 and _player.items.held == held,
+		"身上有道具時走過問號箱不會撿，箱子留著（最近走到 %.2f 公尺）" % closest,
+	)
+	_player.items.clear()
+	await _clear_pickups()
+
+
+## 果凍護盾：擋下一次跳斬（不扣血、不被擊飛），攻擊者被彈開；下一下照常被打；圈外扣血不擋；時間到消失。
+func _test_item_shield() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(0, 0, 0))
+	_ready_fighter(_dummy, Vector3(-3, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	_player.items.give(PowerItem.Type.SHIELD)
+	_check(_player.items.use() and _player.items.has_shield() and not _player.items.has_item(), "果凍護盾：用掉後開護盾、道具欄空了")
+	await _frames(3)
+	await _shot("46_shield_on")
+	var land_at := _player.global_position + Vector3(-0.4, 0, 0)
+	_cast(_dummy, land_at)
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.KNOCKBACK, 2.0)
+	_check(
+		_player.health.hp == _cfg.max_hp and not _player.items.has_shield()
+		and _player.state == SlimeCharacter.State.FREE,
+		"果凍護盾：擋下跳斬，不扣血、不被擊飛，護盾破掉（血量 %d）" % _player.health.hp,
+	)
+	await _wait(0.15)
+	await _shot("47_shield_blocked")
+	await _settle()
+	var bounced := land_at.x - _dummy.global_position.x
+	_check(
+		bounced > _cfg.shield_bounce_distance * 0.8 and _dummy.health.hp == _cfg.max_hp,
+		"果凍護盾：攻擊者被彈開 %.1f 公尺、自己不扣血" % bounced,
+	)
+
+	_ready_fighter(_dummy, Vector3(-3, 0, 0))
+	_cast(_dummy, _player.global_position + Vector3(-0.4, 0, 0))
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.RECOVERY, 2.0)
+	_check(_player.health.hp == _cfg.max_hp - _cfg.slash_damage, "果凍護盾：破掉之後下一下照常被打（血量 %d）" % _player.health.hp)
+	await _settle()
+
+	_ready_fighter(_player, Vector3(0, 0, 0))
+	_player.items.give(PowerItem.Type.SHIELD)
+	_player.items.use()
+	_player.take_zone_damage(_cfg.zone_damage)
+	_check(
+		_player.health.hp == _cfg.max_hp - _cfg.zone_damage and _player.items.has_shield(),
+		"果凍護盾：圈外扣血不擋，護盾也不會破（血量 %d）" % _player.health.hp,
+	)
+	_player.items.shield_left = 0.3
+	await _wait(0.5)
+	_check(not _player.items.has_shield(), "果凍護盾：時間到自己消失")
+	_player.health.reset()
+	await _settle()
+
+
+## 彈簧：跳斬冷卻立刻歸零。
+func _test_item_spring() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	_cast(_player, Vector3(-1, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	var before := _player.slash.cooldown_left
+	_player.items.give(PowerItem.Type.SPRING)
+	_check(
+		before > 2.0 and _player.items.use() and is_zero_approx(_player.slash.cooldown_left) and _player.can_slash(),
+		"彈簧：冷卻剩 %.2f 秒時用掉，冷卻立刻歸零" % before,
+	)
+	_check(_cast(_player, Vector3(-3, 0, 0)), "彈簧：用完馬上放得出跳斬")
+	await _settle()
+
+
+## 黏液地雷：放在腳下，自己踩不會觸發；敵人踩到被黏住（定身）；沒人踩時間到消失。
+func _test_item_mine() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-2, 0, 2))
+	_ready_fighter(_dummy, Vector3(3, 0, 2))
+	_gm.camera_rig.snap_to_target()
+	_player.items.give(PowerItem.Type.MINE)
+	_player.items.use()
+	await _frames(2)
+	var mines := get_tree().get_nodes_in_group(SlimeMine.GROUP)
+	_check(mines.size() == 1 and (mines[0] as SlimeMine).placer == _player, "黏液地雷：放在腳下")
+	await _wait(0.5)
+	_check(
+		_player.state == SlimeCharacter.State.FREE and is_instance_valid(mines[0]),
+		"黏液地雷：放的人自己站在上面不會觸發",
+	)
+	await _shot("48_mine_placed")
+	_place(_player, Vector3(-2, 0, -1.5))
+	_dummy.move_input = Vector2(-1, 0)
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.STUNNED, 2.5)
+	_dummy.move_input = Vector2.ZERO
+	var stuck_at := _game_clock
+	var stun := _dummy.stun_left()
+	_check(
+		_dummy.state == SlimeCharacter.State.STUNNED and absf(stun - _cfg.mine_root_time) < 0.1,
+		"黏液地雷：敵人踩到被黏住 %.2f 秒（設定 %.1f）" % [stun, _cfg.mine_root_time],
+	)
+	await _frames(2)
+	_check(get_tree().get_nodes_in_group(SlimeMine.GROUP).is_empty(), "黏液地雷：被踩到之後消失")
+	await _wait(0.3)
+	await _shot("49_mine_rooted")
+	_dummy.move_input = Vector2(-1, 0)
+	await _wait(0.3)
+	var stuck_spot := _dummy.global_position
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.FREE, 3.0)
+	var stuck_for := _game_clock - stuck_at
+	_dummy.move_input = Vector2.ZERO
+	_check(
+		absf(stuck_for - _cfg.mine_root_time) < 0.15 and stuck_spot.distance_to(_dummy.global_position) < 0.3,
+		"黏液地雷：黏住期間一直推也走不動，%.2f 秒後恢復" % stuck_for,
+	)
+
+	var saved_lifetime := _cfg.mine_lifetime
+	_cfg.mine_lifetime = 0.5
+	_player.items.give(PowerItem.Type.MINE)
+	_player.items.use()
+	await _frames(2)
+	var placed := get_tree().get_nodes_in_group(SlimeMine.GROUP).size()
+	await _wait(0.8)
+	_check(
+		placed == 1 and get_tree().get_nodes_in_group(SlimeMine.GROUP).is_empty(),
+		"黏液地雷：沒人踩，時間到自己消失",
+	)
+	_cfg.mine_lifetime = saved_lifetime
+	await _settle()
+
+
+## 震地：半徑內站在地上的人被往外推開、不扣血；半徑外的人不受影響；自己不動。
+func _test_item_quake() -> void:
+	_park_enemies()
+	await _settle()
+	var far := _gm.characters[2]
+	_ready_fighter(_player, Vector3(0, 0, 0))
+	_ready_fighter(_dummy, Vector3(2.5, 0, 0))
+	_ready_fighter(far, Vector3(0, 0, -(_cfg.quake_radius + 1.5)))
+	_gm.camera_rig.snap_to_target()
+	await _frames(2)
+	var far_start := far.global_position
+	_player.items.give(PowerItem.Type.QUAKE)
+	_player.items.use()
+	await _frames(2)
+	_check(
+		_dummy.state == SlimeCharacter.State.KNOCKBACK and far.state == SlimeCharacter.State.FREE,
+		"震地：半徑內的人被推、半徑外的人不受影響",
+	)
+	await _wait(0.15)
+	await _shot("50_quake")
+	await _settle()
+	var pushed := _dummy.global_position.x - 2.5
+	_check(
+		pushed > _cfg.quake_push_distance * 0.8 and _dummy.health.hp == _cfg.max_hp,
+		"震地：往外推了 %.1f 公尺、不扣血" % pushed,
+	)
+	_check(
+		_player.global_position.length() < 0.05 and far.global_position.distance_to(far_start) < 0.05,
+		"震地：自己原地不動、半徑外的人沒被推",
+	)
+
+
+## 變大：身體變大、跳斬攻擊圈變大（原本打不到的距離打得到）；時間到恢復。
+func _test_item_grow() -> void:
+	_park_enemies()
+	await _settle()
+	var center := Vector3(0, 0, 0)
+	var normal_reach := _cfg.slash_radius + _cfg.slash_hit_leniency
+	var dummy_spot := center + Vector3(normal_reach + 0.5, 0, 0)
+	_ready_fighter(_player, Vector3(-4, 0, 0))
+	_ready_fighter(_dummy, dummy_spot)
+	_gm.camera_rig.snap_to_target()
+	await _frames(2)
+	_cast(_player, center)
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	_check(_dummy.health.hp == _cfg.max_hp, "變大前：落點圈外 %.2f 公尺的人打不到" % (normal_reach + 0.5))
+	await _settle()
+
+	_ready_fighter(_player, Vector3(-4, 0, 0))
+	_ready_fighter(_dummy, dummy_spot)
+	_player.items.give(PowerItem.Type.GROW)
+	_player.items.use()
+	await _wait(0.4)
+	var grown_radius := _cfg.slash_radius * _cfg.grow_slash_radius_scale
+	_check(
+		_player.visual.grow_scale() > _cfg.grow_body_scale - 0.05 and absf(_player.slash_radius() - grown_radius) < 0.01,
+		"變大：身體放大 %.2f 倍、攻擊圈半徑 %.2f" % [_player.visual.grow_scale(), _player.slash_radius()],
+	)
+	_cast(_player, center)
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.AIRBORNE, 1.0)
+	await _wait(0.2)
+	await _shot("51_grow_slash")
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	_check(_dummy.health.hp == _cfg.max_hp - _cfg.slash_damage, "變大：同一個距離現在打得到（血量 %d）" % _dummy.health.hp)
+	await _settle()
+	_player.items.grow_left = 0.2
+	await _wait(0.8)
+	_check(
+		is_equal_approx(_player.slash_radius(), _cfg.slash_radius) and _player.visual.grow_scale() < 1.01,
+		"變大：時間到恢復原本大小與攻擊圈",
+	)
+	for character in _gm.characters:
+		character.health.reset()
+
+
+## 道具鈕：沒道具灰掉、有道具顯示是哪個；點一下就用；可以跟移動搖桿同時按；鍵盤 Q 也能用。
+func _test_item_button() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 2))
+	_player.items.clear()
+	_gm.camera_rig.snap_to_target()
+	await _frames(2)
+	var button := _gm.hud.item_button
+	_check(button.visible and button.item_type == ItemSlot.NONE, "道具鈕：沒道具時灰掉")
+	await _shot("52_item_button_empty")
+	_player.items.give(PowerItem.Type.SPRING)
+	_player.slash.cooldown_left = 3.0
+	await _frames(2)
+	_check(button.item_type == PowerItem.Type.SPRING, "道具鈕：有道具時顯示道具")
+	await _shot("53_item_button_ready")
+
+	var left := _stick_center(_gm.hud.move_stick)
+	var center := _control_center(button)
+	_touch(0, left, true)
+	_drag(0, left + Vector2(90, 0))
+	await _wait(0.2)
+	_touch(1, center, true)
+	await _frames(2)
+	_check(
+		not _player.items.has_item() and is_zero_approx(_player.slash.cooldown_left),
+		"道具鈕：點一下就用掉道具（彈簧讓冷卻歸零）",
+	)
+	_check(
+		_gm.hud.move_stick.is_pressed and button.is_pressed and _player.velocity.x > 1.0,
+		"道具鈕：可以一邊推移動搖桿一邊按，互不干擾",
+	)
+	_touch(1, center, false)
+	await _frames(2)
+	_check(_gm.hud.move_stick.is_pressed and not button.is_pressed, "放開道具鈕不影響移動搖桿")
+	_touch(0, left + Vector2(90, 0), false)
+	await _wait(0.2)
+
+	_player.items.give(PowerItem.Type.SHIELD)
+	_key(KEY_Q, true)
+	await _frames(2)
+	_key(KEY_Q, false)
+	_check(not _player.items.has_item() and _player.items.has_shield(), "鍵盤 Q 用掉道具（開了護盾）")
+	_player.items.clear()
+	await _settle()
+
+
+## AI 會走去撿問號箱，有道具會照規則用（震地、被瞄準開護盾、出手前變大）。
+func _test_ai_items() -> void:
+	_park_enemies()
+	await _settle()
+	var ai := _dummy
+	# 其他人都先開長時間無敵，AI 沒有目標，只會去撿東西。
+	for character in _gm.characters:
+		character.items.clear()
+		if character != ai:
+			character.invuln_left = 30.0
+	_ready_fighter(ai, Vector3(-4, 0, 3))
+	_place(_player, Vector3(5, 0, -5))
+	_gm.camera_rig.snap_to_target()
+	var box := _gm.item_spawner.spawn_at(ai.global_position + Vector3(3.5, 0, 0))
+	_set_ai_enabled_for(ai, true)
+	# AI 手上可能還記著上一個目標（無敵不會讓他馬上放掉，要等下一次重挑目標），所以多等一點。
+	await _until(func() -> bool: return ai.items.has_item(), 6.0)
+	_check(ai.items.has_item() and not is_instance_valid(box), "AI 會走去撿問號箱")
+	_set_ai_enabled_for(ai, false)
+	await _settle()
+
+	_item_uses.clear()
+	GameEvents.item_used.connect(_record_item_use)
+
+	# 震地：玩家站在旁邊。
+	ai.items.clear()
+	ai.items.give(PowerItem.Type.QUAKE)
+	_ready_fighter(ai, Vector3(-3, 0, 2))
+	_ready_fighter(_player, Vector3(-1, 0, 2))
+	_gm.camera_rig.snap_to_target()
+	_set_ai_enabled_for(ai, true)
+	await _until(func() -> bool: return not ai.items.has_item(), 2.0)
+	_set_ai_enabled_for(ai, false)
+	_check(_ai_used(ai, PowerItem.Type.QUAKE), "AI 身邊有敵人會用震地")
+	await _shot("54_ai_quake")
+	await _settle()
+
+	# 果凍護盾：玩家正在瞄準他。
+	ai.items.give(PowerItem.Type.SHIELD)
+	_ready_fighter(ai, Vector3(-3, 0, 2))
+	_ready_fighter(_player, Vector3(-3, 0, -3))
+	ai.slash.cooldown_left = _cfg.slash_cooldown
+	_player.slash.begin_aim()
+	_player.slash.update_aim(ai.global_position)
+	_set_ai_enabled_for(ai, true)
+	await _until(func() -> bool: return not ai.items.has_item(), 2.0)
+	_set_ai_enabled_for(ai, false)
+	_player.slash.cancel_aim()
+	_check(_ai_used(ai, PowerItem.Type.SHIELD) and ai.items.has_shield(), "AI 被瞄準時開果凍護盾")
+	ai.items.clear()
+	await _settle()
+
+	# 變大：要出手前。
+	ai.items.give(PowerItem.Type.GROW)
+	_ready_fighter(ai, Vector3(-3, 0, 2))
+	_ready_fighter(_player, Vector3(1, 0, 2))
+	_set_ai_enabled_for(ai, true)
+	await _until(func() -> bool: return not ai.items.has_item(), 2.0)
+	_set_ai_enabled_for(ai, false)
+	_check(_ai_used(ai, PowerItem.Type.GROW), "AI 要出手前會變大")
+	GameEvents.item_used.disconnect(_record_item_use)
+	for character in _gm.characters:
+		character.items.clear()
+		character.invuln_left = 0.0
+		character.health.reset()
+	await _settle()
+	await _clear_pickups()
+
+
+## 死亡清空：身上的道具、還在生效的護盾與變大都沒了，道具鈕變回灰的。
+func _test_item_death_clear() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(0, 0, 0))
+	_player.items.give(PowerItem.Type.MINE)
+	_player.items.shield_left = 5.0
+	_player.items.grow_left = 5.0
+	_dummy.invuln_left = 0.0
+	_player.receive_hit(_dummy, _cfg.max_hp, Vector3.LEFT)
+	_check(
+		not _player.is_alive() and not _player.items.has_item()
+		and not _player.items.has_shield() and not _player.items.is_grown(),
+		"死亡後道具、護盾、變大都清空",
+	)
+	await _frames(3)
+	_check(_gm.hud.item_button.item_type == ItemSlot.NONE, "死亡後道具鈕變回灰的")
+	await _settle()
+
+
+## AI 全開、時間快轉，玩家掛機，直到有人 11 殺。這場用「書和道具都有」模式，順便看 AI 撿箱子、用道具。
 func _test_match_to_kill_target() -> void:
+	var saved_mode := _cfg.pickup_mode
+	_cfg.pickup_mode = GameConfig.PickupMode.BOTH
 	for character in _gm.characters:
 		character.kills = 0
 	_set_ai_enabled(true)
@@ -973,6 +1455,10 @@ func _test_match_to_kill_target() -> void:
 		hits[0] += 1)
 	var books_taken := [0]
 	GameEvents.book_acquired.connect(func(_c: SlimeCharacter, _t: int) -> void: books_taken[0] += 1)
+	var items_taken := [0]
+	GameEvents.item_acquired.connect(func(_c: SlimeCharacter, _t: int) -> void: items_taken[0] += 1)
+	_item_uses.clear()
+	GameEvents.item_used.connect(_record_item_use)
 	var saw_shrink := [false]
 	_gm.safe_zone.shrink_started.connect(func() -> void: saw_shrink[0] = true)
 	var zone_shot_at := _cfg.zone_start_delay + _cfg.zone_shrink_duration + _cfg.zone_hold_duration * 0.5
@@ -1004,6 +1490,14 @@ func _test_match_to_kill_target() -> void:
 	_check(not _gm.match_manager.is_running(), "對戰會結束")
 	_check(hits[0] > 0, "AI 會主動攻擊並命中（共命中 %d 次）" % hits[0])
 	_check(books_taken[0] > 0, "完整對戰：會出技能書而且有人撿（共撿走 %d 本）" % books_taken[0])
+	_check(items_taken[0] > 0, "完整對戰（書和道具都有）：會出問號箱而且有人撿（共撿 %d 個）" % items_taken[0])
+	var used_names: Array[String] = []
+	for use in _item_uses:
+		var type: int = use["type"]
+		var item_name := PowerItem.display_name(type as PowerItem.Type)
+		if not (use["character"] as SlimeCharacter).is_local_player and not used_names.has(item_name):
+			used_names.append(item_name)
+	_check(not used_names.is_empty(), "完整對戰：AI 會用道具（用過：%s）" % "、".join(used_names))
 	_check(saw_shrink[0], "完整對戰：安全區有開始縮小（結束時半徑 %.1f）" % _gm.safe_zone.radius)
 	_check(saw_concealed, "完整對戰：有人躲進草叢隱身過")
 	_check(saw_flattened, "完整對戰：有草叢被跳斬壓平過")
@@ -1013,6 +1507,7 @@ func _test_match_to_kill_target() -> void:
 		winner.display_name, winner.kills, _gm.match_manager.time_left, "先到目標殺數" if by_kills else "時間到最高分",
 	])
 	_check(_player.controls_locked, "結束後鎖住操作")
+	_cfg.pickup_mode = saved_mode
 	await _real_wait(2.0)
 	await _shot("16_result")
 
@@ -1023,9 +1518,13 @@ func _test_time_up() -> void:
 	_gm.feedback.base_time_scale = FAST_FORWARD
 	var saw_overtime := [false]
 	_gm.match_manager.overtime_started.connect(func() -> void: saw_overtime[0] = true)
+	var boxes_seen := false
+	var button_seen := false
 	var deadline := Time.get_ticks_msec() + 240000
 	while _gm.match_manager.is_running() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+		boxes_seen = boxes_seen or not get_tree().get_nodes_in_group(ItemBox.GROUP).is_empty()
+		button_seen = button_seen or _gm.hud.item_button.visible
 	_gm.feedback.base_time_scale = 1.0
 	var ranking := _gm.match_manager.get_ranking()
 	_check(not _gm.match_manager.is_running(), "180 秒時間到，對戰結束")
@@ -1035,6 +1534,13 @@ func _test_time_up() -> void:
 	_check(
 		absf(_gm.safe_zone.radius - _cfg.zone_final_radius) < 0.01,
 		"跑滿時間後安全區停在最後半徑（%.1f）" % _gm.safe_zone.radius,
+	)
+	_check(
+		boxes_seen == _cfg.items_enabled() and button_seen == _cfg.items_enabled(),
+		"整場撿取模式 %s：問號箱%s出現、道具鈕%s出現" % [
+			GameConfig.PickupMode.keys()[_cfg.pickup_mode],
+			"有" if boxes_seen else "沒有", "有" if button_seen else "沒有",
+		],
 	)
 	await _real_wait(2.0)
 	await _shot("17_time_up_result")
@@ -1109,11 +1615,29 @@ func _set_ai_enabled(enabled: bool) -> void:
 				character.slash.cancel_aim()
 
 
-## 對戰計時與自動出書一起開關。重新打開時把時間調回開場。
+## 只開關某一隻 AI 的控制器（道具測試用）。
+func _set_ai_enabled_for(character: SlimeCharacter, enabled: bool) -> void:
+	for child in character.get_children():
+		if child is AIController:
+			child.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
+	character.move_input = Vector2.ZERO
+	character.slash.cancel_aim()
+
+
+## 把地上的技能書、問號箱、地雷全部清掉。
+func _clear_pickups() -> void:
+	for group: StringName in [BookPickup.GROUP, ItemBox.GROUP, SlimeMine.GROUP]:
+		for node in get_tree().get_nodes_in_group(group):
+			node.queue_free()
+	await _frames(1)
+
+
+## 對戰計時與自動出書、出問號箱一起開關。重新打開時把時間調回開場。
 func _set_match_clock_enabled(enabled: bool) -> void:
 	var mode := Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
 	_gm.match_manager.process_mode = mode
 	_gm.book_spawner.process_mode = mode
+	_gm.item_spawner.process_mode = mode
 	if enabled:
 		_gm.match_manager.time_left = _cfg.match_duration
 
@@ -1131,6 +1655,17 @@ func _check_zone_radius(elapsed: float, expected: float, label: String) -> void:
 		absf(radius - expected) < 0.01,
 		"縮圈時間表－%s：第 %d 秒半徑 %.2f（應為 %.2f）" % [label, int(elapsed), radius, expected],
 	)
+
+
+func _record_item_use(character: SlimeCharacter, item_type: int) -> void:
+	_item_uses.append({"character": character, "type": item_type})
+
+
+func _ai_used(character: SlimeCharacter, type: PowerItem.Type) -> bool:
+	for use in _item_uses:
+		if use["character"] == character and use["type"] == type:
+			return true
+	return false
 
 
 func _record_zone_hit(victim: SlimeCharacter, damage: int) -> void:
@@ -1232,6 +1767,10 @@ func _screen_of(world_point: Vector3) -> Vector2:
 
 func _stick_center(stick: TouchStick) -> Vector2:
 	return get_viewport().get_final_transform() * (stick.global_position + stick.size * 0.5)
+
+
+func _control_center(control: Control) -> Vector2:
+	return get_viewport().get_final_transform() * (control.global_position + control.size * 0.5)
 
 
 func _key(keycode: Key, is_down: bool) -> void:

@@ -81,7 +81,8 @@ func _draw() -> void:
 
 func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	var head := character.global_position
-	head.y = character.visual_height + _cfg.body_radius * 2.0 + BAR_LIFT
+	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
+	head.y = character.visual_height + _cfg.body_radius * 2.0 * character.visual.grow_scale() + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
 	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)
 	var border := Vector2.ONE * BAR_BORDER

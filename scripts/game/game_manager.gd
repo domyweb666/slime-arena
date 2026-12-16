@@ -26,6 +26,7 @@ var safe_zone: SafeZone
 var respawn_manager: RespawnManager
 var stealth: StealthSystem
 var book_spawner: BookSpawner
+var item_spawner: ItemBoxSpawner
 var feedback: ImpactFeedback
 var hud: GameHUD
 
@@ -85,13 +86,18 @@ func _ready() -> void:
 	book_spawner.setup(match_manager, safe_zone)
 	add_child(book_spawner)
 
+	item_spawner = ItemBoxSpawner.new()
+	item_spawner.name = "ItemBoxSpawner"
+	item_spawner.setup(match_manager, safe_zone)
+	add_child(item_spawner)
+
 	hud = HUD_SCENE.instantiate() as GameHUD
 	add_child(hud)
 	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone, stealth)
 	hud.restart_requested.connect(_restart)
 
 	var controller := _find_player_controller(player)
-	controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick)
+	controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button)
 	for character in characters:
 		var ai_controller := _find_ai_controller(character)
 		if ai_controller != null:

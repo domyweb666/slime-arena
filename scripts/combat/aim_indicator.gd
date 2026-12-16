@@ -68,6 +68,8 @@ func _process(_delta: float) -> void:
 	_range_ring.set_colors(Color(color, 0.55), Color(color, 0.0))
 
 	_target_ring.global_position = Vector3(target.x, TARGET_HEIGHT, target.z)
+	# 吃了「變大」攻擊圈會跟著變大。
+	_target_ring.set_radius(_character.slash_radius())
 	_target_ring.set_colors(Color(color, 0.95), Color(color, 0.22))
 
 	var offset := target - origin

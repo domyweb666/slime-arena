@@ -2,8 +2,9 @@ class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
 ## 上方：剩餘時間、11 殺目標、自己的擊殺與血量、持有的技能書、所有人的排名。
-## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、離開安全區的警告。
-## 中間：擊殺／被擊殺／撿到書／縮圈的提示、復活倒數。對戰結束後換成結算畫面。
+## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左上方的道具鈕、離開安全區的警告。
+## 中間：擊殺／被擊殺／撿到書／撿到道具／縮圈的提示、復活倒數。對戰結束後換成結算畫面。
+## 道具鈕只在撿取模式有道具時出現（GameConfig.pickup_mode）。
 
 signal restart_requested
 
@@ -26,9 +27,13 @@ const ZONE_DEATH_TEXT := "倒在安全區外"
 ## 圈外警告離畫面底部多高（在兩支搖桿中間偏上）。
 const ZONE_WARNING_BOTTOM := 150.0
 const ZONE_WARNING_HEIGHT := 44.0
+## 道具鈕的中心相對跳斬搖桿中心的位置（左上方）。距離要大於搖桿的觸控範圍加上道具鈕的觸控範圍，
+## 兩邊才不會搶同一根手指。
+const ITEM_BUTTON_OFFSET := Vector2(-200.0, -75.0)
 
 var move_stick: TouchStick
 var aim_stick: TouchStick
+var item_button: ItemButton
 
 var _cfg: GameConfig
 var _match: MatchManager
@@ -92,6 +97,7 @@ func setup(
 	_zone.shrink_started.connect(_on_zone_shrink_started)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.book_acquired.connect(_on_book_acquired)
+	GameEvents.item_acquired.connect(_on_item_acquired)
 
 
 func _process(_delta: float) -> void:
@@ -101,6 +107,7 @@ func _process(_delta: float) -> void:
 	_update_player_info()
 	_update_ranking()
 	_update_cooldown()
+	_update_item_button()
 	_update_respawn()
 	_update_zone_warning()
 
@@ -147,6 +154,14 @@ func _update_cooldown() -> void:
 	aim_stick.cooldown_ratio = waiting / _cfg.slash_cooldown
 
 
+## 道具鈕：模式沒有道具或對戰結束就收起來；有道具時顯示是哪一個。
+func _update_item_button() -> void:
+	item_button.visible = _cfg.items_enabled() and _match.is_running()
+	if not item_button.visible:
+		item_button.release_touch()
+	item_button.item_type = _player.items.held
+
+
 func _update_respawn() -> void:
 	var waiting := _respawn.time_until_respawn(_player)
 	_respawn_label.visible = waiting > 0.0 and _match.is_running()
@@ -179,6 +194,18 @@ func _on_book_acquired(character: SlimeCharacter, book_type: int) -> void:
 		"取得 %s：%s" % [SkillBook.display_name(type), SkillBook.description(type)],
 		SkillBook.color(type),
 	)
+
+
+## 玩家撿到道具：橫幅寫是什麼，道具鈕跳一下。
+func _on_item_acquired(character: SlimeCharacter, item_type: int) -> void:
+	if character != _player:
+		return
+	var type := item_type as PowerItem.Type
+	_show_banner(
+		"取得 %s：%s" % [PowerItem.display_name(type), PowerItem.description(type)],
+		PowerItem.color(type),
+	)
+	item_button.pop()
 
 
 func _on_zone_shrink_started() -> void:
@@ -329,6 +356,19 @@ func _build_sticks() -> void:
 	aim_stick.offset_right = -STICK_MARGIN.x
 	aim_stick.offset_top = -STICK_MARGIN.y - stick_size.y
 	aim_stick.offset_bottom = -STICK_MARGIN.y
+
+	item_button = ItemButton.new()
+	item_button.name = "ItemButton"
+	_root.add_child(item_button)
+	var button_size := item_button.custom_minimum_size
+	var aim_center := Vector2(-STICK_MARGIN.x - stick_size.x * 0.5, -STICK_MARGIN.y - stick_size.y * 0.5)
+	var button_center := aim_center + ITEM_BUTTON_OFFSET
+	item_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	item_button.offset_left = button_center.x - button_size.x * 0.5
+	item_button.offset_right = button_center.x + button_size.x * 0.5
+	item_button.offset_top = button_center.y - button_size.y * 0.5
+	item_button.offset_bottom = button_center.y + button_size.y * 0.5
+	item_button.visible = _cfg.items_enabled()
 
 
 func _make_label(font_size: int, color: Color) -> Label:
