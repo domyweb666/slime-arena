@@ -141,10 +141,12 @@ extends Resource
 @export_group("場地與鏡頭")
 ## 場地半邊長（場地是正方形，邊長 = 這個值 × 2）。
 @export var arena_half_size := 11.0
-## 鏡頭畫面高度涵蓋幾公尺。越小角色越大。
+## 鏡頭看著的那一點，畫面高度涵蓋幾公尺。越小角色越大。
 @export var camera_size := 15.0
 ## 鏡頭俯角（90 = 正上方）。
-@export_range(30.0, 90.0) var camera_pitch_deg := 45.0
+@export_range(30.0, 90.0) var camera_pitch_deg := 52.0
+## 鏡頭垂直視角（度）。越小越接近平行投影，越大遠近感越強。
+@export_range(20.0, 70.0) var camera_fov_deg := 35.0
 @export var camera_follow_speed := 6.0
 ## 鏡頭最多可以看到場外幾公尺。
 @export var camera_margin := 1.5

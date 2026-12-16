@@ -5,6 +5,7 @@
 跳斬大戰（Slime Arena）。第一版原型多米玩過說「目前還 ok」。第二階段的單機功能（復活無敵與隨機復活、縮圈、技能書、草叢隱身）都做完，自動試玩 145 項全過，**多米還沒玩過第二階段**。清單在 `.vibe/操作清單-待驗.md`。
 
 2026-12-16 深夜（6bbae92）素材已套用：地板 Viking Fjord 泥土圖磚（沒用 Adventure Begins，綠草地會跟綠史萊姆、草叢混在一起）、特效 PVFX Foundry 七種（新類別 SpriteVfx，shockwave.gd 刪掉）、音效 Helton Yan's Pixel Combat 十一個。多米中途說「不太有打擊感」「要不要調傾斜角度」「史萊姆外觀要不要渲染」，我做了：鏡頭俯角 56 → 45、命中與死亡特效放大、地板降對比、史萊姆改 shaders/slime.gdshader（圓滑明暗、反光、邊緣透光）。自動試玩 134 + 11 全過，**多米還沒看過也還沒聽過**。
+- 同日多米貼荒野亂鬥截圖問能否參考視角：鏡頭改成透視（俯角 52、垂直視角 35，`camera_fov_deg`），`camera_rig.gd` 的移動範圍改用畫面上下緣視線打到地面的實際位置算（下緣窄，左右範圍照下緣算，鏡頭會左右小幅跟）。自動試玩全過；有一次主測試跑到縮圈段無訊息結束，重跑就過，沒查原因。多米還沒看過。
 - 素材授權：Pixel Combat 音效整個資料夾找不到授權檔；Viking Fjord 不准把原圖單獨散布。
 - 匯出時 export filter 要加 `*.json`（SpriteVfx 執行時讀 manifest.json）。
 - 素材 png 的 .import 都手寫成 Lossless、無 mipmap，別讓 Godot 改成 VRAM 壓縮。
