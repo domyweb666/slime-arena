@@ -10,8 +10,8 @@ const FACE_MIN_DISTANCE := 0.2
 const RISE_POWER := 4.0
 ## 頂端停頓結束時，高度沉到最高點的幾成（停頓中微微下沉）。
 const HANG_SAG := 0.94
-## 頂端停頓結束時，水平已經飛完的比例；剩下的在砸下時走完，看起來像從目標正上方垂直砸。
-const HANG_TRAVEL := 0.85
+## 頂端停頓結束時，水平已經飛完的比例；剩下的在砸下時加速走完，斜斜撲向落點（不是垂直砸）。
+const HANG_TRAVEL := 0.62
 ## 下墜曲線的次方，越大砸得越猛。
 const FALL_POWER := 2.2
 ## 下墜一開始就帶的速度占比（0 = 從靜止開始掉，會覺得慢；越大一離開頂端就往下衝）。
@@ -258,14 +258,13 @@ func _height_curve(ratio: float) -> float:
 	return HANG_SAG * (1.0 - fallen)
 
 
-## 水平進度 0→1：起跳到停頓結束先飛完大部分距離，砸下時幾乎垂直。
+## 水平進度 0→1：起跳到停頓一路等速往前飛，砸下時水平也加速，整段是直接撲過去。
 func _travel_curve(ratio: float) -> float:
 	if _cast_instant:
 		return ratio
 	var hang_end := _cfg.slash_hang_end_ratio
 	if ratio < hang_end:
-		var t := ratio / hang_end
-		return HANG_TRAVEL * (1.0 - pow(1.0 - t, 3.0))
+		return HANG_TRAVEL * ratio / hang_end
 	return lerpf(HANG_TRAVEL, 1.0, (ratio - hang_end) / (1.0 - hang_end))
 
 
