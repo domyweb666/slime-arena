@@ -5,19 +5,19 @@ extends Node3D
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 ## 地面的卡通石板地圖磚（512x512，可無縫拼接，2026-12-17 用 Codex 生）。
-const GROUND_TEXTURE := preload("res://assets/tiles/floor.png")
+const GROUND_TEXTURE_PATH := "tiles/floor.png"
 ## 場外的地面：從上往下看的深藍水面（512x512，可無縫拼接）。
-const OUTER_TEXTURE := preload("res://assets/tiles/floor_outside.png")
+const OUTER_TEXTURE_PATH := "tiles/floor_outside.png"
 ## 場外地面一張貼圖在世界裡蓋多大（公尺）。
 const OUTER_TEXTURE_WORLD_SIZE := 8.0
 ## 圍牆與角落柱子共用：側面一張、頂面一張的貼圖方塊。
 const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
 ## 圍牆側面（正面看過去的紫色石磚牆，左右可接）；上緣是牆頂。
-const WALL_SIDE_TEXTURE := preload("res://assets/tiles/wall_side.png")
+const WALL_SIDE_TEXTURE_PATH := "tiles/wall_side.png"
 ## 圍牆頂面（從上往下看的牆帽，左右可接）。
-const WALL_TOP_TEXTURE := preload("res://assets/tiles/wall_top.png")
+const WALL_TOP_TEXTURE_PATH := "tiles/wall_top.png"
 ## 角落柱子的一個側面（磚、金邊、紅色皇冠旗），每面剛好一張。
-const POST_TEXTURE := preload("res://assets/tiles/post.png")
+const POST_TEXTURE_PATH := "tiles/post.png"
 
 const WALL_THICKNESS := 1.0
 const WALL_HEIGHT := 0.9
@@ -26,22 +26,22 @@ const POST_SIZE := Vector3(1.5, 1.8, 1.5)
 ## 柱子頂面的金色（頂面不貼圖）。
 const POST_TOP_COLOR := Color(0.95, 0.71, 0.23)
 ## 場外的大型裝飾（側面畫的 512x512，物體底部貼著圖片下緣、左右置中）：水晶、大石頭、樹。
-const PROP_TEXTURES: Array[Texture2D] = [
-	preload("res://assets/env/prop_crystal.png"),
-	preload("res://assets/env/prop_boulder.png"),
-	preload("res://assets/env/prop_tree.png"),
+const PROP_TEXTURE_PATHS: Array[String] = [
+	"env/prop_crystal.png",
+	"env/prop_boulder.png",
+	"env/prop_tree.png",
 ]
 ## 場外裝飾在世界裡的寬度（公尺）。貼圖是正方形，高度一樣。
 const PROP_WIDTH_MIN := 2.2
 const PROP_WIDTH_MAX := 3.0
 ## 場內地上的小點綴（從上往下看的 256x256，置中）：1 紫石子、2 裂縫、3 粉花、4 黃葉、5 淺色碎石、6 乾草。
-const FLOOR_DECO_TEXTURES: Array[Texture2D] = [
-	preload("res://assets/env/floor_deco_1.png"),
-	preload("res://assets/env/floor_deco_2.png"),
-	preload("res://assets/env/floor_deco_3.png"),
-	preload("res://assets/env/floor_deco_4.png"),
-	preload("res://assets/env/floor_deco_5.png"),
-	preload("res://assets/env/floor_deco_6.png"),
+const FLOOR_DECO_TEXTURE_PATHS: Array[String] = [
+	"env/floor_deco_1.png",
+	"env/floor_deco_2.png",
+	"env/floor_deco_3.png",
+	"env/floor_deco_4.png",
+	"env/floor_deco_5.png",
+	"env/floor_deco_6.png",
 ]
 ## 抽圖的籤筒：裂縫（索引 1）放兩支，出現得稍微多一點。
 const FLOOR_DECO_PICKS: Array[int] = [0, 1, 1, 2, 3, 4, 5]
@@ -98,7 +98,7 @@ func _build_ground() -> void:
 	# 場外跟場內用同一支地面 shader，但亮度、對比、飽和都不動，照原圖畫出來。
 	var outer_material := ShaderMaterial.new()
 	outer_material.shader = GROUND_SHADER
-	outer_material.set_shader_parameter(&"ground_texture", OUTER_TEXTURE)
+	outer_material.set_shader_parameter(&"ground_texture", Art.tex(OUTER_TEXTURE_PATH))
 	outer_material.set_shader_parameter(&"texture_world_size", OUTER_TEXTURE_WORLD_SIZE)
 	outer_material.set_shader_parameter(&"brightness", 1.0)
 	outer_material.set_shader_parameter(&"contrast", 1.0)
@@ -114,7 +114,7 @@ func _build_ground() -> void:
 
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = GROUND_SHADER
-	ground_material.set_shader_parameter(&"ground_texture", GROUND_TEXTURE)
+	ground_material.set_shader_parameter(&"ground_texture", Art.tex(GROUND_TEXTURE_PATH))
 	var ground_mesh := PlaneMesh.new()
 	ground_mesh.size = Vector2(_half * 2.0, _half * 2.0)
 	var ground := MeshInstance3D.new()
@@ -145,7 +145,7 @@ func _build_floor_decos() -> void:
 		if not _floor_deco_spot_ok(spot, grass_keep_out, placed):
 			continue
 		placed.append(spot)
-		var texture := FLOOR_DECO_TEXTURES[FLOOR_DECO_PICKS[rng.randi() % FLOOR_DECO_PICKS.size()]]
+		var texture := Art.tex(FLOOR_DECO_TEXTURE_PATHS[FLOOR_DECO_PICKS[rng.randi() % FLOOR_DECO_PICKS.size()]])
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -205,12 +205,14 @@ func _add_wall(center: Vector3, size: Vector3) -> void:
 	visual.mesh = mesh
 	# 側面高度剛好一張、寬度照貼圖比例沿長邊重複；頂面寬度剛好一張（牆厚）。
 	# 比例從貼圖本身算，之後重生一張不同大小的圖也貼得剛好。
-	var side_aspect := float(WALL_SIDE_TEXTURE.get_width()) / WALL_SIDE_TEXTURE.get_height()
-	var top_aspect := float(WALL_TOP_TEXTURE.get_width()) / WALL_TOP_TEXTURE.get_height()
+	var side_texture := Art.tex(WALL_SIDE_TEXTURE_PATH)
+	var top_texture := Art.tex(WALL_TOP_TEXTURE_PATH)
+	var side_aspect := float(side_texture.get_width()) / side_texture.get_height()
+	var top_aspect := float(top_texture.get_width()) / top_texture.get_height()
 	visual.material_override = _box_material(
 		size,
-		WALL_SIDE_TEXTURE,
-		WALL_TOP_TEXTURE,
+		side_texture,
+		top_texture,
 		Vector2(WALL_HEIGHT * side_aspect, WALL_HEIGHT),
 		Vector2(WALL_THICKNESS * top_aspect, WALL_THICKNESS),
 	)
@@ -237,8 +239,9 @@ func _build_decorations() -> void:
 		post.name = "CornerPost"
 		post.mesh = post_mesh
 		# 每個側面剛好一張柱子圖；頂面不貼圖，塗金色。
+		var post_texture := Art.tex(POST_TEXTURE_PATH)
 		var post_material := _box_material(
-			POST_SIZE, POST_TEXTURE, POST_TEXTURE, Vector2(POST_SIZE.x, POST_SIZE.y), Vector2(POST_SIZE.x, POST_SIZE.z)
+			POST_SIZE, post_texture, post_texture, Vector2(POST_SIZE.x, POST_SIZE.y), Vector2(POST_SIZE.x, POST_SIZE.z)
 		)
 		post_material.set_shader_parameter(&"top_use_color", true)
 		post_material.set_shader_parameter(&"top_color", POST_TOP_COLOR)
@@ -256,7 +259,7 @@ func _build_decorations() -> void:
 	rng.seed = FLOOR_DECO_SEED + 1
 	for i in spots.size():
 		# 水晶、石頭、樹輪流放，相鄰兩個不會一樣。
-		var texture := PROP_TEXTURES[i % PROP_TEXTURES.size()]
+		var texture := Art.tex(PROP_TEXTURE_PATHS[i % PROP_TEXTURE_PATHS.size()])
 		var width := rng.randf_range(PROP_WIDTH_MIN, PROP_WIDTH_MAX)
 		var prop := Sprite3D.new()
 		prop.name = "OutsideProp"

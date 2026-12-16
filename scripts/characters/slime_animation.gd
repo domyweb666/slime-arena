@@ -28,10 +28,10 @@ const INVULN_BLINK_PERIOD := 0.14
 ## 瞬發跳斬在空中的前傾角度（一般跳斬是翻滾，瞬發改成壓低身體衝過去）。
 const INSTANT_LEAN := 0.75
 ## 臉的四種表情貼圖（256 方圖，五官置中、透明底）。
-const FACE_NORMAL := preload("res://assets/characters/face_normal.png")
-const FACE_AIM := preload("res://assets/characters/face_aim.png")
-const FACE_HURT := preload("res://assets/characters/face_hurt.png")
-const FACE_DEAD := preload("res://assets/characters/face_dead.png")
+const FACE_NORMAL_PATH := "characters/face_normal.png"
+const FACE_AIM_PATH := "characters/face_aim.png"
+const FACE_HURT_PATH := "characters/face_hurt.png"
+const FACE_DEAD_PATH := "characters/face_dead.png"
 ## 臉貼在身體正面：寬度是身體半徑的幾倍、中心往上抬幾度（弧度）、離球面多遠（半徑的倍數，避免跟身體搶深度）。
 const FACE_WIDTH_RATIO := 0.95
 const FACE_ELEVATION := 0.2
@@ -292,12 +292,12 @@ func _apply_ghost() -> void:
 ## 現在該擺哪張臉：死掉 > 受傷 > 瞄準／蓄勢 > 平常。
 func _face_texture() -> Texture2D:
 	if not _character.is_alive():
-		return FACE_DEAD
+		return Art.tex(FACE_DEAD_PATH)
 	if _hurt_face_left > 0.0:
-		return FACE_HURT
+		return Art.tex(FACE_HURT_PATH)
 	if _character.slash.is_aiming or _character.state == SlimeCharacter.State.WINDUP:
-		return FACE_AIM
-	return FACE_NORMAL
+		return Art.tex(FACE_AIM_PATH)
+	return Art.tex(FACE_NORMAL_PATH)
 
 
 func _update_face() -> void:
@@ -422,7 +422,7 @@ func _build_body() -> void:
 	_face_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_face_material.cull_mode = BaseMaterial3D.CULL_BACK
 	_face_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_face_material.albedo_texture = FACE_NORMAL
+	_face_material.albedo_texture = Art.tex(FACE_NORMAL_PATH)
 	# 躲草時身體也是半透明：讓臉排在身體之後畫，才不會被身體蓋淡。
 	_face_material.render_priority = 1
 	_face = MeshInstance3D.new()

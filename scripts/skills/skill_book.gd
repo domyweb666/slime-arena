@@ -20,13 +20,13 @@ const COLORS := {
 	Type.LETHAL: Color(1.0, 0.2, 0.28),
 	Type.CHAIN: Color(1.0, 0.55, 0.85),
 }
-## HUD 書單每一行左邊的小書圖示。用 preload，檔案不在會直接報錯。
-const ICONS := {
-	Type.INSTANT: preload("res://assets/ui/icon_book_instant.png"),
-	Type.DOUBLE: preload("res://assets/ui/icon_book_double.png"),
-	Type.SHOCK: preload("res://assets/ui/icon_book_shock.png"),
-	Type.LETHAL: preload("res://assets/ui/icon_book_lethal.png"),
-	Type.CHAIN: preload("res://assets/ui/icon_book_chain.png"),
+## HUD 書單每一行左邊的小書圖示。用 Art.tex 拿，卡通圖不在會直接報錯。
+const ICON_PATHS := {
+	Type.INSTANT: "ui/icon_book_instant.png",
+	Type.DOUBLE: "ui/icon_book_double.png",
+	Type.SHOCK: "ui/icon_book_shock.png",
+	Type.LETHAL: "ui/icon_book_lethal.png",
+	Type.CHAIN: "ui/icon_book_chain.png",
 }
 const DESCRIPTIONS := {
 	Type.INSTANT: "跳斬幾乎瞬間落地",
@@ -53,8 +53,8 @@ static func color(type: Type) -> Color:
 
 
 static func icon(type: Type) -> Texture2D:
-	assert(ICONS.has(type), "沒有這種技能書：%d" % type)
-	return ICONS[type]
+	assert(ICON_PATHS.has(type), "沒有這種技能書：%d" % type)
+	return Art.tex(ICON_PATHS[type])
 
 
 ## 一句話說明（HUD 撿到時顯示在橫幅上，太長會壓到兩邊的資訊，控制在十個字內）。

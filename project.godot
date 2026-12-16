@@ -18,6 +18,7 @@ config/icon="res://assets/app_icon.png"
 [autoload]
 
 Cfg="*res://scripts/autoload/cfg.gd"
+Art="*res://scripts/autoload/art.gd"
 GameEvents="*res://scripts/autoload/game_events.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 

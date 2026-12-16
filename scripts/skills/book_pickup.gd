@@ -11,12 +11,12 @@ const LABEL_FONT := preload("res://default_font.tres")
 ## 寬高照封面圖 2:3，封面圖才不會被拉扁。
 const BOOK_SIZE := Vector3(0.72, 1.08, 0.26)
 ## 每一本的封面圖（整張就是平的封面），前後兩面都貼。
-const COVER_TEXTURES := {
-	SkillBook.Type.INSTANT: preload("res://assets/props/book_instant.png"),
-	SkillBook.Type.DOUBLE: preload("res://assets/props/book_double.png"),
-	SkillBook.Type.SHOCK: preload("res://assets/props/book_shock.png"),
-	SkillBook.Type.LETHAL: preload("res://assets/props/book_lethal.png"),
-	SkillBook.Type.CHAIN: preload("res://assets/props/book_chain.png"),
+const COVER_TEXTURE_PATHS := {
+	SkillBook.Type.INSTANT: "props/book_instant.png",
+	SkillBook.Type.DOUBLE: "props/book_double.png",
+	SkillBook.Type.SHOCK: "props/book_shock.png",
+	SkillBook.Type.LETHAL: "props/book_lethal.png",
+	SkillBook.Type.CHAIN: "props/book_chain.png",
 }
 ## 封面圖離書皮多遠，貼太近會跟書皮搶著畫、一閃一閃。
 const COVER_ART_GAP := 0.003
@@ -138,10 +138,10 @@ func _build_book(color: Color) -> void:
 	# 封面圖貼在兩個大面（±Z）上：書脊在 -X（書頁往 +X 凸），
 	# 從 +Z 看書脊在左邊，就是正面；+Z 那面被往後仰成朝上，俯視鏡頭最常看到。
 	# 背面轉 180 度朝 -Z，從後面看圖也是正的。
-	assert(COVER_TEXTURES.has(book_type), "這本技能書沒有封面圖：%d" % book_type)
+	assert(COVER_TEXTURE_PATHS.has(book_type), "這本技能書沒有封面圖：%d" % book_type)
 	var art_material := StandardMaterial3D.new()
 	art_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	art_material.albedo_texture = COVER_TEXTURES[book_type]
+	art_material.albedo_texture = Art.tex(COVER_TEXTURE_PATHS[book_type])
 	art_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	var art_mesh := QuadMesh.new()
 	art_mesh.size = Vector2(BOOK_SIZE.x, BOOK_SIZE.y)

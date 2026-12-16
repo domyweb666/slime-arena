@@ -9,7 +9,7 @@ extends Control
 signal tapped
 
 ## 空框圖是淺灰色，用 modulate 染成跟以前一樣的灰。
-const SLOT_TEXTURE := preload("res://assets/ui/item_slot.png")
+const SLOT_TEXTURE_PATH := "ui/item_slot.png"
 const EMPTY_FILL := Color(0.25, 0.27, 0.32, 0.55)
 ## 空框圖的圓環內緣大約在半徑 0.73 的地方，底色只鋪到環裡面一點，不要從環外露出來。
 const EMPTY_FILL_RATIO := 0.8
@@ -97,7 +97,7 @@ func _draw() -> void:
 	var circle_rect := Rect2(center - Vector2.ONE * r, Vector2.ONE * r * 2.0)
 	if not has_item:
 		draw_circle(center, r * EMPTY_FILL_RATIO, EMPTY_FILL)
-		draw_texture_rect(SLOT_TEXTURE, circle_rect, false, EMPTY_SLOT_TINT)
+		draw_texture_rect(Art.tex(SLOT_TEXTURE_PATH), circle_rect, false, EMPTY_SLOT_TINT)
 		_draw_centered_text(font, center, EMPTY_TEXT, FONT_SIZE, EMPTY_TEXT_COLOR)
 		return
 	var type := item_type as PowerItem.Type

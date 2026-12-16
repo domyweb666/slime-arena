@@ -8,7 +8,7 @@ const WIN_COLOR := Color(1.0, 0.86, 0.3)
 const LOSE_COLOR := Color(0.85, 0.88, 0.95)
 
 ## 結算面板底圖：外框淡紫、內圈金邊、四角金色包角，中間是素色紫，用九宮格撐開。
-const PANEL_TEXTURE := preload("res://assets/ui/result_panel.png")
+const PANEL_TEXTURE_PATH := "ui/result_panel.png"
 ## 九宮格四邊切多寬（原圖 512，包角約 40，切 48 把包角和金邊整個留在角上不被拉）。
 const PANEL_SLICE := 48.0
 ## 字離面板外緣多遠（左右、上下），要大於外框加金邊的寬度，字才不會壓到框。
@@ -17,11 +17,11 @@ const PANEL_PAD_Y := 44.0
 
 ## 頭像：自己固定用綠色那張；AI 照名字對（名字在 GameManager.AI_NAMES）。
 ## 名字對不到的 AI 就不顯示頭像，不拿別人的頂替。
-const PLAYER_AVATAR := preload("res://assets/ui/avatar_player.png")
-const AI_AVATARS: Dictionary[String, Texture2D] = {
-	"小紅": preload("res://assets/ui/avatar_red.png"),
-	"小藍": preload("res://assets/ui/avatar_blue.png"),
-	"小黃": preload("res://assets/ui/avatar_yellow.png"),
+const PLAYER_AVATAR_PATH := "ui/avatar_player.png"
+const AI_AVATAR_PATHS: Dictionary[String, String] = {
+	"小紅": "ui/avatar_red.png",
+	"小藍": "ui/avatar_blue.png",
+	"小黃": "ui/avatar_yellow.png",
 }
 ## 結算排名那一行的頭像邊長（字是 30，頭像比字略大一點）。
 const ROW_AVATAR_SIZE := 40.0
@@ -33,8 +33,10 @@ var _rank_list: VBoxContainer
 ## 這個角色的頭像；對不到就回 null（呼叫的地方要把頭像藏起來）。HUD 排名欄也用這個。
 static func avatar_of(character: SlimeCharacter) -> Texture2D:
 	if character.is_local_player:
-		return PLAYER_AVATAR
-	return AI_AVATARS.get(character.display_name, null)
+		return Art.tex(PLAYER_AVATAR_PATH)
+	if not AI_AVATAR_PATHS.has(character.display_name):
+		return null
+	return Art.tex(AI_AVATAR_PATHS[character.display_name])
 
 
 func _ready() -> void:
@@ -111,7 +113,7 @@ func show_result(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void
 
 func _make_panel_style() -> StyleBoxTexture:
 	var style := StyleBoxTexture.new()
-	style.texture = PANEL_TEXTURE
+	style.texture = Art.tex(PANEL_TEXTURE_PATH)
 	style.set_texture_margin_all(PANEL_SLICE)
 	style.content_margin_left = PANEL_PAD_X
 	style.content_margin_right = PANEL_PAD_X

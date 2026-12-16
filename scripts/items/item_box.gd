@@ -8,7 +8,7 @@ const GROUP := &"item_boxes"
 const TEXTURED_BOX_SHADER := preload("res://shaders/textured_box.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
 ## 一面的圖（金色箱面加白色「?」），六面都貼同一張。
-const BOX_TEXTURE := preload("res://assets/props/itembox.png")
+const BOX_TEXTURE_PATH := "props/itembox.png"
 
 ## 金色方塊，跟技能書（扁的書、五種顏色）一眼分得出來；腳下的圈用這個顏色。
 const BOX_COLOR := Color(1.0, 0.82, 0.12)
@@ -97,8 +97,9 @@ func _build_box() -> void:
 	# 每一面剛好一張圖（貼圖大小填跟面一樣大），「?」直接畫在圖上，箱子怎麼轉都看得到。
 	var material := ShaderMaterial.new()
 	material.shader = TEXTURED_BOX_SHADER
-	material.set_shader_parameter(&"side_texture", BOX_TEXTURE)
-	material.set_shader_parameter(&"top_texture", BOX_TEXTURE)
+	var box_texture := Art.tex(BOX_TEXTURE_PATH)
+	material.set_shader_parameter(&"side_texture", box_texture)
+	material.set_shader_parameter(&"top_texture", box_texture)
 	material.set_shader_parameter(&"box_size", Vector3.ONE * BOX_SIZE)
 	material.set_shader_parameter(&"side_tile", Vector2.ONE * BOX_SIZE)
 	material.set_shader_parameter(&"top_tile", Vector2.ONE * BOX_SIZE)

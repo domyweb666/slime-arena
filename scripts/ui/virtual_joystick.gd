@@ -10,8 +10,8 @@ signal pressed
 signal released(final_value: Vector2)
 
 ## 底盤（甜甜圈環）與搖桿頭的圖都是灰色，畫的時候用 accent 染色。
-const BASE_TEXTURE := preload("res://assets/ui/stick_base.png")
-const KNOB_TEXTURE := preload("res://assets/ui/stick_knob.png")
+const BASE_TEXTURE_PATH := "ui/stick_base.png"
+const KNOB_TEXTURE_PATH := "ui/stick_knob.png"
 const BASE_ALPHA := 0.55
 const KNOB_ALPHA_PRESSED := 0.95
 const KNOB_ALPHA_IDLE := 0.7
@@ -93,10 +93,10 @@ func _draw() -> void:
 	var center := size * 0.5
 	# 底下先鋪一層淡淡的黑，環中間的洞在亮的地板上也看得出搖桿範圍。
 	draw_circle(center, base_radius, Color(0.0, 0.0, 0.0, 0.22))
-	draw_texture_rect(BASE_TEXTURE, _square(center, base_radius), false, Color(accent, BASE_ALPHA))
+	draw_texture_rect(Art.tex(BASE_TEXTURE_PATH), _square(center, base_radius), false, Color(accent, BASE_ALPHA))
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
 	var knob_alpha := KNOB_ALPHA_PRESSED if is_pressed else KNOB_ALPHA_IDLE
-	draw_texture_rect(KNOB_TEXTURE, _square(knob, knob_radius), false, Color(accent, knob_alpha))
+	draw_texture_rect(Art.tex(KNOB_TEXTURE_PATH), _square(knob, knob_radius), false, Color(accent, knob_alpha))
 
 	var font := get_theme_default_font()
 	if cooldown_ratio > 0.0:

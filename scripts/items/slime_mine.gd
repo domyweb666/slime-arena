@@ -6,7 +6,7 @@ extends Node3D
 
 const GROUP := &"slime_mines"
 ## 從上往下看的一灘冒泡綠黏液（256x256，置中、背景透明）。
-const MINE_TEXTURE := preload("res://assets/props/mine.png")
+const MINE_TEXTURE_PATH := "props/mine.png"
 const MINE_COLOR := Color(0.45, 1.0, 0.35)
 const RING_HEIGHT := 0.04
 ## 黏液本體：平貼地上的貼圖，半徑占判定半徑的比例；再放大一點，整灘才看得清楚。
@@ -100,7 +100,7 @@ func _build() -> void:
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.albedo_texture = MINE_TEXTURE
+	material.albedo_texture = Art.tex(MINE_TEXTURE_PATH)
 	var side := 2.0 * _cfg.mine_trigger_radius * BLOB_RADIUS_RATIO * BLOB_SIZE_BOOST
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(side, side)

@@ -40,10 +40,10 @@ const ZONE_WARNING_HEIGHT := 44.0
 const ITEM_BUTTON_OFFSET := Vector2(-200.0, -75.0)
 
 ## 文字左邊的小圖示。字照舊是 Label（自動測試靠名字和文字找它們），圖示是掛在 Label 底下的 TextureRect。
-const KILL_ICON := preload("res://assets/ui/icon_kill.png")
-const CROWN_ICON := preload("res://assets/ui/icon_crown.png")
-const OUT_ICON := preload("res://assets/ui/icon_out.png")
-const ZONE_ICON := preload("res://assets/ui/icon_zone.png")
+const KILL_ICON_PATH := "ui/icon_kill.png"
+const CROWN_ICON_PATH := "ui/icon_crown.png"
+const OUT_ICON_PATH := "ui/icon_out.png"
+const ZONE_ICON_PATH := "ui/icon_zone.png"
 ## 圖示邊長，大約跟那一行的字一樣高。
 const KILLS_ICON_SIZE := 36.0
 const BOOK_ICON_SIZE := 26.0
@@ -56,10 +56,9 @@ const RANK_AVATAR_SIZE := 28.0
 
 ## 橫幅底板：紫色緞帶加金邊，左右兩端是捲起來的緞帶尾巴和星星，中間是素色長條。
 ## 用三宮格橫向撐開：兩端照原樣畫，只拉中間，所以底板寬度跟著字變。
-const BANNER_TEXTURE := preload("res://assets/ui/banner.png")
-## 原圖 768x124：兩端各切 110（緞帶尾巴加底板圓角），高度照原圖不切。
+const BANNER_TEXTURE_PATH := "ui/banner.png"
+## 原圖 768x124：兩端各切 110（緞帶尾巴加底板圓角），高度照原圖不切（橫幅高度直接用圖的高度，像素版的圖高可以不一樣）。
 const BANNER_SLICE_X := 110.0
-const BANNER_HEIGHT := 124.0
 ## 字離底板左右外緣多遠：讓字落在金邊裡面，不壓到兩端的緞帶。
 const BANNER_PAD_X := 112.0
 ## 上下留白：底板下緣有緞帶摺邊，紫色區域偏上，所以下面多留一點，字看起來才在正中間。
@@ -104,6 +103,8 @@ func _ready() -> void:
 	_root.name = "Root"
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# 像素模式時整個介面換像素字（卡通模式不動）。
+	Art.apply_ui_theme(_root)
 	add_child(_root)
 
 	_overlay = WorldOverlay.new()
@@ -213,9 +214,9 @@ func _update_ranking() -> void:
 			avatar.hide()
 		# 出局的人掛骷髏；第一名頭上戴皇冠，大家都還沒殺人時不算誰領先，不戴。
 		if out:
-			_place_icon(icon, icon_right, OUT_ICON)
+			_place_icon(icon, icon_right, Art.tex(OUT_ICON_PATH))
 		elif i == 0 and character.kills > 0:
-			_place_icon(icon, icon_right, CROWN_ICON)
+			_place_icon(icon, icon_right, Art.tex(CROWN_ICON_PATH))
 		else:
 			icon.hide()
 
@@ -254,7 +255,7 @@ func _update_zone_warning() -> void:
 	)
 	if _zone_warning.visible:
 		# 字置中、寬度跟著畫面變，所以每次顯示時重新對齊圖示。
-		_show_icon_before_text(_zone_warning, _zone_icon, ZONE_ICON)
+		_show_icon_before_text(_zone_warning, _zone_icon, Art.tex(ZONE_ICON_PATH))
 
 
 func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, eliminated: bool) -> void:
@@ -387,7 +388,7 @@ func _build_top_left() -> void:
 	_kills_label.name = "KillsLabel"
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	column.add_child(_kills_label)
-	_add_left_icon(_kills_label, KILL_ICON, KILLS_ICON_SIZE)
+	_add_left_icon(_kills_label, Art.tex(KILL_ICON_PATH), KILLS_ICON_SIZE)
 
 	var hp_back := ColorRect.new()
 	hp_back.color = Color(0.05, 0.05, 0.08, 0.85)
@@ -437,7 +438,7 @@ func _build_center() -> void:
 	_banner = _make_label(BANNER_FONT_SIZE, Color.WHITE)
 	_banner.name = "Banner"
 	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_banner.custom_minimum_size.y = BANNER_HEIGHT
+	_banner.custom_minimum_size.y = Art.tex(BANNER_TEXTURE_PATH).get_height()
 	_banner.add_theme_stylebox_override(&"normal", _make_banner_style())
 	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -554,7 +555,7 @@ func _place_icon(icon: TextureRect, right: float, texture: Texture2D) -> void:
 
 func _make_banner_style() -> StyleBoxTexture:
 	var style := StyleBoxTexture.new()
-	style.texture = BANNER_TEXTURE
+	style.texture = Art.tex(BANNER_TEXTURE_PATH)
 	style.texture_margin_left = BANNER_SLICE_X
 	style.texture_margin_right = BANNER_SLICE_X
 	# 中間是素色長條，拉長不會變形；上下不切，高度維持原圖。

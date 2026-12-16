@@ -5,15 +5,15 @@ extends Node3D
 ## 半徑與長回來的時間在 GameConfig 的「草叢」。
 
 ## 一撮草的側面圖（512x512，草的底部貼著圖片下緣、左右置中）：1 矮寬、2 高瘦、3 中等。
-const TUFT_TEXTURES: Array[Texture2D] = [
-	preload("res://assets/env/grass_tuft_1.png"),
-	preload("res://assets/env/grass_tuft_2.png"),
-	preload("res://assets/env/grass_tuft_3.png"),
+const TUFT_TEXTURE_PATHS: Array[String] = [
+	"env/grass_tuft_1.png",
+	"env/grass_tuft_2.png",
+	"env/grass_tuft_3.png",
 ]
 ## 從上往下看的圓形草皮（圓的直徑約等於圖寬，圓外透明）。
-const BASE_TEXTURE := preload("res://assets/env/grass_base.png")
+const BASE_TEXTURE_PATH := "env/grass_base.png"
 ## 壓平後的草皮：一樣的圓，但被踩扁、顏色較暗。
-const FLAT_TEXTURE := preload("res://assets/env/grass_flat.png")
+const FLAT_TEXTURE_PATH := "env/grass_flat.png"
 
 const TUFT_COUNT := 8
 ## 每撮草在世界裡的寬度（公尺）。貼圖是正方形，高度一樣。
@@ -89,7 +89,7 @@ func _regrow() -> void:
 
 ## 壓平時草皮換成踩扁的那張、每撮草調暗，一眼看得出這叢現在藏不了人；長回來再換回去。
 func _apply_look(flat: bool) -> void:
-	_base_material.albedo_texture = FLAT_TEXTURE if flat else BASE_TEXTURE
+	_base_material.albedo_texture = Art.tex(FLAT_TEXTURE_PATH if flat else BASE_TEXTURE_PATH)
 	var shade := TUFT_BRIGHTNESS * (FLAT_DARKEN if flat else 1.0)
 	for tuft in _tufts:
 		tuft.modulate = Color(shade, shade, shade)
@@ -135,7 +135,7 @@ func _build_blades() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(position)
 	for i in TUFT_COUNT:
-		var texture := TUFT_TEXTURES[rng.randi() % TUFT_TEXTURES.size()]
+		var texture := Art.tex(TUFT_TEXTURE_PATHS[rng.randi() % TUFT_TEXTURE_PATHS.size()])
 		var width := rng.randf_range(TUFT_WIDTH_MIN, TUFT_WIDTH_MAX)
 		# 圖片左右各一半寬要留在圓裡面，所以越寬的那撮能離中心越近。
 		var reach := maxf(_cfg.grass_radius - width * 0.5, 0.0)
