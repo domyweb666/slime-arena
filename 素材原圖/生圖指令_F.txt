@@ -1,0 +1,17 @@
+Use your image generation tool to create the 2 images below, ONE image per generation call. Right after each image is generated, copy the raw generated PNG to out/<name>.png (names given below) before generating the next one. Do NOT resize, crop, redraw or edit the images, and do NOT write code to draw anything; only copy the files.
+
+Style for every image: match the attached style_ref.png (cute mobile-game cartoon style: flat colors with soft gradients, thick dark outlines, bright saturated palette, light from top-left). Transparent background (real alpha). No text, no labels, no watermark. 2x2 grid of four cells (512x512 each); each item centered in its own cell, about 75% of the cell, never touching another cell.
+
+1. name: slime_faces. Square 1024x1024. ONLY the facial features of a slime (two eyes and a mouth), no body, no outline of a head, drawn in near-black #1A1A22 with a small white shine dot in each open eye. Front view, eyes side by side above a small mouth, the face group fills about 70% of its cell width:
+   top-left "normal": round oval eyes, small happy smile;
+   top-right "aim": narrowed determined angry eyes with slanted brows, small flat mouth;
+   bottom-left "hurt": squeezed shut eyes shaped like > and <, wavy pained mouth;
+   bottom-right "dead": X X eyes, small open round mouth.
+
+2. name: slime_avatars. Square 1024x1024. Four cute round slime character head portraits, front view, glossy jelly with a highlight, a simple face, matching the avatars in style_ref:
+   top-left: green #5CDB75 slime, confident grin;
+   top-right: red #F56166 slime, angry frown;
+   bottom-left: blue #5C9EFA slime, calm sly smile;
+   bottom-right: yellow #FACC47 slime, laughing with closed eyes.
+
+When both files are in out/, list them and stop.

@@ -13,6 +13,7 @@ config_version=5
 config/name="跳斬大戰"
 run/main_scene="res://scenes/main/Main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://assets/app_icon.png"
 
 [autoload]
 

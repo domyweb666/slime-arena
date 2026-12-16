@@ -51,6 +51,25 @@ const RANK_ICON_SIZE := 26.0
 const ZONE_ICON_SIZE := 34.0
 ## 圖示跟字之間留的空隙（字有 8 的描邊，往外吃 4，所以要比 4 大）。
 const ICON_GAP := 6.0
+## 排名欄每一行字左邊的頭像（圖由 GameResult.avatar_of 挑），比 24 的字略大。
+const RANK_AVATAR_SIZE := 28.0
+
+## 橫幅底板：紫色緞帶加金邊，左右兩端是捲起來的緞帶尾巴和星星，中間是素色長條。
+## 用三宮格橫向撐開：兩端照原樣畫，只拉中間，所以底板寬度跟著字變。
+const BANNER_TEXTURE := preload("res://assets/ui/banner.png")
+## 原圖 768x124：兩端各切 110（緞帶尾巴加底板圓角），高度照原圖不切。
+const BANNER_SLICE_X := 110.0
+const BANNER_HEIGHT := 124.0
+## 字離底板左右外緣多遠：讓字落在金邊裡面，不壓到兩端的緞帶。
+const BANNER_PAD_X := 112.0
+## 上下留白：底板下緣有緞帶摺邊，紫色區域偏上，所以下面多留一點，字看起來才在正中間。
+const BANNER_PAD_TOP := 14.0
+const BANNER_PAD_BOTTOM := 24.0
+## 橫幅上緣離畫面頂端多高（在時間和勝利條件下面）。
+const BANNER_TOP := 118.0
+const BANNER_FONT_SIZE := 56
+## 字太長、底板會超出畫面時，字縮小到放得下，最小不低於這個。
+const BANNER_MIN_FONT_SIZE := 32
 
 var move_stick: TouchStick
 var aim_stick: TouchStick
@@ -70,6 +89,7 @@ var _book_labels: Array[Label] = []
 var _book_icons: Array[TextureRect] = []
 var _rank_labels: Array[Label] = []
 var _rank_icons: Array[TextureRect] = []
+var _rank_avatars: Array[TextureRect] = []
 var _banner: Label
 var _respawn_label: Label
 var _zone_warning: Label
@@ -175,16 +195,27 @@ func _update_ranking() -> void:
 			continue
 		var character := ranking[i]
 		var icon := _rank_icons[i]
-		if _match.is_eliminated(character):
+		var out := _match.is_eliminated(character)
+		if out:
 			label.text = "%d. %s　%d　出局" % [i + 1, character.display_name, character.kills]
 			label.add_theme_color_override(&"font_color", OUT_COLOR)
-			_show_icon_before_text(label, icon, OUT_ICON)
-			continue
-		label.text = "%d. %s　%d　♥%d" % [i + 1, character.display_name, character.kills, _match.lives_left(character)]
-		label.add_theme_color_override(&"font_color", character.body_color.lerp(Color.WHITE, 0.35))
-		# 第一名頭上戴皇冠；大家都還沒殺人時不算誰領先，不戴。
-		if i == 0 and character.kills > 0:
-			_show_icon_before_text(label, icon, CROWN_ICON)
+		else:
+			label.text = "%d. %s　%d　♥%d" % [i + 1, character.display_name, character.kills, _match.lives_left(character)]
+			label.add_theme_color_override(&"font_color", character.body_color.lerp(Color.WHITE, 0.35))
+		# 由右往左排：字、頭像（緊貼字）、皇冠或骷髏（在頭像左邊）。對不到頭像的就不畫，圖示直接貼字。
+		var icon_right := _text_left(label) - ICON_GAP
+		var avatar := _rank_avatars[i]
+		var face := GameResult.avatar_of(character)
+		if face != null:
+			_place_icon(avatar, icon_right, face)
+			icon_right -= RANK_AVATAR_SIZE + ICON_GAP
+		else:
+			avatar.hide()
+		# 出局的人掛骷髏；第一名頭上戴皇冠，大家都還沒殺人時不算誰領先，不戴。
+		if out:
+			_place_icon(icon, icon_right, OUT_ICON)
+		elif i == 0 and character.kills > 0:
+			_place_icon(icon, icon_right, CROWN_ICON)
 		else:
 			icon.hide()
 
@@ -293,13 +324,13 @@ func _on_match_ended(winner: SlimeCharacter) -> void:
 	_result.show_result(winner, _match.get_ranking())
 
 
-## 畫面中上方跳一行大字：先放大彈一下，停一會再淡出。
+## 畫面中上方跳一行大字（墊著緞帶底板）：先放大彈一下，停一會再淡出。
 func _show_banner(text: String, color: Color) -> void:
 	if _banner_tween != null:
 		_banner_tween.kill()
 	_banner.text = text
 	_banner.add_theme_color_override(&"font_color", color)
-	_banner.pivot_offset = _banner.size * 0.5
+	_fit_banner()
 	_banner.scale = Vector2.ONE * 1.6
 	_banner.modulate.a = 1.0
 	_banner.show()
@@ -308,6 +339,25 @@ func _show_banner(text: String, color: Color) -> void:
 	_banner_tween.tween_interval(BANNER_TIME)
 	_banner_tween.tween_property(_banner, ^"modulate:a", 0.0, 0.3)
 	_banner_tween.tween_callback(_banner.hide)
+
+
+## 橫幅底板跟著字的長度縮放、左右置中；字長到底板會超出畫面時，把字縮小到放得下。
+func _fit_banner() -> void:
+	var font := _banner.get_theme_font(&"font")
+	var pad := BANNER_PAD_X * 2.0
+	var room := _root.size.x - SIDE_MARGIN * 2.0 - pad
+	var text_width := font.get_string_size(_banner.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, BANNER_FONT_SIZE).x
+	var font_size := BANNER_FONT_SIZE
+	if text_width > room:
+		font_size = maxi(BANNER_MIN_FONT_SIZE, floori(BANNER_FONT_SIZE * room / text_width))
+	_banner.add_theme_font_size_override(&"font_size", font_size)
+	# 大小直接用最小尺寸算，不等下一幀排版，彈出的縮放中心才會落在底板正中間。
+	var banner_size := _banner.get_combined_minimum_size()
+	_banner.offset_left = -banner_size.x * 0.5
+	_banner.offset_right = banner_size.x * 0.5
+	_banner.offset_top = BANNER_TOP
+	_banner.offset_bottom = BANNER_TOP + banner_size.y
+	_banner.pivot_offset = banner_size * 0.5
 
 
 func _build_top_center() -> void:
@@ -377,15 +427,20 @@ func _build_top_right() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		column.add_child(label)
 		_rank_labels.append(label)
-		# 第一名的皇冠、出局的骷髏，畫在字的左邊（字靠右、長度會變，位置每幀算）。
+		# 頭像緊貼在字的左邊，第一名的皇冠、出局的骷髏再畫在頭像左邊（字靠右、長度會變，位置每幀算）。
+		_rank_avatars.append(_make_icon(label, RANK_AVATAR_SIZE))
 		_rank_icons.append(_make_icon(label, RANK_ICON_SIZE))
 
 
 func _build_center() -> void:
-	_banner = _make_label(56, Color.WHITE)
+	# 橫幅：錨點釘在畫面上緣正中間，寬度在 _fit_banner 跟著字算（兩邊一起長，保持置中）。
+	_banner = _make_label(BANNER_FONT_SIZE, Color.WHITE)
 	_banner.name = "Banner"
-	_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	_banner.position.y = 130.0
+	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_banner.custom_minimum_size.y = BANNER_HEIGHT
+	_banner.add_theme_stylebox_override(&"normal", _make_banner_style())
+	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_banner.hide()
 	_root.add_child(_banner)
 
@@ -475,17 +530,40 @@ func _add_left_icon(label: Label, texture: Texture2D, icon_size: float) -> Textu
 
 ## 置中或靠右對齊的 label：量出字的左緣，把圖示放在它左邊。
 func _show_icon_before_text(label: Label, icon: TextureRect, texture: Texture2D) -> void:
+	_place_icon(icon, _text_left(label) - ICON_GAP, texture)
+
+
+## 置中或靠右對齊的 label，字的左緣在 label 裡的 x。
+func _text_left(label: Label) -> float:
 	var font := label.get_theme_font(&"font")
 	var font_size := label.get_theme_font_size(&"font_size")
 	var text_width := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	var text_left := label.size.x - text_width
 	if label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER:
-		text_left = (label.size.x - text_width) * 0.5
+		return (label.size.x - text_width) * 0.5
+	return label.size.x - text_width
+
+
+## 把 _make_icon 做的圖示放到右緣在 right 的位置（label 裡的 x），換上圖、顯示出來。
+func _place_icon(icon: TextureRect, right: float, texture: Texture2D) -> void:
 	var icon_size := icon.offset_bottom - icon.offset_top
-	icon.offset_left = text_left - ICON_GAP - icon_size
-	icon.offset_right = text_left - ICON_GAP
+	icon.offset_left = right - icon_size
+	icon.offset_right = right
 	icon.texture = texture
 	icon.show()
+
+
+func _make_banner_style() -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = BANNER_TEXTURE
+	style.texture_margin_left = BANNER_SLICE_X
+	style.texture_margin_right = BANNER_SLICE_X
+	# 中間是素色長條，拉長不會變形；上下不切，高度維持原圖。
+	style.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
+	style.content_margin_left = BANNER_PAD_X
+	style.content_margin_right = BANNER_PAD_X
+	style.content_margin_top = BANNER_PAD_TOP
+	style.content_margin_bottom = BANNER_PAD_BOTTOM
+	return style
 
 
 func _make_label(font_size: int, color: Color) -> Label:

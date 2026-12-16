@@ -5,16 +5,18 @@ extends Node3D
 ## 沒人踩的話放 mine_lifetime 秒後自己消失。數值在 GameConfig 的「道具」。
 
 const GROUP := &"slime_mines"
-const TOON_SHADER := preload("res://shaders/toon.gdshader")
-const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
+## 從上往下看的一灘冒泡綠黏液（256x256，置中、背景透明）。
+const MINE_TEXTURE := preload("res://assets/props/mine.png")
 const MINE_COLOR := Color(0.45, 1.0, 0.35)
 const RING_HEIGHT := 0.04
-## 黏液本體：壓扁的球，半徑占判定半徑的比例、高度。
+## 黏液本體：平貼地上的貼圖，半徑占判定半徑的比例；再放大一點，整灘才看得清楚。
 const BLOB_RADIUS_RATIO := 0.55
-const BLOB_HEIGHT := 0.22
-## 黏液上下呼吸的速度與幅度（看得出它是活的）。
+const BLOB_SIZE_BOOST := 1.3
+## 比圈再高一點點，蓋在圈上面。
+const BLOB_HEIGHT := 0.045
+## 黏液在地上一脹一縮的速度與幅度（看得出它是活的）。
 const PULSE_SPEED := 5.0
-const PULSE_AMOUNT := 0.12
+const PULSE_AMOUNT := 0.06
 ## 最後幾秒開始閃，提醒快消失了。
 const FADE_WARNING_TIME := 2.0
 const APPEAR_TIME := 0.2
@@ -27,6 +29,8 @@ var _ring: GroundRing
 var _life_left := 0.0
 var _clock := 0.0
 var _triggered := false
+## 冒出來的動畫跑完才開始一脹一縮，兩個不會搶同一個 scale。
+var _appeared := false
 
 
 ## 加進場景前呼叫：誰放的、放在哪裡。
@@ -42,7 +46,9 @@ func _ready() -> void:
 	_life_left = _cfg.mine_lifetime
 	_build()
 	_blob.scale = Vector3.ONE * 0.01
-	create_tween().tween_property(_blob, ^"scale", Vector3.ONE, APPEAR_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var appear := create_tween()
+	appear.tween_property(_blob, ^"scale", Vector3.ONE, APPEAR_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	appear.finished.connect(func() -> void: _appeared = true)
 
 
 func _process(delta: float) -> void:
@@ -53,8 +59,9 @@ func _process(delta: float) -> void:
 	if _life_left <= 0.0:
 		queue_free()
 		return
-	var pulse := 1.0 + sin(_clock * PULSE_SPEED) * PULSE_AMOUNT
-	_blob.position.y = BLOB_HEIGHT * 0.5 * pulse
+	if _appeared:
+		var pulse := 1.0 + sin(_clock * PULSE_SPEED) * PULSE_AMOUNT
+		_blob.scale = Vector3(pulse, 1.0, pulse)
 	# 快消失時一閃一閃。
 	visible = _life_left > FADE_WARNING_TIME or fmod(_clock, 0.25) < 0.17
 	var victim := _find_victim()
@@ -89,22 +96,19 @@ func _build() -> void:
 	_ring.set_colors(Color(MINE_COLOR, 0.9), Color(MINE_COLOR, 0.25))
 	add_child(_ring)
 
-	var outline_material := ShaderMaterial.new()
-	outline_material.shader = OUTLINE_SHADER
-	outline_material.set_shader_parameter(&"thickness", 0.03)
-	var material := ShaderMaterial.new()
-	material.shader = TOON_SHADER
-	material.set_shader_parameter(&"albedo", MINE_COLOR)
-	material.next_pass = outline_material
-	var radius := _cfg.mine_trigger_radius * BLOB_RADIUS_RATIO
-	var sphere := SphereMesh.new()
-	sphere.radius = radius
-	sphere.height = BLOB_HEIGHT
-	sphere.radial_segments = 16
-	sphere.rings = 6
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_texture = MINE_TEXTURE
+	var side := 2.0 * _cfg.mine_trigger_radius * BLOB_RADIUS_RATIO * BLOB_SIZE_BOOST
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(side, side)
 	_blob = MeshInstance3D.new()
 	_blob.name = "Blob"
-	_blob.mesh = sphere
+	_blob.mesh = mesh
 	_blob.material_override = material
-	_blob.position.y = BLOB_HEIGHT * 0.5
+	# 平貼的東西不投影子。
+	_blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_blob.position.y = BLOB_HEIGHT
 	add_child(_blob)

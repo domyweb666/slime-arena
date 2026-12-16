@@ -1,6 +1,6 @@
 class_name Arena
 extends Node3D
-## 正方形競技場：地面、四面牆、五叢草、場外幾個裝飾，以及出生點。
+## 正方形競技場：地面與地上的小點綴、四面牆、五叢草、場外幾個裝飾，以及出生點。
 ## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size；地面、牆、角落柱子貼卡通貼圖。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
@@ -10,7 +10,6 @@ const GROUND_TEXTURE := preload("res://assets/tiles/floor.png")
 const OUTER_TEXTURE := preload("res://assets/tiles/floor_outside.png")
 ## 場外地面一張貼圖在世界裡蓋多大（公尺）。
 const OUTER_TEXTURE_WORLD_SIZE := 8.0
-const TOON_SHADER := preload("res://shaders/toon.gdshader")
 ## 圍牆與角落柱子共用：側面一張、頂面一張的貼圖方塊。
 const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
 ## 圍牆側面（正面看過去的紫色石磚牆，左右可接）；上緣是牆頂。
@@ -26,9 +25,40 @@ const OUTER_SIZE := 120.0
 const POST_SIZE := Vector3(1.5, 1.8, 1.5)
 ## 柱子頂面的金色（頂面不貼圖）。
 const POST_TOP_COLOR := Color(0.95, 0.71, 0.23)
-const CRYSTAL_COLORS: Array[Color] = [
-	Color(0.45, 0.85, 0.95), Color(0.95, 0.5, 0.75), Color(0.6, 0.9, 0.5),
+## 場外的大型裝飾（側面畫的 512x512，物體底部貼著圖片下緣、左右置中）：水晶、大石頭、樹。
+const PROP_TEXTURES: Array[Texture2D] = [
+	preload("res://assets/env/prop_crystal.png"),
+	preload("res://assets/env/prop_boulder.png"),
+	preload("res://assets/env/prop_tree.png"),
 ]
+## 場外裝飾在世界裡的寬度（公尺）。貼圖是正方形，高度一樣。
+const PROP_WIDTH_MIN := 2.2
+const PROP_WIDTH_MAX := 3.0
+## 場內地上的小點綴（從上往下看的 256x256，置中）：1 紫石子、2 裂縫、3 粉花、4 黃葉、5 淺色碎石、6 乾草。
+const FLOOR_DECO_TEXTURES: Array[Texture2D] = [
+	preload("res://assets/env/floor_deco_1.png"),
+	preload("res://assets/env/floor_deco_2.png"),
+	preload("res://assets/env/floor_deco_3.png"),
+	preload("res://assets/env/floor_deco_4.png"),
+	preload("res://assets/env/floor_deco_5.png"),
+	preload("res://assets/env/floor_deco_6.png"),
+]
+## 抽圖的籤筒：裂縫（索引 1）放兩支，出現得稍微多一點。
+const FLOOR_DECO_PICKS: Array[int] = [0, 1, 1, 2, 3, 4, 5]
+const FLOOR_DECO_COUNT := 22
+## 每片點綴的邊長（公尺）。
+const FLOOR_DECO_SIZE_MIN := 0.5
+const FLOOR_DECO_SIZE_MAX := 0.9
+## 高度比草皮（0.015）還低，疊在一起時草皮蓋在上面。
+const FLOOR_DECO_HEIGHT := 0.008
+## 稍微透一點，看起來像長在地板裡，不會搶走地板的可讀性。
+const FLOOR_DECO_ALPHA := 0.85
+## 離牆至少多遠、離草叢邊緣至少多遠、彼此至少隔多遠（公尺）。
+const FLOOR_DECO_WALL_MARGIN := 0.6
+const FLOOR_DECO_GRASS_MARGIN := 0.4
+const FLOOR_DECO_SPACING := 1.2
+## 固定亂數種子：每場地上的點綴都擺在同樣的位置。
+const FLOOR_DECO_SEED := 20261217
 ## 出生點離中心的距離，占半邊長的比例。
 const SPAWN_RATIO := 0.68
 ## 五叢草的位置（X, Z）。
@@ -43,6 +73,7 @@ var _grass_patches: Array[GrassPatch] = []
 func _ready() -> void:
 	_half = Cfg.data.arena_half_size
 	_build_ground()
+	_build_floor_decos()
 	_build_walls()
 	_build_grass()
 	_build_decorations()
@@ -91,6 +122,60 @@ func _build_ground() -> void:
 	ground.mesh = ground_mesh
 	ground.material_override = ground_material
 	add_child(ground)
+
+
+## 場內地上的小點綴（石子、裂縫、花、葉子、乾草）：平貼在地板上的貼圖，不擋路、不影響玩法。
+## 避開草叢、離牆留一段距離，彼此也不擠在一起。
+func _build_floor_decos() -> void:
+	var holder := Node3D.new()
+	holder.name = "FloorDecos"
+	add_child(holder)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = FLOOR_DECO_SEED
+	var grass_keep_out := Cfg.data.grass_radius + FLOOR_DECO_GRASS_MARGIN
+	var placed: Array[Vector2] = []
+	# 抽到位置不合格就重抽；給足次數，抽不滿也不會卡住。
+	var attempts := 0
+	while placed.size() < FLOOR_DECO_COUNT and attempts < FLOOR_DECO_COUNT * 40:
+		attempts += 1
+		var side := rng.randf_range(FLOOR_DECO_SIZE_MIN, FLOOR_DECO_SIZE_MAX)
+		var reach := _half - FLOOR_DECO_WALL_MARGIN - side * 0.5
+		var spot := Vector2(rng.randf_range(-reach, reach), rng.randf_range(-reach, reach))
+		if not _floor_deco_spot_ok(spot, grass_keep_out, placed):
+			continue
+		placed.append(spot)
+		var texture := FLOOR_DECO_TEXTURES[FLOOR_DECO_PICKS[rng.randi() % FLOOR_DECO_PICKS.size()]]
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		material.albedo_texture = texture
+		material.albedo_color = Color(1.0, 1.0, 1.0, FLOOR_DECO_ALPHA)
+		# 跟草皮一樣比安全區的染色還早畫，圈外的點綴才會跟地板一起被染到。
+		material.render_priority = -2
+		var mesh := PlaneMesh.new()
+		mesh.size = Vector2(side, side)
+		var deco := MeshInstance3D.new()
+		deco.name = "FloorDeco"
+		deco.mesh = mesh
+		deco.material_override = material
+		# 平貼的東西不投影子。
+		deco.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		deco.position = Vector3(spot.x, FLOOR_DECO_HEIGHT, spot.y)
+		deco.rotation.y = rng.randf_range(0.0, TAU)
+		holder.add_child(deco)
+
+
+## 這個位置能不能放點綴：不在任何草叢附近，也不跟已經放的太近。
+func _floor_deco_spot_ok(spot: Vector2, grass_keep_out: float, placed: Array[Vector2]) -> bool:
+	for grass in GRASS_SPOTS:
+		if spot.distance_to(grass) < grass_keep_out:
+			return false
+	for other in placed:
+		if spot.distance_to(other) < FLOOR_DECO_SPACING:
+			return false
+	return true
 
 
 func _build_walls() -> void:
@@ -142,7 +227,7 @@ func _build_grass() -> void:
 		_grass_patches.append(patch)
 
 
-## 場外裝飾：四角的柱子與幾顆水晶。都在牆外，不影響走位。
+## 場外裝飾：四角的柱子，加上幾個水晶、大石頭、樹。都在牆外，不影響走位。
 func _build_decorations() -> void:
 	var corner := _half + WALL_THICKNESS * 0.5
 	for sign_pair: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
@@ -166,27 +251,28 @@ func _build_decorations() -> void:
 		Vector3(-outside, 0.0, -4.0), Vector3(outside, 0.0, 3.0), Vector3(-4.5, 0.0, -outside),
 		Vector3(5.0, 0.0, -outside - 0.6), Vector3(-outside - 0.5, 0.0, 5.5), Vector3(outside, 0.0, -6.0),
 	]
+	# 固定種子：每場大小、左右翻面都一樣。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = FLOOR_DECO_SEED + 1
 	for i in spots.size():
-		var crystal_mesh := CylinderMesh.new()
-		crystal_mesh.top_radius = 0.0
-		crystal_mesh.bottom_radius = 0.7 + 0.15 * (i % 3)
-		crystal_mesh.height = 1.6 + 0.4 * (i % 2)
-		crystal_mesh.radial_segments = 5
-		crystal_mesh.rings = 1
-		var crystal := MeshInstance3D.new()
-		crystal.name = "Crystal"
-		crystal.mesh = crystal_mesh
-		crystal.material_override = _toon_material(CRYSTAL_COLORS[i % CRYSTAL_COLORS.size()])
-		crystal.position = spots[i] + Vector3(0.0, crystal_mesh.height * 0.5, 0.0)
-		crystal.rotation.y = i * 0.9
-		add_child(crystal)
-
-
-func _toon_material(color: Color) -> ShaderMaterial:
-	var material := ShaderMaterial.new()
-	material.shader = TOON_SHADER
-	material.set_shader_parameter(&"albedo", color)
-	return material
+		# 水晶、石頭、樹輪流放，相鄰兩個不會一樣。
+		var texture := PROP_TEXTURES[i % PROP_TEXTURES.size()]
+		var width := rng.randf_range(PROP_WIDTH_MIN, PROP_WIDTH_MAX)
+		var prop := Sprite3D.new()
+		prop.name = "OutsideProp"
+		prop.texture = texture
+		prop.pixel_size = width / texture.get_width()
+		# 只繞直立軸轉向鏡頭，東西不會往後倒。
+		prop.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+		# 半透明的邊直接切掉，不用排前後順序。
+		prop.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		prop.shaded = false
+		prop.flip_h = rng.randf() < 0.5
+		# 圖片往上挪半張高：節點放在地面上，物體的底部剛好貼地。
+		prop.centered = true
+		prop.offset = Vector2(0.0, texture.get_height() * 0.5)
+		prop.position = spots[i]
+		add_child(prop)
 
 
 ## 貼圖方塊的材質（textured_box.gdshader）。tile 是一張貼圖在面上蓋多大（公尺），細節見 shader 開頭。

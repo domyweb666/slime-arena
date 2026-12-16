@@ -1,0 +1,17 @@
+Use your image generation tool to create the 2 images below, ONE image per generation call. Right after each image is generated, copy the raw generated PNG to out/<name>.png (names given below) before generating the next one. Do NOT resize, crop, redraw or edit the images, and do NOT write code to draw anything; only copy the files.
+
+Style for every image: match the attached style_ref.png (cute mobile-game cartoon style: flat colors with soft gradients, thick dark outlines, bright saturated palette, light from top-left). Transparent background (real alpha). No text, no labels, no watermark. Each object sits alone in its own cell with clear empty space around it, never touching another object.
+
+1. name: ground_decos. Landscape 1536x1024, 4 columns x 2 rows grid (cells 384x512), fill left-to-right, top-to-bottom. Small decorations lying FLAT on the ground, seen straight from above (top-down), meant to be scattered on a sandy-brown stone arena floor:
+   1 a small cluster of grey-lavender rocks;
+   2 a dark brown crack in the ground (just the crack lines, a few branches);
+   3 a small pink flower with two leaves;
+   4 two fallen yellow-orange leaves;
+   5 a small cluster of light pebbles;
+   6 a small dry straw-yellow grass sprig (NOT green);
+   7 a bubbling slime puddle, bright green #73FF59, glossy, with a few bubbles (this one is bigger, fills most of its cell);
+   8 empty.
+
+2. name: outside_props. Landscape 1536x1024. Three separate large props seen from the side, standing in a row left / middle / right with clear empty space between them, bottoms flat on an invisible ground line, each about 420 px wide: left = a big cluster of glowing blue and pink crystals; middle = a round boulder with teal moss on top (moss teal, NOT bright green); right = a twisted dead bare tree, brown.
+
+When both files are in out/, list them and stop.

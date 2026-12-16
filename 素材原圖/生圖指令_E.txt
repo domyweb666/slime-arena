@@ -1,0 +1,15 @@
+Use your image generation tool to create the 5 images below, ONE image per generation call. Right after each image is generated, copy the raw generated PNG to out/<name>.png (names given below) before generating the next one. Do NOT resize, crop, redraw or edit the images, and do NOT write code to draw anything; only copy the files.
+
+Style for every image: match the attached style_ref.png (cute mobile-game cartoon style: flat colors with soft gradients, thick dark outlines, bright saturated palette, light from top-left). No watermark.
+
+1. name: banner. Landscape 1536x1024. A horizontal ribbon banner plate for in-game announcement text, centered, spanning about 90% of the image width and about 22% of its height. Deep purple #3A2A5C body with a thin gold trim line along top and bottom edges; decorative folded ribbon ends with small gold stars on the far left and far right. IMPORTANT: the whole middle 70% of the banner must be a plain uniform strip (same flat purple, same trim, no decorations, no gradient change) so it can be stretched horizontally. No text. Transparent background (real alpha) around it.
+
+2. name: result_panel. Square 1024x1024. A game result panel frame: a rounded rectangle filling about 90% of the image, deep purple #3A2A5C semi-dark fill, thick lavender border with a gold inner trim line, small gold ornaments only at the four corners. IMPORTANT: the edges between the corners and the whole inside must be plain and uniform (no ornaments, no gradient change) so it can be stretched as a 9-slice. No text. Transparent background (real alpha) outside the panel.
+
+3. name: logo. Landscape 1536x1024. Game title logo with the four Traditional Chinese characters 跳斬大戰 (exactly these characters, correct strokes), bold chunky cartoon letters, bright yellow-orange gradient fill, thick dark purple outline, slight 3D extrusion, a small green slime and a sword slash streak accent, like the logo in style_ref. Transparent background (real alpha).
+
+4. name: menu_bg. Landscape 1536x1024. Main menu background illustration: a distant view of a square purple-stone-walled arena with a sandy-brown stone floor and teal grass bushes, surrounded by dark blue water, a few round slimes (green, red, blue, yellow) jumping and slashing with white slash streaks, evening sky. Leave the center-top area calm for a logo. No text. Fill the whole canvas.
+
+5. name: app_icon. Square 1024x1024. Mobile app icon, full bleed artwork filling the whole square edge to edge (NO transparency, NO rounded corners, NO border): a green #5CDB75 round slime leaping and slashing downward with a bright white-yellow sword slash arc, orange and yellow radial burst background, dynamic and bold, readable at small size. No text.
+
+When all 5 files are in out/, list them and stop.
