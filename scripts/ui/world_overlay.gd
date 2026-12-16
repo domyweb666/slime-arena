@@ -1,6 +1,6 @@
 class_name WorldOverlay
 extends Control
-## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、跳出來的傷害數字。
+## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、持有的技能書色點、「暈」、跳出來的傷害數字。
 ## 用鏡頭把世界座標投影到畫面上再畫，字才清楚。
 
 const BAR_SIZE := Vector2(70.0, 10.0)
@@ -14,11 +14,23 @@ const DAMAGE_RISE := 70.0
 const PLAYER_BAR_COLOR := Color(0.35, 0.95, 0.45)
 const ENEMY_BAR_COLOR := Color(1.0, 0.35, 0.3)
 const DAMAGE_COLOR := Color(1.0, 0.92, 0.3)
+## 圈外扣血的數字用另一個顏色，跟被跳斬打中分開。
+const ZONE_DAMAGE_COLOR := Color(0.95, 0.55, 1.0)
+## 技能書色點：一本書一顆，排在名字上方。
+const BOOK_DOT_RADIUS := 6.0
+const BOOK_DOT_SPACING := 17.0
+const BOOK_DOT_LIFT := 36.0
+const BOOK_DOT_BORDER := Color(0.05, 0.05, 0.08)
+## 眩暈剩超過這麼久才在頭上寫「暈」（一般被打落地那一下很短，不寫）。
+const STUN_TEXT_MIN_TIME := 0.3
+const STUN_TEXT := "暈"
+const STUN_FONT_SIZE := 24
+const STUN_COLOR := Color(1.0, 0.9, 0.35)
 
 var _camera: Camera3D
 var _characters: Array[SlimeCharacter] = []
 var _cfg: GameConfig
-## 每筆：{ "position": Vector3, "text": String, "age": float }
+## 每筆：{ "position": Vector3, "text": String, "color": Color, "age": float }
 var _damage_texts: Array[Dictionary] = []
 
 
@@ -32,6 +44,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameEvents.character_hit.connect(_on_character_hit)
+	GameEvents.zone_damaged.connect(_on_zone_damaged)
 
 
 func _process(delta: float) -> void:
@@ -69,6 +82,26 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 		font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
 		NAME_FONT_SIZE, Color.WHITE
 	)
+	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」。
+	var top_center := top_left + Vector2(BAR_SIZE.x * 0.5, 0.0)
+	var books := character.inventory.list()
+	var stun_lift := BOOK_DOT_LIFT - BOOK_DOT_RADIUS
+	if not books.is_empty():
+		_draw_book_dots(top_center - Vector2(0.0, BOOK_DOT_LIFT), books)
+		stun_lift = BOOK_DOT_LIFT + BOOK_DOT_RADIUS + 6.0
+	if character.stun_left() > STUN_TEXT_MIN_TIME:
+		_draw_outlined_text(
+			font, top_center - Vector2(0.0, stun_lift), STUN_TEXT, STUN_FONT_SIZE, STUN_COLOR
+		)
+
+
+## 以 center 為中心橫排畫一列色點。
+func _draw_book_dots(center: Vector2, books: Array[SkillBook.Type]) -> void:
+	var start_x := center.x - BOOK_DOT_SPACING * (books.size() - 1) * 0.5
+	for i in books.size():
+		var dot := Vector2(start_x + BOOK_DOT_SPACING * i, center.y)
+		draw_circle(dot, BOOK_DOT_RADIUS + 2.0, BOOK_DOT_BORDER)
+		draw_circle(dot, BOOK_DOT_RADIUS, SkillBook.color(books[i]))
 
 
 func _draw_damage_text(font: Font, entry: Dictionary) -> void:
@@ -77,7 +110,8 @@ func _draw_damage_text(font: Font, entry: Dictionary) -> void:
 	# 先彈大再縮回，同時往上飄、最後淡出。
 	var pop := 1.0 + 0.6 * maxf(1.0 - ratio * 5.0, 0.0)
 	var font_size := int(DAMAGE_FONT_SIZE * pop)
-	var color := Color(DAMAGE_COLOR, clampf((1.0 - ratio) * 2.5, 0.0, 1.0))
+	var base_color: Color = entry["color"]
+	var color := Color(base_color, clampf((1.0 - ratio) * 2.5, 0.0, 1.0))
 	var rise := DAMAGE_RISE * (1.0 - pow(1.0 - ratio, 2.0))
 	_draw_outlined_text(font, anchor - Vector2(0.0, rise), entry["text"], font_size, color)
 
@@ -96,6 +130,14 @@ func _draw_outlined_text(
 func _on_character_hit(
 	victim: SlimeCharacter, _attacker: SlimeCharacter, damage: int, _lethal: bool
 ) -> void:
+	_add_damage_text(victim, damage, DAMAGE_COLOR)
+
+
+func _on_zone_damaged(victim: SlimeCharacter, damage: int) -> void:
+	_add_damage_text(victim, damage, ZONE_DAMAGE_COLOR)
+
+
+func _add_damage_text(victim: SlimeCharacter, damage: int, color: Color) -> void:
 	var head := victim.global_position
 	head.y = victim.visual_height + _cfg.body_radius * 2.0
-	_damage_texts.append({"position": head, "text": "-%d" % damage, "age": 0.0})
+	_damage_texts.append({"position": head, "text": "-%d" % damage, "color": color, "age": 0.0})

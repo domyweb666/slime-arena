@@ -26,8 +26,11 @@ var visual_height := 0.0
 var kills := 0
 ## 對戰結束後鎖住操作。
 var controls_locked := false
+## 復活後的無敵還剩幾秒。這段時間打不到他、圈外不扣血，他也放不出跳斬。
+var invuln_left := 0.0
 
 var health: HealthComponent
+var inventory: SkillInventory
 var slash: JumpSlash
 var knockback: Knockback
 var hit_stop: HitStop
@@ -35,6 +38,8 @@ var visual: SlimeVisual
 
 var _cfg: GameConfig
 var _stun_left := 0.0
+## 這次擊飛落地後要暈多久（震盪跳斬寫進來，用完歸零）。
+var _knockback_stun := 0.0
 var _death_direction := Vector3.ZERO
 var _death_shown := true
 
@@ -66,6 +71,10 @@ func _ready() -> void:
 	knockback.name = "Knockback"
 	add_child(knockback)
 
+	inventory = SkillInventory.new()
+	inventory.name = "SkillInventory"
+	add_child(inventory)
+
 	slash = JumpSlash.new()
 	slash.name = "JumpSlash"
 	add_child(slash)
@@ -83,6 +92,7 @@ func _process(delta: float) -> void:
 		return
 
 	slash.tick_cooldown(delta)
+	invuln_left = maxf(invuln_left - delta, 0.0)
 	match state:
 		State.FREE:
 			_update_free(delta)
@@ -107,8 +117,13 @@ func can_act() -> bool:
 	return state == State.FREE and not controls_locked
 
 
+## 復活無敵期間可以移動、可以瞄準，但放不出來。
 func can_slash() -> bool:
-	return can_act() and slash.is_ready()
+	return can_act() and slash.is_ready() and not is_invulnerable()
+
+
+func is_invulnerable() -> bool:
+	return invuln_left > 0.0
 
 
 func is_grounded() -> bool:
@@ -137,6 +152,28 @@ func receive_hit(attacker: SlimeCharacter, damage: int, push_direction: Vector3)
 	return lethal
 
 
+## 在安全區外被扣血。沒有攻擊者：不擊飛，扣到死也不算任何人的擊殺。
+func take_zone_damage(amount: int) -> void:
+	if not is_alive() or is_invulnerable():
+		return
+	var lethal := health.take_damage(amount)
+	visual.flash()
+	GameEvents.zone_damaged.emit(self, amount)
+	if lethal:
+		slash.interrupt()
+		_enter_dead(null, Vector3.ZERO)
+
+
+## 這次被擊飛，落地後要多暈幾秒（震盪跳斬用）。跟一般落地眩暈取比較長的那個。
+func add_knockback_stun(duration: float) -> void:
+	_knockback_stun = maxf(_knockback_stun, duration)
+
+
+## 眩暈還剩幾秒（沒在暈就是 0）。
+func stun_left() -> float:
+	return _stun_left if state == State.STUNNED else 0.0
+
+
 ## 眩暈：不能移動、不能放技能。普通跳斬只在擊飛落地後短暫觸發，之後留給技能書用。
 func apply_stun(duration: float) -> void:
 	if not is_alive() or duration <= 0.0:
@@ -152,6 +189,8 @@ func respawn(spawn_position: Vector3) -> void:
 	visual_height = 0.0
 	move_input = Vector2.ZERO
 	_stun_left = 0.0
+	_knockback_stun = 0.0
+	invuln_left = _cfg.respawn_invuln_time
 	health.reset()
 	slash.reset()
 	state = State.FREE
@@ -217,7 +256,8 @@ func _end_knockback() -> void:
 	visual_height = 0.0
 	visual.on_land(0.6)
 	state = State.STUNNED
-	_stun_left = _cfg.hit_stun_time
+	_stun_left = maxf(_cfg.hit_stun_time, _knockback_stun)
+	_knockback_stun = 0.0
 
 
 func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
@@ -225,6 +265,8 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
 	velocity = Vector3.ZERO
 	_death_direction = push_direction
 	_death_shown = false
+	_knockback_stun = 0.0
+	inventory.clear()
 	GameEvents.character_died.emit(self, killer)
 
 

@@ -17,3 +17,7 @@ signal character_died(victim: SlimeCharacter, killer: SlimeCharacter)
 ## 死亡停頓結束、身體爆開的那一刻（特效用）。
 signal death_burst(victim: SlimeCharacter, direction: Vector3)
 signal character_respawned(character: SlimeCharacter)
+## 撿到技能書。book_type 是 SkillBook.Type。
+signal book_acquired(character: SlimeCharacter, book_type: int)
+## 在安全區外被扣血。
+signal zone_damaged(victim: SlimeCharacter, damage: int)

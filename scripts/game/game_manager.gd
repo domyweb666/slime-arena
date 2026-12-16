@@ -22,7 +22,9 @@ var camera_rig: CameraRig
 var player: SlimeCharacter
 var characters: Array[SlimeCharacter] = []
 var match_manager: MatchManager
+var safe_zone: SafeZone
 var respawn_manager: RespawnManager
+var book_spawner: BookSpawner
 var feedback: ImpactFeedback
 var hud: GameHUD
 
@@ -62,18 +64,32 @@ func _ready() -> void:
 	match_manager.setup(characters)
 	add_child(match_manager)
 
+	safe_zone = SafeZone.new()
+	safe_zone.name = "SafeZone"
+	safe_zone.setup(match_manager)
+	add_child(safe_zone)
+
 	respawn_manager = RespawnManager.new()
 	respawn_manager.name = "RespawnManager"
-	respawn_manager.setup(match_manager, spawn_points)
+	respawn_manager.setup(match_manager, safe_zone)
 	add_child(respawn_manager)
+
+	book_spawner = BookSpawner.new()
+	book_spawner.name = "BookSpawner"
+	book_spawner.setup(match_manager, safe_zone)
+	add_child(book_spawner)
 
 	hud = HUD_SCENE.instantiate() as GameHUD
 	add_child(hud)
-	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera)
+	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone)
 	hud.restart_requested.connect(_restart)
 
 	var controller := _find_player_controller(player)
 	controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick)
+	for character in characters:
+		var ai_controller := _find_ai_controller(character)
+		if ai_controller != null:
+			ai_controller.setup(safe_zone)
 
 	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
 		_start_autotest()
@@ -99,6 +115,14 @@ func _find_player_controller(character: SlimeCharacter) -> PlayerController:
 		if child is PlayerController:
 			return child
 	assert(false, "Player.tscn 底下找不到 PlayerController")
+	return null
+
+
+## 這隻角色底下的 AI 控制器。玩家那一隻沒有，回傳 null。
+func _find_ai_controller(character: SlimeCharacter) -> AIController:
+	for child in character.get_children():
+		if child is AIController:
+			return child
 	return null
 
 

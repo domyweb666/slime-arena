@@ -1,22 +1,27 @@
 class_name RespawnManager
 extends Node
-## 死亡後等一段時間，挑一個離其他人最遠的出生點復活。
-## 第一版用固定出生點（規格 10.2 允許），之後要改成隨機安全位置只改 _pick_spawn_point()。
+## 死亡後等一段時間，在安全區內隨機挑一個離其他人夠遠的位置復活。
+## 開場的出生點不歸這裡管（GameManager 直接用 Arena.get_spawn_points()）。
+
+## 每次復活隨機試幾個候選位置。
+const SAMPLE_COUNT := 24
+## 復活點離牆與安全區邊緣至少幾公尺。
+const EDGE_MARGIN := 1.2
 
 var _cfg: GameConfig
 var _match: MatchManager
-var _spawn_points: Array[Vector3] = []
+var _zone: SafeZone
 ## 角色 → 還要等幾秒。
 var _waiting: Dictionary = {}
 
 
-func setup(match_manager: MatchManager, spawn_points: Array[Vector3]) -> void:
+func setup(match_manager: MatchManager, safe_zone: SafeZone) -> void:
 	_match = match_manager
-	_spawn_points = spawn_points
+	_zone = safe_zone
 
 
 func _ready() -> void:
-	assert(_match != null and not _spawn_points.is_empty(), "RespawnManager 要先呼叫 setup()")
+	assert(_match != null and _zone != null, "RespawnManager 要先呼叫 setup()")
 	_cfg = Cfg.data
 	GameEvents.character_died.connect(_on_character_died)
 
@@ -40,18 +45,28 @@ func _on_character_died(victim: SlimeCharacter, _killer: SlimeCharacter) -> void
 	_waiting[victim] = _cfg.respawn_delay
 
 
-## 挑「離最近的活人最遠」的那個出生點。
+## 在「安全區 ∩ 場地」裡隨機試幾個位置：離最近的活人夠遠就直接用，
+## 都不夠遠就用其中離最近的活人最遠的那個。
 func _pick_spawn_point(character: SlimeCharacter) -> Vector3:
-	var best_point := _spawn_points[0]
-	var best_distance := -1.0
-	for point in _spawn_points:
-		var nearest := INF
-		for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-			var other := node as SlimeCharacter
-			if other == character or not other.is_alive():
-				continue
-			nearest = minf(nearest, other.flat_distance_to(point))
+	var best_point := _zone.random_point_inside(EDGE_MARGIN)
+	var best_distance := _nearest_living_distance(character, best_point)
+	for i in SAMPLE_COUNT - 1:
+		if best_distance >= _cfg.respawn_safe_distance:
+			break
+		var point := _zone.random_point_inside(EDGE_MARGIN)
+		var nearest := _nearest_living_distance(character, point)
 		if nearest > best_distance:
 			best_distance = nearest
 			best_point = point
 	return best_point
+
+
+## point 離最近的其他活人多遠（場上沒有別的活人就是無限遠）。
+func _nearest_living_distance(character: SlimeCharacter, point: Vector3) -> float:
+	var nearest := INF
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var other := node as SlimeCharacter
+		if other == character or not other.is_alive():
+			continue
+		nearest = minf(nearest, other.flat_distance_to(point))
+	return nearest

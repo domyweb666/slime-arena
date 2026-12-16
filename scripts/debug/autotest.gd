@@ -1,12 +1,14 @@
 extends Node
 ## 自動試玩（開發驗證用，正常遊玩不會載入）。
-## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、打到 11 殺結束
+## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、打到 11 殺結束
 ##       godot --path . -- --autotest --timeup   → 跑滿 180 秒、時間到結束
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
 
 const SHOT_DIR := "res://.autotest/"
 const TIMEUP_FLAG := "--timeup"
 const FAST_FORWARD := 6.0
+## 史萊姆身體（翻滾、無敵閃爍都作用在這個節點）在 SlimeVisual 底下的路徑。
+const SPIN_PATH := ^"HeightPivot/Yaw/Lean/Squash/Spin"
 
 ## 「再來一局」會重新載入場景，這個腳本也會跟著重生，所以結果要用 static 帶過去。
 static var _restarted := false
@@ -18,6 +20,8 @@ var _cfg: GameConfig
 var _player: SlimeCharacter
 var _dummy: SlimeCharacter
 var _game_clock := 0.0
+## 縮圈測試用：每一次圈外扣血的紀錄 { "victim", "damage", "at" }。
+var _zone_hits: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -46,12 +50,23 @@ func _run() -> void:
 		return
 	else:
 		_set_ai_enabled(false)
+		# 單項測試期間對戰時間不走（不縮圈）、不自動出書，才不會互相干擾。
+		_set_match_clock_enabled(false)
 		await _test_keyboard_move()
 		await _test_mouse_slash()
 		await _test_cooldown()
 		await _test_two_hits_kill()
 		await _test_player_death()
 		await _test_touch_sticks()
+		await _test_respawn_invuln()
+		await _test_book_instant()
+		await _test_book_double()
+		await _test_book_shock()
+		await _test_book_lethal()
+		await _test_book_chain()
+		await _test_book_pickup()
+		await _test_safe_zone()
+		_set_match_clock_enabled(true)
 		await _test_match_to_kill_target()
 	_report()
 
@@ -207,6 +222,8 @@ func _test_player_death() -> void:
 	_park_enemies()
 	_place(_player, Vector3(0, 0, 0))
 	_place(_dummy, Vector3(3, 0, 0))
+	# 假人上一項剛復活，還在無敵（放不出跳斬）；這一項要他馬上出手。
+	_dummy.invuln_left = 0.0
 	await _frames(3)
 	var kills_before := _player.kills
 	for i in 2:
@@ -234,6 +251,8 @@ func _test_touch_sticks() -> void:
 	_park_enemies()
 	_place(_player, Vector3(-2, 0, 2))
 	_player.slash.reset()
+	# 玩家上一項剛復活，還在無敵（放不出跳斬）；這一項要測搖桿施放。
+	_player.invuln_left = 0.0
 	await _frames(3)
 	var left := _stick_center(_gm.hud.move_stick)
 	var right := _stick_center(_gm.hud.aim_stick)
@@ -281,6 +300,434 @@ func _test_touch_sticks() -> void:
 	_check(_player.state == SlimeCharacter.State.FREE and _player.slash.is_ready(), "右搖桿拉回中心放開會取消，不耗冷卻")
 
 
+## 復活無敵：打不到、放不出跳斬、身體閃爍；時間到恢復。順便看隨機復活點。
+func _test_respawn_invuln() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_ready_fighter(_dummy, Vector3(1, 0, 0))
+	await _frames(3)
+	# 直接把假人打死，等他復活。
+	_dummy.receive_hit(_player, _cfg.max_hp, Vector3.RIGHT)
+	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
+	var respawned_at := _game_clock
+	var spot := _dummy.global_position
+	var edge := _cfg.arena_half_size - RespawnManager.EDGE_MARGIN + 0.01
+	_check(_dummy.is_invulnerable(), "復活後進入無敵（剩 %.2f 秒）" % _dummy.invuln_left)
+	_check(
+		_gm.safe_zone.is_inside(spot) and absf(spot.x) <= edge and absf(spot.z) <= edge,
+		"隨機復活點在安全區與場地內（%.1f, %.1f）" % [spot.x, spot.z],
+	)
+	_check(
+		not _cast(_dummy, spot) and _dummy.state == SlimeCharacter.State.FREE,
+		"無敵中自己放不出跳斬",
+	)
+
+	# 玩家趁他無敵跳過去砸他。站在他靠場地中心的那一側，才不會站到牆外。
+	var side := Vector3.LEFT
+	var toward_center := Vector3(-spot.x, 0.0, -spot.z)
+	if toward_center.length() > 0.5:
+		side = toward_center.normalized()
+	_ready_fighter(_player, spot + side * 2.5)
+	_gm.camera_rig.snap_to_target()
+	_cast(_player, spot + side * 0.8)
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.AIRBORNE, 1.0)
+	await _shot("18_invuln_slash")
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	_check(
+		_dummy.is_invulnerable() and _dummy.health.hp == _cfg.max_hp and _dummy.state == SlimeCharacter.State.FREE,
+		"無敵中被跳斬砸到：不扣血、不被擊飛（血量 %d）" % _dummy.health.hp,
+	)
+
+	# 等無敵結束，期間看身體有沒有在閃。
+	var spin := _dummy.visual.get_node(SPIN_PATH) as Node3D
+	var seen_hidden := false
+	var guard := Time.get_ticks_msec() + 4000
+	while _dummy.is_invulnerable() and Time.get_ticks_msec() < guard:
+		seen_hidden = seen_hidden or not spin.visible
+		await get_tree().process_frame
+	var invuln_time := _game_clock - respawned_at
+	_check(
+		absf(invuln_time - _cfg.respawn_invuln_time) < 0.15,
+		"無敵持續 %.2f 秒（設定 %.1f）" % [invuln_time, _cfg.respawn_invuln_time],
+	)
+	await _frames(2)
+	_check(seen_hidden and spin.visible, "無敵時身體閃爍，結束後恢復顯示")
+
+	await _settle()
+	_ready_fighter(_player, _dummy.global_position + side * 2.5)
+	var hp_before := _dummy.health.hp
+	_cast(_player, _dummy.global_position + side * 0.8)
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	_check(
+		_dummy.health.hp == hp_before - _cfg.slash_damage,
+		"無敵結束後照常被打（血量 %d）" % _dummy.health.hp,
+	)
+	await _settle()
+	_dummy.slash.reset()
+	_check(_cast(_dummy, _dummy.global_position), "無敵結束後可以出手")
+	await _settle()
+
+
+## 瞬發跳斬：幾乎立刻到、不翻滾、跳得低。
+func _test_book_instant() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	_player.inventory.add(SkillBook.Type.INSTANT)
+	await _frames(2)
+	var target := Vector3(2, 0, 0)
+	_cast(_player, target)
+	var released_at := _game_clock
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	var flight := _game_clock - released_at
+	_check(flight < 0.3, "瞬發跳斬：5 公尺從放開到落地 %.2f 秒（少於 0.3）" % flight)
+	_check(_player.global_position.distance_to(target) < 0.05, "瞬發跳斬：照樣落在指定的落點")
+	await _settle()
+
+	# 再放一次，放慢時間看空中的樣子：不翻滾、跳得低。
+	_player.slash.reset()
+	_gm.feedback.base_time_scale = 0.15
+	_cast(_player, Vector3(-4, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.AIRBORNE, 2.0)
+	var spin := _player.visual.get_node(SPIN_PATH) as Node3D
+	var was_instant := _player.slash.is_instant_cast()
+	var max_spin := 0.0
+	var max_height := 0.0
+	var shot_taken := false
+	var guard := Time.get_ticks_msec() + 5000
+	while _player.state == SlimeCharacter.State.AIRBORNE and Time.get_ticks_msec() < guard:
+		max_spin = maxf(max_spin, absf(spin.rotation.x))
+		max_height = maxf(max_height, _player.visual_height)
+		if not shot_taken and _player.slash.air_progress() > 0.4:
+			shot_taken = true
+			await _shot("19_instant_slash")
+		await get_tree().process_frame
+	_gm.feedback.base_time_scale = 1.0
+	_check(
+		was_instant and max_spin < 0.01 and max_height > 0.1 and max_height <= _cfg.instant_jump_height + 0.01,
+		"瞬發跳斬：空中不翻滾、跳得低（最高 %.2f 公尺）" % max_height,
+	)
+	await _settle()
+	_player.inventory.clear()
+
+
+## 二段跳斬：一次冷卻內兩下，第二下不重置冷卻。
+func _test_book_double() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-4, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	_player.inventory.add(SkillBook.Type.DOUBLE)
+	await _frames(2)
+	_cast(_player, Vector3(-1, 0, 0))
+	var first_at := _game_clock
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	var left_after_first := _player.slash.cooldown_left
+	_check(
+		_player.slash.has_followup() and _player.can_slash() and left_after_first > 2.0,
+		"二段跳斬：第一下落地後還在冷卻（剩 %.2f 秒）也能立刻再放" % left_after_first,
+	)
+	await _frames(2)
+	_check(is_zero_approx(_gm.hud.aim_stick.cooldown_ratio), "二段跳斬：瞄準搖桿顯示可用")
+	await _shot("20_double_followup")
+	left_after_first = _player.slash.cooldown_left
+	_check(_cast(_player, Vector3(2, 0, 0)), "二段跳斬：第二下放得出來")
+	await _frames(2)
+	_check(_player.slash.cooldown_left < left_after_first, "二段跳斬：第二下不重置冷卻")
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	var expected := _cfg.slash_cooldown - (_game_clock - first_at)
+	var left := _player.slash.cooldown_left
+	_check(
+		not _player.slash.is_ready() and absf(left - expected) < 0.1,
+		"二段跳斬：第二下之後進冷卻，剩餘冷卻接續第一下（剩 %.2f，從第一下算應剩 %.2f）" % [left, expected],
+	)
+	_check(
+		not _cast(_player, Vector3(0, 0, 2)) and _player.state == SlimeCharacter.State.FREE,
+		"二段跳斬：第三下放不出來",
+	)
+	_player.inventory.clear()
+
+
+## 震盪跳斬：被打沒死的人，擊飛落地後暈比較久。
+func _test_book_shock() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_ready_fighter(_dummy, Vector3(0.5, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	_player.inventory.add(SkillBook.Type.SHOCK)
+	await _frames(2)
+	_cast(_player, Vector3(-0.4, 0, 0))
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.STUNNED, 3.0)
+	var stunned_at := _game_clock
+	var stun := _dummy.stun_left()
+	_check(
+		_dummy.health.hp == _cfg.max_hp - _cfg.slash_damage and absf(stun - _cfg.shock_stun_time) < 0.1,
+		"震盪跳斬：被打的人落地後眩暈 %.2f 秒（設定 %.1f）" % [stun, _cfg.shock_stun_time],
+	)
+	await _wait(0.3)
+	await _shot("21_shock_stun")
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.FREE, 3.0)
+	var stunned_for := _game_clock - stunned_at
+	_check(
+		absf(stunned_for - _cfg.shock_stun_time) < 0.15,
+		"震盪跳斬：暈完恢復自由（實際暈了 %.2f 秒）" % stunned_for,
+	)
+	await _settle()
+	_player.inventory.clear()
+
+
+## 致命跳斬：滿血一擊必殺，打中一次書就用掉。
+func _test_book_lethal() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_ready_fighter(_dummy, Vector3(0.5, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	_player.inventory.add(SkillBook.Type.LETHAL)
+	await _frames(2)
+	var kills_before := _player.kills
+	_cast(_player, Vector3(-0.4, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	_check(
+		not _dummy.is_alive() and _player.kills == kills_before + 1,
+		"致命跳斬：滿血的人一擊死亡",
+	)
+	_check(
+		_cfg.lethal_book_single_use and not _player.inventory.has_book(SkillBook.Type.LETHAL),
+		"致命跳斬：打中一次後這本書用掉",
+	)
+	await _shot("22_lethal_kill")
+	await _settle()
+	_player.inventory.clear()
+
+
+## 連鎖跳斬：這一下有擊殺，冷卻中立刻再得到一次出手。
+func _test_book_chain() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_ready_fighter(_dummy, Vector3(0.5, 0, 0))
+	_dummy.health.take_damage(_cfg.max_hp - 10)
+	_gm.camera_rig.snap_to_target()
+	_player.inventory.add(SkillBook.Type.CHAIN)
+	await _frames(2)
+	_cast(_player, Vector3(-0.4, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	var killed := not _dummy.is_alive()
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 4.0)
+	var slash := _player.slash
+	_check(
+		killed and slash.is_ready() and slash.has_followup() and slash.cooldown_left > 0.0,
+		"連鎖跳斬：擊殺後還在冷卻（剩 %.2f 秒）就能再出手" % slash.cooldown_left,
+	)
+	await _shot("23_chain_ready")
+	# 接著對空地放：這一下沒有擊殺，就不會再連下去。
+	_check(_cast(_player, Vector3(-3, 0, 3)), "連鎖跳斬：擊殺後的那一下放得出來")
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 4.0)
+	_check(
+		not slash.is_ready() and not slash.has_followup(),
+		"連鎖跳斬：那一下沒有擊殺就不再連鎖，回到冷卻（剩 %.2f 秒）" % slash.cooldown_left,
+	)
+	await _settle()
+	_player.inventory.clear()
+
+
+## 撿書：走過去撿到、書消失、HUD 列出；同一本不重複撿；死亡清空。
+func _test_book_pickup() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 2))
+	_gm.camera_rig.snap_to_target()
+	var shock := SkillBook.Type.SHOCK
+	var book := _gm.book_spawner.spawn_at(shock, Vector3(0, 0, 2))
+	await _wait(0.5)
+	_check(
+		book.is_in_group(BookPickup.GROUP) and not _player.inventory.has_book(shock),
+		"技能書出現在地上，還沒走到不會撿到",
+	)
+	await _shot("24_book_on_ground")
+	_key(KEY_D, true)
+	await _until(func() -> bool: return _player.inventory.has_book(shock), 2.0)
+	_key(KEY_D, false)
+	_check(_player.inventory.has_book(shock), "走過去撿到技能書")
+	await _wait(0.3)
+	_check(not is_instance_valid(book), "撿到後地上的書消失")
+	var names := _hud_book_names()
+	_check(names.size() == 1 and names[0] == SkillBook.display_name(shock), "HUD 列出持有的書：%s" % [names])
+	var banner := _hud_label("Banner")
+	_check(
+		banner.visible and banner.text.begins_with("取得 %s" % SkillBook.display_name(shock)),
+		"撿到時跳出橫幅：%s" % banner.text,
+	)
+	await _shot("25_book_picked_hud")
+
+	# 同一本再出一本：走過去不會被撿走。
+	var again := _gm.book_spawner.spawn_at(shock, _player.global_position + Vector3(2.5, 0, 0))
+	var closest := INF
+	_key(KEY_D, true)
+	var walk_until := _game_clock + 0.8
+	while _game_clock < walk_until and is_instance_valid(again):
+		closest = minf(closest, _player.flat_distance_to(again.global_position))
+		await get_tree().process_frame
+	_key(KEY_D, false)
+	await _frames(3)
+	_check(
+		is_instance_valid(again) and closest < _cfg.book_pickup_radius * 0.5,
+		"已經有的書走過去不會被撿走（最近走到 %.2f 公尺）" % closest,
+	)
+	if is_instance_valid(again):
+		again.queue_free()
+
+	# 五本全拿：HUD 與頭上的色點排得下。致命的說明最長，留到最後拿，順便看橫幅排不排得下。
+	for type in SkillBook.all_types():
+		if type != SkillBook.Type.LETHAL:
+			_player.inventory.add(type)
+	_player.inventory.add(SkillBook.Type.LETHAL)
+	await _wait(0.4)
+	_check(_hud_book_names().size() == SkillBook.all_types().size(), "可以同時持有多本，HUD 全部列出")
+	await _shot("26_hud_all_books")
+
+	# 死亡清空。
+	_dummy.invuln_left = 0.0
+	_player.receive_hit(_dummy, _cfg.max_hp, Vector3.LEFT)
+	_check(not _player.is_alive() and _player.inventory.list().is_empty(), "死亡後技能書清空")
+	await _frames(3)
+	_check(_hud_book_names().is_empty(), "死亡後 HUD 的持有書清單也清空")
+	await _settle()
+
+
+## 縮圈：半徑照時間表、圈外扣血、死在圈外不算擊殺、復活在圈內、HUD 提示。
+func _test_safe_zone() -> void:
+	await _settle()
+	var zone := _gm.safe_zone
+	var inside_spots: Array[Vector3] = [Vector3(-1.5, 0, -3), Vector3(1.5, 0, -3)]
+	var spot_index := 0
+	for character in _gm.characters:
+		if character.is_local_player or character == _dummy:
+			continue
+		_ready_fighter(character, inside_spots[spot_index % inside_spots.size()])
+		spot_index += 1
+	_ready_fighter(_player, Vector3(0, 0, 1.5))
+	_ready_fighter(_dummy, Vector3(0, 0, -1.2))
+	_gm.camera_rig.snap_to_target()
+
+	var started := [0]
+	zone.shrink_started.connect(func() -> void: started[0] += 1)
+	var full := _cfg.arena_half_size * 1.42 + 0.5
+	var mid := _cfg.zone_mid_radius
+	var last := _cfg.zone_final_radius
+	var first_start := _cfg.zone_start_delay
+	var first_end := first_start + _cfg.zone_shrink_duration
+	var second_start := first_end + _cfg.zone_hold_duration
+	var second_end := second_start + _cfg.zone_shrink_duration
+	var hold_middle := first_end + _cfg.zone_hold_duration * 0.5
+
+	await _check_zone_radius(0.0, full, "開場涵蓋全場")
+	var corner := _cfg.arena_half_size
+	_check(zone.is_inside(Vector3(corner, 0, corner)), "開場時場地最角落也在安全區內")
+	await _check_zone_radius(first_start - 1.0, full, "開始縮之前不變")
+	_check(started[0] == 0, "還沒開始縮之前不會跳提示")
+	await _check_zone_radius(first_start + _cfg.zone_shrink_duration * 0.5, (full + mid) * 0.5, "第一次縮到一半")
+	var banner := _hud_label("Banner")
+	_check(
+		started[0] == 1 and banner.visible and banner.text == GameHUD.ZONE_SHRINK_TEXT,
+		"開始縮圈時 HUD 跳出「%s」" % banner.text,
+	)
+	await _wait(0.3)
+	await _shot("27_zone_shrinking")
+	await _check_zone_radius(first_end, mid, "第一次縮完")
+	await _check_zone_radius(hold_middle, mid, "中間停留")
+	await _check_zone_radius(second_start + _cfg.zone_shrink_duration * 0.5, (mid + last) * 0.5, "第二次縮到一半")
+	await _check_zone_radius(second_end, last, "第二次縮完")
+	await _check_zone_radius(_cfg.match_duration, last, "之後維持最後半徑")
+	await _shot("28_zone_final")
+
+	# 最後的小圈：隨機復活點全部要在圈內。
+	var farthest := 0.0
+	for i in 40:
+		farthest = maxf(farthest, _gm.respawn_manager._pick_spawn_point(_dummy).length())
+	_check(
+		farthest <= last - RespawnManager.EDGE_MARGIN + 0.01,
+		"最後的小圈：隨機復活 40 次都在安全區內（最遠離中心 %.1f，半徑 %.1f）" % [farthest, last],
+	)
+
+	# 回到中間停留的階段：殘血的假人站到圈外，數扣血。
+	await _set_match_elapsed(hold_middle)
+	var outside := Vector3(mid + 1.4, 0, 0)
+	var interval := _cfg.zone_damage_interval
+	var kills_before := _total_kills()
+	GameEvents.zone_damaged.connect(_record_zone_hit)
+	_ready_fighter(_dummy, outside)
+	_dummy.health.take_damage(_cfg.max_hp - _cfg.zone_damage * 3)
+	_zone_hits.clear()
+	await _until(func() -> bool: return not _zone_hits.is_empty(), interval + 1.0)
+	await _shot("29_zone_outside_damage")
+	await _until(func() -> bool: return not _dummy.is_alive(), interval * 3.0 + 2.0)
+	var steady := _zone_hits.size() == 3
+	for i in _zone_hits.size():
+		var hit := _zone_hits[i]
+		var hit_damage: int = hit["damage"]
+		steady = steady and hit["victim"] == _dummy and hit_damage == _cfg.zone_damage
+		if i > 0:
+			var gap: float = hit["at"] - _zone_hits[i - 1]["at"]
+			steady = steady and absf(gap - interval) < 0.15
+	_check(steady, "圈外的人每 %.1f 秒扣 %d 血（共扣 %d 次）" % [interval, _cfg.zone_damage, _zone_hits.size()])
+	_check(not _dummy.is_alive(), "在圈外扣到死")
+	_check(_total_kills() == kills_before, "死在圈外不算任何人的擊殺")
+	_check(_player.health.hp == _cfg.max_hp, "站在圈內的人不扣血")
+	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
+	var from_center := _dummy.flat_distance_to(Vector3.ZERO)
+	_check(
+		from_center <= zone.radius - RespawnManager.EDGE_MARGIN + 0.01,
+		"死在圈外後復活在安全區內（離中心 %.1f，半徑 %.1f）" % [from_center, zone.radius],
+	)
+
+	# 玩家站到圈外：HUD 警告、無敵不扣血、無敵結束開始扣。
+	var warning := _hud_label("ZoneWarning")
+	_check(not warning.visible, "玩家在圈內時沒有警告")
+	_ready_fighter(_player, outside)
+	_player.invuln_left = interval + 0.6
+	await _wait(interval + 0.3)
+	_check(
+		warning.visible and _player.health.hp == _cfg.max_hp,
+		"玩家在圈外時 HUD 持續顯示警告；無敵期間不吃圈外傷害",
+	)
+	_player.invuln_left = 0.0
+	await _until(func() -> bool: return _player.health.hp < _cfg.max_hp, interval + 1.0)
+	_check(
+		_player.health.hp == _cfg.max_hp - _cfg.zone_damage,
+		"玩家在圈外被扣血（血量 %d）" % _player.health.hp,
+	)
+	await _shot("30_zone_warning")
+	_place(_player, Vector3(0, 0, 1.5))
+	await _frames(3)
+	_check(not warning.visible, "回到圈內警告消失")
+
+	# 玩家死在圈外。
+	_place(_player, outside)
+	_player.health.take_damage(_player.health.hp - _cfg.zone_damage)
+	await _until(func() -> bool: return not _player.is_alive(), interval + 1.0)
+	await _frames(2)
+	_check(
+		not _player.is_alive() and banner.visible and banner.text == GameHUD.ZONE_DEATH_TEXT,
+		"玩家死在圈外，HUD 跳出「%s」" % banner.text,
+	)
+	_check(not warning.visible, "死掉之後警告收起來")
+	_check(_total_kills() == kills_before, "玩家死在圈外也不算任何人的擊殺")
+	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
+	_check(zone.is_inside(_player.global_position), "玩家復活在安全區內")
+
+	GameEvents.zone_damaged.disconnect(_record_zone_hit)
+	await _check_zone_radius(0.0, full, "時間調回開場，安全區恢復全場")
+	for character in _gm.characters:
+		character.health.reset()
+		character.invuln_left = 0.0
+	await _settle()
+
+
 ## AI 全開、時間快轉，玩家掛機，直到有人 11 殺。
 func _test_match_to_kill_target() -> void:
 	for character in _gm.characters:
@@ -290,6 +737,12 @@ func _test_match_to_kill_target() -> void:
 	var hits := [0]
 	GameEvents.character_hit.connect(func(_v: SlimeCharacter, _a: SlimeCharacter, _d: int, _l: bool) -> void:
 		hits[0] += 1)
+	var books_taken := [0]
+	GameEvents.book_acquired.connect(func(_c: SlimeCharacter, _t: int) -> void: books_taken[0] += 1)
+	var saw_shrink := [false]
+	_gm.safe_zone.shrink_started.connect(func() -> void: saw_shrink[0] = true)
+	var zone_shot_at := _cfg.zone_start_delay + _cfg.zone_shrink_duration + _cfg.zone_hold_duration * 0.5
+	var zone_shot_taken := false
 	var shot_taken := false
 	var deadline := Time.get_ticks_msec() + 150000
 	while _gm.match_manager.is_running() and Time.get_ticks_msec() < deadline:
@@ -300,10 +753,18 @@ func _test_match_to_kill_target() -> void:
 			await _wait(0.3)
 			await _shot("15_ai_battle")
 			_gm.feedback.base_time_scale = FAST_FORWARD
+		if not zone_shot_taken and _gm.match_manager.time_left < _cfg.match_duration - zone_shot_at:
+			zone_shot_taken = true
+			_gm.feedback.base_time_scale = 1.0
+			await _wait(0.3)
+			await _shot("31_full_match_zone")
+			_gm.feedback.base_time_scale = FAST_FORWARD
 	_gm.feedback.base_time_scale = 1.0
 	var winner := _gm.match_manager.winner
 	_check(not _gm.match_manager.is_running(), "對戰會結束")
 	_check(hits[0] > 0, "AI 會主動攻擊並命中（共命中 %d 次）" % hits[0])
+	_check(books_taken[0] > 0, "完整對戰：會出技能書而且有人撿（共撿走 %d 本）" % books_taken[0])
+	_check(saw_shrink[0], "完整對戰：安全區有開始縮小（結束時半徑 %.1f）" % _gm.safe_zone.radius)
 	var by_kills := winner != null and winner.kills == _cfg.kill_target
 	var by_time := winner != null and is_zero_approx(_gm.match_manager.time_left) and winner == _gm.match_manager.get_ranking()[0]
 	_check(by_kills or by_time, "勝負判定正確：%s 以 %d 殺獲勝（剩 %.0f 秒，%s）" % [
@@ -329,6 +790,10 @@ func _test_time_up() -> void:
 	_check(is_zero_approx(_gm.match_manager.time_left), "計時器歸零")
 	_check(_gm.match_manager.winner == ranking[0], "擊殺數最高者獲勝（%s，%d 殺）" % [ranking[0].display_name, ranking[0].kills])
 	_check(ranking.size() < 2 or ranking[0].kills > ranking[1].kills, "勝者擊殺數唯一最高（有無進加時：%s）" % saw_overtime[0])
+	_check(
+		absf(_gm.safe_zone.radius - _cfg.zone_final_radius) < 0.01,
+		"跑滿時間後安全區停在最後半徑（%.1f）" % _gm.safe_zone.radius,
+	)
 	await _real_wait(2.0)
 	await _shot("17_time_up_result")
 
@@ -400,6 +865,88 @@ func _set_ai_enabled(enabled: bool) -> void:
 				child.process_mode = Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
 				character.move_input = Vector2.ZERO
 				character.slash.cancel_aim()
+
+
+## 對戰計時與自動出書一起開關。重新打開時把時間調回開場。
+func _set_match_clock_enabled(enabled: bool) -> void:
+	var mode := Node.PROCESS_MODE_INHERIT if enabled else Node.PROCESS_MODE_DISABLED
+	_gm.match_manager.process_mode = mode
+	_gm.book_spawner.process_mode = mode
+	if enabled:
+		_gm.match_manager.time_left = _cfg.match_duration
+
+
+## 把對戰調到「已經過了 elapsed 秒」，等安全區跟上。
+func _set_match_elapsed(elapsed: float) -> void:
+	_gm.match_manager.time_left = _cfg.match_duration - elapsed
+	await _frames(2)
+
+
+func _check_zone_radius(elapsed: float, expected: float, label: String) -> void:
+	await _set_match_elapsed(elapsed)
+	var radius := _gm.safe_zone.radius
+	_check(
+		absf(radius - expected) < 0.01,
+		"縮圈時間表－%s：第 %d 秒半徑 %.2f（應為 %.2f）" % [label, int(elapsed), radius, expected],
+	)
+
+
+func _record_zone_hit(victim: SlimeCharacter, damage: int) -> void:
+	_zone_hits.append({"victim": victim, "damage": damage, "at": _game_clock})
+
+
+func _total_kills() -> int:
+	var total := 0
+	for character in _gm.characters:
+		total += character.kills
+	return total
+
+
+## 等到所有人都活著、可以自由行動、沒有定格或慢動作。
+func _settle() -> void:
+	await _until(_everyone_free, 8.0)
+
+
+func _everyone_free() -> bool:
+	if not is_equal_approx(Engine.time_scale, 1.0):
+		return false
+	for character in _gm.characters:
+		if character.state != SlimeCharacter.State.FREE or character.hit_stop.is_active():
+			return false
+	return true
+
+
+## 把角色擺到定點，補滿血、清掉冷卻與復活無敵，下一步可以馬上出手或挨打。
+func _ready_fighter(character: SlimeCharacter, point: Vector3) -> void:
+	_place(character, point)
+	character.health.reset()
+	character.slash.reset()
+	character.invuln_left = 0.0
+
+
+## 不經過滑鼠，直接叫角色對 target 放一次跳斬（跟控制器呼叫的是同一組函式）。回傳有沒有真的跳出去。
+func _cast(character: SlimeCharacter, target: Vector3) -> bool:
+	character.slash.begin_aim()
+	character.slash.update_aim(target)
+	return character.slash.release()
+
+
+func _hud_label(node_name: String) -> Label:
+	var label := _gm.hud.find_child(node_name, true, false) as Label
+	assert(label != null, "HUD 裡找不到 %s" % node_name)
+	return label
+
+
+## HUD 血條下方目前列出的技能書名稱。
+func _hud_book_names() -> Array[String]:
+	var names: Array[String] = []
+	var book_list := _gm.hud.find_child("BookList", true, false)
+	assert(book_list != null, "HUD 裡找不到 BookList")
+	for child in book_list.get_children():
+		var label := child as Label
+		if label.visible:
+			names.append(label.text)
+	return names
 
 
 func _place(character: SlimeCharacter, point: Vector3) -> void:

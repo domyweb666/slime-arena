@@ -1,9 +1,9 @@
 class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
-## 上方：剩餘時間、11 殺目標、自己的擊殺與血量、所有人的排名。
-## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）。
-## 中間：擊殺／被擊殺提示、復活倒數。對戰結束後換成結算畫面。
+## 上方：剩餘時間、11 殺目標、自己的擊殺與血量、持有的技能書、所有人的排名。
+## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、離開安全區的警告。
+## 中間：擊殺／被擊殺／撿到書／縮圈的提示、復活倒數。對戰結束後換成結算畫面。
 
 signal restart_requested
 
@@ -19,6 +19,13 @@ const RESULT_DELAY := 1.2
 const KILL_COLOR := Color(1.0, 0.86, 0.3)
 const DEATH_COLOR := Color(1.0, 0.4, 0.35)
 const HP_BAR_SIZE := Vector2(220.0, 16.0)
+const ZONE_COLOR := Color(1.0, 0.55, 0.85)
+const ZONE_SHRINK_TEXT := "安全區開始縮小"
+const ZONE_WARNING_TEXT := "離開安全區了，會持續扣血"
+const ZONE_DEATH_TEXT := "倒在安全區外"
+## 圈外警告離畫面底部多高（在兩支搖桿中間偏上）。
+const ZONE_WARNING_BOTTOM := 150.0
+const ZONE_WARNING_HEIGHT := 44.0
 
 var move_stick: TouchStick
 var aim_stick: TouchStick
@@ -27,14 +34,17 @@ var _cfg: GameConfig
 var _match: MatchManager
 var _respawn: RespawnManager
 var _player: SlimeCharacter
+var _zone: SafeZone
 var _root: Control
 var _overlay: WorldOverlay
 var _timer_label: Label
 var _kills_label: Label
 var _hp_fill: ColorRect
+var _book_labels: Array[Label] = []
 var _rank_labels: Array[Label] = []
 var _banner: Label
 var _respawn_label: Label
+var _zone_warning: Label
 var _result: GameResult
 var _banner_tween: Tween
 
@@ -69,14 +79,18 @@ func setup(
 	player: SlimeCharacter,
 	characters: Array[SlimeCharacter],
 	camera: Camera3D,
+	safe_zone: SafeZone,
 ) -> void:
 	_match = match_manager
 	_respawn = respawn_manager
 	_player = player
+	_zone = safe_zone
 	_overlay.setup(camera, characters)
 	_match.match_ended.connect(_on_match_ended)
 	_match.overtime_started.connect(_on_overtime_started)
+	_zone.shrink_started.connect(_on_zone_shrink_started)
 	GameEvents.character_died.connect(_on_character_died)
+	GameEvents.book_acquired.connect(_on_book_acquired)
 
 
 func _process(_delta: float) -> void:
@@ -87,6 +101,7 @@ func _process(_delta: float) -> void:
 	_update_ranking()
 	_update_cooldown()
 	_update_respawn()
+	_update_zone_warning()
 
 
 func _update_timer() -> void:
@@ -101,6 +116,14 @@ func _update_timer() -> void:
 func _update_player_info() -> void:
 	_kills_label.text = "擊殺 %d / %d" % [_player.kills, _cfg.kill_target]
 	_hp_fill.size.x = HP_BAR_SIZE.x * _player.health.ratio()
+	var books := _player.inventory.list()
+	for i in _book_labels.size():
+		var label := _book_labels[i]
+		label.visible = i < books.size()
+		if not label.visible:
+			continue
+		label.text = SkillBook.display_name(books[i])
+		label.add_theme_color_override(&"font_color", SkillBook.color(books[i]))
 
 
 func _update_ranking() -> void:
@@ -117,8 +140,10 @@ func _update_ranking() -> void:
 
 func _update_cooldown() -> void:
 	var slash := _player.slash
-	aim_stick.cooldown_seconds = slash.cooldown_left
-	aim_stick.cooldown_ratio = slash.cooldown_left / _cfg.slash_cooldown
+	# 手上有免冷卻的額外出手（二段、連鎖）時，搖桿直接顯示可用。
+	var waiting := 0.0 if slash.has_followup() else slash.cooldown_left
+	aim_stick.cooldown_seconds = waiting
+	aim_stick.cooldown_ratio = waiting / _cfg.slash_cooldown
 
 
 func _update_respawn() -> void:
@@ -128,11 +153,35 @@ func _update_respawn() -> void:
 		_respawn_label.text = "%.1f 秒後復活" % waiting
 
 
+## 玩家活著站在圈外的期間，一直顯示警告。
+func _update_zone_warning() -> void:
+	_zone_warning.visible = (
+		_match.is_running() and _player.is_alive() and not _zone.is_inside(_player.global_position)
+	)
+
+
 func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	if killer == _player:
 		_show_banner("擊殺 %s！" % victim.display_name, KILL_COLOR)
 	elif victim == _player and killer != null:
 		_show_banner("被 %s 擊殺" % killer.display_name, DEATH_COLOR)
+	elif victim == _player:
+		# 沒有擊殺者：是在安全區外被扣到死。
+		_show_banner(ZONE_DEATH_TEXT, DEATH_COLOR)
+
+
+func _on_book_acquired(character: SlimeCharacter, book_type: int) -> void:
+	if character != _player:
+		return
+	var type := book_type as SkillBook.Type
+	_show_banner(
+		"取得 %s：%s" % [SkillBook.display_name(type), SkillBook.description(type)],
+		SkillBook.color(type),
+	)
+
+
+func _on_zone_shrink_started() -> void:
+	_show_banner(ZONE_SHRINK_TEXT, ZONE_COLOR)
 
 
 func _on_overtime_started() -> void:
@@ -202,6 +251,19 @@ func _build_top_left() -> void:
 	_hp_fill.size = HP_BAR_SIZE
 	hp_back.add_child(_hp_fill)
 
+	# 血條下方：自己持有的技能書，一本一行，用書的顏色。
+	var book_list := VBoxContainer.new()
+	book_list.name = "BookList"
+	book_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	book_list.add_theme_constant_override(&"separation", -2)
+	column.add_child(book_list)
+	for i in SkillBook.all_types().size():
+		var label := _make_label(22, Color.WHITE)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		label.hide()
+		book_list.add_child(label)
+		_book_labels.append(label)
+
 
 func _build_top_right() -> void:
 	var column := VBoxContainer.new()
@@ -220,6 +282,7 @@ func _build_top_right() -> void:
 
 func _build_center() -> void:
 	_banner = _make_label(56, Color.WHITE)
+	_banner.name = "Banner"
 	_banner.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	_banner.position.y = 130.0
 	_banner.hide()
@@ -230,6 +293,18 @@ func _build_center() -> void:
 	_respawn_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_respawn_label.hide()
 	_root.add_child(_respawn_label)
+
+	_zone_warning = _make_label(30, ZONE_COLOR)
+	_zone_warning.name = "ZoneWarning"
+	_zone_warning.text = ZONE_WARNING_TEXT
+	_zone_warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_zone_warning.hide()
+	_root.add_child(_zone_warning)
+	_zone_warning.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_zone_warning.offset_left = 0.0
+	_zone_warning.offset_right = 0.0
+	_zone_warning.offset_top = -ZONE_WARNING_BOTTOM - ZONE_WARNING_HEIGHT
+	_zone_warning.offset_bottom = -ZONE_WARNING_BOTTOM
 
 
 func _build_sticks() -> void:

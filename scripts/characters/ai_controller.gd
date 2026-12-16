@@ -1,6 +1,7 @@
 class_name AIController
 extends Node
 ## 簡單 AI：找最近的敵人 → 靠近 → 進射程就瞄準出手 → 冷卻時保持距離繞圈 → 偶爾閃落點圈。
+## 另外會：快出安全區就往圓心走、冷卻中順路撿附近的技能書、不打復活無敵中的人。
 ## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
 ## 所以血量、傷害、冷卻跟玩家完全同一套規則。
 
@@ -9,9 +10,14 @@ const KEEP_DISTANCE_RATIO := 1.05
 ## 閃避時多跑出圈外幾公尺。
 const DODGE_MARGIN := 0.8
 const WANDER_REACH_DISTANCE := 1.0
+## 離安全區邊緣不到這麼遠（或已經在圈外）就往圓心走。
+const ZONE_RETURN_MARGIN := 1.0
+## 這個距離內有自己沒有的技能書，冷卻中就走過去撿。
+const BOOK_SEEK_DISTANCE := 8.0
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
+var _zone: SafeZone
 var _target: SlimeCharacter
 var _retarget_left := 0.0
 var _aim_left := 0.0
@@ -35,7 +41,13 @@ func _ready() -> void:
 	_pick_wander_point()
 
 
+## 由 GameManager 把安全區交進來。
+func setup(safe_zone: SafeZone) -> void:
+	_zone = safe_zone
+
+
 func _process(delta: float) -> void:
+	assert(_zone != null, "AIController 要先呼叫 setup()")
 	_character.move_input = Vector2.ZERO
 	if not _character.can_act():
 		return
@@ -44,9 +56,13 @@ func _process(delta: float) -> void:
 	_update_strafe(delta)
 
 	var dodge_move := _dodge_direction(delta)
+	var zone_move := _zone_return_direction()
 	if _target == null:
 		_character.slash.cancel_aim()
-		_set_move(dodge_move if dodge_move != Vector3.ZERO else _wander_direction())
+		var idle_move := _book_direction()
+		if idle_move == Vector3.ZERO:
+			idle_move = _wander_direction()
+		_set_move(_by_priority(idle_move, zone_move, dodge_move))
 		return
 
 	var to_target := _target.global_position - _character.global_position
@@ -56,19 +72,30 @@ func _process(delta: float) -> void:
 	var sideways := Vector3(-toward.z, 0.0, toward.x) * _strafe_sign
 	var move := Vector3.ZERO
 
-	if _character.slash.is_ready():
+	if _character.can_slash():
 		move = _update_attack(delta, distance, toward, sideways)
 	else:
 		_character.slash.cancel_aim()
-		# 冷卻中：太近就退開，其餘時間繞著目標走。
+		# 冷卻中（或復活無敵還放不出來）：太近就退開，其餘時間繞著目標走。
 		var keep_distance := _cfg.slash_max_range * KEEP_DISTANCE_RATIO
 		move = sideways
 		if distance < keep_distance:
 			move = (sideways * 0.6 - toward).normalized()
+		# 附近有還沒拿過的技能書就先去撿。
+		var book_move := _book_direction()
+		if book_move != Vector3.ZERO:
+			move = book_move
 
+	_set_move(_by_priority(move, zone_move, dodge_move))
+
+
+## 移動的優先順序：閃落點圈 > 回安全區 > 其他（追擊、繞圈、撿書、閒晃）。
+func _by_priority(normal_move: Vector3, zone_move: Vector3, dodge_move: Vector3) -> Vector3:
 	if dodge_move != Vector3.ZERO:
-		move = dodge_move
-	_set_move(move)
+		return dodge_move
+	if zone_move != Vector3.ZERO:
+		return zone_move
+	return normal_move
 
 
 ## 冷卻好了：不在射程就衝過去；在射程內就瞄準一小段時間後出手。回傳這一幀要往哪走。
@@ -106,7 +133,8 @@ func _update_target(delta: float) -> void:
 	var nearest := INF
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _character or not other.is_alive():
+		# 復活無敵中的人打不到，不當目標。
+		if other == _character or not other.is_alive() or other.is_invulnerable():
 			continue
 		var distance := _character.flat_distance_to(other.global_position)
 		if distance < nearest:
@@ -154,8 +182,39 @@ func _find_threat() -> SlimeCharacter:
 	return null
 
 
+## 快出安全區（或已經在圈外）：回傳往圓心的方向。還在安全範圍內就回傳零向量。
+func _zone_return_direction() -> Vector3:
+	var from_center := _character.global_position - _zone.global_position
+	from_center.y = 0.0
+	var distance := from_center.length()
+	if distance < 0.001 or distance <= _zone.radius - ZONE_RETURN_MARGIN:
+		return Vector3.ZERO
+	return -from_center / distance
+
+
+## 最近一本「在附近、在安全區內、自己還沒有」的技能書的方向。沒有就回傳零向量。
+func _book_direction() -> Vector3:
+	var nearest := BOOK_SEEK_DISTANCE
+	var direction := Vector3.ZERO
+	for node in get_tree().get_nodes_in_group(BookPickup.GROUP):
+		var pickup := node as BookPickup
+		if _character.inventory.has_book(pickup.book_type):
+			continue
+		if not _zone.is_inside(pickup.global_position):
+			continue
+		var offset := pickup.global_position - _character.global_position
+		offset.y = 0.0
+		var distance := offset.length()
+		if distance > 0.001 and distance < nearest:
+			nearest = distance
+			direction = offset / distance
+	return direction
+
+
 func _wander_direction() -> Vector3:
-	if _character.flat_distance_to(_wander_point) < WANDER_REACH_DISTANCE:
+	var reached := _character.flat_distance_to(_wander_point) < WANDER_REACH_DISTANCE
+	# 閒晃的目的地被縮圈吃掉了也要重挑。
+	if reached or not _zone.is_inside(_wander_point):
 		_pick_wander_point()
 	var offset := _wander_point - _character.global_position
 	offset.y = 0.0
@@ -163,6 +222,10 @@ func _wander_direction() -> Vector3:
 
 
 func _pick_wander_point() -> void:
+	# 拿到安全區之後，閒晃的目的地只挑圈內的。
+	if _zone != null:
+		_wander_point = _zone.random_point_inside(ZONE_RETURN_MARGIN + 1.0)
+		return
 	var reach := _cfg.arena_half_size * 0.7
 	_wander_point = Vector3(randf_range(-reach, reach), 0.0, randf_range(-reach, reach))
 

@@ -5,6 +5,8 @@ extends Node3D
 
 ## 自己沒參與的戰鬥，音量降這麼多（dB）。
 const BYSTANDER_VOLUME_DB := -9.0
+## 圈外扣血的受擊聲音量（dB）。
+const ZONE_HURT_VOLUME_DB := -11.0
 const SPARK_COLOR := Color(1.0, 0.95, 0.55)
 const DUST_COLOR := Color(0.99, 0.96, 0.86)
 
@@ -33,6 +35,8 @@ func _ready() -> void:
 	GameEvents.character_hit.connect(_on_character_hit)
 	GameEvents.death_burst.connect(_on_death_burst)
 	GameEvents.character_respawned.connect(_on_character_respawned)
+	GameEvents.book_acquired.connect(_on_book_acquired)
+	GameEvents.zone_damaged.connect(_on_zone_damaged)
 
 
 func _exit_tree() -> void:
@@ -151,6 +155,22 @@ func _on_character_respawned(character: SlimeCharacter) -> void:
 	add_child(wave)
 	if character.is_local_player:
 		Sfx.play(&"respawn", -4.0)
+
+
+## 撿到技能書：腳下一圈書的顏色往內收。自己撿到才有聲音。
+func _on_book_acquired(character: SlimeCharacter, book_type: int) -> void:
+	var color := SkillBook.color(book_type as SkillBook.Type)
+	var wave := Shockwave.new()
+	wave.setup(character.global_position, _cfg.body_radius * 3.0, color, false, true)
+	add_child(wave)
+	if character.is_local_player:
+		Sfx.play(&"pickup", -3.0)
+
+
+## 在安全區外被扣血：自己被扣才有聲音，比被跳斬打中小聲。
+func _on_zone_damaged(victim: SlimeCharacter, _damage: int) -> void:
+	if victim.is_local_player:
+		Sfx.play(&"hurt", ZONE_HURT_VOLUME_DB)
 
 
 func _spawn_shockwave(center: Vector3, color: Color, strong: bool) -> void:

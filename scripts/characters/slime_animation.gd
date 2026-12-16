@@ -22,6 +22,10 @@ const STRETCH_MAX := 1.9
 ## 垂直速度到這個值時拉伸到最長。
 const STRETCH_FULL_SPEED := 10.0
 const FROZEN_SHAKE := 0.09
+## 復活無敵時身體閃爍：每隔這麼久亮滅一輪。
+const INVULN_BLINK_PERIOD := 0.14
+## 瞬發跳斬在空中的前傾角度（一般跳斬是翻滾，瞬發改成壓低身體衝過去）。
+const INSTANT_LEAN := 0.75
 const EYE_COLOR := Color(0.05, 0.05, 0.07)
 
 var _character: SlimeCharacter
@@ -81,8 +85,11 @@ func update_visual(delta: float) -> void:
 			var vertical_speed := absf(height - _last_height) / maxf(delta, 0.0001)
 			var speed_ratio := clampf(vertical_speed / STRETCH_FULL_SPEED, 0.0, 1.0)
 			stretch_target = lerpf(1.0, _cfg.air_stretch, speed_ratio)
-			spin_angle = TAU * _cfg.slash_flip_turns * smoothstep(0.0, 1.0, _character.slash.air_progress())
-			lean_target = 0.2
+			# 瞬發跳斬不翻滾，壓低身體衝過去。
+			lean_target = INSTANT_LEAN
+			if not _character.slash.is_instant_cast():
+				spin_angle = TAU * _cfg.slash_flip_turns * smoothstep(0.0, 1.0, _character.slash.air_progress())
+				lean_target = 0.2
 		SlimeCharacter.State.KNOCKBACK:
 			stretch_target = 1.12
 			var remaining := 1.0 - _character.knockback.progress()
@@ -100,6 +107,10 @@ func update_visual(delta: float) -> void:
 	_yaw.rotation.y = lerp_angle(_yaw.rotation.y, yaw_target, 1.0 - exp(-16.0 * delta))
 	_lean.rotation.x = lerpf(_lean.rotation.x, lean_target, 1.0 - exp(-12.0 * delta))
 	_spin.rotation.x = spin_angle
+	# 復活無敵：身體快速閃爍；無敵一結束就固定顯示。
+	_spin.visible = true
+	if _character.is_invulnerable():
+		_spin.visible = fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
 
 	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
 	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE * lerpf(1.0, 0.6, lifted)

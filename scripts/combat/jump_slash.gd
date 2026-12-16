@@ -2,6 +2,7 @@ class_name JumpSlash
 extends Node
 ## 跳斬：瞄準 → 蓄勢 → 滯空飛行 → 落地攻擊 → 硬直。
 ## 玩家與 AI 都只呼叫 begin_aim / update_aim / release，後面流程完全一樣。
+## 技能書會改變這裡的行為：瞬發（蓄勢與滯空變短）、二段與連鎖（免冷卻的額外出手）。
 
 ## 落點離自己這麼近就不轉向（原地跳）。
 const FACE_MIN_DISTANCE := 0.2
@@ -19,8 +20,15 @@ var _character: SlimeCharacter
 var _cfg: GameConfig
 var _cast_start := Vector3.ZERO
 var _cast_time := 0.0
+var _windup_time := 0.0
 var _air_time := 0.0
 var _jump_height := 0.0
+## 這一下是不是瞬發跳斬（出手當下有那本書）。
+var _cast_instant := false
+## 有一次免冷卻的額外出手可以用（二段跳斬的第二下、連鎖跳斬擊殺後的下一下）。
+var _followup_ready := false
+## 這一下用掉的是額外出手（不是冷卻好的那一下）。
+var _cast_is_followup := false
 
 
 func _ready() -> void:
@@ -29,8 +37,19 @@ func _ready() -> void:
 	_cfg = Cfg.data
 
 
+## 現在放得出來：冷卻好了，或是手上有一次免冷卻的額外出手。
 func is_ready() -> bool:
-	return cooldown_left <= 0.0
+	return cooldown_left <= 0.0 or _followup_ready
+
+
+## 手上有一次免冷卻的額外出手（HUD 用）。
+func has_followup() -> bool:
+	return _followup_ready
+
+
+## 目前這一下是瞬發跳斬（外觀用：不翻滾、身體前傾）。
+func is_instant_cast() -> bool:
+	return _cast_instant
 
 
 func tick_cooldown(delta: float) -> void:
@@ -44,12 +63,12 @@ func is_casting() -> bool:
 
 ## 從放開到落地的進度 0～1（落點圈用）。
 func cast_progress() -> float:
-	var total := _cfg.slash_windup_time + _air_time
+	var total := _windup_time + _air_time
 	if total <= 0.0:
 		return 1.0
 	var elapsed := _cast_time
 	if _character.state == SlimeCharacter.State.AIRBORNE:
-		elapsed += _cfg.slash_windup_time
+		elapsed += _windup_time
 	return clampf(elapsed / total, 0.0, 1.0)
 
 
@@ -62,7 +81,8 @@ func air_progress() -> float:
 
 ## 從 origin 跳到 distance 公尺外，蓄勢加滯空總共幾秒（AI 預判用）。
 func lead_time_for(distance: float) -> float:
-	return _cfg.slash_windup_time + _air_time_for(distance)
+	var instant := _has_instant_book()
+	return _windup_time_for(instant) + _air_time_for(distance, instant)
 
 
 func begin_aim() -> void:
@@ -103,6 +123,7 @@ func interrupt() -> void:
 func reset() -> void:
 	is_aiming = false
 	cooldown_left = 0.0
+	_followup_ready = false
 
 
 ## 把落點限制在最遠射程與場地範圍內。
@@ -124,8 +145,8 @@ func update_cast(delta: float) -> void:
 	_cast_time += delta
 	match _character.state:
 		SlimeCharacter.State.WINDUP:
-			if _cast_time >= _cfg.slash_windup_time:
-				_cast_time -= _cfg.slash_windup_time
+			if _cast_time >= _windup_time:
+				_cast_time -= _windup_time
 				_character.state = SlimeCharacter.State.AIRBORNE
 				_character.visual.on_takeoff()
 				GameEvents.slash_jumped.emit(_character)
@@ -145,10 +166,18 @@ func _start_cast(target: Vector3) -> void:
 	_cast_start = _character.global_position
 	var offset := cast_target - _cast_start
 	var distance := offset.length()
-	_air_time = _air_time_for(distance)
+	_cast_instant = _has_instant_book()
+	_windup_time = _windup_time_for(_cast_instant)
+	_air_time = _air_time_for(distance, _cast_instant)
 	_jump_height = _cfg.slash_jump_height_base + distance * _cfg.slash_jump_height_per_unit
+	if _cast_instant:
+		_jump_height = _cfg.instant_jump_height
 	_cast_time = 0.0
-	cooldown_left = _cfg.slash_cooldown
+	# 冷卻好了就照常進冷卻；冷卻還沒好代表用掉的是額外那一次，不重置冷卻。
+	_cast_is_followup = cooldown_left > 0.0
+	_followup_ready = false
+	if not _cast_is_followup:
+		cooldown_left = _cfg.slash_cooldown
 	_character.velocity = Vector3.ZERO
 	if distance > FACE_MIN_DISTANCE:
 		_character.facing = offset / distance
@@ -165,10 +194,27 @@ func _land() -> void:
 	var result := DamageSystem.circle_attack(
 		_character, cast_target, _cfg.slash_radius, _cfg.slash_damage
 	)
+	var books := _character.inventory
+	# 二段跳斬：冷卻好的那一下落地後，送一次額外出手（額外那一下本身不再送）。
+	if books.has_book(SkillBook.Type.DOUBLE) and not _cast_is_followup:
+		_followup_ready = true
+	# 連鎖跳斬：這一下有擊殺就再送一次，可以一直連下去。
+	if books.has_book(SkillBook.Type.CHAIN) and result.kills > 0:
+		_followup_ready = true
 	GameEvents.slash_landed.emit(_character, cast_target, result.victims, result.kills)
 
 
-func _air_time_for(distance: float) -> float:
+func _has_instant_book() -> bool:
+	return _character.inventory.has_book(SkillBook.Type.INSTANT)
+
+
+func _windup_time_for(instant: bool) -> float:
+	return _cfg.instant_windup_time if instant else _cfg.slash_windup_time
+
+
+func _air_time_for(distance: float, instant: bool) -> float:
+	if instant:
+		return _cfg.instant_air_time_base + distance * _cfg.instant_air_time_per_unit
 	return _cfg.slash_air_time_base + distance * _cfg.slash_air_time_per_unit
 
 

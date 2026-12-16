@@ -93,6 +93,48 @@ extends Resource
 
 @export_group("復活")
 @export var respawn_delay := 2.0
+## 復活後無敵幾秒。這段時間打不到他，他也不能出手。
+@export var respawn_invuln_time := 1.5
+## 隨機復活點盡量離其他活人這麼遠（找不到就取最遠的那個）。
+@export var respawn_safe_distance := 5.0
+
+@export_group("技能書")
+## 開場多久出第一本，之後每隔多久出一本。
+@export var book_first_spawn_delay := 8.0
+@export var book_spawn_interval := 12.0
+## 場上最多同時幾本。
+@export var book_max_on_field := 3
+## 走到多近算撿到。
+@export var book_pickup_radius := 1.0
+## 瞬發跳斬：蓄勢、滯空、高度都換成這組（幾乎立刻到）。
+@export var instant_windup_time := 0.03
+@export var instant_air_time_base := 0.1
+@export var instant_air_time_per_unit := 0.012
+@export var instant_jump_height := 0.6
+## 震盪跳斬：被打的人擊飛落地後暈幾秒。
+@export var shock_stun_time := 1.2
+## 致命跳斬：打中一次之後這本書就用掉（關掉則拿著到死都一擊必殺）。
+@export var lethal_book_single_use := true
+
+@export_group("縮圈")
+## 開場多久開始第一次縮圈。
+@export var zone_start_delay := 40.0
+## 每次縮圈花幾秒、兩次縮圈之間停幾秒。
+@export var zone_shrink_duration := 25.0
+@export var zone_hold_duration := 25.0
+## 中期與最後的安全區半徑。
+@export var zone_mid_radius := 8.5
+@export var zone_final_radius := 5.0
+## 在圈外每隔幾秒扣一次血、一次扣多少。
+@export var zone_damage_interval := 1.0
+@export var zone_damage := 10
+
+@export_group("草叢")
+@export var grass_radius := 1.9
+## 被跳斬壓平後多久長回來。
+@export var grass_regrow_time := 12.0
+## 在草裡出手或被打之後，現形多久。
+@export var grass_reveal_time := 1.5
 
 @export_group("場地與鏡頭")
 ## 場地半邊長（場地是正方形，邊長 = 這個值 × 2）。

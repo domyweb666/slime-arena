@@ -88,6 +88,11 @@ func _build_all() -> void:
 	_streams[&"deny"] = _mix([
 		_layer(0.09, 170.0, 140.0, Wave.SQUARE, 0.3, 1.0),
 	])
+	# 撿到技能書：兩個往上的短音
+	_streams[&"pickup"] = _mix([
+		_layer(0.12, 660.0, 700.0, Wave.TRIANGLE, 0.45, 1.5, 0.0),
+		_layer(0.22, 990.0, 1050.0, Wave.TRIANGLE, 0.5, 1.5, 0.09),
+	])
 
 
 ## 產生一層聲音：頻率從 freq_start 滑到 freq_end。NOISE 的頻率是低通濾波的截止點。
