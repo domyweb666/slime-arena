@@ -30,7 +30,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var body_radius := 0.6
 
 @export_group("跳斬")
-@export var slash_cooldown := 4.0
+@export var slash_cooldown := 3.0
 @export var slash_damage := 50
 ## 最遠能跳多遠。
 @export var slash_max_range := 7.0
