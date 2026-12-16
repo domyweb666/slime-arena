@@ -1,21 +1,21 @@
-// 競技場地面：像素泥土圖磚，依世界座標重複鋪（移動時看得出速度）。
-// 圖磚來自 Viking Fjord Village（作者 bubbabba），授權見 assets/tiles/ 裡的 LICENSE。
+// 競技場地面：卡通石板地圖磚，依世界座標重複鋪（移動時看得出速度）。
+// 圖磚是 2026-12-17 用 Codex（ChatGPT 生圖）生的，原圖在 素材原圖/floor.png。
 // 顏色稍微壓暗、降對比、降飽和，讓白色的瞄準圈、震波與彩色史萊姆跳出來。
 shader_type spatial;
 render_mode unshaded;
 
-// 32x32 像素的泥土小區塊（2x2 張 16 像素圖磚拼成）。最近點取樣，像素不能糊。
-uniform sampler2D ground_texture : source_color, filter_nearest, repeat_enable;
-// 整張貼圖在世界裡的邊長（公尺）。4 公尺 = 每張 16 像素圖磚 2 公尺見方。
+// 512x512 可無縫拼接的圖磚。線性取樣加 mipmap，遠處不閃。
+uniform sampler2D ground_texture : source_color, filter_linear_mipmap, repeat_enable;
+// 整張貼圖在世界裡的邊長（公尺）。
 uniform float texture_world_size = 4.0;
 // 整體亮度倍率（小於 1 是壓暗）。
-uniform float brightness : hint_range(0.0, 2.0) = 0.85;
-// 對比：1 是原圖，越小越往平均色靠，碎石與斑點就不會太搶眼。
-uniform float contrast : hint_range(0.0, 1.0) = 0.45;
-// 降飽和：0 是原色，1 是全灰。
-uniform float desaturate : hint_range(0.0, 1.0) = 0.2;
+uniform float brightness : hint_range(0.0, 2.0) = 0.8;
+// 對比：1 是原圖，越小越往平均色靠，石板的邊就不會太搶眼。
+uniform float contrast : hint_range(0.0, 1.0) = 0.75;
+// 降飽和：0 是原色，1 是全灰。這張原圖偏橘，壓多一點。
+uniform float desaturate : hint_range(0.0, 1.0) = 0.3;
 // 這張貼圖的平均色，降對比時往這個顏色靠。
-uniform vec3 average_color : source_color = vec3(0.425, 0.301, 0.197);
+uniform vec3 average_color : source_color = vec3(0.768, 0.459, 0.22);
 
 varying vec3 world_position;
 

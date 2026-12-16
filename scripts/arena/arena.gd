@@ -4,8 +4,8 @@ extends Node3D
 ## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
-## 地面的像素泥土圖磚（32x32，2x2 張 16 像素圖磚拼成）。
-const GROUND_TEXTURE := preload("res://assets/tiles/dirt_block.png")
+## 地面的卡通石板地圖磚（512x512，可無縫拼接，2026-12-17 用 Codex 生）。
+const GROUND_TEXTURE := preload("res://assets/tiles/floor.png")
 const TOON_SHADER := preload("res://shaders/toon.gdshader")
 
 const WALL_THICKNESS := 1.0
