@@ -39,10 +39,12 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var slash_air_time_base := 0.42
 @export var slash_air_time_per_unit := 0.035
 ## 跳躍高度 = 基本值 + 距離 × 每公尺加多少。
-@export var slash_jump_height_base := 2.3
-@export var slash_jump_height_per_unit := 0.2
-## 上升占整段滯空的比例。大於 0.5 代表慢慢升、快速砸下來。
-@export_range(0.3, 0.8) var slash_rise_ratio := 0.58
+@export var slash_jump_height_base := 3.0
+@export var slash_jump_height_per_unit := 0.1
+## 爆發起跳占整段滯空的比例（越小起跳越猛）。
+@export_range(0.1, 0.5) var slash_rise_ratio := 0.28
+## 頂端停頓在整段滯空的哪裡結束；之後是砸下（越大停越久、砸得越急）。
+@export_range(0.4, 0.9) var slash_hang_end_ratio := 0.68
 ## 落地後硬直多久才能再動。
 @export var slash_recovery_time := 0.24
 ## 空中前空翻幾圈（0 = 不翻）。

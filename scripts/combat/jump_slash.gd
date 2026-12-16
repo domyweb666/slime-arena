@@ -6,8 +6,17 @@ extends Node
 
 ## 落點離自己這麼近就不轉向（原地跳）。
 const FACE_MIN_DISTANCE := 0.2
+## 起跳曲線的次方，越大起跳越爆發（一開始就衝很快）。
+const RISE_POWER := 4.0
+## 頂端停頓結束時，高度沉到最高點的幾成（停頓中微微下沉）。
+const HANG_SAG := 0.94
+## 頂端停頓結束時，水平已經飛完的比例；剩下的在砸下時走完，看起來像從目標正上方垂直砸。
+const HANG_TRAVEL := 0.85
 ## 下墜曲線的次方，越大砸得越猛。
-const FALL_POWER := 2.4
+const FALL_POWER := 2.2
+## 瞬發跳斬（貼地衝刺）沿用舊曲線：上升占比、下墜次方。
+const INSTANT_RISE_RATIO := 0.58
+const INSTANT_FALL_POWER := 2.4
 
 var cooldown_left := 0.0
 var is_aiming := false
@@ -37,6 +46,10 @@ func _ready() -> void:
 	_character = get_parent() as SlimeCharacter
 	assert(_character != null, "JumpSlash 必須掛在 SlimeCharacter 底下")
 	_cfg = Cfg.data
+	assert(
+		_cfg.slash_rise_ratio < _cfg.slash_hang_end_ratio,
+		"slash_rise_ratio 必須小於 slash_hang_end_ratio（起跳要在停頓結束前完成）"
+	)
 
 
 ## 現在放得出來：冷卻好了，或是手上有一次免冷卻的額外出手。
@@ -159,7 +172,7 @@ func update_cast(delta: float) -> void:
 				GameEvents.slash_jumped.emit(_character)
 		SlimeCharacter.State.AIRBORNE:
 			var ratio := air_progress()
-			_character.global_position = _cast_start.lerp(cast_target, ratio)
+			_character.global_position = _cast_start.lerp(cast_target, _travel_curve(ratio))
 			_character.visual_height = _jump_height * _height_curve(ratio)
 			if ratio >= 1.0:
 				_land()
@@ -226,11 +239,37 @@ func _air_time_for(distance: float, instant: bool) -> float:
 	return _cfg.slash_air_time_base + distance * _cfg.slash_air_time_per_unit
 
 
-## 高度曲線 0→1→0：前段減速上升（有滯空感），後段加速砸下。
+## 高度曲線 0→1→0：爆發起跳 → 頂端停頓（微微下沉） → 越掉越快砸下。
+## 刻意不照真實物理（真實是左右對稱的拋物線），要的是蓄力砸地的力量感。
 func _height_curve(ratio: float) -> float:
+	if _cast_instant:
+		return _instant_height_curve(ratio)
 	var rise := _cfg.slash_rise_ratio
+	var hang_end := _cfg.slash_hang_end_ratio
 	if ratio < rise:
-		var up := ratio / rise
+		return 1.0 - pow(1.0 - ratio / rise, RISE_POWER)
+	if ratio < hang_end:
+		var t := (ratio - rise) / (hang_end - rise)
+		return 1.0 - (1.0 - HANG_SAG) * smoothstep(0.0, 1.0, t)
+	var down := (ratio - hang_end) / (1.0 - hang_end)
+	return HANG_SAG * (1.0 - pow(down, FALL_POWER))
+
+
+## 水平進度 0→1：起跳到停頓結束先飛完大部分距離，砸下時幾乎垂直。
+func _travel_curve(ratio: float) -> float:
+	if _cast_instant:
+		return ratio
+	var hang_end := _cfg.slash_hang_end_ratio
+	if ratio < hang_end:
+		var t := ratio / hang_end
+		return HANG_TRAVEL * (1.0 - pow(1.0 - t, 3.0))
+	return lerpf(HANG_TRAVEL, 1.0, (ratio - hang_end) / (1.0 - hang_end))
+
+
+## 瞬發跳斬的舊曲線：前段減速上升，後段加速落下。
+func _instant_height_curve(ratio: float) -> float:
+	if ratio < INSTANT_RISE_RATIO:
+		var up := ratio / INSTANT_RISE_RATIO
 		return 1.0 - (1.0 - up) * (1.0 - up)
-	var down := (ratio - rise) / (1.0 - rise)
-	return 1.0 - pow(down, FALL_POWER)
+	var down := (ratio - INSTANT_RISE_RATIO) / (1.0 - INSTANT_RISE_RATIO)
+	return 1.0 - pow(down, INSTANT_FALL_POWER)
