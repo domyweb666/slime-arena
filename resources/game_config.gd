@@ -144,7 +144,7 @@ extends Resource
 ## 鏡頭畫面高度涵蓋幾公尺。越小角色越大。
 @export var camera_size := 15.0
 ## 鏡頭俯角（90 = 正上方）。
-@export_range(30.0, 90.0) var camera_pitch_deg := 56.0
+@export_range(30.0, 90.0) var camera_pitch_deg := 45.0
 @export var camera_follow_speed := 6.0
 ## 鏡頭最多可以看到場外幾公尺。
 @export var camera_margin := 1.5

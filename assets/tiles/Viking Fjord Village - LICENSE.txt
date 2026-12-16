@@ -1,0 +1,13 @@
+Viking Fjord Village - license
+
+You may:
+  - use these assets in free and commercial games and other projects,
+  - edit, recolour and combine them however you like.
+
+You may not:
+  - resell or redistribute the assets themselves (edited or not) as, or inside,
+    another asset pack, tileset or template,
+  - use them to train AI models,
+  - mint them as NFTs.
+
+Credit is appreciated (bubbabba) but not required.

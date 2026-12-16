@@ -7,7 +7,7 @@ extends Node3D
 ##   HeightPivot（跳起高度）→ Yaw（面向）→ Lean（前傾）→ Squash（擠壓拉伸，原點在腳底）
 ##   → Spin（翻滾，原點在身體中心）→ 身體、眼睛、嘴巴
 
-const TOON_SHADER := preload("res://shaders/toon.gdshader")
+const SLIME_SHADER := preload("res://shaders/slime.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
 const RING_SHADER := preload("res://shaders/ring.gdshader")
 
@@ -209,16 +209,16 @@ func _build_body() -> void:
 	var outline_material := ShaderMaterial.new()
 	outline_material.shader = OUTLINE_SHADER
 	_body_material = ShaderMaterial.new()
-	_body_material.shader = TOON_SHADER
+	_body_material.shader = SLIME_SHADER
 	_body_material.set_shader_parameter(&"albedo", _character.body_color)
 	_body_material.next_pass = outline_material
 
-	# 低面數球體：切面由 toon shader 算出來。
+	# 圓滑球體：果凍感由 slime shader 算出來。
 	var sphere := SphereMesh.new()
 	sphere.radius = _radius
 	sphere.height = _radius * 2.0
-	sphere.radial_segments = 12
-	sphere.rings = 6
+	sphere.radial_segments = 32
+	sphere.rings = 16
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	body.mesh = sphere

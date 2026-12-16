@@ -1,14 +1,36 @@
 class_name ImpactFeedback
 extends Node3D
-## 打擊感總指揮：聽戰鬥事件，負責 Hit Stop、震波、碎片、鏡頭震動、音效、擊殺慢動作。
+## 打擊感總指揮：聽戰鬥事件，負責 Hit Stop、像素特效、碎片、鏡頭震動、音效、擊殺慢動作。
 ## 戰鬥邏輯完全不知道這個檔案存在，拿掉它遊戲照樣能玩，只是沒有手感。
 
 ## 自己沒參與的戰鬥，音量降這麼多（dB）。
 const BYSTANDER_VOLUME_DB := -9.0
 ## 圈外扣血的受擊聲音量（dB）。
 const ZONE_HURT_VOLUME_DB := -11.0
-const SPARK_COLOR := Color(1.0, 0.95, 0.55)
-const DUST_COLOR := Color(0.99, 0.96, 0.86)
+
+## 像素特效：assets/vfx 底下的資料夾名。
+const VFX_DUST := "dust-puff"
+const VFX_LAND_RING := "shockwave-ring"
+const VFX_HIT := "hit-spark"
+const VFX_LETHAL_HIT := "crit-hit"
+const VFX_DEATH := "death-poof"
+const VFX_RESPAWN := "respawn-shimmer"
+const VFX_PICKUP := "star-burst-pickup"
+## 各特效一格畫布在世界裡的寬（公尺）。角色直徑約 1.2 公尺。
+const JUMP_DUST_WIDTH := 2.2
+const LAND_DUST_WIDTH := 3.4
+const HIT_WIDTH := 2.6
+const LETHAL_HIT_WIDTH := 3.8
+const DEATH_WIDTH := 3.2
+const RESPAWN_WIDTH := 2.3
+const PICKUP_WIDTH := 1.6
+## 落地震波圈：一格畫布寬 = 攻擊半徑 × 這個倍數（圈擴到最大時比攻擊範圍大一點）。有打中人時更大。
+const LAND_RING_WIDTH_RATIO := 2.7
+const LAND_RING_STRONG_WIDTH_RATIO := 3.3
+## 震波圈素材畫的是斜看的橢圓（寬:高約 3.4:1），平貼地面時縱向拉長這麼多倍才會變回正圓。
+const LAND_RING_GROUND_STRETCH := 3.4
+## 撿書的星星爆開在角色頭頂上方，高度 = 身體半徑 × 這個倍數。
+const PICKUP_HEIGHT_RATIO := 1.6
 
 ## 測試用：整體時間倍率（平常是 1）。慢動作會乘在這個上面。
 var base_time_scale := 1.0:
@@ -60,6 +82,7 @@ func _on_slash_started(character: SlimeCharacter, target: Vector3) -> void:
 
 
 func _on_slash_jumped(character: SlimeCharacter) -> void:
+	SpriteVfx.spawn(self, VFX_DUST, character.global_position, JUMP_DUST_WIDTH)
 	var volume := _volume_for(character.is_local_player)
 	Sfx.play(&"jump", volume - 4.0)
 	Sfx.play(&"whoosh", volume - 8.0)
@@ -73,8 +96,8 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 	var volume := _volume_for(involved)
 	var has_hit := not victims.is_empty()
 
-	_spawn_shockwave(center, attacker.body_color, has_hit)
-	_spawn_dust(center)
+	_spawn_land_ring(center, has_hit)
+	SpriteVfx.spawn(self, VFX_DUST, center, LAND_DUST_WIDTH)
 	Sfx.play(&"land", volume)
 
 	if not has_hit:
@@ -103,23 +126,15 @@ func _on_slash_denied(character: SlimeCharacter) -> void:
 		Sfx.play(&"deny", -6.0)
 
 
+## 被打中：普通一擊爆小火花，致命一擊換成更大的暴擊爆開。
 func _on_character_hit(
-	victim: SlimeCharacter, attacker: SlimeCharacter, _damage: int, lethal: bool
+	victim: SlimeCharacter, _attacker: SlimeCharacter, _damage: int, lethal: bool
 ) -> void:
-	var away := victim.global_position - attacker.global_position
-	away.y = 0.0
-	var sparks := ParticleBurst.Spec.new()
-	sparks.color = SPARK_COLOR
-	sparks.amount = 22 if lethal else 14
-	sparks.lifetime = 0.35
-	sparks.speed_min = 6.0
-	sparks.speed_max = 13.0
-	sparks.direction = (away.normalized() + Vector3.UP * 0.6).normalized()
-	sparks.spread = 55.0
-	sparks.gravity = Vector3(0.0, -10.0, 0.0)
-	sparks.size = 0.2
 	var origin := victim.global_position + Vector3.UP * (_cfg.body_radius + victim.visual_height)
-	ParticleBurst.spawn(self, origin, sparks)
+	if lethal:
+		SpriteVfx.spawn(self, VFX_LETHAL_HIT, origin, LETHAL_HIT_WIDTH)
+	else:
+		SpriteVfx.spawn(self, VFX_HIT, origin, HIT_WIDTH)
 	if victim.is_local_player:
 		Sfx.play(&"hurt", -2.0)
 
@@ -136,33 +151,23 @@ func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
 	chunks.spread = 80.0
 	chunks.size = 0.3
 	ParticleBurst.spawn(self, origin, chunks)
-
-	var pop := ParticleBurst.Spec.new()
-	pop.color = Color.WHITE
-	pop.amount = 14
-	pop.lifetime = 0.3
-	pop.speed_min = 5.0
-	pop.speed_max = 9.0
-	pop.size = 0.18
-	ParticleBurst.spawn(self, origin, pop)
+	# 身體色的方塊碎塊保留（看得出是誰死掉），原本的白色小方塊換成像素煙霧爆開。
+	SpriteVfx.spawn(self, VFX_DEATH, origin, DEATH_WIDTH)
 
 	Sfx.play(&"death", _volume_for(victim.is_local_player) - 2.0)
 
 
+## 復活：光柱往下收成一圈腳下的光環。圖裡同時有直立光柱和腳下光環，所以面向鏡頭、錨點在腳下。
 func _on_character_respawned(character: SlimeCharacter) -> void:
-	var wave := Shockwave.new()
-	wave.setup(character.global_position, _cfg.body_radius * 2.5, character.body_color, false, true)
-	add_child(wave)
+	SpriteVfx.spawn(self, VFX_RESPAWN, character.global_position, RESPAWN_WIDTH)
 	if character.is_local_player:
 		Sfx.play(&"respawn", -4.0)
 
 
-## 撿到技能書：腳下一圈書的顏色往內收。自己撿到才有聲音。
-func _on_book_acquired(character: SlimeCharacter, book_type: int) -> void:
-	var color := SkillBook.color(book_type as SkillBook.Type)
-	var wave := Shockwave.new()
-	wave.setup(character.global_position, _cfg.body_radius * 3.0, color, false, true)
-	add_child(wave)
+## 撿到技能書：頭頂一顆星星爆開。自己撿到才有聲音。
+func _on_book_acquired(character: SlimeCharacter, _book_type: int) -> void:
+	var origin := character.global_position + Vector3.UP * (_cfg.body_radius * PICKUP_HEIGHT_RATIO)
+	SpriteVfx.spawn(self, VFX_PICKUP, origin, PICKUP_WIDTH)
 	if character.is_local_player:
 		Sfx.play(&"pickup", -3.0)
 
@@ -173,26 +178,13 @@ func _on_zone_damaged(victim: SlimeCharacter, _damage: int) -> void:
 		Sfx.play(&"hurt", ZONE_HURT_VOLUME_DB)
 
 
-func _spawn_shockwave(center: Vector3, color: Color, strong: bool) -> void:
-	var wave := Shockwave.new()
-	wave.setup(center, _cfg.slash_radius, color, strong)
-	add_child(wave)
-
-
-func _spawn_dust(center: Vector3) -> void:
-	var dust := ParticleBurst.Spec.new()
-	dust.color = DUST_COLOR
-	dust.amount = 18
-	dust.lifetime = 0.4
-	dust.speed_min = 5.0
-	dust.speed_max = 9.0
-	# 方向取水平、角度開到 180、再壓扁：變成貼著地面往四周噴的一圈。
-	dust.direction = Vector3.BACK
-	dust.spread = 180.0
-	dust.flatness = 0.85
-	dust.gravity = Vector3(0.0, -4.0, 0.0)
-	dust.size = 0.2
-	ParticleBurst.spawn(self, center + Vector3.UP * 0.15, dust)
+## 落地震波圈：平貼地面，大小跟著攻擊半徑走；有打中人時更大。
+func _spawn_land_ring(center: Vector3, strong: bool) -> void:
+	var ratio := LAND_RING_STRONG_WIDTH_RATIO if strong else LAND_RING_WIDTH_RATIO
+	SpriteVfx.spawn(
+		self, VFX_LAND_RING, center, _cfg.slash_radius * ratio,
+		SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
+	)
 
 
 func _start_slowmo() -> void:

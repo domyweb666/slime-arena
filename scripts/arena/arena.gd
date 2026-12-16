@@ -4,6 +4,8 @@ extends Node3D
 ## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
+## 地面的像素泥土圖磚（32x32，2x2 張 16 像素圖磚拼成）。
+const GROUND_TEXTURE := preload("res://assets/tiles/dirt_block.png")
 const TOON_SHADER := preload("res://shaders/toon.gdshader")
 
 const WALL_THICKNESS := 1.0
@@ -64,6 +66,7 @@ func _build_ground() -> void:
 
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = GROUND_SHADER
+	ground_material.set_shader_parameter(&"ground_texture", GROUND_TEXTURE)
 	var ground_mesh := PlaneMesh.new()
 	ground_mesh.size = Vector2(_half * 2.0, _half * 2.0)
 	var ground := MeshInstance3D.new()
