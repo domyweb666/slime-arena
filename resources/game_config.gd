@@ -36,15 +36,15 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 蓄勢壓扁的時間。
 @export var slash_windup_time := 0.16
 ## 滯空時間 = 基本值 + 距離 × 每公尺加多少。
-@export var slash_air_time_base := 0.42
-@export var slash_air_time_per_unit := 0.035
+@export var slash_air_time_base := 0.34
+@export var slash_air_time_per_unit := 0.026
 ## 跳躍高度 = 基本值 + 距離 × 每公尺加多少。
 @export var slash_jump_height_base := 3.0
 @export var slash_jump_height_per_unit := 0.1
 ## 爆發起跳占整段滯空的比例（越小起跳越猛）。
 @export_range(0.1, 0.5) var slash_rise_ratio := 0.28
 ## 頂端停頓在整段滯空的哪裡結束；之後是砸下（越大停越久、砸得越急）。
-@export_range(0.4, 0.9) var slash_hang_end_ratio := 0.68
+@export_range(0.4, 0.9) var slash_hang_end_ratio := 0.76
 ## 落地後硬直多久才能再動。
 @export var slash_recovery_time := 0.24
 ## 空中前空翻幾圈（0 = 不翻）。
@@ -126,7 +126,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export_group("道具")
 ## 場上出什麼：BOOKS_ONLY 只有技能書（不出問號箱、沒有道具鈕）；BOTH 兩種各照各的計時出；
 ## ITEMS_ONLY 只有問號箱（不出技能書）。命令列可以覆寫：-- --pickup-mode=books|both|items
-@export var pickup_mode := PickupMode.BOOKS_ONLY
+@export var pickup_mode := PickupMode.BOTH
 ## 開場多久出第一個問號箱，之後每隔多久出一個。
 @export var item_first_spawn_delay := 6.0
 @export var item_spawn_interval := 8.0

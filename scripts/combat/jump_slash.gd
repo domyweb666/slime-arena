@@ -14,6 +14,8 @@ const HANG_SAG := 0.94
 const HANG_TRAVEL := 0.85
 ## 下墜曲線的次方，越大砸得越猛。
 const FALL_POWER := 2.2
+## 下墜一開始就帶的速度占比（0 = 從靜止開始掉，會覺得慢；越大一離開頂端就往下衝）。
+const FALL_KICK := 0.35
 ## 瞬發跳斬（貼地衝刺）沿用舊曲線：上升占比、下墜次方。
 const INSTANT_RISE_RATIO := 0.58
 const INSTANT_FALL_POWER := 2.4
@@ -252,7 +254,8 @@ func _height_curve(ratio: float) -> float:
 		var t := (ratio - rise) / (hang_end - rise)
 		return 1.0 - (1.0 - HANG_SAG) * smoothstep(0.0, 1.0, t)
 	var down := (ratio - hang_end) / (1.0 - hang_end)
-	return HANG_SAG * (1.0 - pow(down, FALL_POWER))
+	var fallen := FALL_KICK * down + (1.0 - FALL_KICK) * pow(down, FALL_POWER)
+	return HANG_SAG * (1.0 - fallen)
 
 
 ## 水平進度 0→1：起跳到停頓結束先飛完大部分距離，砸下時幾乎垂直。
