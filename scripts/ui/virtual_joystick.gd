@@ -1,0 +1,115 @@
+class_name TouchStick
+extends Control
+## （Godot 4.7 起引擎內建一個同名的 VirtualJoystick 節點，所以這個類別叫 TouchStick。）
+## 固定位置的虛擬搖桿。每支搖桿只認「在自己範圍內按下的那根手指」，
+## 所以左右兩支可以同時操作、互不干擾（多點觸控）。
+## 電腦上因為專案開了「滑鼠模擬觸控」，用滑鼠左鍵拖也能測。
+
+signal pressed
+## 放開時送出放開前最後的搖桿值（長度 0～1，未套死區）。
+signal released(final_value: Vector2)
+
+@export var base_radius := 95.0
+@export var knob_radius := 42.0
+## 推不到這個比例時 value 視為 0（避免手指微抖就移動）。
+@export_range(0.0, 0.9) var deadzone := 0.18
+## 手指落在「底盤半徑 × 這個倍數」以內都算按到。
+@export var activation_scale := 1.5
+@export var accent := Color(1.0, 1.0, 1.0)
+## 畫在搖桿頭上的字（瞄準搖桿用）。
+@export var caption := ""
+
+## 套過死區的值，移動用。
+var value := Vector2.ZERO
+## 沒套死區的原始值，瞄準用。
+var raw_value := Vector2.ZERO
+var is_pressed := false
+## 冷卻顯示：0 = 可用，1 = 剛進冷卻。
+var cooldown_ratio := 0.0
+var cooldown_seconds := 0.0
+
+var _touch_index := -1
+
+
+func _ready() -> void:
+	custom_minimum_size = Vector2.ONE * base_radius * 2.0
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if _touch_index == -1 and _is_in_zone(event.position):
+				_touch_index = event.index
+				is_pressed = true
+				_update_value(event.position)
+				pressed.emit()
+				get_viewport().set_input_as_handled()
+		elif event.index == _touch_index:
+			var final_value := raw_value
+			release_touch()
+			released.emit(final_value)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and event.index == _touch_index:
+		_update_value(event.position)
+		get_viewport().set_input_as_handled()
+
+
+## 強制放掉（對戰結束收起搖桿時用），不會送出 released。
+func release_touch() -> void:
+	_touch_index = -1
+	is_pressed = false
+	value = Vector2.ZERO
+	raw_value = Vector2.ZERO
+
+
+func _center() -> Vector2:
+	return global_position + size * 0.5
+
+
+func _is_in_zone(point: Vector2) -> bool:
+	return point.distance_to(_center()) <= base_radius * activation_scale
+
+
+func _update_value(point: Vector2) -> void:
+	raw_value = ((point - _center()) / base_radius).limit_length(1.0)
+	value = raw_value if raw_value.length() >= deadzone else Vector2.ZERO
+
+
+func _draw() -> void:
+	var center := size * 0.5
+	draw_circle(center, base_radius, Color(0.0, 0.0, 0.0, 0.22))
+	draw_arc(center, base_radius, 0.0, TAU, 64, Color(accent, 0.65), 4.0, true)
+	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
+	draw_circle(knob, knob_radius, Color(accent, 0.9 if is_pressed else 0.55))
+	draw_arc(knob, knob_radius, 0.0, TAU, 48, Color(0.0, 0.0, 0.0, 0.5), 3.0, true)
+
+	var font := get_theme_default_font()
+	if cooldown_ratio > 0.0:
+		_draw_cooldown(knob, font)
+	elif caption != "":
+		_draw_centered_text(font, knob, caption, 24, Color(0.1, 0.1, 0.15))
+
+
+## 冷卻中：搖桿頭蓋上一塊扇形陰影（越轉越小），中間寫剩餘秒數。
+func _draw_cooldown(knob: Vector2, font: Font) -> void:
+	var points := PackedVector2Array([knob])
+	var steps := 32
+	for i in steps + 1:
+		var angle := -PI * 0.5 + TAU * cooldown_ratio * float(i) / float(steps)
+		points.append(knob + Vector2(cos(angle), sin(angle)) * knob_radius)
+	if points.size() >= 3:
+		draw_colored_polygon(points, Color(0.0, 0.0, 0.0, 0.62))
+	_draw_centered_text(font, knob, "%.1f" % cooldown_seconds, 28, Color.WHITE)
+
+
+func _draw_centered_text(font: Font, center: Vector2, text: String, font_size: int, color: Color) -> void:
+	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
+	var origin := center + Vector2(-text_size.x * 0.5, font_size * 0.36)
+	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)

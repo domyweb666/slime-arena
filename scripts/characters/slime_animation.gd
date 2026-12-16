@@ -1,0 +1,249 @@
+class_name SlimeVisual
+extends Node3D
+## 史萊姆的外觀與程式動畫：身體、眼睛、嘴巴、地面影子，以及擠壓拉伸。
+## 不用骨骼。身體的高矮用一條彈簧在追目標值，所以落地會自己晃幾下。
+##
+## 節點層級（由外到內）：
+##   HeightPivot（跳起高度）→ Yaw（面向）→ Lean（前傾）→ Squash（擠壓拉伸，原點在腳底）
+##   → Spin（翻滾，原點在身體中心）→ 身體、眼睛、嘴巴
+
+const TOON_SHADER := preload("res://shaders/toon.gdshader")
+const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
+const RING_SHADER := preload("res://shaders/ring.gdshader")
+
+const SHADOW_HEIGHT := 0.03
+const SHADOW_SCALE := 1.15
+const SHADOW_ALPHA := 0.38
+## 跳到這個高度時影子縮到最小。
+const SHADOW_FADE_HEIGHT := 4.0
+const SPRING_STEP := 0.008
+const STRETCH_MIN := 0.3
+const STRETCH_MAX := 1.9
+## 垂直速度到這個值時拉伸到最長。
+const STRETCH_FULL_SPEED := 10.0
+const FROZEN_SHAKE := 0.09
+const EYE_COLOR := Color(0.05, 0.05, 0.07)
+
+var _character: SlimeCharacter
+var _cfg: GameConfig
+var _radius := 0.6
+
+var _shadow: MeshInstance3D
+var _shadow_material: ShaderMaterial
+var _height_pivot: Node3D
+var _yaw: Node3D
+var _lean: Node3D
+var _squash: Node3D
+var _spin: Node3D
+var _body_material: ShaderMaterial
+
+var _stretch := 1.0
+var _stretch_velocity := 0.0
+var _flash := 0.0
+var _clock := 0.0
+var _last_height := 0.0
+## 復活時從 0 長回 1。
+var _appear := 1.0
+
+
+func _ready() -> void:
+	_character = get_parent() as SlimeCharacter
+	assert(_character != null, "SlimeVisual 必須掛在 SlimeCharacter 底下")
+	_cfg = Cfg.data
+	_radius = _cfg.body_radius
+	_clock = randf() * 10.0
+	_build_shadow()
+	_build_body()
+
+
+## 每幀更新（角色沒被 Hit Stop 凍住時）。
+func update_visual(delta: float) -> void:
+	_clock += delta
+	var height := _character.visual_height
+	var stretch_target := 1.0
+	var hop := 0.0
+	var lean_target := 0.0
+	var spin_angle := 0.0
+
+	match _character.state:
+		SlimeCharacter.State.FREE:
+			var speed_ratio := clampf(_character.velocity.length() / _cfg.move_speed, 0.0, 1.0)
+			var idle_bob := sin(_clock * 2.6) * 0.035
+			var run_bob := sin(_clock * 13.0) * 0.1
+			stretch_target = 1.0 + lerpf(idle_bob, run_bob, speed_ratio)
+			hop = absf(sin(_clock * 6.5)) * 0.14 * speed_ratio
+			lean_target = 0.22 * speed_ratio
+		SlimeCharacter.State.STUNNED:
+			stretch_target = 1.0 + sin(_clock * 32.0) * 0.07
+		SlimeCharacter.State.WINDUP:
+			stretch_target = _cfg.windup_squash
+		SlimeCharacter.State.AIRBORNE:
+			var vertical_speed := absf(height - _last_height) / maxf(delta, 0.0001)
+			var speed_ratio := clampf(vertical_speed / STRETCH_FULL_SPEED, 0.0, 1.0)
+			stretch_target = lerpf(1.0, _cfg.air_stretch, speed_ratio)
+			spin_angle = TAU * _cfg.slash_flip_turns * smoothstep(0.0, 1.0, _character.slash.air_progress())
+			lean_target = 0.2
+		SlimeCharacter.State.KNOCKBACK:
+			stretch_target = 1.12
+			var remaining := 1.0 - _character.knockback.progress()
+			spin_angle = -TAU * _cfg.knockback_spin_turns * (1.0 - remaining * remaining)
+
+	_step_spring(stretch_target, delta)
+	_appear = move_toward(_appear, 1.0, delta * 4.0)
+	var wide := 1.0 / sqrt(_stretch)
+	_squash.scale = Vector3(wide, _stretch, wide) * maxf(_appear, 0.001)
+	_squash.position = Vector3.ZERO
+
+	_height_pivot.position.y = height + hop
+	var facing := _character.facing
+	var yaw_target := atan2(facing.x, facing.z)
+	_yaw.rotation.y = lerp_angle(_yaw.rotation.y, yaw_target, 1.0 - exp(-16.0 * delta))
+	_lean.rotation.x = lerpf(_lean.rotation.x, lean_target, 1.0 - exp(-12.0 * delta))
+	_spin.rotation.x = spin_angle
+
+	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
+	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE * lerpf(1.0, 0.6, lifted)
+	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
+
+	_flash = maxf(_flash - delta / _cfg.hit_flash_time, 0.0)
+	_body_material.set_shader_parameter(&"flash", _flash)
+	_last_height = height
+
+
+## Hit Stop 期間每幀呼叫：姿勢定格，被打的那一隻原地抖動。
+func update_frozen() -> void:
+	if _flash <= 0.0:
+		return
+	_squash.position = Vector3(
+		randf_range(-FROZEN_SHAKE, FROZEN_SHAKE), 0.0, randf_range(-FROZEN_SHAKE, FROZEN_SHAKE)
+	)
+
+
+## 離地瞬間：往上彈一下。
+func on_takeoff() -> void:
+	_stretch_velocity += 7.0
+
+
+## 落地瞬間：直接壓扁，之後彈簧自己回彈。strength 0～1。
+func on_land(strength: float) -> void:
+	_stretch = lerpf(1.0, _cfg.land_squash, clampf(strength, 0.0, 1.0))
+	_stretch_velocity = 0.0
+
+
+## 被打：閃白。
+func flash() -> void:
+	_flash = 1.0
+	_body_material.set_shader_parameter(&"flash", _flash)
+
+
+func play_death() -> void:
+	_height_pivot.visible = false
+	_shadow.visible = false
+
+
+func play_respawn() -> void:
+	_height_pivot.visible = true
+	_shadow.visible = true
+	_flash = 0.0
+	_appear = 0.0
+	_stretch = 0.5
+	_stretch_velocity = 6.0
+	_last_height = 0.0
+	_spin.rotation.x = 0.0
+	_body_material.set_shader_parameter(&"flash", 0.0)
+
+
+## 彈簧拆成小步算，慢動作或掉幀時才不會爆掉。
+func _step_spring(target: float, delta: float) -> void:
+	var steps := maxi(ceili(delta / SPRING_STEP), 1)
+	var step := delta / steps
+	for i in steps:
+		_stretch_velocity += (target - _stretch) * _cfg.squash_stiffness * step
+		_stretch_velocity *= exp(-_cfg.squash_damping * step)
+		_stretch += _stretch_velocity * step
+	_stretch = clampf(_stretch, STRETCH_MIN, STRETCH_MAX)
+
+
+func _build_shadow() -> void:
+	_shadow_material = ShaderMaterial.new()
+	_shadow_material.shader = RING_SHADER
+	_shadow_material.set_shader_parameter(&"ring_color", Color(0, 0, 0, 0))
+	_shadow_material.set_shader_parameter(&"fill_color", Color(0, 0, 0, SHADOW_ALPHA))
+	_shadow_material.set_shader_parameter(&"ring_width", 0.0)
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2.0, 2.0)
+	_shadow = MeshInstance3D.new()
+	_shadow.name = "Shadow"
+	_shadow.mesh = plane
+	_shadow.material_override = _shadow_material
+	_shadow.position.y = SHADOW_HEIGHT
+	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE
+	add_child(_shadow)
+
+
+func _build_body() -> void:
+	_height_pivot = _add_pivot(self, "HeightPivot")
+	_yaw = _add_pivot(_height_pivot, "Yaw")
+	_lean = _add_pivot(_yaw, "Lean")
+	_squash = _add_pivot(_lean, "Squash")
+	_spin = _add_pivot(_squash, "Spin")
+	_spin.position.y = _radius
+
+	var outline_material := ShaderMaterial.new()
+	outline_material.shader = OUTLINE_SHADER
+	_body_material = ShaderMaterial.new()
+	_body_material.shader = TOON_SHADER
+	_body_material.set_shader_parameter(&"albedo", _character.body_color)
+	_body_material.next_pass = outline_material
+
+	# 低面數球體：切面由 toon shader 算出來。
+	var sphere := SphereMesh.new()
+	sphere.radius = _radius
+	sphere.height = _radius * 2.0
+	sphere.radial_segments = 12
+	sphere.rings = 6
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = sphere
+	body.material_override = _body_material
+	_spin.add_child(body)
+
+	var face_material := StandardMaterial3D.new()
+	face_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	face_material.albedo_color = EYE_COLOR
+	var shine_material := StandardMaterial3D.new()
+	shine_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shine_material.albedo_color = Color.WHITE
+
+	for side: float in [-1.0, 1.0]:
+		var eye := _add_blob(_spin, 0.11, face_material)
+		eye.name = "Eye"
+		eye.position = Vector3(side * 0.38, 0.32, 0.86).normalized() * _radius * 0.97
+		eye.scale = Vector3(1.0, 1.35, 0.6)
+		var shine := _add_blob(eye, 0.04, shine_material)
+		shine.position = Vector3(0.03, 0.045, 0.08)
+
+	var mouth := _add_blob(_spin, 0.07, face_material)
+	mouth.name = "Mouth"
+	mouth.position = Vector3(0.0, 0.04, 1.0).normalized() * _radius * 0.98
+	mouth.scale = Vector3(1.5, 0.5, 0.5)
+
+
+func _add_pivot(parent: Node3D, pivot_name: String) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.name = pivot_name
+	parent.add_child(pivot)
+	return pivot
+
+
+func _add_blob(parent: Node3D, blob_radius: float, material: Material) -> MeshInstance3D:
+	var sphere := SphereMesh.new()
+	sphere.radius = blob_radius
+	sphere.height = blob_radius * 2.0
+	sphere.radial_segments = 8
+	sphere.rings = 4
+	var blob := MeshInstance3D.new()
+	blob.mesh = sphere
+	blob.material_override = material
+	parent.add_child(blob)
+	return blob

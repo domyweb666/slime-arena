@@ -1,0 +1,122 @@
+class_name GameConfig
+extends Resource
+## 全遊戲的可調數值都在這裡。
+## 要調手感：在 Godot 編輯器點開 resources/game_config.tres，右邊 Inspector 直接改數字。
+## 程式其他地方一律從 Cfg.data 讀，不准另外寫死。
+
+@export_group("對戰")
+## 一場的秒數。
+@export var match_duration := 180.0
+## 先拿到幾殺就獲勝。
+@export var kill_target := 11
+## AI 對手數量。
+@export var ai_count := 3
+
+@export_group("角色")
+@export var max_hp := 100
+## 地面移動速度（公尺／秒）。
+@export var move_speed := 6.0
+## 加減速快慢，越大越跟手。
+@export var move_accel := 45.0
+## 身體半徑。
+@export var body_radius := 0.6
+
+@export_group("跳斬")
+@export var slash_cooldown := 4.0
+@export var slash_damage := 50
+## 最遠能跳多遠。
+@export var slash_max_range := 7.0
+## 落地攻擊圈半徑（地上畫的圈就是這個大小）。
+@export var slash_radius := 2.3
+## 判定比畫出來的圈多寬容多少（身體有擦到就算中）。
+@export var slash_hit_leniency := 0.35
+## 蓄勢壓扁的時間。
+@export var slash_windup_time := 0.16
+## 滯空時間 = 基本值 + 距離 × 每公尺加多少。
+@export var slash_air_time_base := 0.42
+@export var slash_air_time_per_unit := 0.035
+## 跳躍高度 = 基本值 + 距離 × 每公尺加多少。
+@export var slash_jump_height_base := 2.3
+@export var slash_jump_height_per_unit := 0.2
+## 上升占整段滯空的比例。大於 0.5 代表慢慢升、快速砸下來。
+@export_range(0.3, 0.8) var slash_rise_ratio := 0.58
+## 落地後硬直多久才能再動。
+@export var slash_recovery_time := 0.24
+## 空中前空翻幾圈（0 = 不翻）。
+@export var slash_flip_turns := 1.0
+
+@export_group("擊飛與眩暈")
+@export var knockback_distance := 4.6
+@export var knockback_time := 0.42
+## 被擊飛時彈起多高。
+@export var knockback_height := 1.3
+## 被擊飛時翻幾圈（用整數，落地才會是正的）。
+@export var knockback_spin_turns := 1.0
+## 擊飛落地後還暈多久。
+@export var hit_stun_time := 0.18
+
+@export_group("打擊感")
+## 一般命中的停頓秒數（只凍住攻擊者與被打的人）。
+@export var hitstop_hit := 0.1
+## 擊殺時的停頓秒數。
+@export var hitstop_kill := 0.2
+## 擊殺後慢動作的速度（1 = 不慢）與持續秒數。只有玩家有參與的擊殺才會觸發。
+@export_range(0.05, 1.0) var kill_slowmo_scale := 0.3
+@export var kill_slowmo_time := 0.3
+## 鏡頭震動量（0～1）：落空、命中、擊殺。
+@export_range(0.0, 1.0) var shake_land := 0.22
+@export_range(0.0, 1.0) var shake_hit := 0.55
+@export_range(0.0, 1.0) var shake_kill := 0.95
+## 震到最大時鏡頭偏移多少公尺。
+@export var shake_max_offset := 0.75
+## 震動多快停下來。
+@export var shake_decay := 2.4
+## 別人打別人（玩家沒參與）時，震動縮小到幾成。
+@export_range(0.0, 1.0) var bystander_shake_scale := 0.3
+## 被打時閃白多久。
+@export var hit_flash_time := 0.16
+## 震波擴散的時間。
+@export var shockwave_time := 0.42
+## 敵人起跳後，是否在地上顯示他的落點圈（讓玩家能躲）。
+@export var show_enemy_landing_marker := true
+
+@export_group("史萊姆變形")
+## 彈簧硬度與阻尼：硬度越大回彈越快，阻尼越小晃越久。
+@export var squash_stiffness := 260.0
+@export var squash_damping := 9.0
+## 蓄勢時壓到多扁（1 = 原形）。
+@export var windup_squash := 0.55
+## 空中拉到多長。
+@export var air_stretch := 1.32
+## 落地瞬間壓到多扁。
+@export var land_squash := 0.42
+
+@export_group("復活")
+@export var respawn_delay := 2.0
+
+@export_group("場地與鏡頭")
+## 場地半邊長（場地是正方形，邊長 = 這個值 × 2）。
+@export var arena_half_size := 11.0
+## 鏡頭畫面高度涵蓋幾公尺。越小角色越大。
+@export var camera_size := 15.0
+## 鏡頭俯角（90 = 正上方）。
+@export_range(30.0, 90.0) var camera_pitch_deg := 56.0
+@export var camera_follow_speed := 6.0
+## 鏡頭最多可以看到場外幾公尺。
+@export var camera_margin := 1.5
+
+@export_group("AI")
+## AI 瞄準多久才出手（秒，隨機落在這個區間）。
+@export var ai_aim_time_min := 0.25
+@export var ai_aim_time_max := 0.65
+## AI 落點的隨機偏差（公尺）。越大越不準。
+@export var ai_aim_error := 1.4
+## AI 預判對手走位的程度（0 = 只瞄現在位置，1 = 完全預判）。
+@export_range(0.0, 1.0) var ai_lead_factor := 0.55
+## AI 進到「最遠射程 × 這個比例」以內才出手。
+@export_range(0.3, 1.0) var ai_attack_range_ratio := 0.85
+## AI 看到落點圈後會閃的機率，以及反應時間。
+@export_range(0.0, 1.0) var ai_dodge_chance := 0.45
+@export var ai_dodge_reaction := 0.18
+## AI 多久重新挑一次目標。
+@export var ai_retarget_interval := 1.2

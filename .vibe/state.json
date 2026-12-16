@@ -1,9 +1,11 @@
 {
-  "station": "idle",
-  "updated_at": "2026-12-16T19:10:00+08:00",
+  "station": "audit-batch",
+  "updated_at": "2026-12-16T21:30:00+08:00",
   "updated_by": "vibe-traffic-control",
-  "pieces": { "todo": 0, "machine_verified": 0, "human_verified": 0 },
-  "chunks": [],
+  "pieces": { "todo": 0, "machine_verified": 6, "human_verified": 0 },
+  "chunks": [
+    { "name": "第一版單機戰鬥原型（Phase 1-6）", "total": 6, "machine_done": 6, "human_verified": false, "approved": true }
+  ],
   "pending_immediate_verify": [],
-  "skipped_gates": []
+  "skipped_gates": ["grill-me", "prd", "blueprint", "security-gate-A", "voice-lock", "per-piece spec-standards/plan-readback/self-review"]
 }

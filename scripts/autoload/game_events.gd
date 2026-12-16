@@ -1,0 +1,19 @@
+extends Node
+## 戰鬥事件匯流排（autoload 名稱：GameEvents）。
+## 戰鬥邏輯只管發事件；特效、音效、HUD、計分各自來聽，彼此不互相認識。
+
+## 放開搖桿、開始蓄勢。target 是鎖定的落點。
+signal slash_started(character: SlimeCharacter, target: Vector3)
+## 蓄勢結束、離地。
+signal slash_jumped(character: SlimeCharacter)
+## 落地。victims 是這一下打中的人，kills 是其中被打死幾個。
+signal slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array, kills: int)
+## 想出手但還在冷卻。
+signal slash_denied(character: SlimeCharacter)
+## 有人被打中。lethal = 這一下致命。
+signal character_hit(victim: SlimeCharacter, attacker: SlimeCharacter, damage: int, lethal: bool)
+## 有人死亡（命中當下就發，計分用）。
+signal character_died(victim: SlimeCharacter, killer: SlimeCharacter)
+## 死亡停頓結束、身體爆開的那一刻（特效用）。
+signal death_burst(victim: SlimeCharacter, direction: Vector3)
+signal character_respawned(character: SlimeCharacter)
