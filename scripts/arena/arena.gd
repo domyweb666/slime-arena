@@ -115,6 +115,11 @@ func _build_ground() -> void:
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = GROUND_SHADER
 	ground_material.set_shader_parameter(&"ground_texture", Art.tex(GROUND_TEXTURE_PATH))
+	if Art.is_hd2d():
+		# HD-2D 的地板圖畫的時候就是定稿顏色，不再壓暗、降對比、降飽和（卡通照 shader 預設值）。
+		ground_material.set_shader_parameter(&"brightness", 1.0)
+		ground_material.set_shader_parameter(&"contrast", 1.0)
+		ground_material.set_shader_parameter(&"desaturate", 0.0)
 	var ground_mesh := PlaneMesh.new()
 	ground_mesh.size = Vector2(_half * 2.0, _half * 2.0)
 	var ground := MeshInstance3D.new()

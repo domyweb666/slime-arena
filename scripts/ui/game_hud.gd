@@ -103,8 +103,6 @@ func _ready() -> void:
 	_root.name = "Root"
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# 像素模式時整個介面換像素字（卡通模式不動）。
-	Art.apply_ui_theme(_root)
 	add_child(_root)
 
 	_overlay = WorldOverlay.new()

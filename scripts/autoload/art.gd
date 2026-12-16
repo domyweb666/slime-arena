@@ -1,53 +1,39 @@
 extends Node
-## 美術風格（autoload 名稱：Art）：卡通（預設）或像素（紅白機調色盤），用來比較兩種畫風。
-## 貼圖一律用 Art.tex("tiles/floor.png") 拿：卡通讀 res://assets/，像素讀 res://assets/pixel/ 底下同樣的相對路徑。
-## 像素圖還沒畫的話大聲報錯、先用卡通圖頂著跑（log 看得到缺哪張）；卡通圖不在就直接停下。
-## 像素模式另外：3D 畫面套像素化＋調色盤後製（HUD 在上一層不受影響）、介面換像素字、2D 貼圖不做平滑。
-## 選擇存在 user://art_style.cfg，重開遊戲還在。
-## 命令列可以覆寫（自動測試用）：godot --path . -- --art=pixel|cartoon，值不合法就報錯並結束程式。
+## 美術風格（autoload 名稱：Art）：卡通（預設）或 HD-2D（像素貼圖放在 3D 場景裡＋電影感後製），用來比較兩種畫風。
+## 貼圖一律用 Art.tex("tiles/floor.png") 拿：卡通讀 res://assets/，HD-2D 讀 res://assets/hd2d/ 底下同樣的相對路徑。
+## HD-2D 圖還沒畫的話大聲報錯、先用卡通圖頂著跑（log 看得到缺哪張）；卡通圖不在就直接停下。
+## HD-2D 模式另外：3D 畫面套後製（移軸景深、泛光、調色、光束、暗角，HUD 在上一層不受影響）、2D 貼圖不做平滑。
+## 選擇存在 user://art_style.cfg，重開遊戲還在。舊存檔寫的 "pixel"（紅白機像素版，已拿掉）當成 HD-2D 讀，並改存成新值。
+## 命令列可以覆寫（自動測試用）：godot --path . -- --art=hd2d|cartoon，值不合法就報錯並結束程式。
 ## F2 切換風格：存起來、時間速度歸 1、重新載入目前場景。
 
-enum Style { CARTOON, PIXEL }
+enum Style { CARTOON, HD2D }
 
 const CARTOON_DIR := "res://assets/"
-const PIXEL_DIR := "res://assets/pixel/"
+const HD2D_DIR := "res://assets/hd2d/"
 const SAVE_PATH := "user://art_style.cfg"
 const SAVE_SECTION := "art"
 const SAVE_KEY := "style"
 const STYLE_FLAG := "--art"
 const STYLE_NAMES := {
 	"cartoon": Style.CARTOON,
-	"pixel": Style.PIXEL,
+	"hd2d": Style.HD2D,
 }
+## 舊版的像素風格存檔值，讀到就當 HD-2D。
+const LEGACY_PIXEL_NAME := "pixel"
 ## 命令列參數不合法時的結束代碼（跟 Cfg 一樣）。
 const BAD_ARGUMENT_EXIT_CODE := 2
 const TOGGLE_KEY := KEY_F2
 
-const POST_SHADER := preload("res://shaders/pixel_post.gdshader")
-## 像素字（俐方體 11 號，OFL 授權，見同資料夾的 Cubic_11_OFL.txt）。
-const PIXEL_FONT_PATH := "res://assets/fonts/Cubic_11.ttf"
-## 像素後製一格在 1280x720 基準畫面上佔幾個螢幕像素；視窗放大時跟著放大。
-const BASE_GRAIN := 3.0
-## 後製那一層：HUD 是 CanvasLayer 預設的第 1 層，後製放第 0 層，HUD 疊在上面不會被像素化。
+## HD-2D 後製（效果強度都寫在 shader 的 uniform 預設值）。
+const POST_SHADER := preload("res://shaders/hd2d_post.gdshader")
+## 後製那一層：HUD 是 CanvasLayer 預設的第 1 層，後製放第 0 層，HUD 疊在上面不會被模糊。
 const POST_LAYER := 0
-## 紅白機調色盤（54 色，取自多米給的參考圖）。後製只會畫出這些顏色，像素貼圖也照這份檢查。
-const PALETTE: Array[String] = [
-	"747474", "24188C", "0000A8", "44009C", "8C0074", "A80010", "A40000", "7C0800", "402C00", "004400",
-	"005000", "003C14", "183C5C", "000000",
-	"BCBCBC", "0070EC", "2038EC", "8000F0", "BC00BC", "E40058", "D82800", "C84C0C", "887000", "009400",
-	"00A800", "009038", "008088",
-	"FCFCFC", "3CBCFC", "5C94FC", "CC88FC", "F478FC", "FC74B4", "FC7460", "FC9838", "F0BC3C", "80D010",
-	"4CDC48", "58F898", "00E8D8", "787878",
-	"A8E4FC", "C4D4FC", "D4C8FC", "FCC4FC", "FCC4D8", "FCBCB0", "FCD8A8", "FCE4A0", "E0FCA0", "A8F0BC",
-	"B0FCCC", "9CFCF0", "C4C4C4",
-]
 
 var style := Style.CARTOON
-## 拿過的貼圖（相對路徑 → 貼圖），換風格時清掉。缺像素圖的報錯也因此每張只報一次。
+## 拿過的貼圖（相對路徑 → 貼圖），換風格時清掉。缺 HD-2D 圖的報錯也因此每張只報一次。
 var _textures: Dictionary[String, Texture2D] = {}
 var _post_layer: CanvasLayer
-var _post_material: ShaderMaterial
-var _pixel_theme: Theme
 ## 卡通模式下根視窗原本的 2D 貼圖濾鏡（專案設定），切回卡通時還原。
 var _cartoon_canvas_filter: Viewport.DefaultCanvasItemTextureFilter
 
@@ -71,28 +57,20 @@ func tex(rel: String) -> Texture2D:
 	var cartoon_path := CARTOON_DIR + rel
 	assert(ResourceLoader.exists(cartoon_path), "找不到卡通貼圖：%s" % cartoon_path)
 	var path := cartoon_path
-	if style == Style.PIXEL:
-		var pixel_path := PIXEL_DIR + rel
-		if ResourceLoader.exists(pixel_path):
-			path = pixel_path
+	if style == Style.HD2D:
+		var hd2d_path := HD2D_DIR + rel
+		if ResourceLoader.exists(hd2d_path):
+			path = hd2d_path
 		else:
-			push_error("[Art] 像素貼圖還沒畫：%s，先用卡通圖頂著" % pixel_path)
+			push_error("[Art] HD-2D 貼圖還沒畫：%s，先用卡通圖頂著" % hd2d_path)
 	var texture := load(path) as Texture2D
 	assert(texture != null, "貼圖載入失敗：%s" % path)
 	_textures[rel] = texture
 	return texture
 
 
-func is_pixel() -> bool:
-	return style == Style.PIXEL
-
-
-## 介面的根節點呼叫：像素模式時把像素字的 Theme 掛上去（卡通模式不動，照舊用 default_font.tres）。
-## HUD 在 CanvasLayer 底下，CanvasLayer 會切斷 Theme 往下傳，所以根視窗的 Theme 傳不到，要在這裡再掛一次。
-func apply_ui_theme(control: Control) -> void:
-	if style != Style.PIXEL:
-		return
-	control.theme = _pixel_theme
+func is_hd2d() -> bool:
+	return style == Style.HD2D
 
 
 func _input(event: InputEvent) -> void:
@@ -103,9 +81,9 @@ func _input(event: InputEvent) -> void:
 	toggle_style()
 
 
-## 卡通、像素互換，存起來，重新載入目前場景（場上所有貼圖、介面重建一次）。
+## 卡通、HD-2D 互換，存起來，重新載入目前場景（場上所有貼圖、介面重建一次）。
 func toggle_style() -> void:
-	style = Style.PIXEL if style == Style.CARTOON else Style.CARTOON
+	style = Style.HD2D if style == Style.CARTOON else Style.CARTOON
 	_save_style()
 	_apply_style()
 	# 擊殺慢動作中途切換的話，新場景不會有人把時間調回來。
@@ -116,67 +94,30 @@ func toggle_style() -> void:
 		push_error("[Art] 重新載入場景失敗：%s" % error_string(error))
 
 
-func _process(_delta: float) -> void:
-	# 只有像素模式會開 _process：視窗大小隨時會變，每幀算一次一格多大。
-	var canvas_height := get_viewport().get_visible_rect().size.y
-	var window_height := float(get_window().size.y)
-	if canvas_height <= 0.0 or window_height <= 0.0:
-		return
-	var grain := maxf(1.0, roundf(BASE_GRAIN * window_height / canvas_height))
-	_post_material.set_shader_parameter(&"grain", grain)
-
-
 func _apply_style() -> void:
 	_textures.clear()
 	var root := get_tree().root
-	if style == Style.PIXEL:
-		_ensure_pixel_resources()
+	if style == Style.HD2D:
 		root.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
-		root.theme = _pixel_theme
 		if _post_layer == null:
 			_post_layer = _build_post_layer()
 			add_child(_post_layer)
-		set_process(true)
 	else:
 		root.canvas_item_default_texture_filter = _cartoon_canvas_filter
-		root.theme = null
 		if _post_layer != null:
 			_post_layer.queue_free()
 			_post_layer = null
-		set_process(false)
-
-
-## 像素字的 Theme 與後製材質只在第一次進像素模式時建。
-func _ensure_pixel_resources() -> void:
-	if _pixel_theme != null:
-		return
-	var font := load(PIXEL_FONT_PATH) as FontFile
-	assert(font != null, "像素字載入失敗：%s" % PIXEL_FONT_PATH)
-	font.antialiasing = TextServer.FONT_ANTIALIASING_NONE
-	font.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
-	font.hinting = TextServer.HINTING_NONE
-	_pixel_theme = Theme.new()
-	_pixel_theme.default_font = font
-
-	var colors := PackedVector3Array()
-	for hex in PALETTE:
-		assert(Color.html_is_valid(hex), "調色盤顏色寫錯：%s" % hex)
-		var color := Color.html(hex)
-		colors.append(Vector3(color.r, color.g, color.b))
-	assert(colors.size() == 54, "調色盤要剛好 54 色（shader 的陣列大小），現在 %d 色" % colors.size())
-	_post_material = ShaderMaterial.new()
-	_post_material.shader = POST_SHADER
-	_post_material.set_shader_parameter(&"palette", colors)
-	_post_material.set_shader_parameter(&"grain", BASE_GRAIN)
 
 
 func _build_post_layer() -> CanvasLayer:
 	var layer := CanvasLayer.new()
-	layer.name = "PixelPost"
+	layer.name = "Hd2dPost"
 	layer.layer = POST_LAYER
+	var material := ShaderMaterial.new()
+	material.shader = POST_SHADER
 	var rect := ColorRect.new()
 	rect.name = "Screen"
-	rect.material = _post_material
+	rect.material = material
 	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# 只負責畫，不吃滑鼠／觸控。
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -194,6 +135,11 @@ func _load_saved_style() -> Style:
 		push_error("[Art] 風格存檔讀不到：%s（%s），先用卡通" % [SAVE_PATH, error_string(error)])
 		return Style.CARTOON
 	var value: Variant = file.get_value(SAVE_SECTION, SAVE_KEY, "")
+	if value is String and value == LEGACY_PIXEL_NAME:
+		print("[Art] 風格存檔是舊的像素版（%s），改成 HD-2D 並重新存檔" % LEGACY_PIXEL_NAME)
+		style = Style.HD2D
+		_save_style()
+		return Style.HD2D
 	if not value is String or not STYLE_NAMES.has(value):
 		push_error("[Art] 風格存檔的值不認得：%s（%s），先用卡通" % [str(value), SAVE_PATH])
 		return Style.CARTOON
@@ -223,7 +169,7 @@ func _apply_style_argument() -> void:
 
 func _reject_argument(argument: String) -> void:
 	push_error(
-		"命令列參數不合法：%s（要寫成 %s=cartoon 或 %s=pixel）" % [argument, STYLE_FLAG, STYLE_FLAG]
+		"命令列參數不合法：%s（要寫成 %s=cartoon 或 %s=hd2d）" % [argument, STYLE_FLAG, STYLE_FLAG]
 	)
 	get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
 
