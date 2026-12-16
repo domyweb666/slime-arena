@@ -1,0 +1,8 @@
+# Godot 4 產生的快取
+.godot/
+*.translation
+export_presets.cfg
+# 自動試玩的截圖與紀錄
+.autotest/
+# hook 的輪數計數
+.vibe/.turn-count
