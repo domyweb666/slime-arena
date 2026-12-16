@@ -9,6 +9,9 @@ const AI_SCENE := preload("res://scenes/characters/AIPlayer.tscn")
 const HUD_SCENE := preload("res://scenes/ui/GameHUD.tscn")
 const AUTOTEST_SCRIPT := "res://scripts/debug/autotest.gd"
 const AUTOTEST_FLAG := "--autotest"
+const SIM_SCRIPT := "res://scripts/debug/sim.gd"
+## 命令列有任何 --sim 開頭的參數就進全 AI 模擬（參數由 sim.gd 驗）。
+const SIM_FLAG_PREFIX := "--sim"
 
 const PLAYER_NAME := "你"
 const PLAYER_COLOR := Color(0.36, 0.86, 0.46)
@@ -34,12 +37,16 @@ var hud: GameHUD
 func _ready() -> void:
 	randomize()
 	var cfg := Cfg.data
+	# 模擬模式：先驗參數、固定這一場的亂數種子，才開始建場景。
+	var sim := _prepare_sim()
 
 	arena = ARENA_SCENE.instantiate() as Arena
 	add_child(arena)
 	var spawn_points := arena.get_spawn_points()
 
-	player = _spawn_character(PLAYER_SCENE, PLAYER_NAME, PLAYER_COLOR, spawn_points[0], true)
+	# 模擬時玩家那一格也換成 AI，而且不算本機玩家（不觸發擊殺慢動作）。
+	var player_scene := AI_SCENE if sim != null else PLAYER_SCENE
+	player = _spawn_character(player_scene, PLAYER_NAME, PLAYER_COLOR, spawn_points[0], sim == null)
 	for i in cfg.ai_count:
 		var look := i % AI_NAMES.size()
 		var spawn_point := spawn_points[(i + 1) % spawn_points.size()]
@@ -96,8 +103,9 @@ func _ready() -> void:
 	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone, stealth)
 	hud.restart_requested.connect(_restart)
 
-	var controller := _find_player_controller(player)
-	controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button)
+	if sim == null:
+		var controller := _find_player_controller(player)
+		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button)
 	for character in characters:
 		var ai_controller := _find_ai_controller(character)
 		if ai_controller != null:
@@ -105,6 +113,8 @@ func _ready() -> void:
 
 	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
 		_start_autotest()
+	if sim != null:
+		add_child(sim)
 
 
 func _spawn_character(
@@ -140,6 +150,24 @@ func _find_ai_controller(character: SlimeCharacter) -> AIController:
 
 func _restart() -> void:
 	get_tree().reload_current_scene()
+
+
+## 全 AI 模擬（量節奏用）：godot --headless --fixed-fps 60 --path . -- --sim --sim-matches=30
+## 不是模擬、或參數不合法（sim.gd 已報錯並結束程式）就回傳 null。
+func _prepare_sim() -> Node:
+	var wants_sim := false
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with(SIM_FLAG_PREFIX):
+			wants_sim = true
+	if not wants_sim:
+		return null
+	var sim := Node.new()
+	sim.name = "Sim"
+	sim.set_script(load(SIM_SCRIPT))
+	if not sim.prepare_match():
+		sim.free()
+		return null
+	return sim
 
 
 ## 自動試玩（開發驗證用）：godot --path . -- --autotest
