@@ -620,97 +620,161 @@ func _test_book_pickup() -> void:
 	await _settle()
 
 
-## 縮圈：半徑照時間表、圈外扣血、死在圈外不算擊殺、復活在圈內、HUD 提示。
+## 縮圈（像 Apex）：每圈圓心隨機但整圈落在上一圈裡與地板上、先預告再縮、半徑與圓心照時間表移動、
+## 越後期越痛、圈外扣血、死在圈外不算擊殺、復活在圈內、HUD 提示。
 func _test_safe_zone() -> void:
 	await _settle()
 	var zone := _gm.safe_zone
-	# 站位避開草叢（(1.5, -3) 會落在草叢裡，玩家看不到，截圖上就少一隻）。
-	var inside_spots: Array[Vector3] = [Vector3(-1.5, 0, -3), Vector3(0.2, 0, -3.8)]
+	var rounds := zone.round_count()
+	var full := _cfg.arena_half_size * 1.42 + 0.5
+	var half := _cfg.arena_half_size
+
+	# 多抽幾次圓心，每次都要合規矩。最後一次抽的就是這個測試用的。
+	var nested := true
+	var on_floor := true
+	for plan in 50:
+		zone.plan_rounds()
+		var previous_center := Vector3.ZERO
+		var previous_radius := full
+		for k in rounds:
+			var c := zone.round_center(k)
+			var r := _cfg.zone_round_radius[k]
+			nested = nested and c.distance_to(previous_center) + r <= previous_radius + 0.001
+			on_floor = on_floor and absf(c.x) + r <= half + 0.001 and absf(c.z) + r <= half + 0.001
+			previous_center = c
+			previous_radius = r
+	_check(nested, "抽 50 次圓心：每一圈都整圈落在上一圈裡")
+	_check(on_floor, "抽 50 次圓心：每一圈都整圈落在場地地板上")
+	var centers: Array[Vector3] = []
+	for k in rounds:
+		centers.append(zone.round_center(k))
+	var final_center: Vector3 = centers[rounds - 1]
+	var last: float = _cfg.zone_round_radius[rounds - 1]
+	var moved := false
+	for k in rounds:
+		moved = moved or centers[k].distance_to(Vector3.ZERO) > 0.5
+	_check(moved, "圈不是一直以場地中心往內縮（最後一圈圓心在 %.1f, %.1f）" % [final_center.x, final_center.z])
+
+	# 大家站在最後一圈的圓心附近：最後一圈在每一刻的圈裡面，整個測試都不會被圈外扣血。
+	var home := final_center + Vector3(0, 0, 1.5)
+	var inside_spots: Array[Vector3] = [final_center + Vector3(-1.5, 0, -1.2), final_center + Vector3(1.3, 0, -1.6)]
 	var spot_index := 0
 	for character in _gm.characters:
 		if character.is_local_player or character == _dummy:
 			continue
 		_ready_fighter(character, inside_spots[spot_index % inside_spots.size()])
 		spot_index += 1
-	_ready_fighter(_player, Vector3(0, 0, 1.5))
-	_ready_fighter(_dummy, Vector3(0, 0, -1.2))
+	_ready_fighter(_player, home)
+	_ready_fighter(_dummy, final_center + Vector3(0, 0, -1.2))
 	_gm.camera_rig.snap_to_target()
 
 	var started := [0]
 	zone.shrink_started.connect(func() -> void: started[0] += 1)
-	var full := _cfg.arena_half_size * 1.42 + 0.5
-	var mid := _cfg.zone_mid_radius
-	var last := _cfg.zone_final_radius
-	var first_start := _cfg.zone_start_delay
-	var first_end := first_start + _cfg.zone_shrink_duration
-	var second_start := first_end + _cfg.zone_hold_duration
-	var second_end := second_start + _cfg.zone_shrink_duration
-	var hold_middle := first_end + _cfg.zone_hold_duration * 0.5
+	var announced := [0]
+	zone.next_zone_announced.connect(func(_seconds: float) -> void: announced[0] += 1)
+	var plane := zone.get_node(^"ZonePlane") as MeshInstance3D
+	var banner := _hud_label("Banner")
+	var announce_prefix := GameHUD.ZONE_ANNOUNCE_TEXT.get_slice("（", 0)
+	var first_announce: float = _cfg.zone_round_announce_at[0]
+	var first_shrink: float = _cfg.zone_round_shrink_at[0]
 
-	await _check_zone_radius(0.0, full, "開場涵蓋全場")
-	var corner := _cfg.arena_half_size
+	await _check_zone(0.0, full, Vector3.ZERO, "開場涵蓋全場、圓心在場地中心")
+	var corner := half
 	_check(zone.is_inside(Vector3(corner, 0, corner)), "開場時場地最角落也在安全區內")
-	await _check_zone_radius(first_start - 1.0, full, "開始縮之前不變")
+	await _check_zone(first_announce - 1.0, full, Vector3.ZERO, "第一次預告之前不變")
+	_check(not plane.visible and not zone.has_next, "第一次預告之前不畫圈、沒有下一圈")
+	_check(announced[0] == 0 and started[0] == 0, "第一次預告之前不會跳提示")
 	var corner_box := _gm.item_spawner.spawn_at(Vector3(corner - 1.0, 0, -(corner - 1.0)))
-	await _frames(3)
+
+	await _set_match_elapsed(first_announce + 0.2)
+	_check(
+		plane.visible and zone.has_next and absf(zone.next_radius - _cfg.zone_round_radius[0]) < 0.01
+		and zone.next_center.distance_to(centers[0]) < 0.01,
+		"預告：地上畫出下一圈（半徑 %.1f）" % zone.next_radius,
+	)
+	_check(
+		announced[0] == 1 and banner.visible and banner.text.begins_with(announce_prefix),
+		"預告時 HUD 跳出「%s」" % banner.text,
+	)
+	_check(started[0] == 0 and absf(zone.radius - full) < 0.01, "預告期間圈還沒開始縮")
 	_check(
 		is_instance_valid(corner_box) and not corner_box.is_queued_for_deletion(),
 		"開始縮之前，角落的問號箱不會被收掉",
 	)
-	_check(started[0] == 0, "還沒開始縮之前不會跳提示")
-	await _check_zone_radius(first_start + _cfg.zone_shrink_duration * 0.5, (full + mid) * 0.5, "第一次縮到一半")
-	var banner := _hud_label("Banner")
-	_check(
-		started[0] == 1 and banner.visible and banner.text == GameHUD.ZONE_SHRINK_TEXT,
-		"開始縮圈時 HUD 跳出「%s」" % banner.text,
-	)
 	await _wait(0.3)
-	await _shot("27_zone_shrinking")
-	await _check_zone_radius(first_end, mid, "第一次縮完")
-	await _check_zone_radius(hold_middle, mid, "中間停留")
-	await _check_zone_radius(second_start + _cfg.zone_shrink_duration * 0.5, (mid + last) * 0.5, "第二次縮到一半")
-	await _check_zone_radius(second_end, last, "第二次縮完")
-	await _check_zone_radius(_cfg.match_duration, last, "之後維持最後半徑")
-	var stage_damage := [
-		zone.damage_at(first_start + 1.0), zone.damage_at(hold_middle),
-		zone.damage_at(second_start + 1.0), zone.damage_at(second_end + 1.0), zone.damage_at(_cfg.match_duration),
-	]
-	_check(
-		stage_damage[0] == stage_damage[1] and stage_damage[1] < stage_damage[2] and stage_damage[2] < stage_damage[3]
-		and stage_damage[3] == stage_damage[4],
-		"毒圈越後期越痛：第一次縮到停留 %d、第二次縮 %d、縮完之後 %d" % [stage_damage[0], stage_damage[2], stage_damage[3]],
-	)
-	await _shot("28_zone_final")
+	await _shot("27_zone_announce")
+
+	var previous_radius := full
+	var previous_center := Vector3.ZERO
+	for k in rounds:
+		var shrink_at: float = _cfg.zone_round_shrink_at[k]
+		var shrink_end: float = _cfg.zone_round_shrink_end_at[k]
+		var r: float = _cfg.zone_round_radius[k]
+		var label := "第 %d 圈" % (k + 1)
+		if k > 0:
+			await _check_zone(_cfg.zone_round_announce_at[k] - 0.5, previous_radius, previous_center, label + "預告前停在上一圈")
+		await _check_zone(
+			(shrink_at + shrink_end) * 0.5, (previous_radius + r) * 0.5, previous_center.lerp(centers[k], 0.5),
+			label + "縮到一半（邊移動邊縮）",
+		)
+		_check(started[0] == k + 1, label + "開始縮時發出提示（共 %d 次）" % started[0])
+		if k == 0:
+			_check(banner.visible and banner.text == GameHUD.ZONE_SHRINK_TEXT, "開始縮圈時 HUD 跳出「%s」" % banner.text)
+			await _wait(0.3)
+			await _shot("28_zone_shrinking")
+		await _check_zone(shrink_end, r, centers[k], label + "縮完")
+		previous_radius = r
+		previous_center = centers[k]
+	_check(announced[0] == rounds, "每一圈都有預告（共 %d 次）" % announced[0])
+	await _check_zone(_cfg.match_duration, last, final_center, "之後停在最後一圈")
+	_check(not zone.has_next, "最後一圈縮完之後沒有下一圈")
+	await _shot("29_zone_final")
 	_check(not is_instance_valid(corner_box), "縮圈後，留在圈外的問號箱被收掉")
 
-	# 最後的小圈：圈外的書和箱子要收掉，圈內的留著。
-	var outside_book := _gm.book_spawner.spawn_at(SkillBook.Type.SHOCK, Vector3(last + 2.0, 0, 0))
-	var outside_box := _gm.item_spawner.spawn_at(Vector3(-(last + 2.0), 0, 0))
-	var inside_box := _gm.item_spawner.spawn_at(_point_away_from_slimes(last - 1.5))
+	# 越後期越痛：每一圈開始縮之後扣得比上一圈多。
+	var damages: Array[int] = [zone.damage_at(0.0)]
+	var rising := zone.damage_at(0.0) == _cfg.zone_round_damage[0]
+	for k in rounds:
+		var damage := zone.damage_at(_cfg.zone_round_shrink_at[k] + 0.1)
+		rising = rising and damage == _cfg.zone_round_damage[k] and (k == 0 or damage > damages[damages.size() - 1])
+		damages.append(damage)
+	_check(rising, "毒圈越後期越痛：開場與各圈 %s" % [damages])
+
+	# 最後一圈：圈外的書和箱子要收掉，圈內的留著。
+	var outside_points := _floor_points_outside(final_center, last + 2.0)
+	_check(outside_points.size() >= 2, "最後一圈外面的地板上找得到兩個點放東西")
+	var outside_book := _gm.book_spawner.spawn_at(SkillBook.Type.SHOCK, outside_points[0])
+	var outside_box := _gm.item_spawner.spawn_at(outside_points[1])
+	var inside_box := _gm.item_spawner.spawn_at(_point_away_from_slimes(last - 1.5, final_center))
 	await _frames(3)
 	_check(
 		not is_instance_valid(outside_book) and not is_instance_valid(outside_box),
-		"最後的小圈：圈外的技能書與問號箱會被收掉",
+		"最後一圈：圈外的技能書與問號箱會被收掉",
 	)
 	_check(
 		is_instance_valid(inside_box) and not inside_box.is_queued_for_deletion(),
-		"最後的小圈：圈內的問號箱留著",
+		"最後一圈：圈內的問號箱留著",
 	)
 	if is_instance_valid(inside_box):
 		inside_box.queue_free()
 
-	# 最後的小圈：隨機復活點全部要在圈內。
+	# 最後一圈：隨機復活點全部要在圈內。
 	var farthest := 0.0
 	for i in 40:
-		farthest = maxf(farthest, _gm.respawn_manager._pick_spawn_point(_dummy).length())
+		var point := _gm.respawn_manager._pick_spawn_point(_dummy)
+		farthest = maxf(farthest, Vector2(point.x - final_center.x, point.z - final_center.z).length())
 	_check(
 		farthest <= last - RespawnManager.EDGE_MARGIN + 0.01,
-		"最後的小圈：隨機復活 40 次都在安全區內（最遠離中心 %.1f，半徑 %.1f）" % [farthest, last],
+		"最後一圈：隨機復活 40 次都在安全區內（最遠離圓心 %.1f，半徑 %.1f）" % [farthest, last],
 	)
 
-	# 回到中間停留的階段：殘血的假人站到圈外，數扣血。
+	# 回到第一圈縮完、第二圈預告之前：殘血的假人站到圈外，數扣血。
+	var hold_middle: float = (
+		(_cfg.zone_round_shrink_end_at[0] + _cfg.zone_round_announce_at[1]) * 0.5 if rounds > 1
+		else _cfg.zone_round_shrink_end_at[0] + 1.0
+	)
 	await _set_match_elapsed(hold_middle)
-	var outside := Vector3(mid + 1.4, 0, 0)
+	var outside: Vector3 = _floor_points_outside(zone.center, zone.radius + 1.4)[0]
 	var interval := _cfg.zone_damage_interval
 	var hold_damage := zone.damage_at(hold_middle)
 	var kills_before := _total_kills()
@@ -719,7 +783,7 @@ func _test_safe_zone() -> void:
 	_dummy.health.take_damage(_cfg.max_hp - hold_damage * 3)
 	_zone_hits.clear()
 	await _until(func() -> bool: return not _zone_hits.is_empty(), interval + 1.0)
-	await _shot("29_zone_outside_damage")
+	await _shot("30_zone_outside_damage")
 	await _until(func() -> bool: return not _dummy.is_alive(), interval * 3.0 + 2.0)
 	var steady := _zone_hits.size() == 3
 	for i in _zone_hits.size():
@@ -734,10 +798,10 @@ func _test_safe_zone() -> void:
 	_check(_total_kills() == kills_before, "死在圈外不算任何人的擊殺")
 	_check(_player.health.hp == _cfg.max_hp, "站在圈內的人不扣血")
 	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
-	var from_center := _dummy.flat_distance_to(Vector3.ZERO)
+	var from_center := _dummy.flat_distance_to(zone.center)
 	_check(
 		from_center <= zone.radius - RespawnManager.EDGE_MARGIN + 0.01,
-		"死在圈外後復活在安全區內（離中心 %.1f，半徑 %.1f）" % [from_center, zone.radius],
+		"死在圈外後復活在安全區內（離圓心 %.1f，半徑 %.1f）" % [from_center, zone.radius],
 	)
 
 	# 玩家站到圈外：HUD 警告、無敵不扣血、無敵結束開始扣。
@@ -756,8 +820,8 @@ func _test_safe_zone() -> void:
 		_player.health.hp == _cfg.max_hp - hold_damage,
 		"玩家在圈外被扣血（血量 %d）" % _player.health.hp,
 	)
-	await _shot("30_zone_warning")
-	_place(_player, Vector3(0, 0, 1.5))
+	await _shot("30b_zone_warning")
+	_place(_player, home)
 	await _frames(3)
 	_check(not warning.visible, "回到圈內警告消失")
 
@@ -776,7 +840,7 @@ func _test_safe_zone() -> void:
 	_check(zone.is_inside(_player.global_position), "玩家復活在安全區內")
 
 	GameEvents.zone_damaged.disconnect(_record_zone_hit)
-	await _check_zone_radius(0.0, full, "時間調回開場，安全區恢復全場")
+	await _check_zone(0.0, full, Vector3.ZERO, "時間調回開場，安全區恢復全場")
 	for character in _gm.characters:
 		character.health.reset()
 		character.invuln_left = 0.0
@@ -1176,7 +1240,7 @@ func _test_item_shield() -> void:
 	_ready_fighter(_player, Vector3(0, 0, 0))
 	_player.items.give(PowerItem.Type.SHIELD)
 	_player.items.use()
-	var zone_hit: int = _cfg.zone_damage_by_stage[0]
+	var zone_hit: int = _cfg.zone_round_damage[0]
 	_player.take_zone_damage(zone_hit)
 	_check(
 		_player.health.hp == _cfg.max_hp - zone_hit and _player.items.has_shield(),
@@ -1494,7 +1558,7 @@ func _test_match_to_kill_target() -> void:
 	GameEvents.item_used.connect(_record_item_use)
 	var saw_shrink := [false]
 	_gm.safe_zone.shrink_started.connect(func() -> void: saw_shrink[0] = true)
-	var zone_shot_at := _cfg.zone_start_delay + _cfg.zone_shrink_duration + _cfg.zone_hold_duration * 0.5
+	var zone_shot_at: float = _cfg.zone_round_shrink_end_at[0] + 2.0
 	var zone_shot_taken := false
 	var shot_taken := false
 	var saw_concealed := false
@@ -1565,8 +1629,8 @@ func _test_time_up() -> void:
 	_check(_gm.match_manager.winner == ranking[0], "擊殺數最高者獲勝（%s，%d 殺）" % [ranking[0].display_name, ranking[0].kills])
 	_check(ranking.size() < 2 or ranking[0].kills > ranking[1].kills, "勝者擊殺數唯一最高（有無進加時：%s）" % saw_overtime[0])
 	_check(
-		absf(_gm.safe_zone.radius - _cfg.zone_final_radius) < 0.01,
-		"跑滿時間後安全區停在最後半徑（%.1f）" % _gm.safe_zone.radius,
+		absf(_gm.safe_zone.radius - _cfg.zone_round_radius.back()) < 0.01,
+		"跑滿時間後安全區停在最後一圈的半徑（%.1f）" % _gm.safe_zone.radius,
 	)
 	_check(
 		boxes_seen == _cfg.items_enabled() and button_seen == _cfg.items_enabled(),
@@ -1681,13 +1745,13 @@ func _set_match_elapsed(elapsed: float) -> void:
 	await _frames(2)
 
 
-## 圓心周圍半徑 reach 的八個方向裡，離所有史萊姆最遠的那一點（放東西時不會被順手撿走）。
-func _point_away_from_slimes(reach: float) -> Vector3:
-	var best := Vector3.ZERO
+## around 周圍半徑 reach 的八個方向裡，離所有史萊姆最遠的那一點（放東西時不會被順手撿走）。
+func _point_away_from_slimes(reach: float, around := Vector3.ZERO) -> Vector3:
+	var best := around
 	var best_distance := -1.0
 	for i in 8:
 		var angle := TAU * i / 8.0
-		var point := Vector3(cos(angle), 0.0, sin(angle)) * reach
+		var point := around + Vector3(cos(angle), 0.0, sin(angle)) * reach
 		var nearest := INF
 		for character in _gm.characters:
 			nearest = minf(nearest, character.flat_distance_to(point))
@@ -1697,13 +1761,29 @@ func _point_away_from_slimes(reach: float) -> Vector3:
 	return best
 
 
-func _check_zone_radius(elapsed: float, expected: float, label: String) -> void:
+func _check_zone(elapsed: float, expected_radius: float, expected_center: Vector3, label: String) -> void:
 	await _set_match_elapsed(elapsed)
-	var radius := _gm.safe_zone.radius
+	var zone := _gm.safe_zone
+	var center_error := Vector2(zone.center.x - expected_center.x, zone.center.z - expected_center.z).length()
 	_check(
-		absf(radius - expected) < 0.01,
-		"縮圈時間表－%s：第 %d 秒半徑 %.2f（應為 %.2f）" % [label, int(elapsed), radius, expected],
+		absf(zone.radius - expected_radius) < 0.02 and center_error < 0.02,
+		"縮圈時刻表－%s：第 %d 秒半徑 %.2f（應為 %.2f）、圓心差 %.2f" % [
+			label, int(elapsed), zone.radius, expected_radius, center_error,
+		],
 	)
+
+
+## 離 around 剛好 reach 公尺、又在場地地板上（離牆至少 0.8 公尺）的點，從八個方向挑。
+func _floor_points_outside(around: Vector3, reach: float) -> Array[Vector3]:
+	var limit := _cfg.arena_half_size - 0.8
+	var points: Array[Vector3] = []
+	for i in 8:
+		var angle := TAU * i / 8.0
+		var point := around + Vector3(cos(angle), 0.0, sin(angle)) * reach
+		point.y = 0.0
+		if absf(point.x) <= limit and absf(point.z) <= limit:
+			points.append(point)
+	return points
 
 
 func _record_item_use(character: SlimeCharacter, item_type: int) -> void:

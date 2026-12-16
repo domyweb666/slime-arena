@@ -209,7 +209,7 @@ func _find_threat() -> SlimeCharacter:
 
 ## 快出安全區（或已經在圈外）：回傳往圓心的方向。還在安全範圍內就回傳零向量。
 func _zone_return_direction() -> Vector3:
-	var from_center := _character.global_position - _zone.global_position
+	var from_center := _character.global_position - _zone.center
 	from_center.y = 0.0
 	var distance := from_center.length()
 	if distance < 0.001 or distance <= _zone.radius - ZONE_RETURN_MARGIN:

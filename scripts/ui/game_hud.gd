@@ -22,6 +22,8 @@ const DEATH_COLOR := Color(1.0, 0.4, 0.35)
 const HP_BAR_SIZE := Vector2(220.0, 16.0)
 const ZONE_COLOR := Color(1.0, 0.55, 0.85)
 const ZONE_SHRINK_TEXT := "安全區開始縮小"
+## 預告下一圈時的提示，%d 是幾秒後開始縮。
+const ZONE_ANNOUNCE_TEXT := "下一圈出現了（白線），%d 秒後開始縮"
 const ZONE_WARNING_TEXT := "離開安全區了，會持續扣血"
 const ZONE_DEATH_TEXT := "倒在安全區外"
 ## 圈外警告離畫面底部多高（在兩支搖桿中間偏上）。
@@ -95,6 +97,7 @@ func setup(
 	_match.match_ended.connect(_on_match_ended)
 	_match.overtime_started.connect(_on_overtime_started)
 	_zone.shrink_started.connect(_on_zone_shrink_started)
+	_zone.next_zone_announced.connect(_on_next_zone_announced)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.item_acquired.connect(_on_item_acquired)
@@ -210,6 +213,10 @@ func _on_item_acquired(character: SlimeCharacter, item_type: int) -> void:
 
 func _on_zone_shrink_started() -> void:
 	_show_banner(ZONE_SHRINK_TEXT, ZONE_COLOR)
+
+
+func _on_next_zone_announced(seconds: float) -> void:
+	_show_banner(ZONE_ANNOUNCE_TEXT % roundi(seconds), Color.WHITE)
 
 
 func _on_overtime_started() -> void:

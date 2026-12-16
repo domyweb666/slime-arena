@@ -155,19 +155,19 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var grow_slash_radius_scale := 1.4
 
 @export_group("縮圈")
-## 開場多久開始第一次縮圈。
-@export var zone_start_delay := 40.0
-## 每次縮圈花幾秒、兩次縮圈之間停幾秒。
-@export var zone_shrink_duration := 25.0
-@export var zone_hold_duration := 25.0
-## 中期與最後的安全區半徑。
-@export var zone_mid_radius := 8.5
-@export var zone_final_radius := 5.0
+## 縮圈時刻表，一圈一欄、照順序（像 Apex）。時間都是「對戰開始後第幾秒」。
+## 預告：地上畫出下一圈的白線（第一次預告之前全場安全、不畫圈）。
+## 開始縮～縮完：圈從現在的位置與大小，一路移動並縮成下一圈。
+## 下一圈的圓心每場隨機：整圈落在現在這圈裡，也整圈落在場地地板上。
+@export var zone_round_announce_at: Array[float] = [30.0, 75.0, 120.0]
+@export var zone_round_shrink_at: Array[float] = [45.0, 90.0, 130.0]
+@export var zone_round_shrink_end_at: Array[float] = [60.0, 105.0, 145.0]
+## 每一圈縮完的半徑（公尺）。
+@export var zone_round_radius: Array[float] = [8.5, 6.0, 4.0]
+## 每一圈開始縮之後，圈外一次扣多少（越後期越痛）。第一圈開始縮之前照第一圈算。
+@export var zone_round_damage: Array[int] = [10, 20, 30]
 ## 在圈外每隔幾秒扣一次血。
 @export var zone_damage_interval := 1.0
-## 圈外一次扣多少，越後期越痛，分三段：
-## 第一次縮圈到中間停留、第二次縮圈、縮完之後（最後的小圈與加時）。
-@export var zone_damage_by_stage: Array[int] = [10, 20, 30]
 
 @export_group("草叢")
 @export var grass_radius := 1.9
