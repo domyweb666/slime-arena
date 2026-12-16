@@ -151,6 +151,7 @@ func receive_hit(attacker: SlimeCharacter, damage: int, push_direction: Vector3)
 	slash.interrupt()
 	var lethal := health.take_damage(damage)
 	visual.flash()
+	visual.hit_wobble(push_direction, lethal)
 	GameEvents.character_hit.emit(self, attacker, damage, lethal)
 	if lethal:
 		_enter_dead(attacker, push_direction)

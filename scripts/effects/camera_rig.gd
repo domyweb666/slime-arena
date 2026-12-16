@@ -13,6 +13,13 @@ var _cfg: GameConfig
 var _trauma := 0.0
 var _noise := FastNoiseLite.new()
 var _noise_clock := 0.0
+## 鏡頭離看著的那一點多遠（不含拉近）。
+var _base_distance := 0.0
+## 擊殺拉近：還剩幾秒、總長、往哪偏（世界座標，已經算好上限）。
+var _punch_left := 0.0
+var _punch_time := 0.0
+var _punch_shift := Vector3.ZERO
+var _zoom := 1.0
 
 
 func _ready() -> void:
@@ -28,6 +35,7 @@ func _ready() -> void:
 	camera.near = 0.1
 	camera.far = distance * 3.0
 	camera.position = Vector3(0.0, 0.0, distance)
+	_base_distance = distance
 	add_child(camera)
 	camera.make_current()
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
@@ -42,6 +50,24 @@ func _process(delta: float) -> void:
 		var focus := _clamp_focus(target.global_position)
 		position = position.lerp(focus, 1.0 - exp(-_cfg.camera_follow_speed * real_delta))
 	_update_shake(real_delta)
+	_update_punch(real_delta)
+
+
+## 擊殺拉近：鏡頭拉近 kill_zoom 倍，畫面中心往 at 偏一點，kill_zoom_time 秒內退回（先快後慢）。
+func punch_at(at: Vector3) -> void:
+	if _cfg.kill_zoom <= 1.0 or _cfg.kill_zoom_time <= 0.0:
+		return
+	var shift := at - position
+	shift.y = 0.0
+	_punch_shift = (shift * _cfg.kill_zoom_shift).limit_length(_cfg.kill_zoom_shift_max)
+	_punch_time = _cfg.kill_zoom_time
+	_punch_left = _punch_time
+	_update_punch(0.0)
+
+
+## 現在拉近了幾倍（1 = 沒拉近）。
+func zoom_factor() -> float:
+	return _zoom
 
 
 ## 加一點震動。amount 0～1，會累加但不超過 1。
@@ -66,7 +92,7 @@ func _clamp_focus(point: Vector3) -> Vector3:
 	if pitch - half_fov <= 0.0:
 		push_error("鏡頭俯角 %.1f 度小於半個視角 %.1f 度，畫面上緣看不到地面" % [_cfg.camera_pitch_deg, _cfg.camera_fov_deg * 0.5])
 		return point
-	var distance := camera.position.z
+	var distance := _base_distance
 	var height := distance * sin(pitch)
 	# 鏡頭在看著那一點的 +Z 方向（畫面下方）多遠。
 	var behind := distance * cos(pitch)
@@ -82,6 +108,18 @@ func _clamp_focus(point: Vector3) -> Vector3:
 	var z_max := reach - near_reach
 	var z := (z_min + z_max) * 0.5 if z_min > z_max else clampf(point.z, z_min, z_max)
 	return Vector3(clampf(point.x, -limit_x, limit_x), 0.0, z)
+
+
+func _update_punch(real_delta: float) -> void:
+	_punch_left = maxf(_punch_left - real_delta, 0.0)
+	var k := 0.0
+	if _punch_time > 0.0:
+		var remaining := _punch_left / _punch_time
+		k = remaining * remaining
+	_zoom = lerpf(1.0, _cfg.kill_zoom, k)
+	# 偏移是世界方向，要換到鏡頭架自己的座標（鏡頭架有俯角）。
+	var local_shift := basis.inverse() * (_punch_shift * k)
+	camera.position = Vector3(0.0, 0.0, _base_distance / _zoom) + local_shift
 
 
 func _update_shake(real_delta: float) -> void:

@@ -92,10 +92,48 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var shake_max_roll_deg := 2.0
 ## 震動多快停下來。
 @export var shake_decay := 2.4
+## 玩家參與的擊殺：鏡頭拉近幾倍、多久退回（先快後慢）；畫面中心往擊殺點偏幾成，最多偏幾公尺。
+@export var kill_zoom := 1.15
+@export var kill_zoom_time := 0.35
+@export_range(0.0, 1.0) var kill_zoom_shift := 0.3
+@export var kill_zoom_shift_max := 2.0
 ## 別人打別人（玩家沒參與）時，震動縮小到幾成。
 @export_range(0.0, 1.0) var bystander_shake_scale := 0.4
 ## 被打時閃白多久。
 @export var hit_flash_time := 0.16
+## 命中火花：主火花往擊飛方向偏幾公尺，後面再補一團小的（離主火花多遠、多大）；
+## 擊殺時另外在反方向補一團大的（偏多遠、多大）。
+@export var hit_spark_shift := 0.3
+@export var hit_spark_trail_gap := 0.75
+@export var hit_spark_trail_scale := 0.6
+@export var kill_spark_back_shift := 0.5
+@export var kill_spark_back_scale := 1.2
+## 命中聲：主體音高、底下疊一層低沉撞擊聲的音高與音量（dB，相對主體）。擊殺另一組。
+@export var hit_pitch := 0.95
+@export var hit_bass_pitch := 0.7
+@export var hit_bass_db := -5.0
+@export var kill_pitch := 0.88
+@export var kill_bass_pitch := 0.6
+@export var kill_bass_db := 0.0
+## 玩家連續擊殺：每多一隻，擊殺音效升一個半音，最多升幾個半音；多久沒再擊殺就歸零（真實秒數）。
+@export var kill_streak_max_semitones := 7
+@export var kill_streak_window := 2.5
+## 擊飛煙尾：被擊飛的水平速度超過這個值（公尺/秒）就冒煙，每隔幾秒一團、一團多寬。
+@export var knockback_trail_min_speed := 7.0
+@export var knockback_trail_interval := 0.05
+@export var knockback_trail_width := 1.3
+## 被打方向果凍晃：被打那一下往擊飛方向歪（角速度，弧度/秒），擊殺乘上倍數；
+## 彈簧硬度與阻尼決定晃幾下停，最多歪幾弧度。停頓結束才開始晃，所以會晚一拍。
+@export var hit_wobble_speed := 6.0
+@export var hit_wobble_lethal_scale := 1.6
+@export var hit_wobble_stiffness := 180.0
+@export var hit_wobble_damping := 10.0
+@export var hit_wobble_max := 0.6
+## 殘血變紅：血量低於這個比例開始變紅；剛開始紅到幾成、快死時紅到幾成；紅色跟著呼吸的速度（每秒幾下）。
+@export_range(0.0, 1.0) var hurt_tint_from_ratio := 0.6
+@export_range(0.0, 1.0) var hurt_tint_min := 0.35
+@export_range(0.0, 1.0) var hurt_tint_max := 0.7
+@export var hurt_tint_pulse_speed := 1.6
 ## 震波擴散的時間。
 @export var shockwave_time := 0.42
 ## 敵人起跳後，是否在地上顯示他的落點圈（讓玩家能躲）。

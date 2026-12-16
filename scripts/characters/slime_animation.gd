@@ -51,6 +51,9 @@ var _shield: MeshInstance3D
 var _stretch := 1.0
 var _stretch_velocity := 0.0
 var _flash := 0.0
+## 被打方向果凍晃：往哪邊歪多少（x、z 是世界方向，長度是弧度）與角速度。
+var _wobble := Vector2.ZERO
+var _wobble_velocity := Vector2.ZERO
 var _clock := 0.0
 var _last_height := 0.0
 ## 復活時從 0 長回 1。
@@ -131,6 +134,8 @@ func update_visual(delta: float) -> void:
 
 	_flash = maxf(_flash - delta / _cfg.hit_flash_time, 0.0)
 	_body_material.set_shader_parameter(&"flash", _flash)
+	_body_material.set_shader_parameter(&"hurt", hurt_tint())
+	_step_wobble(delta)
 	_last_height = height
 
 
@@ -160,6 +165,33 @@ func flash() -> void:
 	_body_material.set_shader_parameter(&"flash", _flash)
 
 
+## 被打中：身體往擊飛方向歪一下、壓扁一下，像果凍被打凹再彈回來。
+## 停頓期間不動（update_frozen 不推彈簧），停頓結束才晃，所以會比閃白晚一拍。
+func hit_wobble(direction: Vector3, lethal: bool) -> void:
+	var flat := Vector2(direction.x, direction.z)
+	if flat.length() < 0.01:
+		return
+	var speed := _cfg.hit_wobble_speed * (_cfg.hit_wobble_lethal_scale if lethal else 1.0)
+	_wobble_velocity += flat.normalized() * speed
+	_stretch_velocity -= 5.0
+
+
+## 現在往哪邊歪多少（測試用）：x、z 是世界方向，長度是弧度。
+func wobble_tilt() -> Vector2:
+	return _wobble
+
+
+## 殘血變紅的程度（0～1）：血量高於門檻是 0；低於門檻從 hurt_tint_min 往 hurt_tint_max 加深，並且慢慢呼吸。
+func hurt_tint() -> float:
+	var ratio := _character.health.ratio()
+	var from := _cfg.hurt_tint_from_ratio
+	if not _character.is_alive() or ratio >= from or from <= 0.0:
+		return 0.0
+	var depth := lerpf(_cfg.hurt_tint_min, _cfg.hurt_tint_max, 1.0 - ratio / from)
+	var pulse := 0.75 + 0.25 * sin(_clock * TAU * _cfg.hurt_tint_pulse_speed)
+	return clampf(depth * pulse, 0.0, 1.0)
+
+
 ## 躲在草叢裡、本機玩家看不到的時候：整個外觀連影子一起藏起來。
 ## 切的是這個節點自己的 visible，跟死亡（HeightPivot）、無敵閃爍（Spin）互不干擾。
 func set_concealed(concealed: bool) -> void:
@@ -180,6 +212,9 @@ func play_respawn() -> void:
 	_stretch_velocity = 6.0
 	_last_height = 0.0
 	_spin.rotation.x = 0.0
+	_wobble = Vector2.ZERO
+	_wobble_velocity = Vector2.ZERO
+	_height_pivot.basis = Basis.IDENTITY
 	_body_material.set_shader_parameter(&"flash", 0.0)
 
 
@@ -198,6 +233,27 @@ func _update_shield() -> void:
 		_shield.visible = fmod(_clock, 0.2) < 0.12
 	_shield.scale = Vector3.ONE * _grow
 	_shield.position.y = _radius * _grow
+
+
+## 果凍晃的彈簧（跟擠壓一樣拆小步算），算完套在 HeightPivot 上：以腳底為軸往 _wobble 的方向歪。
+func _step_wobble(delta: float) -> void:
+	if _wobble == Vector2.ZERO and _wobble_velocity == Vector2.ZERO:
+		return
+	var steps := maxi(ceili(delta / SPRING_STEP), 1)
+	var step := delta / steps
+	for i in steps:
+		_wobble_velocity += -_wobble * _cfg.hit_wobble_stiffness * step
+		_wobble_velocity *= exp(-_cfg.hit_wobble_damping * step)
+		_wobble += _wobble_velocity * step
+	_wobble = _wobble.limit_length(_cfg.hit_wobble_max)
+	if _wobble.length() < 0.001 and _wobble_velocity.length() < 0.01:
+		_wobble = Vector2.ZERO
+		_wobble_velocity = Vector2.ZERO
+		_height_pivot.basis = Basis.IDENTITY
+		return
+	# 繞「上方 × 傾倒方向」這條軸轉正角度，頭頂就會往傾倒方向倒。
+	var lean_dir := Vector3(_wobble.x, 0.0, _wobble.y).normalized()
+	_height_pivot.basis = Basis(Vector3.UP.cross(lean_dir).normalized(), _wobble.length())
 
 
 ## 彈簧拆成小步算，慢動作或掉幀時才不會爆掉。

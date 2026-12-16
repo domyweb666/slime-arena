@@ -228,14 +228,55 @@ func _test_two_hits_kill() -> void:
 	)
 	await _shot("07_hit_stop")
 	var hit_from := _dummy.global_position
+	_check(
+		_dummy.visual.wobble_tilt().length() < 0.001,
+		"果凍晃：停頓期間還沒開始晃（晚一拍）",
+	)
 	await _until(func() -> bool: return not _dummy.hit_stop.is_active(), 1.0)
-	await _wait(0.2)
+	var trail_before := _count_vfx(_gm.feedback)
+	await _wait(0.06)
+	var tilt := _dummy.visual.wobble_tilt()
+	_check(tilt.x > 0.05, "果凍晃：停頓結束後往擊飛方向（右邊）歪（%.2f, %.2f）" % [tilt.x, tilt.y])
+	await _wait(0.14)
 	_check(_dummy.state == SlimeCharacter.State.KNOCKBACK, "停頓結束後進入擊飛")
+	_check(
+		_count_vfx(_gm.feedback) - trail_before >= 2,
+		"擊飛煙尾：飛的路上冒煙（%d 團）" % (_count_vfx(_gm.feedback) - trail_before),
+	)
+	var tint := _dummy.visual.hurt_tint()
+	_check(
+		tint > 0.1 and _player.visual.hurt_tint() == 0.0,
+		"殘血變紅：剩一半血的人變紅（%.2f），滿血的人不紅" % tint,
+	)
 	await _shot("08_knockback")
 	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.FREE, 2.0)
 	var pushed := _dummy.global_position.x - hit_from.x
 	_check(pushed > _cfg.knockback_distance * 0.8, "被往外擊飛 %.1f 公尺" % pushed)
 	_check(absf(_dummy.global_position.z - hit_from.z) < 0.3, "擊飛方向往場地邊緣")
+	await _wait(0.4)
+	_check(
+		_dummy.visual.wobble_tilt().length() < 0.03,
+		"果凍晃：晃完回正（剩 %.3f）" % _dummy.visual.wobble_tilt().length(),
+	)
+
+	# 命中火花：主火花往擊飛方向偏，後面補一團小的；擊殺另外在反方向補一團大的。
+	var sparks_before := _count_vfx(_gm.feedback)
+	_gm.feedback._on_character_hit(_dummy, _player, 0, false)
+	var hit_sparks := _new_vfx(_gm.feedback, sparks_before)
+	_gm.feedback._on_character_hit(_dummy, _player, 0, true)
+	var kill_sparks := _new_vfx(_gm.feedback, sparks_before + hit_sparks.size())
+	var sparks_ok := hit_sparks.size() == 2 and kill_sparks.size() == 3
+	if sparks_ok:
+		# 玩家在假人左邊，擊飛往右：補的那團比主火花更右；擊殺的反方向那團在假人左邊。
+		sparks_ok = (
+			hit_sparks[0].global_position.x > hit_sparks[1].global_position.x
+			and kill_sparks[2].global_position.x < _dummy.global_position.x
+		)
+	_check(
+		sparks_ok,
+		"命中火花沿擊飛方向排（命中 %d 團、擊殺 %d 團）" % [hit_sparks.size(), kill_sparks.size()],
+	)
+	_gm.feedback.kill_streak = 0
 
 	# 第二下：打死。
 	_player.slash.reset()
@@ -244,14 +285,28 @@ func _test_two_hits_kill() -> void:
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
 	_check(not _dummy.is_alive(), "第二下命中：敵人死亡")
 	_check(_player.kills == 1, "擊殺數 +1")
+	var zoom := _gm.camera_rig.zoom_factor()
+	_check(zoom > 1.05, "玩家擊殺：鏡頭拉近（%.2f 倍）" % zoom)
 	await _shot("09_kill_freeze")
 	await _frames(2)
 	_check(Engine.time_scale < 1.0, "擊殺觸發慢動作（time_scale %.2f）" % Engine.time_scale)
+	_check(_gm.feedback.kill_streak == 1, "玩家擊殺：連殺數 1")
+	var next_pitch := _gm.feedback._kill_pitch(_player, 1)
+	_check(
+		absf(next_pitch - pow(2.0, 1.0 / 12.0)) < 0.001 and _gm.feedback.kill_streak == 2,
+		"連殺第二隻：擊殺音效升一個半音（音高 %.3f）" % next_pitch,
+	)
+	_gm.feedback.kill_streak = 0
 	await _until(func() -> bool: return not _dummy.hit_stop.is_active(), 1.0)
 	await _frames(4)
 	await _shot("10_kill_burst")
 	await _until(func() -> bool: return is_equal_approx(Engine.time_scale, 1.0), 2.0)
 	_check(is_equal_approx(Engine.time_scale, 1.0), "慢動作結束後時間恢復")
+	await _wait(0.3)
+	_check(
+		absf(_gm.camera_rig.zoom_factor() - 1.0) < 0.001,
+		"鏡頭拉近之後退回（%.3f 倍）" % _gm.camera_rig.zoom_factor(),
+	)
 
 	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
 	_check(_dummy.is_alive() and _dummy.health.hp == _cfg.max_hp, "敵人死後復活、血量回滿")
@@ -2221,6 +2276,15 @@ func _cast(character: SlimeCharacter, target: Vector3) -> bool:
 	character.slash.begin_aim()
 	character.slash.update_aim(target)
 	return character.slash.release()
+
+
+## parent 底下第 skip 個之後新加的像素特效（照加入順序）。
+func _new_vfx(parent: Node, skip: int) -> Array[SpriteVfx]:
+	var found: Array[SpriteVfx] = []
+	for child in parent.get_children():
+		if child is SpriteVfx and not child.is_queued_for_deletion():
+			found.append(child)
+	return found.slice(skip)
 
 
 ## parent 底下現在有幾個像素特效。

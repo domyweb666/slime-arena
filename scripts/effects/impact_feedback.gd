@@ -52,6 +52,11 @@ var _camera_rig: CameraRig
 var _stealth: StealthSystem
 var _cfg: GameConfig
 var _slowmo_left := 0.0
+## 玩家連續擊殺幾隻，與離歸零還剩幾秒（真實時間）。
+var kill_streak := 0
+var _kill_streak_left := 0.0
+## 擊飛煙尾：每隻角色離下一團煙還有幾秒。
+var _trail_clock: Dictionary = {}
 
 
 func setup(camera_rig: CameraRig, stealth: StealthSystem) -> void:
@@ -83,9 +88,15 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
+	var real_delta := delta / maxf(Engine.time_scale, 0.001)
+	if _kill_streak_left > 0.0:
+		_kill_streak_left -= real_delta
+		if _kill_streak_left <= 0.0:
+			kill_streak = 0
+	_update_knockback_trails(delta)
 	if _slowmo_left <= 0.0:
 		return
-	_slowmo_left -= delta / maxf(Engine.time_scale, 0.001)
+	_slowmo_left -= real_delta
 	if _slowmo_left <= 0.0:
 		_apply_time_scale()
 
@@ -129,13 +140,17 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 
 	if kills > 0:
 		_camera_rig.add_shake(_cfg.shake_kill * shake_scale)
-		Sfx.play(&"heavy_hit", volume + 2.0)
+		Sfx.play(&"heavy_hit", volume + 2.0, _cfg.kill_pitch)
+		Sfx.play(&"land", volume + 2.0 + _cfg.kill_bass_db, _cfg.kill_bass_pitch)
 		if involved:
-			Sfx.play(&"kill", volume - 2.0, 1.0, 0.0)
+			# 擊殺音效不加隨機音高，連殺升調才聽得出一階一階。
+			Sfx.play(&"kill", volume - 2.0, _kill_pitch(attacker, kills), 0.0)
 			_start_slowmo()
+			_camera_rig.punch_at(_kill_point(victims, center))
 	else:
 		_camera_rig.add_shake(_cfg.shake_hit * shake_scale)
-		Sfx.play(&"hit", volume)
+		Sfx.play(&"hit", volume, _cfg.hit_pitch)
+		Sfx.play(&"land", volume + _cfg.hit_bass_db, _cfg.hit_bass_pitch)
 
 
 func _on_slash_denied(character: SlimeCharacter) -> void:
@@ -144,14 +159,21 @@ func _on_slash_denied(character: SlimeCharacter) -> void:
 
 
 ## 被打中：普通一擊爆小火花，致命一擊換成更大的暴擊爆開。
+## 火花往擊飛方向（從攻擊者往外）偏，後面再補一團小的，看起來是被砸出去；擊殺另外在反方向補一團大的。
 func _on_character_hit(
-	victim: SlimeCharacter, _attacker: SlimeCharacter, _damage: int, lethal: bool
+	victim: SlimeCharacter, attacker: SlimeCharacter, _damage: int, lethal: bool
 ) -> void:
 	var origin := victim.global_position + Vector3.UP * (_cfg.body_radius + victim.visual_height)
+	var away := _away_from(attacker, victim)
+	var main_at := origin + away * _cfg.hit_spark_shift
+	var trail_at := main_at + away * _cfg.hit_spark_trail_gap
+	SpriteVfx.spawn(self, VFX_HIT, trail_at, HIT_WIDTH * _cfg.hit_spark_trail_scale)
 	if lethal:
-		SpriteVfx.spawn(self, VFX_LETHAL_HIT, origin, LETHAL_HIT_WIDTH)
+		SpriteVfx.spawn(self, VFX_LETHAL_HIT, main_at, LETHAL_HIT_WIDTH)
+		var back_at := origin - away * _cfg.kill_spark_back_shift
+		SpriteVfx.spawn(self, VFX_HIT, back_at, HIT_WIDTH * _cfg.kill_spark_back_scale)
 	else:
-		SpriteVfx.spawn(self, VFX_HIT, origin, HIT_WIDTH)
+		SpriteVfx.spawn(self, VFX_HIT, main_at, HIT_WIDTH)
 	if victim.is_local_player:
 		Sfx.play(&"hurt", -2.0)
 
@@ -265,6 +287,54 @@ func _spawn_land_ring(center: Vector3, radius: float, strong: bool) -> void:
 		self, VFX_LAND_RING, center, radius * ratio,
 		SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
 	)
+
+
+## 擊飛方向（水平、已正規化）：從攻擊者往被打的人。兩個疊在一起就用攻擊者的面向。
+func _away_from(attacker: SlimeCharacter, victim: SlimeCharacter) -> Vector3:
+	var away := victim.global_position - attacker.global_position
+	away.y = 0.0
+	if away.length() < 0.05:
+		away = Vector3(attacker.facing.x, 0.0, attacker.facing.z)
+	return away.normalized() if away.length() > 0.001 else Vector3.ZERO
+
+
+## 鏡頭拉近要對準哪裡：這一下打死的人（取第一個），找不到就用落點。
+func _kill_point(victims: Array, center: Vector3) -> Vector3:
+	for victim: SlimeCharacter in victims:
+		if not victim.is_alive():
+			return victim.global_position
+	return center
+
+
+## 擊殺音效的音高：玩家自己的擊殺照連殺數升調（每多一隻升一個半音），別人的擊殺不升。
+func _kill_pitch(attacker: SlimeCharacter, kills: int) -> float:
+	if not attacker.is_local_player:
+		return 1.0
+	kill_streak += kills
+	_kill_streak_left = _cfg.kill_streak_window
+	var semitones := mini(kill_streak - 1, _cfg.kill_streak_max_semitones)
+	return pow(2.0, semitones / 12.0)
+
+
+## 擊飛煙尾：被擊飛、飛得夠快的人身後每隔一小段冒一團煙。停頓中不冒；玩家看不到的人不冒。
+func _update_knockback_trails(delta: float) -> void:
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var character := node as SlimeCharacter
+		var flying := (
+			character.state == SlimeCharacter.State.KNOCKBACK
+			and not character.hit_stop.is_active()
+			and Vector2(character.velocity.x, character.velocity.z).length() >= _cfg.knockback_trail_min_speed
+		)
+		if not flying:
+			_trail_clock.erase(character)
+			continue
+		var left: float = _trail_clock.get(character, 0.0) - delta
+		if left <= 0.0:
+			left += _cfg.knockback_trail_interval
+			if _stealth.visible_to_local(character):
+				var at := character.global_position + Vector3.UP * (character.visual_height + _cfg.body_radius * 0.5)
+				SpriteVfx.spawn(self, VFX_DUST, at, _cfg.knockback_trail_width)
+		_trail_clock[character] = left
 
 
 func _start_slowmo() -> void:
