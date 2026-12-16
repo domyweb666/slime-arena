@@ -651,6 +651,12 @@ func _test_safe_zone() -> void:
 	var corner := _cfg.arena_half_size
 	_check(zone.is_inside(Vector3(corner, 0, corner)), "開場時場地最角落也在安全區內")
 	await _check_zone_radius(first_start - 1.0, full, "開始縮之前不變")
+	var corner_box := _gm.item_spawner.spawn_at(Vector3(corner - 1.0, 0, -(corner - 1.0)))
+	await _frames(3)
+	_check(
+		is_instance_valid(corner_box) and not corner_box.is_queued_for_deletion(),
+		"開始縮之前，角落的問號箱不會被收掉",
+	)
 	_check(started[0] == 0, "還沒開始縮之前不會跳提示")
 	await _check_zone_radius(first_start + _cfg.zone_shrink_duration * 0.5, (full + mid) * 0.5, "第一次縮到一半")
 	var banner := _hud_label("Banner")
@@ -666,6 +672,23 @@ func _test_safe_zone() -> void:
 	await _check_zone_radius(second_end, last, "第二次縮完")
 	await _check_zone_radius(_cfg.match_duration, last, "之後維持最後半徑")
 	await _shot("28_zone_final")
+	_check(not is_instance_valid(corner_box), "縮圈後，留在圈外的問號箱被收掉")
+
+	# 最後的小圈：圈外的書和箱子要收掉，圈內的留著。
+	var outside_book := _gm.book_spawner.spawn_at(SkillBook.Type.SHOCK, Vector3(last + 2.0, 0, 0))
+	var outside_box := _gm.item_spawner.spawn_at(Vector3(-(last + 2.0), 0, 0))
+	var inside_box := _gm.item_spawner.spawn_at(_point_away_from_slimes(last - 1.5))
+	await _frames(3)
+	_check(
+		not is_instance_valid(outside_book) and not is_instance_valid(outside_box),
+		"最後的小圈：圈外的技能書與問號箱會被收掉",
+	)
+	_check(
+		is_instance_valid(inside_box) and not inside_box.is_queued_for_deletion(),
+		"最後的小圈：圈內的問號箱留著",
+	)
+	if is_instance_valid(inside_box):
+		inside_box.queue_free()
 
 	# 最後的小圈：隨機復活點全部要在圈內。
 	var farthest := 0.0
@@ -1646,6 +1669,22 @@ func _set_match_clock_enabled(enabled: bool) -> void:
 func _set_match_elapsed(elapsed: float) -> void:
 	_gm.match_manager.time_left = _cfg.match_duration - elapsed
 	await _frames(2)
+
+
+## 圓心周圍半徑 reach 的八個方向裡，離所有史萊姆最遠的那一點（放東西時不會被順手撿走）。
+func _point_away_from_slimes(reach: float) -> Vector3:
+	var best := Vector3.ZERO
+	var best_distance := -1.0
+	for i in 8:
+		var angle := TAU * i / 8.0
+		var point := Vector3(cos(angle), 0.0, sin(angle)) * reach
+		var nearest := INF
+		for character in _gm.characters:
+			nearest = minf(nearest, character.flat_distance_to(point))
+		if nearest > best_distance:
+			best_distance = nearest
+			best = point
+	return best
 
 
 func _check_zone_radius(elapsed: float, expected: float, label: String) -> void:

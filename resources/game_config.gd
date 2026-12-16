@@ -136,7 +136,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var item_pickup_radius := 1.0
 ## 抽道具的權重，依擊殺排名分三檔。陣列順序固定是：果凍護盾、彈簧、黏液地雷、震地、變大。
 ## 領先＝擊殺數最高的人；落後＝擊殺數最低的人；其他人（含大家同分時）算中段。
-@export var item_weights_leading: Array[int] = [35, 10, 30, 20, 5]
+@export var item_weights_leading: Array[int] = [15, 10, 25, 45, 5]
 @export var item_weights_middle: Array[int] = [20, 20, 20, 20, 20]
 @export var item_weights_trailing: Array[int] = [5, 30, 10, 20, 35]
 ## 果凍護盾：最多撐幾秒；擋下跳斬後，攻擊者被彈開幾公尺。

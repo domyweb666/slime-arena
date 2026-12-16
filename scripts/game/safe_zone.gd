@@ -2,6 +2,7 @@ class_name SafeZone
 extends Node3D
 ## 安全區（縮圈）：以場地中心為圓心的圓，照對戰已過的時間分兩段縮小。
 ## 站在圈外的人每隔一段時間扣一次血。技能書與復活點都只出在圈內。
+## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（沒人撿得到，撿了也要吃圈外傷害）。
 ## 時間表與傷害都在 GameConfig 的「縮圈」。
 
 ## 第一次開始縮小的那一刻發出（HUD 用來跳提示）。
@@ -15,6 +16,9 @@ const FULL_RADIUS_RATIO := 1.42
 const FULL_RADIUS_EXTRA := 0.5
 ## 隨機取點最多試幾次。
 const RANDOM_POINT_TRIES := 30
+## 收掉圈外撿取物時冒的煙（assets/vfx 底下的資料夾名）與寬度（公尺）。
+const CLEAR_VFX := "dust-puff"
+const CLEAR_VFX_WIDTH := 2.0
 
 ## 目前的安全區半徑（公尺）。
 var radius := 0.0
@@ -53,6 +57,8 @@ func _process(delta: float) -> void:
 
 	if not _match.is_running():
 		return
+	if shrinking:
+		_clear_pickups_outside()
 	_damage_clock += delta
 	if _damage_clock < _cfg.zone_damage_interval:
 		return
@@ -102,6 +108,18 @@ func random_point_inside(margin: float) -> Vector3:
 ## 對戰已經過了幾秒。加時賽 time_left 停在 0，所以半徑會停在當時的大小。
 func _elapsed() -> float:
 	return _cfg.match_duration - _match.time_left
+
+
+func _clear_pickups_outside() -> void:
+	for group: StringName in [BookPickup.GROUP, ItemBox.GROUP]:
+		for node in get_tree().get_nodes_in_group(group):
+			var pickup := node as Node3D
+			if pickup == null or pickup.is_queued_for_deletion():
+				continue
+			if is_inside(pickup.global_position):
+				continue
+			SpriteVfx.spawn(pickup.get_parent(), CLEAR_VFX, pickup.position, CLEAR_VFX_WIDTH)
+			pickup.queue_free()
 
 
 func _damage_outsiders() -> void:
