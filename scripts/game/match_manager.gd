@@ -2,8 +2,9 @@ class_name MatchManager
 extends Node
 ## 一場對戰的規則：倒數計時、記擊殺、記命數與出局、判定勝負。
 ## 每人 lives 條命，死滿就出局；第 no_respawn_from_round 圈開始縮之後，死了也直接出局。
-## 勝利條件：最後活著的人贏。時間到還有好幾個人活著，就比活著的人誰擊殺多；
-## 一樣多進加時（加時已經不能復活），先分出唯一領先者、或只剩一個人就結束。
+## 兩種贏法：先拿到 kill_target 殺的人直接獲勝；都沒人拿到，就是活到最後的人獲勝。
+## 時間到還有好幾個人活著，就比活著的人誰擊殺多；一樣多進加時（加時已經不能復活），
+## 先分出唯一領先者、或只剩一個人就結束。
 
 enum State { PLAYING, OVERTIME, ENDED }
 
@@ -33,6 +34,7 @@ func _ready() -> void:
 	assert(not _characters.is_empty(), "MatchManager 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
 	assert(_cfg.lives >= 1, "lives 至少要 1")
+	assert(_cfg.kill_target >= 1, "kill_target 至少要 1")
 	assert(
 		_cfg.no_respawn_from_round >= 1 and _cfg.no_respawn_from_round <= _cfg.zone_round_shrink_at.size(),
 		"no_respawn_from_round 要是縮圈時刻表裡的其中一圈（1～%d）" % _cfg.zone_round_shrink_at.size(),
@@ -117,6 +119,9 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 		_eliminated.append(victim)
 	death_resolved.emit(victim, killer, eliminated)
 
+	if killer != null and killer.kills >= _cfg.kill_target:
+		_finish(killer)
+		return
 	var alive := survivors()
 	if alive.size() <= 1:
 		# 只剩一個人就是他贏；同一刻全部出局（例如最後兩個一起被圈扣死）就是最後出局、排第一的那個。

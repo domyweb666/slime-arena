@@ -1,7 +1,7 @@
 class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
-## 上方：剩餘時間、勝利條件、自己的擊殺與剩幾條命、血量、持有的技能書、所有人的排名（含命數與出局）。
+## 上方：剩餘時間、勝利條件（11 殺或活到最後）、自己的擊殺與剩幾條命、血量、持有的技能書、所有人的排名（含命數與出局）。
 ## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左上方的道具鈕、離開安全區的警告。
 ## 中間：擊殺／被擊殺／出局／撿到書／撿到道具／縮圈／不再復活的提示、復活倒數或出局觀戰。對戰結束後換成結算畫面。
 ## 道具鈕只在撿取模式有道具時出現（GameConfig.pickup_mode）。
@@ -26,7 +26,8 @@ const ZONE_SHRINK_TEXT := "安全區開始縮小"
 const ZONE_ANNOUNCE_TEXT := "下一圈出現了（白線），%d 秒後開始縮"
 const ZONE_WARNING_TEXT := "離開安全區了，會持續扣血"
 const ZONE_DEATH_TEXT := "倒在安全區外"
-const GOAL_TEXT := "最後活著的人獲勝"
+## 勝利條件，%d 是目標殺數。
+const GOAL_TEXT := "先拿 %d 殺，或活到最後"
 ## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
 const RESPAWN_CLOSED_TEXT := "安全區開始縮小，死了不再復活"
 const SPECTATE_TEXT := "你出局了，觀戰中"
@@ -136,7 +137,7 @@ func _update_player_info() -> void:
 		life_text = "出局"
 	elif not _match.respawn_open():
 		life_text = "不能再復活"
-	_kills_label.text = "擊殺 %d｜%s" % [_player.kills, life_text]
+	_kills_label.text = "擊殺 %d / %d｜%s" % [_player.kills, _cfg.kill_target, life_text]
 	_hp_fill.size.x = HP_BAR_SIZE.x * _player.health.ratio()
 	var books := _player.inventory.list()
 	for i in _book_labels.size():
@@ -294,7 +295,7 @@ func _build_top_center() -> void:
 	_timer_label.text = "3:00"
 	column.add_child(_timer_label)
 	var goal := _make_label(20, Color(0.9, 0.92, 1.0))
-	goal.text = GOAL_TEXT
+	goal.text = GOAL_TEXT % _cfg.kill_target
 	column.add_child(goal)
 
 

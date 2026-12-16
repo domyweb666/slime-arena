@@ -15,8 +15,8 @@ class AttackResult:
 	var kills := 0
 
 
-## 以 center 為圓心、radius 為半徑打一圈。攻擊者自己不會被打到，復活無敵中的人也打不到，
-## 跳斬飛在空中的人也打不到（破綻在落地與收招）。
+## 以 center 為圓心、radius 為半徑打一圈。攻擊者自己不會被打到，復活無敵中的人也打不到。
+## 飛在空中的人照樣會被打到（被打下來，那一跳作廢）。
 static func circle_attack(
 	attacker: SlimeCharacter, center: Vector3, radius: float, damage: int
 ) -> AttackResult:
@@ -30,8 +30,6 @@ static func circle_attack(
 	for node in attacker.get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var victim := node as SlimeCharacter
 		if victim == attacker or not victim.is_alive() or victim.is_invulnerable():
-			continue
-		if victim.state == SlimeCharacter.State.AIRBORNE:
 			continue
 		if victim.flat_distance_to(center) > reach:
 			continue

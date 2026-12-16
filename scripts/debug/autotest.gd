@@ -55,9 +55,12 @@ func _run() -> void:
 		_set_ai_enabled(false)
 		# 單項測試期間對戰時間不走（不縮圈）、不自動出書，才不會互相干擾。
 		_set_match_clock_enabled(false)
-		# 單項測試會讓假人死很多次，先把命數調到用不完；命數與出局有自己的測試。
+		# 單項測試會讓假人死很多次、玩家殺很多次，先把命數與目標殺數調到用不完；
+		# 命數與出局有自己的測試，目標殺數在「再來一局」之後測。
 		var saved_lives := _cfg.lives
+		var saved_kill_target := _cfg.kill_target
 		_cfg.lives = 999
+		_cfg.kill_target = 999
 		await _test_keyboard_move()
 		await _test_mouse_slash()
 		await _test_cooldown()
@@ -93,6 +96,7 @@ func _run() -> void:
 		_cfg.pickup_mode = saved_mode
 		await _test_lives_and_elimination()
 		_cfg.lives = saved_lives
+		_cfg.kill_target = saved_kill_target
 		_set_match_clock_enabled(true)
 		await _test_full_match()
 	_report()
@@ -245,7 +249,7 @@ func _test_two_hits_kill() -> void:
 	await _shot("11_enemy_respawned")
 
 
-## 好幾隻跳同一點：飛在空中的人打不到；後落地的打到先落地還在收招的；同一刻落地的互相都打到。
+## 好幾隻跳同一點：先落地的人把還在空中的人一起打下來（原地跳躲不掉）；同一刻落地的互相都打到。
 func _test_crowded_landing() -> void:
 	_park_enemies()
 	await _settle()
@@ -254,7 +258,7 @@ func _test_crowded_landing() -> void:
 	var spot := Vector3(0, 0, -3)
 	_ready_fighter(_player, Vector3(0, 0, 4))
 
-	# 先出手的 first 跳到 spot；second 站在 spot 原地起跳，first 落地那一刻 second 還在空中。
+	# first 跳到 spot；second 站在 spot 看到要被砸，晚一拍原地起跳：first 落地那一刻 second 還在空中。
 	_ready_fighter(first, spot + Vector3(-3, 0, 0))
 	_ready_fighter(second, spot)
 	_gm.camera_rig.snap_to_target()
@@ -262,18 +266,16 @@ func _test_crowded_landing() -> void:
 	await _until(func() -> bool:
 		return first.state == SlimeCharacter.State.AIRBORNE and first.slash._air_time * (1.0 - first.slash.air_progress()) < 0.25, 2.0)
 	_cast(second, spot)
-	await _until(func() -> bool: return first.state != SlimeCharacter.State.AIRBORNE, 2.0)
-	await _frames(1)
+	await _until(func() -> bool: return second.state == SlimeCharacter.State.AIRBORNE, 1.0)
+	var second_jumped := second.state == SlimeCharacter.State.AIRBORNE
+	await _until(func() -> bool: return second.health.hp < _cfg.max_hp, 2.0)
 	_check(
-		second.state == SlimeCharacter.State.AIRBORNE and second.health.hp == _cfg.max_hp,
-		"空中打不到：先落地的人砸不到還在空中的人（血量 %d）" % second.health.hp,
-	)
-	await _until(func() -> bool: return first.health.hp < _cfg.max_hp, 2.0)
-	_check(
-		first.health.hp == _cfg.max_hp - _cfg.slash_damage and second.health.hp == _cfg.max_hp,
-		"後落地的打到先落地的人（先落地 %d、後落地 %d）" % [first.health.hp, second.health.hp],
+		second_jumped and second.health.hp == _cfg.max_hp - _cfg.slash_damage
+		and second.state != SlimeCharacter.State.AIRBORNE and second.state != SlimeCharacter.State.RECOVERY,
+		"原地跳躲不掉：空中被先落地的人打下來，那一跳作廢（血量 %d）" % second.health.hp,
 	)
 	await _settle()
+	_check(first.health.hp == _cfg.max_hp, "原地跳的人沒有反打到攻擊者（血量 %d）" % first.health.hp)
 
 	# 兩隻從兩邊等距跳到同一點，同一刻落地：互相都打到。
 	_ready_fighter(first, spot + Vector3(-3, 0, 0))
@@ -1796,14 +1798,15 @@ func _test_full_match() -> void:
 	_check(saw_concealed, "完整對戰：有人躲進草叢隱身過")
 	_check(saw_flattened, "完整對戰：有草叢被跳斬壓平過")
 	var survivors := mm.survivors()
+	var by_kills := winner != null and winner.kills >= _cfg.kill_target
 	var last_one := winner != null and survivors.size() == 1 and survivors[0] == winner
 	var by_time := (
 		winner != null and is_zero_approx(mm.time_left) and not mm.is_eliminated(winner)
 		and winner == mm.get_ranking()[0]
 	)
-	_check(last_one or by_time, "勝負判定正確：%s 獲勝（%d 殺，剩 %.0f 秒，%s）" % [
-		winner.display_name if winner else "沒有人", winner.kills if winner else 0, mm.time_left,
-		"最後活著的人" if last_one else "時間到，活著的人裡擊殺最多",
+	var how := "先拿到 %d 殺" % _cfg.kill_target if by_kills else ("最後活著的人" if last_one else "時間到，活著的人裡擊殺最多")
+	_check(by_kills or last_one or by_time, "勝負判定正確：%s 獲勝（%d 殺，剩 %.0f 秒，%s）" % [
+		winner.display_name if winner else "沒有人", winner.kills if winner else 0, mm.time_left, how,
 	])
 	_check(mm.get_ranking()[0] == winner, "結算排名第一是贏家")
 	_check(_player.controls_locked, "結束後鎖住操作")
@@ -1815,7 +1818,10 @@ func _test_full_match() -> void:
 ## 跑滿 180 秒，確認時間到會結束：命數調到用不完，到了不再復活的那一圈之前讓大家休戰（全員無敵），
 ## 撐到時間到。活著的人擊殺數一樣就進加時，加時解除休戰，死了直接出局，先分出唯一領先者或剩一人就結束。
 func _test_time_up() -> void:
+	var saved_lives := _cfg.lives
+	var saved_kill_target := _cfg.kill_target
 	_cfg.lives = 999
+	_cfg.kill_target = 999
 	var mm := _gm.match_manager
 	var cutoff: float = _cfg.zone_round_shrink_at[_cfg.no_respawn_from_round - 1]
 	_gm.feedback.base_time_scale = FAST_FORWARD
@@ -1862,6 +1868,8 @@ func _test_time_up() -> void:
 			"有" if boxes_seen else "沒有", "有" if button_seen else "沒有",
 		],
 	)
+	_cfg.lives = saved_lives
+	_cfg.kill_target = saved_kill_target
 	await _real_wait(2.0)
 	await _shot("17_time_up_result")
 
@@ -1884,6 +1892,16 @@ func _test_after_restart() -> void:
 	_check(not _player.controls_locked and _player.is_alive(), "再來一局：玩家可以操作")
 	_check(is_equal_approx(Engine.time_scale, 1.0), "再來一局：時間速度正常")
 	_check(_gm.hud.move_stick.visible and _gm.hud.aim_stick.visible, "再來一局：搖桿回來了")
+
+	# 另一種贏法：還有好幾個人活著，誰先拿到目標殺數就直接贏。
+	var mm := _gm.match_manager
+	_player.kills = _cfg.kill_target - 1
+	_dummy.invuln_left = 0.0
+	_dummy.receive_hit(_player, _cfg.max_hp, Vector3.RIGHT)
+	_check(
+		not mm.is_running() and mm.winner == _player and mm.survivors().size() == _gm.characters.size(),
+		"先拿到 %d 殺直接獲勝（場上 %d 人都還沒出局）" % [_cfg.kill_target, mm.survivors().size()],
+	)
 
 
 # ---------- 工具 ----------

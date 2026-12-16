@@ -10,7 +10,9 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export_group("對戰")
 ## 一場的秒數。
 @export var match_duration := 180.0
-## 每人幾條命：死滿就出局，不再復活。最後活著的人獲勝；
+## 兩種贏法：先拿到幾殺的人直接獲勝；都沒人拿到，就靠縮圈與命數，活到最後的人獲勝。
+@export var kill_target := 11
+## 每人幾條命：死滿就出局，不再復活。
 ## 時間到還有好幾個人活著，就比活著的人誰擊殺多，一樣多進加時。
 @export var lives := 5
 ## 第幾圈開始縮之後，死了就不再復活（不管還剩幾條命）。對照縮圈時刻表。
