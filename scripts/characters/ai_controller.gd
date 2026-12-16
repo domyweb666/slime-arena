@@ -142,9 +142,10 @@ func _predicted_position(distance: float) -> Vector3:
 
 func _update_target(delta: float) -> void:
 	_retarget_left -= delta
-	# 目標死了，或躲進草叢看不到了，就放掉重挑。
+	# 目標死了、進了無敵（打不到），或躲進草叢看不到了，就放掉重挑。
 	var target_lost := (
-		_target == null or not _target.is_alive() or not _stealth.can_see(_character, _target)
+		_target == null or not _target.is_alive() or _target.is_invulnerable()
+		or not _stealth.can_see(_character, _target)
 	)
 	if not target_lost and _retarget_left > 0.0:
 		return

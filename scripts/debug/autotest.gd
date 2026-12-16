@@ -1391,7 +1391,6 @@ func _test_ai_items() -> void:
 	_gm.camera_rig.snap_to_target()
 	var box := _gm.item_spawner.spawn_at(ai.global_position + Vector3(3.5, 0, 0))
 	_set_ai_enabled_for(ai, true)
-	# AI 手上可能還記著上一個目標（無敵不會讓他馬上放掉，要等下一次重挑目標），所以多等一點。
 	await _until(func() -> bool: return ai.items.has_item(), 6.0)
 	_check(ai.items.has_item() and not is_instance_valid(box), "AI 會走去撿問號箱")
 	_set_ai_enabled_for(ai, false)
