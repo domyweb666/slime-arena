@@ -12,7 +12,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var match_duration := 180.0
 ## 每人幾條命：死滿就出局，不再復活。最後活著的人獲勝；
 ## 時間到還有好幾個人活著，就比活著的人誰擊殺多，一樣多進加時。
-@export var lives := 9
+@export var lives := 5
 ## 第幾圈開始縮之後，死了就不再復活（不管還剩幾條命）。對照縮圈時刻表。
 @export var no_respawn_from_round := 3
 ## AI 對手數量。
