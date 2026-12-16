@@ -1,11 +1,11 @@
 class_name SlimeVisual
 extends Node3D
-## 史萊姆的外觀與程式動畫：身體、眼睛、嘴巴、地面影子，以及擠壓拉伸。
+## 史萊姆的外觀與程式動畫：身體、臉（一張畫好的表情貼圖）、地面影子，以及擠壓拉伸。
 ## 不用骨骼。身體的高矮用一條彈簧在追目標值，所以落地會自己晃幾下。
 ##
 ## 節點層級（由外到內）：
 ##   HeightPivot（跳起高度）→ Yaw（面向）→ Lean（前傾）→ Squash（擠壓拉伸，原點在腳底）
-##   → Spin（翻滾，原點在身體中心）→ 身體、眼睛、嘴巴
+##   → Spin（翻滾，原點在身體中心）→ 身體、臉
 
 const SLIME_SHADER := preload("res://shaders/slime.gdshader")
 const SLIME_GHOST_SHADER := preload("res://shaders/slime_ghost.gdshader")
@@ -27,7 +27,19 @@ const FROZEN_SHAKE := 0.09
 const INVULN_BLINK_PERIOD := 0.14
 ## 瞬發跳斬在空中的前傾角度（一般跳斬是翻滾，瞬發改成壓低身體衝過去）。
 const INSTANT_LEAN := 0.75
-const EYE_COLOR := Color(0.05, 0.05, 0.07)
+## 臉的四種表情貼圖（256 方圖，五官置中、透明底）。
+const FACE_NORMAL := preload("res://assets/characters/face_normal.png")
+const FACE_AIM := preload("res://assets/characters/face_aim.png")
+const FACE_HURT := preload("res://assets/characters/face_hurt.png")
+const FACE_DEAD := preload("res://assets/characters/face_dead.png")
+## 臉貼在身體正面：寬度是身體半徑的幾倍、中心往上抬幾度（弧度）、離球面多遠（半徑的倍數，避免跟身體搶深度）。
+const FACE_WIDTH_RATIO := 0.95
+const FACE_ELEVATION := 0.2
+const FACE_LIFT := 1.015
+## 臉這片曲面切成幾格（越多越貼球面）。
+const FACE_GRID := 6
+## 受傷表情（沒死的那種）維持幾秒。
+const FACE_HURT_TIME := 0.45
 ## 「變大」時身體長大／縮回的速度（每秒變化多少倍）。
 const GROW_SPEED := 4.0
 ## 果凍護盾：包住身體的半透明泡泡，半徑是身體的幾倍、顏色、快沒了開始閃的秒數。
@@ -47,15 +59,14 @@ var _lean: Node3D
 var _squash: Node3D
 var _spin: Node3D
 var _body_material: ShaderMaterial
-## 躲草時換上的半透明身體材質；眼睛嘴巴也各有一份半透明版。
+## 躲草時換上的半透明身體材質。
 var _ghost_material: ShaderMaterial
 var _body: MeshInstance3D
+## 臉的材質：本來就是半透明貼圖，躲草時再跟著身體一起調淡。
 var _face_material: StandardMaterial3D
-var _shine_material: StandardMaterial3D
-var _ghost_face_material: StandardMaterial3D
-var _ghost_shine_material: StandardMaterial3D
-var _face_blobs: Array[MeshInstance3D] = []
-var _shine_blobs: Array[MeshInstance3D] = []
+var _face: MeshInstance3D
+## 受傷表情還剩幾秒。
+var _hurt_face_left := 0.0
 ## 半透明程度：0 = 實心，1 = 完全換成躲草的樣子。_ghost_on 是目標。
 var _ghost := 0.0
 var _ghost_on := false
@@ -84,6 +95,8 @@ func _ready() -> void:
 	_build_shadow()
 	_build_body()
 	_build_shield()
+	GameEvents.character_hit.connect(_on_character_hit)
+	GameEvents.zone_damaged.connect(_on_zone_damaged)
 
 
 ## 每幀更新（角色沒被 Hit Stop 凍住時）。
@@ -150,11 +163,15 @@ func update_visual(delta: float) -> void:
 	_set_body_param(&"hurt", hurt_tint())
 	_step_ghost(delta)
 	_step_wobble(delta)
+	_hurt_face_left = maxf(_hurt_face_left - delta, 0.0)
+	_update_face()
 	_last_height = height
 
 
 ## Hit Stop 期間每幀呼叫：姿勢定格，被打的那一隻原地抖動。
 func update_frozen() -> void:
+	# 定格時表情照樣要換（被打的那一下就要擠眼、打死就要打叉）。
+	_update_face()
 	if _flash <= 0.0:
 		return
 	_squash.position = Vector3(
@@ -244,6 +261,8 @@ func play_respawn() -> void:
 	_ghost_on = false
 	_ghost = 0.0
 	_apply_ghost()
+	_hurt_face_left = 0.0
+	_update_face()
 
 
 ## 平常與半透明兩份身體材質的參數一起設，切換時才不會跳色。
@@ -264,16 +283,39 @@ func _step_ghost(delta: float) -> void:
 func _apply_ghost() -> void:
 	var ghosted := _ghost > 0.0
 	_body.material_override = _ghost_material if ghosted else _body_material
-	for blob in _face_blobs:
-		blob.material_override = _ghost_face_material if ghosted else _face_material
-	for blob in _shine_blobs:
-		blob.material_override = _ghost_shine_material if ghosted else _shine_material
-	if not ghosted:
-		return
-	var opacity := lerpf(1.0, _cfg.grass_ghost_opacity, _ghost)
-	_ghost_material.set_shader_parameter(&"opacity", opacity)
-	_ghost_face_material.albedo_color.a = opacity
-	_ghost_shine_material.albedo_color.a = opacity
+	var opacity := lerpf(1.0, _cfg.grass_ghost_opacity, _ghost) if ghosted else 1.0
+	_face_material.albedo_color.a = opacity
+	if ghosted:
+		_ghost_material.set_shader_parameter(&"opacity", opacity)
+
+
+## 現在該擺哪張臉：死掉 > 受傷 > 瞄準／蓄勢 > 平常。
+func _face_texture() -> Texture2D:
+	if not _character.is_alive():
+		return FACE_DEAD
+	if _hurt_face_left > 0.0:
+		return FACE_HURT
+	if _character.slash.is_aiming or _character.state == SlimeCharacter.State.WINDUP:
+		return FACE_AIM
+	return FACE_NORMAL
+
+
+func _update_face() -> void:
+	var texture := _face_texture()
+	if _face_material.albedo_texture != texture:
+		_face_material.albedo_texture = texture
+
+
+## 被跳斬打中但沒死：擠一下眼。打死的交給 _face_texture 看死亡狀態。
+func _on_character_hit(victim: SlimeCharacter, _attacker: SlimeCharacter, _damage: int, lethal: bool) -> void:
+	if victim == _character and not lethal:
+		_hurt_face_left = FACE_HURT_TIME
+
+
+## 在安全區外被扣血：一樣擠一下眼（扣到死的話死亡表情優先）。
+func _on_zone_damaged(victim: SlimeCharacter, _damage: int) -> void:
+	if victim == _character:
+		_hurt_face_left = FACE_HURT_TIME
 
 
 ## 「變大」的目前倍數（1 = 正常大小）。
@@ -374,32 +416,21 @@ func _build_body() -> void:
 	_ghost_material.shader = SLIME_GHOST_SHADER
 	_ghost_material.set_shader_parameter(&"albedo", _character.body_color)
 
+	# 臉：一片貼著球面的表情貼圖，掛在 Spin 底下，擠壓、翻滾、變大都跟著身體走。
 	_face_material = StandardMaterial3D.new()
 	_face_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_face_material.albedo_color = EYE_COLOR
-	_shine_material = StandardMaterial3D.new()
-	_shine_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_shine_material.albedo_color = Color.WHITE
-	_ghost_face_material = _face_material.duplicate()
-	_ghost_face_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_ghost_shine_material = _shine_material.duplicate()
-	_ghost_shine_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-
-	for side: float in [-1.0, 1.0]:
-		var eye := _add_blob(_spin, 0.11, _face_material)
-		eye.name = "Eye"
-		eye.position = Vector3(side * 0.38, 0.32, 0.86).normalized() * _radius * 0.97
-		eye.scale = Vector3(1.0, 1.35, 0.6)
-		_face_blobs.append(eye)
-		var shine := _add_blob(eye, 0.04, _shine_material)
-		shine.position = Vector3(0.03, 0.045, 0.08)
-		_shine_blobs.append(shine)
-
-	var mouth := _add_blob(_spin, 0.07, _face_material)
-	_face_blobs.append(mouth)
-	mouth.name = "Mouth"
-	mouth.position = Vector3(0.0, 0.04, 1.0).normalized() * _radius * 0.98
-	mouth.scale = Vector3(1.5, 0.5, 0.5)
+	_face_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_face_material.cull_mode = BaseMaterial3D.CULL_BACK
+	_face_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_face_material.albedo_texture = FACE_NORMAL
+	# 躲草時身體也是半透明：讓臉排在身體之後畫，才不會被身體蓋淡。
+	_face_material.render_priority = 1
+	_face = MeshInstance3D.new()
+	_face.name = "Face"
+	_face.mesh = _build_face_mesh()
+	_face.material_override = _face_material
+	_face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spin.add_child(_face)
 
 
 func _build_shield() -> void:
@@ -428,14 +459,45 @@ func _add_pivot(parent: Node3D, pivot_name: String) -> Node3D:
 	return pivot
 
 
-func _add_blob(parent: Node3D, blob_radius: float, material: Material) -> MeshInstance3D:
-	var sphere := SphereMesh.new()
-	sphere.radius = blob_radius
-	sphere.height = blob_radius * 2.0
-	sphere.radial_segments = 8
-	sphere.rings = 4
-	var blob := MeshInstance3D.new()
-	blob.mesh = sphere
-	blob.material_override = material
-	parent.add_child(blob)
-	return blob
+## 臉的曲面：在身體正面（+Z，稍微往上）的切平面上畫一個方格，每個點再投影回比身體大一點的球面上，
+## 所以整片臉貼著球面彎、不會像平板一樣邊角翹出去。
+func _build_face_mesh() -> ArrayMesh:
+	var center := Vector3(0.0, sin(FACE_ELEVATION), cos(FACE_ELEVATION))
+	var right := Vector3.RIGHT
+	# 切平面上往上的方向（跟 center 垂直、y 為正）。
+	var up := Vector3(0.0, cos(FACE_ELEVATION), -sin(FACE_ELEVATION))
+	var width := _radius * FACE_WIDTH_RATIO
+	var surface_radius := _radius * FACE_LIFT
+	var points: Array[Vector3] = []
+	var uvs: Array[Vector2] = []
+	for row in FACE_GRID + 1:
+		for column in FACE_GRID + 1:
+			var uv := Vector2(float(column) / FACE_GRID, float(row) / FACE_GRID)
+			# 貼圖的上方（v = 0）朝上，右邊（u = 1）是看著臉的人的右邊。
+			var flat := center * _radius + right * (uv.x - 0.5) * width + up * (0.5 - uv.y) * width
+			points.append(flat.normalized() * surface_radius)
+			uvs.append(uv)
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for row in FACE_GRID:
+		for column in FACE_GRID:
+			var a := row * (FACE_GRID + 1) + column
+			var b := a + 1
+			var c := a + FACE_GRID + 1
+			var d := c + 1
+			for triangle: Array in [[a, b, c], [b, d, c]]:
+				_add_face_triangle(tool, points, uvs, triangle)
+	return tool.commit()
+
+
+## Godot 的正面是「從外面看順時針」：算一下法線方向，反了就對調，cull back 才不會把臉剔掉。
+func _add_face_triangle(tool: SurfaceTool, points: Array[Vector3], uvs: Array[Vector2], triangle: Array) -> void:
+	var p0 := points[triangle[0]]
+	var p1 := points[triangle[1]]
+	var p2 := points[triangle[2]]
+	if (p1 - p0).cross(p2 - p0).dot(p0 + p1 + p2) > 0.0:
+		triangle = [triangle[0], triangle[2], triangle[1]]
+	for index: int in triangle:
+		tool.set_normal(points[index].normalized())
+		tool.set_uv(uvs[index])
+		tool.add_vertex(points[index])
