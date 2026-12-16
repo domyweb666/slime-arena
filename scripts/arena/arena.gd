@@ -1,19 +1,31 @@
 class_name Arena
 extends Node3D
 ## 正方形競技場：地面、四面牆、五叢草、場外幾個裝飾，以及出生點。
-## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size。
+## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size；地面、牆、角落柱子貼卡通貼圖。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 ## 地面的卡通石板地圖磚（512x512，可無縫拼接，2026-12-17 用 Codex 生）。
 const GROUND_TEXTURE := preload("res://assets/tiles/floor.png")
+## 場外的地面：從上往下看的深藍水面（512x512，可無縫拼接）。
+const OUTER_TEXTURE := preload("res://assets/tiles/floor_outside.png")
+## 場外地面一張貼圖在世界裡蓋多大（公尺）。
+const OUTER_TEXTURE_WORLD_SIZE := 8.0
 const TOON_SHADER := preload("res://shaders/toon.gdshader")
+## 圍牆與角落柱子共用：側面一張、頂面一張的貼圖方塊。
+const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
+## 圍牆側面（正面看過去的紫色石磚牆，左右可接）；上緣是牆頂。
+const WALL_SIDE_TEXTURE := preload("res://assets/tiles/wall_side.png")
+## 圍牆頂面（從上往下看的牆帽，左右可接）。
+const WALL_TOP_TEXTURE := preload("res://assets/tiles/wall_top.png")
+## 角落柱子的一個側面（磚、金邊、紅色皇冠旗），每面剛好一張。
+const POST_TEXTURE := preload("res://assets/tiles/post.png")
 
 const WALL_THICKNESS := 1.0
 const WALL_HEIGHT := 0.9
 const OUTER_SIZE := 120.0
-const OUTER_COLOR := Color(0.1, 0.12, 0.18)
-const WALL_COLOR := Color(0.22, 0.26, 0.4)
-const POST_COLOR := Color(0.98, 0.72, 0.25)
+const POST_SIZE := Vector3(1.5, 1.8, 1.5)
+## 柱子頂面的金色（頂面不貼圖）。
+const POST_TOP_COLOR := Color(0.95, 0.71, 0.23)
 const CRYSTAL_COLORS: Array[Color] = [
 	Color(0.45, 0.85, 0.95), Color(0.95, 0.5, 0.75), Color(0.6, 0.9, 0.5),
 ]
@@ -52,9 +64,14 @@ func get_grass_patches() -> Array[GrassPatch]:
 
 
 func _build_ground() -> void:
-	var outer_material := StandardMaterial3D.new()
-	outer_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	outer_material.albedo_color = OUTER_COLOR
+	# 場外跟場內用同一支地面 shader，但亮度、對比、飽和都不動，照原圖畫出來。
+	var outer_material := ShaderMaterial.new()
+	outer_material.shader = GROUND_SHADER
+	outer_material.set_shader_parameter(&"ground_texture", OUTER_TEXTURE)
+	outer_material.set_shader_parameter(&"texture_world_size", OUTER_TEXTURE_WORLD_SIZE)
+	outer_material.set_shader_parameter(&"brightness", 1.0)
+	outer_material.set_shader_parameter(&"contrast", 1.0)
+	outer_material.set_shader_parameter(&"desaturate", 0.0)
 	var outer_mesh := PlaneMesh.new()
 	outer_mesh.size = Vector2(OUTER_SIZE, OUTER_SIZE)
 	var outer := MeshInstance3D.new()
@@ -101,7 +118,17 @@ func _add_wall(center: Vector3, size: Vector3) -> void:
 	mesh.size = size
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
-	visual.material_override = _toon_material(WALL_COLOR)
+	# 側面高度剛好一張、寬度照貼圖比例沿長邊重複；頂面寬度剛好一張（牆厚）。
+	# 比例從貼圖本身算，之後重生一張不同大小的圖也貼得剛好。
+	var side_aspect := float(WALL_SIDE_TEXTURE.get_width()) / WALL_SIDE_TEXTURE.get_height()
+	var top_aspect := float(WALL_TOP_TEXTURE.get_width()) / WALL_TOP_TEXTURE.get_height()
+	visual.material_override = _box_material(
+		size,
+		WALL_SIDE_TEXTURE,
+		WALL_TOP_TEXTURE,
+		Vector2(WALL_HEIGHT * side_aspect, WALL_HEIGHT),
+		Vector2(WALL_THICKNESS * top_aspect, WALL_THICKNESS),
+	)
 	body.add_child(visual)
 	add_child(body)
 
@@ -120,12 +147,18 @@ func _build_decorations() -> void:
 	var corner := _half + WALL_THICKNESS * 0.5
 	for sign_pair: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		var post_mesh := BoxMesh.new()
-		post_mesh.size = Vector3(1.5, 1.8, 1.5)
+		post_mesh.size = POST_SIZE
 		var post := MeshInstance3D.new()
 		post.name = "CornerPost"
 		post.mesh = post_mesh
-		post.material_override = _toon_material(POST_COLOR)
-		post.position = Vector3(sign_pair.x * corner, 0.9, sign_pair.y * corner)
+		# 每個側面剛好一張柱子圖；頂面不貼圖，塗金色。
+		var post_material := _box_material(
+			POST_SIZE, POST_TEXTURE, POST_TEXTURE, Vector2(POST_SIZE.x, POST_SIZE.y), Vector2(POST_SIZE.x, POST_SIZE.z)
+		)
+		post_material.set_shader_parameter(&"top_use_color", true)
+		post_material.set_shader_parameter(&"top_color", POST_TOP_COLOR)
+		post.material_override = post_material
+		post.position = Vector3(sign_pair.x * corner, POST_SIZE.y * 0.5, sign_pair.y * corner)
 		add_child(post)
 
 	var outside := _half + 2.6
@@ -153,4 +186,18 @@ func _toon_material(color: Color) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = TOON_SHADER
 	material.set_shader_parameter(&"albedo", color)
+	return material
+
+
+## 貼圖方塊的材質（textured_box.gdshader）。tile 是一張貼圖在面上蓋多大（公尺），細節見 shader 開頭。
+func _box_material(
+	box_size: Vector3, side_texture: Texture2D, top_texture: Texture2D, side_tile: Vector2, top_tile: Vector2
+) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = BOX_SHADER
+	material.set_shader_parameter(&"box_size", box_size)
+	material.set_shader_parameter(&"side_texture", side_texture)
+	material.set_shader_parameter(&"top_texture", top_texture)
+	material.set_shader_parameter(&"side_tile", side_tile)
+	material.set_shader_parameter(&"top_tile", top_tile)
 	return material

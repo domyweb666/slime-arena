@@ -1,0 +1,19 @@
+Use your image generation tool to create the 7 images below, ONE image per generation call. Right after each image is generated, copy the raw generated PNG to out/<name>.png (names given below) before generating the next one. Do NOT resize, crop, redraw or edit the images, and do NOT write code to draw anything; only copy the files.
+
+Style for every image: match the attached style_ref.png (cute mobile-game cartoon style: flat colors with soft gradients, thick dark outlines, bright saturated palette, light from top-left). No text, no labels, no watermark, no frame around the image.
+
+1. name: floor_outside. Square 1024x1024. Seamless tileable texture viewed straight from above: deep dark blue water of an abyss/lake around an arena, very dark navy (around #141B33) with a few subtle lighter ripple shapes. Low contrast, dark, calm. Edges must tile on all four sides. Fill the whole canvas.
+
+2. name: wall_side. Landscape 1536x1024. Orthographic straight-on front view (no perspective) of a low castle wall made of purple-lavender stone bricks (like the wall in style_ref, colors around #9B7FB8 with darker #5E4A7A mortar) with a gold trim line along the top. The wall band fills the FULL width edge to edge and must tile seamlessly left-right (a repeating brick pattern, no towers, no banner, no ends). The wall band sits in the vertical middle and is about one third of the image height; above and below it: transparent background (real alpha).
+
+3. name: wall_top. Landscape 1536x1024. The top surface of the same wall seen straight from above: a horizontal band of gold-capped stone (gold around #F2B53A with darker #B8761E edges, slight lavender stone showing at the edges). Fills the FULL width edge to edge and tiles seamlessly left-right. Band in the vertical middle, about one quarter of the image height; above and below: transparent background (real alpha).
+
+4. name: post. Square 1024x1024. Flat straight-on texture of one side face of a square corner pillar, filling the whole canvas: the same purple-lavender stone bricks, a thick gold band at the top and a thin gold band at the bottom, a small red banner with a gold crown hanging in the center (like the post in style_ref). Flat face only, no perspective, no background.
+
+5. name: grass_tufts. Landscape 1536x1024. Three separate bushy grass tufts seen from the side, standing in a row left / middle / right with clear empty space between them, each about 450 px wide; different shapes (one short and wide, one tall and narrow, one medium). Pointy blades going up, flat bottom. IMPORTANT color: deep blue-teal green (blades around #2E8B74 to #1F6B5C, lighter tips #6CC7A8), NOT bright yellow-green. Transparent background (real alpha).
+
+6. name: grass_base. Square 1024x1024. A round patch of the same teal grass seen straight from above (top-down), irregular soft edge, filling most of the canvas as a circle. Same teal colors as image 5. Transparent background (real alpha) outside the circle.
+
+7. name: grass_flat. Square 1024x1024. The same round grass patch from above but trampled flat: blades pressed down and lying sideways, slightly darker and duller, a few broken blade bits. Same size and teal colors. Transparent background (real alpha) outside the circle.
+
+When all 7 files are in out/, list them and stop.

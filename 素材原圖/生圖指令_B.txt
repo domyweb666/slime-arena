@@ -1,0 +1,15 @@
+Use your image generation tool to create the 6 images below, ONE image per generation call. Right after each image is generated, copy the raw generated PNG to out/<name>.png (names given below) before generating the next one. Do NOT resize, crop, redraw or edit the images, and do NOT write code to draw anything; only copy the files.
+
+Style for every image: match the attached style_ref.png (cute mobile-game cartoon style: flat colors with soft gradients, thick dark outlines, bright saturated palette, light from top-left). No text, no letters, no labels, no watermark.
+
+Images 1-5 are skill book FRONT COVERS for a game. Each is a portrait 1024x1536 image showing ONLY the flat front cover seen perfectly straight-on (no perspective, no tilt, no 3D book, no pages visible, no background): the cover fills the entire canvas edge to edge. Each cover: colored leather with a darker rim border about 6% wide, small rounded metal corner caps, and one big white-cream emblem in the center (about half the cover width) with a dark outline, matching the book emblems in style_ref.
+
+1. name: book_instant. Main color cyan #4DE6FF. Emblem: a lightning bolt.
+2. name: book_double. Main color orange #FF9E33. Emblem: two parallel curved slash arcs.
+3. name: book_shock. Main color purple #B885FF. Emblem: a shockwave ring with two small dizzy stars above it.
+4. name: book_lethal. Main color red #FF3347. Emblem: a skull.
+5. name: book_chain. Main color pink #FF8CD9. Emblem: a short chain of three links.
+
+6. name: itembox. Square 1024x1024. ONE flat face of a mystery box seen perfectly straight-on (no perspective, no 3D cube), filling the entire canvas: glossy golden yellow #FFD11F with a thick darker gold-brown rim and small rivets in the corners, and one big white question mark in the center with a thick dark brown outline (like the itembox in style_ref, but flat, one face only).
+
+When all 6 files are in out/, list them and stop.

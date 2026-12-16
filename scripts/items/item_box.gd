@@ -1,18 +1,18 @@
 class_name ItemBox
 extends Node3D
-## 地上的問號箱：一個浮在半空、一邊轉一邊翻的金色方塊，正中間一個「?」，腳下一圈同色的圈。
+## 地上的問號箱：一個浮在半空、一邊轉一邊翻的金色方塊，每一面都貼著「?」的圖，腳下一圈同色的圈。
 ## 活著、站在地上、身上還沒有道具的角色走進圈裡就撿到（依擊殺排名抽一個道具），箱子跟著消失。
 ## 身上已經有道具的人走過去不會撿，箱子留著。
 
 const GROUP := &"item_boxes"
-const TOON_SHADER := preload("res://shaders/toon.gdshader")
+const TEXTURED_BOX_SHADER := preload("res://shaders/textured_box.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
-const LABEL_FONT := preload("res://default_font.tres")
+## 一面的圖（金色箱面加白色「?」），六面都貼同一張。
+const BOX_TEXTURE := preload("res://assets/props/itembox.png")
 
-## 金色方塊，跟技能書（扁的書、五種顏色）一眼分得出來。
+## 金色方塊，跟技能書（扁的書、五種顏色）一眼分得出來；腳下的圈用這個顏色。
 const BOX_COLOR := Color(1.0, 0.82, 0.12)
 const BOX_SIZE := 0.75
-const MARK_COLOR := Color(1.0, 1.0, 1.0)
 const OUTLINE_THICKNESS := 0.045
 ## 箱子浮在離地多高、上下飄多少、每秒轉幾弧度（Y 軸轉加上 X 軸慢慢翻）。
 const FLOAT_HEIGHT := 1.0
@@ -94,9 +94,14 @@ func _build_box() -> void:
 	var outline_material := ShaderMaterial.new()
 	outline_material.shader = OUTLINE_SHADER
 	outline_material.set_shader_parameter(&"thickness", OUTLINE_THICKNESS)
+	# 每一面剛好一張圖（貼圖大小填跟面一樣大），「?」直接畫在圖上，箱子怎麼轉都看得到。
 	var material := ShaderMaterial.new()
-	material.shader = TOON_SHADER
-	material.set_shader_parameter(&"albedo", BOX_COLOR)
+	material.shader = TEXTURED_BOX_SHADER
+	material.set_shader_parameter(&"side_texture", BOX_TEXTURE)
+	material.set_shader_parameter(&"top_texture", BOX_TEXTURE)
+	material.set_shader_parameter(&"box_size", Vector3.ONE * BOX_SIZE)
+	material.set_shader_parameter(&"side_tile", Vector2.ONE * BOX_SIZE)
+	material.set_shader_parameter(&"top_tile", Vector2.ONE * BOX_SIZE)
 	material.next_pass = outline_material
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE * BOX_SIZE
@@ -105,18 +110,3 @@ func _build_box() -> void:
 	_cube.mesh = mesh
 	_cube.material_override = material
 	_float.add_child(_cube)
-
-	# 「?」永遠面向鏡頭、蓋在方塊前面，箱子怎麼轉都看得到。
-	var mark := Label3D.new()
-	mark.name = "QuestionMark"
-	mark.text = "?"
-	mark.font = LABEL_FONT
-	mark.font_size = 96
-	mark.pixel_size = 0.008
-	mark.outline_size = 18
-	mark.modulate = MARK_COLOR
-	mark.outline_modulate = Color(0.35, 0.2, 0.02)
-	mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	mark.no_depth_test = true
-	mark.render_priority = 1
-	_float.add_child(mark)

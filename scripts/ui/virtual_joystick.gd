@@ -9,6 +9,13 @@ signal pressed
 ## 放開時送出放開前最後的搖桿值（長度 0～1，未套死區）。
 signal released(final_value: Vector2)
 
+## 底盤（甜甜圈環）與搖桿頭的圖都是灰色，畫的時候用 accent 染色。
+const BASE_TEXTURE := preload("res://assets/ui/stick_base.png")
+const KNOB_TEXTURE := preload("res://assets/ui/stick_knob.png")
+const BASE_ALPHA := 0.55
+const KNOB_ALPHA_PRESSED := 0.95
+const KNOB_ALPHA_IDLE := 0.7
+
 @export var base_radius := 95.0
 @export var knob_radius := 42.0
 ## 推不到這個比例時 value 視為 0（避免手指微抖就移動）。
@@ -84,17 +91,23 @@ func _update_value(point: Vector2) -> void:
 
 func _draw() -> void:
 	var center := size * 0.5
+	# 底下先鋪一層淡淡的黑，環中間的洞在亮的地板上也看得出搖桿範圍。
 	draw_circle(center, base_radius, Color(0.0, 0.0, 0.0, 0.22))
-	draw_arc(center, base_radius, 0.0, TAU, 64, Color(accent, 0.65), 4.0, true)
+	draw_texture_rect(BASE_TEXTURE, _square(center, base_radius), false, Color(accent, BASE_ALPHA))
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
-	draw_circle(knob, knob_radius, Color(accent, 0.9 if is_pressed else 0.55))
-	draw_arc(knob, knob_radius, 0.0, TAU, 48, Color(0.0, 0.0, 0.0, 0.5), 3.0, true)
+	var knob_alpha := KNOB_ALPHA_PRESSED if is_pressed else KNOB_ALPHA_IDLE
+	draw_texture_rect(KNOB_TEXTURE, _square(knob, knob_radius), false, Color(accent, knob_alpha))
 
 	var font := get_theme_default_font()
 	if cooldown_ratio > 0.0:
 		_draw_cooldown(knob, font)
 	elif caption != "":
 		_draw_centered_text(font, knob, caption, 24, Color(0.1, 0.1, 0.15))
+
+
+## 圓心 center、半徑 r 的圓的外接正方形（圓形圖填滿整張圖，直接畫進去）。
+func _square(center: Vector2, r: float) -> Rect2:
+	return Rect2(center - Vector2.ONE * r, Vector2.ONE * r * 2.0)
 
 
 ## 冷卻中：搖桿頭蓋上一塊扇形陰影（越轉越小），中間寫剩餘秒數。

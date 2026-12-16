@@ -1,0 +1,30 @@
+Use your image generation tool to create the 3 images below, ONE image per generation call. Right after each image is generated, copy the raw generated PNG to out/<name>.png (names given below) before generating the next one. Do NOT resize, crop, redraw or edit the images, and do NOT write code to draw anything; only copy the files.
+
+Style for every image: match the attached style_ref.png (cute mobile-game cartoon UI icons: flat colors with soft gradients, glossy highlight, thick dark outlines, bright saturated palette, light from top-left). Every image: transparent background (real alpha). No text, no letters, no labels, no watermark. Icons are arranged in an even grid; each icon is centered in its own cell, fills about 80% of the cell, and never touches or overlaps another cell. Bold, simple, chunky shapes that stay readable when shrunk to thumbnail size.
+
+1. name: ui_items_a. Square 1024x1024, 2x2 grid (four cells of 512x512). Round glossy button icons, each a filled circle with the symbol inside:
+   top-left: light blue #73D9FF circle with a shield made of translucent jelly;
+   top-right: yellow #FFF259 circle with a coiled spring;
+   bottom-left: bright green #73FF59 circle with a bubbling slime puddle;
+   bottom-right: orange #FF994D circle with cracked ground bursting outward with a shockwave.
+
+2. name: ui_items_b. Square 1024x1024, 2x2 grid (four cells of 512x512):
+   top-left: pink #FF66BF round glossy button icon with a cute round slime and outward arrows (meaning: grow bigger);
+   top-right: joystick knob: a glossy round lavender jelly button seen from above, solid, slightly 3D;
+   bottom-left: empty item slot frame: a thick lavender-white ring, the inside is empty (transparent);
+   bottom-right: joystick base: a large circle, dark semi-transparent purple fill with a bright light-lavender outer rim, empty center.
+
+3. name: ui_hud. Landscape 1536x1024, 4 columns x 3 rows grid (twelve cells of 384x341), fill cells left-to-right, top-to-bottom; the last two cells stay empty:
+   1 small closed book with cyan #4DE6FF cover and lightning bolt emblem;
+   2 small closed book with orange #FF9E33 cover and two slash arcs emblem;
+   3 small closed book with purple #B885FF cover and shockwave ring with dizzy stars emblem;
+   4 small closed book with red #FF3347 cover and skull emblem;
+   5 small closed book with pink #FF8CD9 cover and chain links emblem;
+   6 red heart;
+   7 two crossed swords;
+   8 grey skull;
+   9 golden crown;
+   10 purple-magenta circle with a white exclamation mark (danger zone warning);
+   11 empty; 12 empty.
+
+When all 3 files are in out/, list them and stop.

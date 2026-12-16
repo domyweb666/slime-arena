@@ -31,6 +31,14 @@ const COLORS := {
 	Type.QUAKE: Color(1.0, 0.6, 0.3),
 	Type.GROW: Color(1.0, 0.4, 0.75),
 }
+## 道具鈕上的圓形圖示（圓填滿整張圖）。用 preload，檔案不在會直接報錯。
+const ICONS := {
+	Type.SHIELD: preload("res://assets/ui/item_shield.png"),
+	Type.SPRING: preload("res://assets/ui/item_spring.png"),
+	Type.MINE: preload("res://assets/ui/item_mine.png"),
+	Type.QUAKE: preload("res://assets/ui/item_quake.png"),
+	Type.GROW: preload("res://assets/ui/item_grow.png"),
+}
 const DESCRIPTIONS := {
 	Type.SHIELD: "擋下一次跳斬",
 	Type.SPRING: "跳斬冷卻立刻好",
@@ -57,6 +65,11 @@ static func short_name(type: Type) -> String:
 static func color(type: Type) -> Color:
 	assert(COLORS.has(type), "沒有這種道具：%d" % type)
 	return COLORS[type]
+
+
+static func icon(type: Type) -> Texture2D:
+	assert(ICONS.has(type), "沒有這種道具：%d" % type)
+	return ICONS[type]
 
 
 static func description(type: Type) -> String:

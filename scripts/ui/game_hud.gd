@@ -39,6 +39,19 @@ const ZONE_WARNING_HEIGHT := 44.0
 ## 兩邊才不會搶同一根手指。
 const ITEM_BUTTON_OFFSET := Vector2(-200.0, -75.0)
 
+## 文字左邊的小圖示。字照舊是 Label（自動測試靠名字和文字找它們），圖示是掛在 Label 底下的 TextureRect。
+const KILL_ICON := preload("res://assets/ui/icon_kill.png")
+const CROWN_ICON := preload("res://assets/ui/icon_crown.png")
+const OUT_ICON := preload("res://assets/ui/icon_out.png")
+const ZONE_ICON := preload("res://assets/ui/icon_zone.png")
+## 圖示邊長，大約跟那一行的字一樣高。
+const KILLS_ICON_SIZE := 36.0
+const BOOK_ICON_SIZE := 26.0
+const RANK_ICON_SIZE := 26.0
+const ZONE_ICON_SIZE := 34.0
+## 圖示跟字之間留的空隙（字有 8 的描邊，往外吃 4，所以要比 4 大）。
+const ICON_GAP := 6.0
+
 var move_stick: TouchStick
 var aim_stick: TouchStick
 var item_button: ItemButton
@@ -54,10 +67,13 @@ var _timer_label: Label
 var _kills_label: Label
 var _hp_fill: ColorRect
 var _book_labels: Array[Label] = []
+var _book_icons: Array[TextureRect] = []
 var _rank_labels: Array[Label] = []
+var _rank_icons: Array[TextureRect] = []
 var _banner: Label
 var _respawn_label: Label
 var _zone_warning: Label
+var _zone_icon: TextureRect
 var _result: GameResult
 var _banner_tween: Tween
 
@@ -147,6 +163,7 @@ func _update_player_info() -> void:
 			continue
 		label.text = SkillBook.display_name(books[i])
 		label.add_theme_color_override(&"font_color", SkillBook.color(books[i]))
+		_book_icons[i].texture = SkillBook.icon(books[i])
 
 
 func _update_ranking() -> void:
@@ -157,12 +174,19 @@ func _update_ranking() -> void:
 		if not label.visible:
 			continue
 		var character := ranking[i]
+		var icon := _rank_icons[i]
 		if _match.is_eliminated(character):
 			label.text = "%d. %s　%d　出局" % [i + 1, character.display_name, character.kills]
 			label.add_theme_color_override(&"font_color", OUT_COLOR)
+			_show_icon_before_text(label, icon, OUT_ICON)
 			continue
 		label.text = "%d. %s　%d　♥%d" % [i + 1, character.display_name, character.kills, _match.lives_left(character)]
 		label.add_theme_color_override(&"font_color", character.body_color.lerp(Color.WHITE, 0.35))
+		# 第一名頭上戴皇冠；大家都還沒殺人時不算誰領先，不戴。
+		if i == 0 and character.kills > 0:
+			_show_icon_before_text(label, icon, CROWN_ICON)
+		else:
+			icon.hide()
 
 
 func _update_cooldown() -> void:
@@ -197,6 +221,9 @@ func _update_zone_warning() -> void:
 	_zone_warning.visible = (
 		_match.is_running() and _player.is_alive() and not _zone.is_inside(_player.global_position)
 	)
+	if _zone_warning.visible:
+		# 字置中、寬度跟著畫面變，所以每次顯示時重新對齊圖示。
+		_show_icon_before_text(_zone_warning, _zone_icon, ZONE_ICON)
 
 
 func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, eliminated: bool) -> void:
@@ -310,6 +337,7 @@ func _build_top_left() -> void:
 	_kills_label.name = "KillsLabel"
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	column.add_child(_kills_label)
+	_add_left_icon(_kills_label, KILL_ICON, KILLS_ICON_SIZE)
 
 	var hp_back := ColorRect.new()
 	hp_back.color = Color(0.05, 0.05, 0.08, 0.85)
@@ -320,7 +348,7 @@ func _build_top_left() -> void:
 	_hp_fill.size = HP_BAR_SIZE
 	hp_back.add_child(_hp_fill)
 
-	# 血條下方：自己持有的技能書，一本一行，用書的顏色。
+	# 血條下方：自己持有的技能書，一本一行，用書的顏色，左邊是那本書的小圖示。
 	var book_list := VBoxContainer.new()
 	book_list.name = "BookList"
 	book_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -332,6 +360,7 @@ func _build_top_left() -> void:
 		label.hide()
 		book_list.add_child(label)
 		_book_labels.append(label)
+		_book_icons.append(_add_left_icon(label, null, BOOK_ICON_SIZE))
 
 
 func _build_top_right() -> void:
@@ -348,6 +377,8 @@ func _build_top_right() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		column.add_child(label)
 		_rank_labels.append(label)
+		# 第一名的皇冠、出局的骷髏，畫在字的左邊（字靠右、長度會變，位置每幀算）。
+		_rank_icons.append(_make_icon(label, RANK_ICON_SIZE))
 
 
 func _build_center() -> void:
@@ -376,6 +407,7 @@ func _build_center() -> void:
 	_zone_warning.offset_right = 0.0
 	_zone_warning.offset_top = -ZONE_WARNING_BOTTOM - ZONE_WARNING_HEIGHT
 	_zone_warning.offset_bottom = -ZONE_WARNING_BOTTOM
+	_zone_icon = _make_icon(_zone_warning, ZONE_ICON_SIZE)
 
 
 func _build_sticks() -> void:
@@ -412,6 +444,48 @@ func _build_sticks() -> void:
 	item_button.offset_top = button_center.y - button_size.y * 0.5
 	item_button.offset_bottom = button_center.y + button_size.y * 0.5
 	item_button.visible = _cfg.items_enabled()
+
+
+## 在 label 底下掛一個上下置中的小圖示（還沒決定左右位置，先藏起來）。
+func _make_icon(label: Label, icon_size: float) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.anchor_top = 0.5
+	icon.anchor_bottom = 0.5
+	icon.offset_top = -icon_size * 0.5
+	icon.offset_bottom = icon_size * 0.5
+	icon.offset_right = icon_size
+	icon.hide()
+	label.add_child(icon)
+	return icon
+
+
+## 靠左對齊的 label：圖示固定貼在最左邊，字往右讓出圖示的寬度。
+func _add_left_icon(label: Label, texture: Texture2D, icon_size: float) -> TextureRect:
+	var icon := _make_icon(label, icon_size)
+	icon.texture = texture
+	icon.show()
+	var margin := StyleBoxEmpty.new()
+	margin.content_margin_left = icon_size + ICON_GAP
+	label.add_theme_stylebox_override(&"normal", margin)
+	return icon
+
+
+## 置中或靠右對齊的 label：量出字的左緣，把圖示放在它左邊。
+func _show_icon_before_text(label: Label, icon: TextureRect, texture: Texture2D) -> void:
+	var font := label.get_theme_font(&"font")
+	var font_size := label.get_theme_font_size(&"font_size")
+	var text_width := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	var text_left := label.size.x - text_width
+	if label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER:
+		text_left = (label.size.x - text_width) * 0.5
+	var icon_size := icon.offset_bottom - icon.offset_top
+	icon.offset_left = text_left - ICON_GAP - icon_size
+	icon.offset_right = text_left - ICON_GAP
+	icon.texture = texture
+	icon.show()
 
 
 func _make_label(font_size: int, color: Color) -> Label:
