@@ -41,9 +41,12 @@ func _process(delta: float) -> void:
 		var reveal: float = _reveal_left.get(character, 0.0)
 		_reveal_left[character] = maxf(reveal - delta, 0.0)
 	# 本機玩家看不到的人，整個外觀藏起來。玩家自己永遠看得到自己。
+	# 隱身中但看得到的人（自己、同一叢草裡的人）身體變半透明，看得出他現在是躲著的。
 	for character in _characters:
+		var seen := can_see(_local, character)
 		if character != _local:
-			character.visual.set_concealed(not can_see(_local, character))
+			character.visual.set_concealed(not seen)
+		character.visual.set_ghost(seen and is_concealed(character))
 
 
 ## 這個角色現在是不是隱身：站在沒被壓平的草叢裡，而且沒有在現形。

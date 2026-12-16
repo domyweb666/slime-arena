@@ -227,6 +227,10 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var grass_regrow_time := 6.0
 ## 在草裡出手或被打之後，現形多久。
 @export var grass_reveal_time := 1.5
+## 躲在草裡、本機玩家看得到的人（自己、同一叢的人）身體變半透明：中間剩幾成不透明。
+@export var grass_ghost_opacity := 0.4
+## 進出草叢時變透明／變回實心花幾秒。
+@export var grass_ghost_fade_time := 0.15
 
 @export_group("場地與鏡頭")
 ## 場地半邊長（場地是正方形，邊長 = 這個值 × 2）。

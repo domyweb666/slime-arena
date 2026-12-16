@@ -1161,6 +1161,11 @@ func _test_grass_stealth() -> void:
 		stealth.is_concealed(_dummy) and not stealth.can_see(watcher, _dummy),
 		"同一叢草裡互相看得到，草叢外的人還是看不到",
 	)
+	_check(
+		is_equal_approx(_player.visual.ghost_amount(), 1.0) and is_equal_approx(_dummy.visual.ghost_amount(), 1.0)
+		and is_zero_approx(watcher.visual.ghost_amount()),
+		"躲在草裡：自己與同一叢草裡的人身體變半透明，草叢外的人照舊實心",
+	)
 	await _shot("34_grass_same_patch")
 
 	# 假人在草裡出手 → 現形。落點選在遠處，不壓到任何草叢。

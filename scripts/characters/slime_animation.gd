@@ -8,6 +8,7 @@ extends Node3D
 ##   → Spin（翻滾，原點在身體中心）→ 身體、眼睛、嘴巴
 
 const SLIME_SHADER := preload("res://shaders/slime.gdshader")
+const SLIME_GHOST_SHADER := preload("res://shaders/slime_ghost.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
 const RING_SHADER := preload("res://shaders/ring.gdshader")
 
@@ -46,6 +47,18 @@ var _lean: Node3D
 var _squash: Node3D
 var _spin: Node3D
 var _body_material: ShaderMaterial
+## 躲草時換上的半透明身體材質；眼睛嘴巴也各有一份半透明版。
+var _ghost_material: ShaderMaterial
+var _body: MeshInstance3D
+var _face_material: StandardMaterial3D
+var _shine_material: StandardMaterial3D
+var _ghost_face_material: StandardMaterial3D
+var _ghost_shine_material: StandardMaterial3D
+var _face_blobs: Array[MeshInstance3D] = []
+var _shine_blobs: Array[MeshInstance3D] = []
+## 半透明程度：0 = 實心，1 = 完全換成躲草的樣子。_ghost_on 是目標。
+var _ghost := 0.0
+var _ghost_on := false
 var _shield: MeshInstance3D
 
 var _stretch := 1.0
@@ -133,8 +146,9 @@ func update_visual(delta: float) -> void:
 	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
 
 	_flash = maxf(_flash - delta / _cfg.hit_flash_time, 0.0)
-	_body_material.set_shader_parameter(&"flash", _flash)
-	_body_material.set_shader_parameter(&"hurt", hurt_tint())
+	_set_body_param(&"flash", _flash)
+	_set_body_param(&"hurt", hurt_tint())
+	_step_ghost(delta)
 	_step_wobble(delta)
 	_last_height = height
 
@@ -162,7 +176,7 @@ func on_land(strength: float) -> void:
 ## 被打：閃白。
 func flash() -> void:
 	_flash = 1.0
-	_body_material.set_shader_parameter(&"flash", _flash)
+	_set_body_param(&"flash", _flash)
 
 
 ## 被打中：身體往擊飛方向歪一下、壓扁一下，像果凍被打凹再彈回來。
@@ -198,6 +212,17 @@ func set_concealed(concealed: bool) -> void:
 	visible = not concealed
 
 
+## 躲在草裡、但本機玩家看得到（自己、同一叢草裡的人）：身體變半透明，讓人知道現在是隱身的。
+## 進出草叢會在 grass_ghost_fade_time 內漸變。
+func set_ghost(on: bool) -> void:
+	_ghost_on = on
+
+
+## 現在半透明到什麼程度（0 = 實心，1 = 完全半透明）。
+func ghost_amount() -> float:
+	return _ghost
+
+
 func play_death() -> void:
 	_height_pivot.visible = false
 	_shadow.visible = false
@@ -215,7 +240,40 @@ func play_respawn() -> void:
 	_wobble = Vector2.ZERO
 	_wobble_velocity = Vector2.ZERO
 	_height_pivot.basis = Basis.IDENTITY
-	_body_material.set_shader_parameter(&"flash", 0.0)
+	_set_body_param(&"flash", 0.0)
+	_ghost_on = false
+	_ghost = 0.0
+	_apply_ghost()
+
+
+## 平常與半透明兩份身體材質的參數一起設，切換時才不會跳色。
+func _set_body_param(param: StringName, value: Variant) -> void:
+	_body_material.set_shader_parameter(param, value)
+	_ghost_material.set_shader_parameter(param, value)
+
+
+func _step_ghost(delta: float) -> void:
+	var target := 1.0 if _ghost_on else 0.0
+	if _ghost == target:
+		return
+	_ghost = move_toward(_ghost, target, delta / maxf(_cfg.grass_ghost_fade_time, 0.001))
+	_apply_ghost()
+
+
+## 半透明時換成沒有外框的半透明材質（外框是撐大的背面，身體透明時會從裡面透出來）。
+func _apply_ghost() -> void:
+	var ghosted := _ghost > 0.0
+	_body.material_override = _ghost_material if ghosted else _body_material
+	for blob in _face_blobs:
+		blob.material_override = _ghost_face_material if ghosted else _face_material
+	for blob in _shine_blobs:
+		blob.material_override = _ghost_shine_material if ghosted else _shine_material
+	if not ghosted:
+		return
+	var opacity := lerpf(1.0, _cfg.grass_ghost_opacity, _ghost)
+	_ghost_material.set_shader_parameter(&"opacity", opacity)
+	_ghost_face_material.albedo_color.a = opacity
+	_ghost_shine_material.albedo_color.a = opacity
 
 
 ## 「變大」的目前倍數（1 = 正常大小）。
@@ -310,23 +368,35 @@ func _build_body() -> void:
 	body.mesh = sphere
 	body.material_override = _body_material
 	_spin.add_child(body)
+	_body = body
 
-	var face_material := StandardMaterial3D.new()
-	face_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	face_material.albedo_color = EYE_COLOR
-	var shine_material := StandardMaterial3D.new()
-	shine_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	shine_material.albedo_color = Color.WHITE
+	_ghost_material = ShaderMaterial.new()
+	_ghost_material.shader = SLIME_GHOST_SHADER
+	_ghost_material.set_shader_parameter(&"albedo", _character.body_color)
+
+	_face_material = StandardMaterial3D.new()
+	_face_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_face_material.albedo_color = EYE_COLOR
+	_shine_material = StandardMaterial3D.new()
+	_shine_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_shine_material.albedo_color = Color.WHITE
+	_ghost_face_material = _face_material.duplicate()
+	_ghost_face_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ghost_shine_material = _shine_material.duplicate()
+	_ghost_shine_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	for side: float in [-1.0, 1.0]:
-		var eye := _add_blob(_spin, 0.11, face_material)
+		var eye := _add_blob(_spin, 0.11, _face_material)
 		eye.name = "Eye"
 		eye.position = Vector3(side * 0.38, 0.32, 0.86).normalized() * _radius * 0.97
 		eye.scale = Vector3(1.0, 1.35, 0.6)
-		var shine := _add_blob(eye, 0.04, shine_material)
+		_face_blobs.append(eye)
+		var shine := _add_blob(eye, 0.04, _shine_material)
 		shine.position = Vector3(0.03, 0.045, 0.08)
+		_shine_blobs.append(shine)
 
-	var mouth := _add_blob(_spin, 0.07, face_material)
+	var mouth := _add_blob(_spin, 0.07, _face_material)
+	_face_blobs.append(mouth)
 	mouth.name = "Mouth"
 	mouth.position = Vector3(0.0, 0.04, 1.0).normalized() * _radius * 0.98
 	mouth.scale = Vector3(1.5, 0.5, 0.5)
