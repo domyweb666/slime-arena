@@ -83,15 +83,17 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export_range(0.05, 1.0) var kill_slowmo_scale := 0.3
 @export var kill_slowmo_time := 0.3
 ## 鏡頭震動量（0～1）：落空、命中、擊殺。
-@export_range(0.0, 1.0) var shake_land := 0.22
-@export_range(0.0, 1.0) var shake_hit := 0.55
-@export_range(0.0, 1.0) var shake_kill := 0.95
-## 震到最大時鏡頭偏移多少公尺。
-@export var shake_max_offset := 0.75
+@export_range(0.0, 1.0) var shake_land := 0.35
+@export_range(0.0, 1.0) var shake_hit := 0.7
+@export_range(0.0, 1.0) var shake_kill := 1.0
+## 震到最大時鏡頭偏移多少公尺（畫面高度約 15 公尺）。
+@export var shake_max_offset := 1.2
+## 震到最大時鏡頭左右歪幾度。
+@export var shake_max_roll_deg := 2.0
 ## 震動多快停下來。
 @export var shake_decay := 2.4
 ## 別人打別人（玩家沒參與）時，震動縮小到幾成。
-@export_range(0.0, 1.0) var bystander_shake_scale := 0.3
+@export_range(0.0, 1.0) var bystander_shake_scale := 0.4
 ## 被打時閃白多久。
 @export var hit_flash_time := 0.16
 ## 震波擴散的時間。
@@ -184,7 +186,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export_group("草叢")
 @export var grass_radius := 1.9
 ## 被跳斬壓平後多久長回來。
-@export var grass_regrow_time := 12.0
+@export var grass_regrow_time := 6.0
 ## 在草裡出手或被打之後，現形多久。
 @export var grass_reveal_time := 1.5
 

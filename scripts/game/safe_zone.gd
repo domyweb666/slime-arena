@@ -282,6 +282,9 @@ func _damage_outsiders() -> void:
 		var character := node as SlimeCharacter
 		if not character.is_alive() or character.is_invulnerable():
 			continue
+		# 人在空中（跳斬、被擊飛）飛過圈外不扣，落地還在圈外才扣。
+		if not character.is_grounded():
+			continue
 		if is_inside(character.global_position):
 			continue
 		character.take_zone_damage(damage)

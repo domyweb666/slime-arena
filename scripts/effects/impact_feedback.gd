@@ -49,16 +49,18 @@ var base_time_scale := 1.0:
 		_apply_time_scale()
 
 var _camera_rig: CameraRig
+var _stealth: StealthSystem
 var _cfg: GameConfig
 var _slowmo_left := 0.0
 
 
-func setup(camera_rig: CameraRig) -> void:
+func setup(camera_rig: CameraRig, stealth: StealthSystem) -> void:
 	_camera_rig = camera_rig
+	_stealth = stealth
 
 
 func _ready() -> void:
-	assert(_camera_rig != null, "ImpactFeedback 要先呼叫 setup() 再加進場景")
+	assert(_camera_rig != null and _stealth != null, "ImpactFeedback 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
 	GameEvents.slash_started.connect(_on_slash_started)
 	GameEvents.slash_jumped.connect(_on_slash_jumped)
@@ -179,8 +181,10 @@ func _on_character_respawned(character: SlimeCharacter) -> void:
 		Sfx.play(&"respawn", -4.0)
 
 
-## 撿到技能書：頭頂一顆星星爆開。自己撿到才有聲音。
+## 撿到技能書：頭頂一顆星星爆開。自己撿到才有聲音。躲在草裡玩家看不到的人撿，不爆星星（會洩漏位置）。
 func _on_book_acquired(character: SlimeCharacter, _book_type: int) -> void:
+	if not _stealth.visible_to_local(character):
+		return
 	var origin := character.global_position + Vector3.UP * (_cfg.body_radius * PICKUP_HEIGHT_RATIO)
 	SpriteVfx.spawn(self, VFX_PICKUP, origin, PICKUP_WIDTH)
 	if character.is_local_player:
@@ -193,8 +197,10 @@ func _on_zone_damaged(victim: SlimeCharacter, _damage: int) -> void:
 		Sfx.play(&"hurt", ZONE_HURT_VOLUME_DB)
 
 
-## 撿到問號箱：跟撿書一樣頭頂星星爆開，自己撿到才有聲音。
+## 撿到問號箱：跟撿書一樣頭頂星星爆開，自己撿到才有聲音。躲在草裡玩家看不到的人撿，不爆星星。
 func _on_item_acquired(character: SlimeCharacter, _item_type: int) -> void:
+	if not _stealth.visible_to_local(character):
+		return
 	var origin := character.global_position + Vector3.UP * (_cfg.body_radius * PICKUP_HEIGHT_RATIO)
 	SpriteVfx.spawn(self, VFX_PICKUP, origin, PICKUP_WIDTH)
 	if character.is_local_player:

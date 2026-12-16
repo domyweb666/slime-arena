@@ -219,6 +219,13 @@ func _test_two_hits_kill() -> void:
 	_check(_dummy.health.hp == _cfg.max_hp - _cfg.slash_damage, "第一下命中：血量剩 %d" % _dummy.health.hp)
 	_check(_dummy.hit_stop.is_active() and _player.hit_stop.is_active(), "命中時攻擊者與被打的人都定格（Hit Stop）")
 	_check(is_equal_approx(Engine.time_scale, 1.0), "一般命中不動到全域時間")
+	await _frames(1)
+	var shaken := _gm.camera_rig.camera
+	_check(
+		_gm.camera_rig._trauma > 0.3
+		and Vector2(shaken.h_offset, shaken.v_offset).length() + absf(shaken.rotation.z) > 0.001,
+		"命中時畫面震動（震動量 %.2f）" % _gm.camera_rig._trauma,
+	)
 	await _shot("07_hit_stop")
 	var hit_from := _dummy.global_position
 	await _until(func() -> bool: return not _dummy.hit_stop.is_active(), 1.0)
@@ -967,6 +974,20 @@ func _test_safe_zone() -> void:
 		"玩家在圈外被扣血（血量 %d）" % _player.health.hp,
 	)
 	await _shot("30b_zone_warning")
+
+	# 人在空中飛過圈外不扣血：被擊飛、跳斬滯空時碰到扣血那一刻就跳過，落地還在圈外才扣。
+	var hp_before_air := _player.health.hp
+	_player.state = SlimeCharacter.State.KNOCKBACK
+	zone._damage_outsiders()
+	_player.state = SlimeCharacter.State.AIRBORNE
+	zone._damage_outsiders()
+	_player.state = SlimeCharacter.State.FREE
+	var air_safe := _player.health.hp == hp_before_air
+	zone._damage_outsiders()
+	_check(
+		air_safe and _player.health.hp == hp_before_air - hold_damage,
+		"人在空中（被擊飛、跳斬滯空）飛過圈外不扣血，落地還在圈外照扣（血量 %d）" % _player.health.hp,
+	)
 	_place(_player, home)
 	await _frames(3)
 	_check(not warning.visible, "回到圈內警告消失")
@@ -1038,6 +1059,33 @@ func _test_grass_stealth() -> void:
 	_check(watcher_ai._target == _player, "AI 重新挑目標時跳過躲在草叢裡的人")
 	await _wait(0.2)
 	await _shot("33_grass_enemy_hidden")
+
+	# 躲在草裡的人：圈外扣血不跳「-N」、撿書不爆星星，才不會洩漏位置。看得到的人照常。
+	var overlay: WorldOverlay = _gm.hud._overlay
+	var texts_before := overlay._damage_texts.size()
+	_dummy.take_zone_damage(1)
+	var hidden_texts := overlay._damage_texts.size() - texts_before
+	watcher.take_zone_damage(1)
+	var shown_texts := overlay._damage_texts.size() - texts_before - hidden_texts
+	_check(
+		hidden_texts == 0 and shown_texts == 1,
+		"圈外扣血：躲在草裡的人不跳字，看得到的人照跳（%d／%d）" % [hidden_texts, shown_texts],
+	)
+	var stars_before := _count_vfx(_gm.feedback)
+	_gm.book_spawner.spawn_at(SkillBook.Type.SHOCK, _dummy.global_position)
+	await _until(func() -> bool: return _dummy.inventory.has_book(SkillBook.Type.SHOCK), 2.0)
+	var hidden_stars := _count_vfx(_gm.feedback) - stars_before
+	_gm.book_spawner.spawn_at(SkillBook.Type.SHOCK, watcher.global_position)
+	await _until(func() -> bool: return watcher.inventory.has_book(SkillBook.Type.SHOCK), 2.0)
+	var shown_stars := _count_vfx(_gm.feedback) - stars_before - hidden_stars
+	_check(
+		_dummy.inventory.has_book(SkillBook.Type.SHOCK) and hidden_stars == 0 and shown_stars == 1,
+		"撿書：躲在草裡的人撿到不爆星星，看得到的人照爆（%d／%d）" % [hidden_stars, shown_stars],
+	)
+	_dummy.inventory.clear()
+	watcher.inventory.clear()
+	_dummy.health.reset()
+	watcher.health.reset()
 
 	# 玩家用鍵盤走進同一叢。
 	_place(_player, center + Vector3(2.8, 0, -0.3))
@@ -2173,6 +2221,15 @@ func _cast(character: SlimeCharacter, target: Vector3) -> bool:
 	character.slash.begin_aim()
 	character.slash.update_aim(target)
 	return character.slash.release()
+
+
+## parent 底下現在有幾個像素特效。
+func _count_vfx(parent: Node) -> int:
+	var count := 0
+	for child in parent.get_children():
+		if child is SpriteVfx and not child.is_queued_for_deletion():
+			count += 1
+	return count
 
 
 func _hud_label(node_name: String) -> Label:

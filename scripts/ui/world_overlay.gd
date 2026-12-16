@@ -149,7 +149,10 @@ func _on_character_hit(
 	_add_damage_text(victim, damage, DAMAGE_COLOR)
 
 
+## 圈外扣血的「-N」：躲在草裡玩家看不到的人不跳字（會洩漏位置）。
 func _on_zone_damaged(victim: SlimeCharacter, damage: int) -> void:
+	if not _stealth.can_see(_player, victim):
+		return
 	_add_damage_text(victim, damage, ZONE_DAMAGE_COLOR)
 
 

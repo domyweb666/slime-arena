@@ -2,7 +2,8 @@ extends Node
 ## 全 AI 對戰模擬（量節奏用，正常遊玩不會載入）。
 ## 用法：godot --headless --fixed-fps 60 --path . -- --sim --sim-matches=30 --pickup-mode=books
 ## 四隻都由 AIController 控制（玩家那一格也換成 AI，由 GameManager 處理），一場接一場自動重開，
-## 第 i 場的全域亂數種子固定是 i（三種模式用同一串種子）。跑完把每場明細與彙總寫到
+## 第 i 場的全域亂數種子固定是 i（三種模式用同一串種子）。
+## 加 --sim-cooldown=秒數 可以只在這次模擬改跳斬冷卻（比較不同冷卻用，不動設定檔）。跑完把每場明細與彙總寫到
 ## .autotest/sim_<模式>.json 後結束程式。
 ## 不加 --headless（有畫面）時，另外每 15 秒遊戲時間截一張圖到 .autotest/sim_<模式>_<秒>.png，
 ## 結果改寫到 .autotest/sim_<模式>_windowed.json（不蓋掉 headless 的結果）。
@@ -11,6 +12,8 @@ extends Node
 const OUT_DIR := "res://.autotest/"
 const SIM_FLAG := "--sim"
 const MATCHES_FLAG := "--sim-matches"
+## 比較冷卻用：--sim-cooldown=秒數 只在這次模擬改跳斬冷卻，結果檔名多帶 _cd秒數。
+const COOLDOWN_FLAG := "--sim-cooldown"
 const AUTOTEST_FLAG := "--autotest"
 const MAX_MATCHES := 10000
 const BAD_ARGUMENT_EXIT_CODE := 2
@@ -48,6 +51,8 @@ static var _total := 0
 static var _index := 0
 static var _results: Array[Dictionary] = []
 static var _run_started_ms := 0
+## 有給 --sim-cooldown 時是「_cd秒數」，加在結果檔名上。
+static var _cooldown_tag := ""
 
 var _gm: GameManager
 var _cfg: GameConfig
@@ -138,13 +143,19 @@ func _parse_arguments() -> bool:
 	if AUTOTEST_FLAG in arguments:
 		return _reject("--sim 不能跟 --autotest 一起用")
 	var count_text := ""
+	var cooldown_text := ""
 	for argument in arguments:
 		if argument == SIM_FLAG:
 			continue
 		if not argument.begins_with(SIM_FLAG):
 			continue
+		if argument.begins_with(COOLDOWN_FLAG + "="):
+			if cooldown_text != "":
+				return _reject("--sim-cooldown 給了不只一次")
+			cooldown_text = argument.trim_prefix(COOLDOWN_FLAG + "=")
+			continue
 		if not argument.begins_with(MATCHES_FLAG + "="):
-			return _reject("不認得的模擬參數：%s（只有 --sim 與 --sim-matches=N）" % argument)
+			return _reject("不認得的模擬參數：%s（只有 --sim、--sim-matches=N、--sim-cooldown=秒數）" % argument)
 		if count_text != "":
 			return _reject("--sim-matches 給了不只一次")
 		count_text = argument.trim_prefix(MATCHES_FLAG + "=")
@@ -153,6 +164,11 @@ func _parse_arguments() -> bool:
 	if not count_text.is_valid_int() or count_text.to_int() < 1 or count_text.to_int() > MAX_MATCHES:
 		return _reject("--sim-matches 要是 1～%d 的整數，收到：%s" % [MAX_MATCHES, count_text])
 	_total = count_text.to_int()
+	if cooldown_text != "":
+		if not cooldown_text.is_valid_float() or cooldown_text.to_float() < 0.5 or cooldown_text.to_float() > 10.0:
+			return _reject("--sim-cooldown 要是 0.5～10 的秒數，收到：%s" % cooldown_text)
+		Cfg.data.slash_cooldown = cooldown_text.to_float()
+		_cooldown_tag = "_cd" + cooldown_text
 	# 有畫面的那一場是拿來截圖的，截圖檔名只帶秒數，多場會互相蓋掉。
 	if DisplayServer.get_name() != "headless" and _total != 1:
 		return _reject("有畫面（沒加 --headless）時只能跑一場：--sim-matches=1")
@@ -653,6 +669,7 @@ func _write_results() -> void:
 	var summary := _summarize()
 	var data := {
 		"mode": _mode_name(),
+		"slash_cooldown": _cfg.slash_cooldown,
 		"matches_requested": _total,
 		"matches_run": _results.size(),
 		"windowed": _windowed,
@@ -661,7 +678,7 @@ func _write_results() -> void:
 		"matches": _results,
 	}
 	var suffix := "_windowed" if _windowed else ""
-	var path := ProjectSettings.globalize_path(OUT_DIR + "sim_%s%s.json" % [_mode_name(), suffix])
+	var path := ProjectSettings.globalize_path(OUT_DIR + "sim_%s%s%s.json" % [_mode_name(), _cooldown_tag, suffix])
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		push_error("[sim] 寫不出結果檔 %s：%s" % [path, error_string(FileAccess.get_open_error())])

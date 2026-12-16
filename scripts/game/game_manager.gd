@@ -58,9 +58,15 @@ func _ready() -> void:
 	camera_rig.target = player
 	camera_rig.snap_to_target()
 
+	# 隱身要比特效先建：特效要問它「玩家看不看得到這個人」。
+	stealth = StealthSystem.new()
+	stealth.name = "StealthSystem"
+	stealth.setup(arena.get_grass_patches(), characters, player)
+	add_child(stealth)
+
 	feedback = ImpactFeedback.new()
 	feedback.name = "ImpactFeedback"
-	feedback.setup(camera_rig)
+	feedback.setup(camera_rig, stealth)
 	add_child(feedback)
 
 	var aim_indicator := AimIndicator.new()
@@ -82,11 +88,6 @@ func _ready() -> void:
 	respawn_manager.name = "RespawnManager"
 	respawn_manager.setup(match_manager, safe_zone)
 	add_child(respawn_manager)
-
-	stealth = StealthSystem.new()
-	stealth.name = "StealthSystem"
-	stealth.setup(arena.get_grass_patches(), characters, player)
-	add_child(stealth)
 
 	book_spawner = BookSpawner.new()
 	book_spawner.name = "BookSpawner"

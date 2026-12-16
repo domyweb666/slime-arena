@@ -64,6 +64,11 @@ func can_see(observer: SlimeCharacter, target: SlimeCharacter) -> bool:
 	return observer_patch == target_patch
 
 
+## 本機玩家看不看得到 target。特效、浮字這些畫給玩家看的東西用它決定要不要畫。
+func visible_to_local(target: SlimeCharacter) -> bool:
+	return can_see(_local, target)
+
+
 ## 這個角色腳下的草叢。死了、離地太高、不在任何一叢裡都回傳 null。
 func _find_patch(character: SlimeCharacter) -> GrassPatch:
 	if not character.is_alive() or character.visual_height >= HIDE_MAX_HEIGHT:

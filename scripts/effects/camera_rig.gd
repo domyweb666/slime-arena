@@ -90,3 +90,5 @@ func _update_shake(real_delta: float) -> void:
 	var strength := _trauma * _trauma * _cfg.shake_max_offset
 	camera.h_offset = _noise.get_noise_2d(_noise_clock, 0.0) * strength
 	camera.v_offset = _noise.get_noise_2d(0.0, _noise_clock) * strength
+	var roll := _trauma * _trauma * deg_to_rad(_cfg.shake_max_roll_deg)
+	camera.rotation.z = _noise.get_noise_2d(_noise_clock, _noise_clock) * roll
