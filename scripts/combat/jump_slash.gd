@@ -101,6 +101,22 @@ func air_progress() -> float:
 	return clampf(_cast_time / _air_time, 0.0, 1.0)
 
 
+## 滯空中、還在上升或頂端停頓（還沒開始往下砸）。只有這段會跟別人空中互撞；
+## 往下砸的那段照落地圈的規則（落地圈打中空中的人、同一刻落地互相打到），原地晚一拍跳才躲不掉。
+func is_rising() -> bool:
+	if _character.state != SlimeCharacter.State.AIRBORNE:
+		return false
+	var fall_start := INSTANT_RISE_RATIO if _cast_instant else _cfg.slash_hang_end_ratio
+	return air_progress() < fall_start
+
+
+## 空中互撞一樣大：不扣血、彈回這一下的起跳點。冷卻在出手時已經扣了，不退。
+func bounce_home() -> void:
+	var offset := _cast_start - _character.global_position
+	offset.y = 0.0
+	_character.push_away(offset, offset.length())
+
+
 ## 從 origin 跳到 distance 公尺外，蓄勢加滯空總共幾秒（AI 預判用）。
 func lead_time_for(distance: float) -> float:
 	var instant := _has_instant_book()
@@ -178,6 +194,8 @@ func update_cast(delta: float) -> void:
 			_character.visual_height = _jump_height * _height_curve(ratio)
 			if ratio >= 1.0:
 				_land()
+			else:
+				_check_air_clash()
 		SlimeCharacter.State.RECOVERY:
 			if _cast_time >= _cfg.slash_recovery_time:
 				_character.state = SlimeCharacter.State.FREE
@@ -231,6 +249,47 @@ func _resolve_landing() -> void:
 	if books.has_book(SkillBook.Type.CHAIN) and result.kills > 0:
 		_followup_ready = true
 	GameEvents.slash_landed.emit(_character, cast_target, result.victims, result.kills)
+
+
+## 跟另一隻還在上升的跳斬撞到就處理互撞。一對只會處理一次：處理完一樣大的兩隻都離開滯空，
+## 一大一小時小的離開滯空，之後都不會再被當成互撞對象。
+func _check_air_clash() -> void:
+	if not is_rising():
+		return
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var other := node as SlimeCharacter
+		if other == _character or not other.slash.is_rising():
+			continue
+		if not _touches_in_air(other):
+			continue
+		_clash_with(other)
+		return
+
+
+func _touches_in_air(other: SlimeCharacter) -> bool:
+	var reach := _character.current_body_radius() + other.current_body_radius()
+	if _character.flat_distance_to(other.global_position) >= reach:
+		return false
+	return absf(_character.visual_height - other.visual_height) < _cfg.air_clash_height_gap
+
+
+func _clash_with(other: SlimeCharacter) -> void:
+	var at := (_character.global_position + other.global_position) * 0.5
+	at.y = (_character.visual_height + other.visual_height) * 0.5
+	GameEvents.air_clashed.emit(_character, other, at)
+	var mine_big := _character.items.is_grown()
+	var other_big := other.items.is_grown()
+	if mine_big == other_big:
+		bounce_home()
+		other.slash.bounce_home()
+		return
+	var big := _character if mine_big else other
+	var small := other if mine_big else _character
+	var away := small.global_position - big.global_position
+	away.y = 0.0
+	if away.length() < 0.001:
+		away = -small.facing
+	small.push_away(away, _cfg.air_clash_fling_distance)
 
 
 func _has_instant_book() -> bool:

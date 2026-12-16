@@ -27,5 +27,7 @@ signal item_acquired(character: SlimeCharacter, item_type: int)
 signal item_used(character: SlimeCharacter, item_type: int)
 ## 果凍護盾擋下一次跳斬（defender 的護盾破掉，attacker 被彈開）。
 signal shield_blocked(defender: SlimeCharacter, attacker: SlimeCharacter)
+## 兩隻跳斬在空中撞到（還沒往下砸的時候）。at 是撞到的位置（含高度）。
+signal air_clashed(first: SlimeCharacter, second: SlimeCharacter, at: Vector3)
 ## 有人踩到黏液地雷被黏住。
 signal mine_triggered(victim: SlimeCharacter, placer: SlimeCharacter, at: Vector3)

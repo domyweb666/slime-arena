@@ -73,6 +73,7 @@ func _ready() -> void:
 	GameEvents.item_used.connect(_on_item_used)
 	GameEvents.shield_blocked.connect(_on_shield_blocked)
 	GameEvents.mine_triggered.connect(_on_mine_triggered)
+	GameEvents.air_clashed.connect(_on_air_clashed)
 
 
 func _exit_tree() -> void:
@@ -232,6 +233,14 @@ func _on_shield_blocked(defender: SlimeCharacter, attacker: SlimeCharacter) -> v
 	var origin := defender.global_position + Vector3.UP * (_cfg.body_radius + defender.visual_height)
 	SpriteVfx.spawn(self, VFX_HIT, origin, BLOCK_VFX_WIDTH)
 	var involved := defender.is_local_player or attacker.is_local_player
+	_camera_rig.add_shake(_cfg.shake_land * (1.0 if involved else _cfg.bystander_shake_scale))
+	Sfx.play(&"deny", _volume_for(involved), 0.8)
+
+
+## 空中互撞：撞到的地方爆火花、鏡頭震一下（重複用護盾擋下的火花與音效）。
+func _on_air_clashed(first: SlimeCharacter, second: SlimeCharacter, at: Vector3) -> void:
+	SpriteVfx.spawn(self, VFX_HIT, at + Vector3.UP * _cfg.body_radius, BLOCK_VFX_WIDTH)
+	var involved := first.is_local_player or second.is_local_player
 	_camera_rig.add_shake(_cfg.shake_land * (1.0 if involved else _cfg.bystander_shake_scale))
 	Sfx.play(&"deny", _volume_for(involved), 0.8)
 

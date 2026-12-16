@@ -23,6 +23,8 @@ var _dummy: SlimeCharacter
 var _game_clock := 0.0
 ## 縮圈測試用：每一次圈外扣血的紀錄 { "victim", "damage", "at" }。
 var _zone_hits: Array[Dictionary] = []
+## 空中互撞測試用：發生了幾次空中互撞。
+var _air_clashes := 0
 ## 道具測試用：每一次用道具的紀錄 { "character", "type" }。
 var _item_uses: Array[Dictionary] = []
 
@@ -66,6 +68,7 @@ func _run() -> void:
 		await _test_cooldown()
 		await _test_two_hits_kill()
 		await _test_crowded_landing()
+		await _test_air_clash()
 		await _test_player_death()
 		await _test_touch_sticks()
 		await _test_respawn_invuln()
@@ -293,6 +296,93 @@ func _test_crowded_landing() -> void:
 	_ready_fighter(second, spot + Vector3(3, 0, 0))
 	_park_enemies()
 	await _settle()
+
+
+## 空中互撞：兩隻都還在上升或頂端停頓時撞到。一樣大 → 都不扣血、都彈回起跳點、冷卻照扣；
+## 一大一小（變大道具）→ 大的照飛照砸，小的被彈飛、不扣血。
+## （往下砸的那段不算互撞：原地晚一拍跳、同一刻落地互相打到，上一項已經測過。）
+func _test_air_clash() -> void:
+	_park_enemies()
+	await _settle()
+	var first := _gm.characters[2]
+	var second := _gm.characters[3]
+	# 玩家站近一點，鏡頭才拍得到互撞；離大的落點 4.3 公尺，砸不到。
+	_ready_fighter(_player, Vector3(0, 0, 2.5))
+	GameEvents.air_clashed.connect(_count_air_clash)
+
+	# 一樣大：兩隻對跳（互換位置），在半空中相遇。
+	var first_start := Vector3(-3.5, 0, -2)
+	var second_start := Vector3(3.5, 0, -2)
+	_ready_fighter(first, first_start)
+	_ready_fighter(second, second_start)
+	_gm.camera_rig.snap_to_target()
+	await _frames(2)
+	_air_clashes = 0
+	_cast(first, second_start)
+	_cast(second, first_start)
+	await _until(func() -> bool: return _air_clashes > 0, 2.0)
+	var clash_frame_ok := first.state == SlimeCharacter.State.KNOCKBACK and second.state == SlimeCharacter.State.KNOCKBACK
+	await _wait(0.1)
+	await _shot("03b_air_clash")
+	await _settle()
+	_check(_air_clashes == 1 and clash_frame_ok, "空中互撞：對跳的兩隻在半空撞到，兩隻都被彈開（互撞 %d 次）" % _air_clashes)
+	_check(
+		first.health.hp == _cfg.max_hp and second.health.hp == _cfg.max_hp,
+		"空中互撞：一樣大，兩隻都不扣血（%d、%d）" % [first.health.hp, second.health.hp],
+	)
+	var first_off := first.flat_distance_to(first_start)
+	var second_off := second.flat_distance_to(second_start)
+	_check(
+		first_off < 0.3 and second_off < 0.3,
+		"空中互撞：兩隻都彈回自己的起跳點（差 %.2f、%.2f 公尺）" % [first_off, second_off],
+	)
+	_check(
+		first.slash.cooldown_left > 0.0 and second.slash.cooldown_left > 0.0
+		and not first.slash.is_ready() and not second.slash.is_ready(),
+		"空中互撞：這一下算用掉，冷卻照扣",
+	)
+
+	# 一大一小：十字交叉對跳，在路口上空撞到。大的照飛照砸到自己的落點，小的被彈飛、不扣血。
+	var big_start := Vector3(-3.5, 0, 0)
+	var big_target := Vector3(3.5, 0, 0)
+	var small_start := Vector3(0, 0, -3.5)
+	_ready_fighter(first, big_start)
+	_ready_fighter(second, small_start)
+	first.items.give(PowerItem.Type.GROW)
+	first.items.use()
+	await _wait(0.4)
+	_air_clashes = 0
+	_cast(first, big_target)
+	_cast(second, Vector3(0, 0, 3.5))
+	await _until(func() -> bool: return _air_clashes > 0, 2.0)
+	var big_still_flying := first.state == SlimeCharacter.State.AIRBORNE
+	var small_flung := second.state == SlimeCharacter.State.KNOCKBACK
+	var small_at_clash := second.global_position
+	await _until(func() -> bool: return first.state == SlimeCharacter.State.RECOVERY, 2.0)
+	await _shot("03c_air_clash_big")
+	_check(
+		_air_clashes == 1 and big_still_flying and first.flat_distance_to(big_target) < 0.05,
+		"空中互撞：大的不受影響，照飛到落點（離落點 %.2f 公尺）" % first.flat_distance_to(big_target),
+	)
+	await _settle()
+	var flung := second.flat_distance_to(small_at_clash)
+	_check(
+		small_flung and flung > _cfg.air_clash_fling_distance * 0.8,
+		"空中互撞：小的被大的彈飛 %.1f 公尺" % flung,
+	)
+	_check(
+		first.health.hp == _cfg.max_hp and second.health.hp == _cfg.max_hp,
+		"空中互撞：大撞小，兩隻都不扣血（%d、%d）" % [first.health.hp, second.health.hp],
+	)
+	GameEvents.air_clashed.disconnect(_count_air_clash)
+	first.items.grow_left = 0.0
+	await _wait(0.5)
+	_park_enemies()
+	await _settle()
+
+
+func _count_air_clash(_first: SlimeCharacter, _second: SlimeCharacter, _at: Vector3) -> void:
+	_air_clashes += 1
 
 
 func _test_player_death() -> void:

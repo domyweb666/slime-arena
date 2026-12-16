@@ -170,6 +170,13 @@ func push_away(direction: Vector3, distance: float) -> void:
 	knockback.start(direction, visual_height, distance)
 
 
+## 現在的身體半徑：吃了「變大」時放大（空中互撞的碰撞判定用）。
+func current_body_radius() -> float:
+	if items.is_grown():
+		return _cfg.body_radius * _cfg.grow_body_scale
+	return _cfg.body_radius
+
+
 ## 現在的跳斬攻擊圈半徑：吃了「變大」時放大。
 func slash_radius() -> float:
 	if items.is_grown():

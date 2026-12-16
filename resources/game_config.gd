@@ -67,6 +67,13 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 擊飛方向偏向場地邊緣的程度：0 = 從落點往外（舊做法），1 = 一律從場地中心往外、直直彈向邊緣。
 @export_range(0.0, 1.0) var knockback_edge_bias := 0.0
 
+@export_group("空中互撞")
+## 兩隻都還在上升或頂端停頓（還沒往下砸）、身體碰到、高度差小於這個值，就算空中互撞。
+## 一樣大：兩隻都不扣血、彈回各自的起跳點。一大一小（吃了「變大」）：大的照飛照砸，小的被彈飛。
+@export var air_clash_height_gap := 1.2
+## 小的被大的撞飛幾公尺（不扣血）。
+@export var air_clash_fling_distance := 7.0
+
 @export_group("打擊感")
 ## 一般命中的停頓秒數（只凍住攻擊者與被打的人）。
 @export var hitstop_hit := 0.1
