@@ -24,6 +24,7 @@ var characters: Array[SlimeCharacter] = []
 var match_manager: MatchManager
 var safe_zone: SafeZone
 var respawn_manager: RespawnManager
+var stealth: StealthSystem
 var book_spawner: BookSpawner
 var feedback: ImpactFeedback
 var hud: GameHUD
@@ -74,6 +75,11 @@ func _ready() -> void:
 	respawn_manager.setup(match_manager, safe_zone)
 	add_child(respawn_manager)
 
+	stealth = StealthSystem.new()
+	stealth.name = "StealthSystem"
+	stealth.setup(arena.get_grass_patches(), characters, player)
+	add_child(stealth)
+
 	book_spawner = BookSpawner.new()
 	book_spawner.name = "BookSpawner"
 	book_spawner.setup(match_manager, safe_zone)
@@ -81,7 +87,7 @@ func _ready() -> void:
 
 	hud = HUD_SCENE.instantiate() as GameHUD
 	add_child(hud)
-	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone)
+	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone, stealth)
 	hud.restart_requested.connect(_restart)
 
 	var controller := _find_player_controller(player)
@@ -89,7 +95,7 @@ func _ready() -> void:
 	for character in characters:
 		var ai_controller := _find_ai_controller(character)
 		if ai_controller != null:
-			ai_controller.setup(safe_zone)
+			ai_controller.setup(safe_zone, stealth)
 
 	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
 		_start_autotest()

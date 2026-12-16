@@ -1,6 +1,7 @@
 class_name WorldOverlay
 extends Control
-## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、持有的技能書色點、「暈」、跳出來的傷害數字。
+## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、持有的技能書色點、「暈」、「隱身」、跳出來的傷害數字。
+## 躲在草叢裡、玩家看不到的角色，這些都不畫。
 ## 用鏡頭把世界座標投影到畫面上再畫，字才清楚。
 
 const BAR_SIZE := Vector2(70.0, 10.0)
@@ -26,17 +27,26 @@ const STUN_TEXT_MIN_TIME := 0.3
 const STUN_TEXT := "暈"
 const STUN_FONT_SIZE := 24
 const STUN_COLOR := Color(1.0, 0.9, 0.35)
+## 玩家自己躲在草叢裡時頭上寫的字（放在「暈」的位置）。
+const STEALTH_TEXT := "隱身"
+const STEALTH_COLOR := Color(0.62, 1.0, 0.66)
 
 var _camera: Camera3D
 var _characters: Array[SlimeCharacter] = []
+var _player: SlimeCharacter
+var _stealth: StealthSystem
 var _cfg: GameConfig
 ## 每筆：{ "position": Vector3, "text": String, "color": Color, "age": float }
 var _damage_texts: Array[Dictionary] = []
 
 
-func setup(camera: Camera3D, characters: Array[SlimeCharacter]) -> void:
+func setup(
+	camera: Camera3D, characters: Array[SlimeCharacter], player: SlimeCharacter, stealth: StealthSystem
+) -> void:
 	_camera = camera
 	_characters = characters
+	_player = player
+	_stealth = stealth
 
 
 func _ready() -> void:
@@ -62,7 +72,8 @@ func _draw() -> void:
 		return
 	var font := get_theme_default_font()
 	for character in _characters:
-		if character.is_alive():
+		# 躲在草叢裡、玩家看不到的人：血條、名字、色點都不畫。
+		if character.is_alive() and _stealth.can_see(_player, character):
 			_draw_health_bar(font, character)
 	for entry in _damage_texts:
 		_draw_damage_text(font, entry)
@@ -82,7 +93,7 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 		font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
 		NAME_FONT_SIZE, Color.WHITE
 	)
-	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」。
+	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」或「隱身」。
 	var top_center := top_left + Vector2(BAR_SIZE.x * 0.5, 0.0)
 	var books := character.inventory.list()
 	var stun_lift := BOOK_DOT_LIFT - BOOK_DOT_RADIUS
@@ -92,6 +103,10 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	if character.stun_left() > STUN_TEXT_MIN_TIME:
 		_draw_outlined_text(
 			font, top_center - Vector2(0.0, stun_lift), STUN_TEXT, STUN_FONT_SIZE, STUN_COLOR
+		)
+	elif character == _player and _stealth.is_concealed(character):
+		_draw_outlined_text(
+			font, top_center - Vector2(0.0, stun_lift), STEALTH_TEXT, STUN_FONT_SIZE, STEALTH_COLOR
 		)
 
 

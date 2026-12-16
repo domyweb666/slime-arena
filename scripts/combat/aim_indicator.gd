@@ -59,7 +59,8 @@ func _process(_delta: float) -> void:
 	if not visible:
 		return
 
-	var color := READY_COLOR if slash.is_ready() else COOLDOWN_COLOR
+	# 放不出來（冷卻中、復活無敵中）就畫成灰色。
+	var color := READY_COLOR if _character.can_slash() else COOLDOWN_COLOR
 	var origin := _character.global_position
 	var target := slash.aim_target
 

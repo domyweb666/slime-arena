@@ -1,7 +1,11 @@
 class_name DamageSystem
 extends RefCounted
-## 傷害判定：圓形範圍內的敵人扣血並往外推。
+## 傷害判定：圓形範圍內的敵人扣血並推開（方向偏向場地邊緣，可以把人打出安全區）。
 ## 所有傷害都從這裡過。攻擊者持有的技能書（致命、震盪）在這裡改傷害、加效果。
+
+
+## 被打的人離場地中心不到這麼遠，就沒有「往邊緣」的方向可言，直接從落點往外推。
+const CENTER_DEAD_ZONE := 0.5
 
 
 class AttackResult:
@@ -26,14 +30,10 @@ static func circle_attack(
 			continue
 		if victim.flat_distance_to(center) > reach:
 			continue
-		var push_direction := victim.global_position - center
-		push_direction.y = 0.0
-		if push_direction.length() < 0.05:
-			# 正好踩在頭上：沿攻擊者面向推出去。
-			push_direction = attacker.facing
+		var push_direction := _push_direction(attacker, victim, center, cfg.knockback_edge_bias)
 		# 致命跳斬：傷害直接等於對方的血量上限。
 		var hit_damage := victim.health.max_hp if is_lethal else damage
-		var lethal := victim.receive_hit(attacker, hit_damage, push_direction.normalized())
+		var lethal := victim.receive_hit(attacker, hit_damage, push_direction)
 		# 震盪跳斬：沒死的人擊飛落地後多暈一段時間。
 		if is_shock and not lethal:
 			victim.add_knockback_stun(cfg.shock_stun_time)
@@ -44,3 +44,24 @@ static func circle_attack(
 	if is_lethal and cfg.lethal_book_single_use and not result.victims.is_empty():
 		books.remove(SkillBook.Type.LETHAL)
 	return result
+
+
+## 被打的人要往哪個方向飛（已正規化）：「從落點往外」與「從場地中心往外」照 edge_bias 加權混合。
+static func _push_direction(
+	attacker: SlimeCharacter, victim: SlimeCharacter, center: Vector3, edge_bias: float
+) -> Vector3:
+	var away := victim.global_position - center
+	away.y = 0.0
+	if away.length() < 0.05:
+		# 正好踩在頭上：沿攻擊者面向推出去。
+		away = attacker.facing
+	away = away.normalized()
+	# 場地中心就是世界原點。
+	var outward := Vector3(victim.global_position.x, 0.0, victim.global_position.z)
+	if outward.length() < CENTER_DEAD_ZONE:
+		return away
+	var push := away * (1.0 - edge_bias) + outward.normalized() * edge_bias
+	# 兩個方向剛好對沖抵銷：退回從落點往外。
+	if push.length() < 0.05:
+		return away
+	return push.normalized()

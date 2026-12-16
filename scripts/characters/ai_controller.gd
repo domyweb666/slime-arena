@@ -1,7 +1,8 @@
 class_name AIController
 extends Node
 ## 簡單 AI：找最近的敵人 → 靠近 → 進射程就瞄準出手 → 冷卻時保持距離繞圈 → 偶爾閃落點圈。
-## 另外會：快出安全區就往圓心走、冷卻中順路撿附近的技能書、不打復活無敵中的人。
+## 另外會：快出安全區就往圓心走、冷卻中順路撿附近的技能書、不打復活無敵中的人、
+## 看不到躲在草叢裡的人（跟玩家一樣，同一叢草裡才看得到）。
 ## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
 ## 所以血量、傷害、冷卻跟玩家完全同一套規則。
 
@@ -18,6 +19,7 @@ const BOOK_SEEK_DISTANCE := 8.0
 var _character: SlimeCharacter
 var _cfg: GameConfig
 var _zone: SafeZone
+var _stealth: StealthSystem
 var _target: SlimeCharacter
 var _retarget_left := 0.0
 var _aim_left := 0.0
@@ -41,13 +43,14 @@ func _ready() -> void:
 	_pick_wander_point()
 
 
-## 由 GameManager 把安全區交進來。
-func setup(safe_zone: SafeZone) -> void:
+## 由 GameManager 把安全區與草叢隱身的規則交進來。
+func setup(safe_zone: SafeZone, stealth: StealthSystem) -> void:
 	_zone = safe_zone
+	_stealth = stealth
 
 
 func _process(delta: float) -> void:
-	assert(_zone != null, "AIController 要先呼叫 setup()")
+	assert(_zone != null and _stealth != null, "AIController 要先呼叫 setup()")
 	_character.move_input = Vector2.ZERO
 	if not _character.can_act():
 		return
@@ -125,7 +128,10 @@ func _predicted_position(distance: float) -> Vector3:
 
 func _update_target(delta: float) -> void:
 	_retarget_left -= delta
-	var target_lost := _target == null or not _target.is_alive()
+	# 目標死了，或躲進草叢看不到了，就放掉重挑。
+	var target_lost := (
+		_target == null or not _target.is_alive() or not _stealth.can_see(_character, _target)
+	)
 	if not target_lost and _retarget_left > 0.0:
 		return
 	_retarget_left = _cfg.ai_retarget_interval
@@ -135,6 +141,9 @@ func _update_target(delta: float) -> void:
 		var other := node as SlimeCharacter
 		# 復活無敵中的人打不到，不當目標。
 		if other == _character or not other.is_alive() or other.is_invulnerable():
+			continue
+		# 躲在草叢裡看不到的人也不當目標。
+		if not _stealth.can_see(_character, other):
 			continue
 		var distance := _character.flat_distance_to(other.global_position)
 		if distance < nearest:

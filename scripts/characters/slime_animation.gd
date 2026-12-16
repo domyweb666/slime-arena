@@ -147,6 +147,12 @@ func flash() -> void:
 	_body_material.set_shader_parameter(&"flash", _flash)
 
 
+## 躲在草叢裡、本機玩家看不到的時候：整個外觀連影子一起藏起來。
+## 切的是這個節點自己的 visible，跟死亡（HeightPivot）、無敵閃爍（Spin）互不干擾。
+func set_concealed(concealed: bool) -> void:
+	visible = not concealed
+
+
 func play_death() -> void:
 	_height_pivot.visible = false
 	_shadow.visible = false

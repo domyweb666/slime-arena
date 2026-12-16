@@ -1,10 +1,11 @@
 {
   "station": "audit-batch",
-  "updated_at": "2026-12-16T21:30:00+08:00",
+  "updated_at": "2026-12-16T23:50:00+08:00",
   "updated_by": "vibe-traffic-control",
-  "pieces": { "todo": 0, "machine_verified": 6, "human_verified": 0 },
+  "pieces": { "todo": 1, "machine_verified": 5, "human_verified": 6 },
   "chunks": [
-    { "name": "第一版單機戰鬥原型（Phase 1-6）", "total": 6, "machine_done": 6, "human_verified": false, "approved": true }
+    { "name": "第一版單機戰鬥原型（Phase 1-6）", "total": 6, "machine_done": 6, "human_verified": true, "approved": true },
+    { "name": "第二階段單機功能（A/C/B/D＋擊飛加大）", "total": 5, "machine_done": 5, "human_verified": false, "approved": true }
   ],
   "pending_immediate_verify": [],
   "skipped_gates": ["grill-me", "prd", "blueprint", "security-gate-A", "voice-lock", "per-piece spec-standards/plan-readback/self-review"]

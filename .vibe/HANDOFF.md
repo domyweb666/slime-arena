@@ -1,53 +1,75 @@
-# 交接便條（2026-12-16）
+# 交接便條（2026-12-16 晚）
 
 ## 現在在哪
 
-跳斬大戰（Slime Arena）第一版單機戰鬥原型做完，規格 Phase 1–6 都在。機器測試全過，**等多米親手玩、回饋手感**。清單在 `.vibe/操作清單-待驗.md`。
+跳斬大戰（Slime Arena）。第一版原型多米玩過說「目前還 ok」。第二階段的單機功能（復活無敵與隨機復活、縮圈、技能書、草叢隱身）都做完，自動試玩 145 項全過，**多米還沒玩過第二階段**。清單在 `.vibe/操作清單-待驗.md`。
+
+上一個會話因為上下文快滿而交接，有一件多米交辦的事還沒做，見「下一步」第 1 項。
 
 ## 環境
 
-- Godot 用 `E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64.exe`（console 版同資料夾）。多米的 Downloads 裡另有 4.8 的 zip，沒解開、沒用。
-- 開遊戲：`Godot --path E:\跳斬大戰`。進編輯器加 `-e`。
-- 改完程式先跑 `--headless --path . --import` 再跑，class_name 才會更新。
-- 自動試玩：`-- --autotest`（操作、戰鬥、搖桿、打到結束，48 項）與 `-- --autotest --timeup`（跑滿 180 秒、再來一局，10 項）。會開視窗，截圖存 `.autotest/`。測試時真實滑鼠別在視窗上亂晃。
+- Godot：`E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64.exe`（console 版同資料夾）。
+- 開遊戲：`Godot --path E:\跳斬大戰`，進編輯器加 `-e`。
+- 新增 class_name 後先跑 `--headless --path . --import`。
+- 自動試玩：`-- --autotest`（134 項）與 `-- --autotest --timeup`（11 項）。會開視窗，截圖存 `.autotest/`。偶爾「按 W 往畫面上方走」會因為視窗失焦失敗一次，重跑就過。
+- 只有本機 git，沒有遠端。提交要指定檔名，Godot 產生的 `.uid` 要一起帶。
 
 ## 架構一句話版
 
 - 數值全在 `resources/game_config.tres`（定義在 `game_config.gd`），程式從 `Cfg.data` 讀。
-- `SlimeCharacter` 是角色本體，玩家與 AI 共用；底下掛 `PlayerController` 或 `AIController`，兩者都只呼叫 `move_input` 與 `JumpSlash.begin_aim / update_aim / release`。
-- 戰鬥只發事件到 `GameEvents`；特效與音效（`ImpactFeedback`）、HUD、計分（`MatchManager`）、復活（`RespawnManager`）各自聽。
-- Hit Stop 是每隻角色自己的凍結計時（`HitStop`），不動 `Engine.time_scale`。只有擊殺慢動作會動全域時間，而且只在玩家有參與時。
-- 場景檔都只有根節點加腳本，子節點在 `_ready` 用程式建。
+- `SlimeCharacter` 玩家與 AI 共用；控制器只呼叫 `move_input` 與 `JumpSlash.begin_aim / update_aim / release`。
+- 戰鬥只發事件到 `GameEvents`；`ImpactFeedback`（特效音效）、HUD、`MatchManager`、`RespawnManager` 各自聽。
+- 第二階段新增：`SafeZone`（縮圈）、`StealthSystem` 與 `GrassPatch`（草叢）、`SkillBook / SkillInventory / BookPickup / BookSpawner`（技能書）。設計定案在 `.vibe/第二階段-實作計畫.md`。
+- Hit Stop 是每隻角色自己的凍結計時，不動 `Engine.time_scale`；只有玩家參與的擊殺慢動作會動全域時間。
+- 場景檔只有根節點加腳本，子節點在 `_ready` 用程式建。音效目前是 `sfx.gd` 用程式合成的暫代品。
 
 ## 踩到的坑
 
-- Godot 4.7 內建一個叫 `VirtualJoystick` 的節點，自訂類別不能同名，所以搖桿類別叫 `TouchStick`（檔名仍是 `virtual_joystick.gd`）。
-- Control 加進場景樹之後設 `position` 是相對父節點左上角，會無視錨點。要靠右、靠下的東西用 `offset_*`。
-- CPUParticles3D 要貼地往四周噴：方向取水平、spread 180、flatness 接近 1。方向取朝上會變成往天上噴。
+- Godot 4.7 內建 `VirtualJoystick` 節點，自訂搖桿類別叫 `TouchStick`。
+- Control 加進樹之後定位用 `offset_*`，用 `position` 會無視錨點。
+- CPUParticles3D 要貼地往四周噴：方向取水平、spread 180、flatness 接近 1。
+- Git Bash 裡 python 印含 emoji 的字串會因 cp950 報錯（檔案其實已寫入），別印出來。
 
-## 我替你選的（規格沒寫清楚的地方）
+## 多米講過的話（原話）
 
-1. **橫向畫面**。雙搖桿遊戲預設橫拿，基準 1280×720。
-2. **鏡頭俯角 56 度**，不是正上方。正上方看不出跳起來的高度。`camera_pitch_deg` 可調。
-3. **敵人起跳後地上會出現紅色落點圈**，讓你能躲。不想要就把 `show_enemy_landing_marker` 關掉。
-4. **空中的人也會被打到**。兩人對跳，先落地的贏。
-5. **冷卻從放開的那一刻開始算**。蓄勢中被打斷，冷卻照扣。
-6. **擊飛落地後暈 0.18 秒**（規格說先建眩暈狀態）。
-7. **復活點挑離其他人最遠的那個固定點**，沒做復活無敵（規格列為未來）。
-8. **AI 打最近的人**，不分玩家或其他 AI，所以是四人混戰。
-9. **擊殺慢動作 0.3 秒**（規格說可以有）。不要就把 `kill_slowmo_scale` 設成 1。
-10. **音效是程式合成的暫代品**，之後換正式音檔只改 `sfx.gd` 的 `_build_all()`。
-11. 規格結構裡的 `skills/JumpSlash.tscn` 沒做成場景，跳斬是掛在角色底下的元件（`jump_slash.gd`）。
+- 2026-12-16：「目前還ok，繼續往下做」（玩完第一版）。
+- 2026-12-16：「踩到，改成把別人撞開，往邊緣彈開這樣，這樣縮圈才有意義」。我做了「擊飛偏向場地邊緣」，接著他更正：「從落點往外推可以，改回你原樣，只是因為目前推的不明顯，所以我才以為你沒改到」。
+  - 現況：方向改回從落點往外（`knockback_edge_bias = 0`，選項留著）；我的解讀是他要推得明顯，所以把擊飛距離 4.6 → 7.0、時間 0.42 → 0.5、高度 1.3 → 1.7。**這組數字他還沒看過。**
+- 2026-12-16：給了三個素材資料夾，還沒動（見下一步）。
+
+## 我替多米選的（還沒被他看過）
+
+第一階段 11 項見 git 歷史裡舊版 HANDOFF。第二階段：
+
+1. 技能書是被動效果，撿到就改變你的跳斬（兩支搖桿沒有第三個按鈕）。
+2. 技能書定時出現在地上，走過去撿；同一本不能重複撿。
+3. 二段跳斬＝一次冷卻內兩下；冷卻本來就好了才出手，存著的那次額外出手作廢。
+4. 致命跳斬打中一次就用掉（`lethal_book_single_use`）。
+5. 縮圈是圓形：40 秒開始，兩段各縮 25 秒、中間停 25 秒，最後半徑 5；圈外每秒扣 10。開始縮之前不畫圈。
+6. 死在圈外不算任何人的擊殺。
+7. 同一叢草裡的人互相看得到；在草裡出手或被打，現形 1.5 秒。
+8. 復活無敵 1.5 秒，期間打不到也不能出手，瞄準圈是灰的。
+9. 五叢草的位置寫在 `arena.gd`。
+
+## 等多米決定的小事
+
+- 躲在草裡的人在圈外被扣血會跳「-10」、撿書時腳下有收縮圈，兩者都會洩漏位置。要不要藏？
+- 對戰中常同時有兩三叢草是平的。要不要把草長回來的時間（12 秒）調短，或把壓平的判定收緊？
+- 縮圈後留在圈外的書不會消失；人在空中飛過圈外也會被扣血。
 
 ## 沒做、沒驗
 
-- 沒裝到真手機。iOS 要 Mac 或 CI，Android 要匯出範本與 SDK，都還沒設。
-- 手機瀏海安全區沒處理，搖桿只留了固定邊距。
-- 第二階段功能（技能書、瞬發跳斬、草叢、縮圈、連線）都沒動，也沒預留多餘架構。
+- 第二階段沒有人玩過，音效沒人聽過。
+- 沒裝到真手機，瀏海安全區沒處理。
+- 多人連線、好友房間、配對沒動；要開之前先補 security-gate 階段 A。
 - gdlint 與 pre-commit 沒裝。
 
 ## 下一步
 
-1. 多米玩，照 `.vibe/操作清單-待驗.md` 回饋手感。
-2. 依回饋調 `game_config.tres` 的數字，或改 `impact_feedback.gd`、`slime_animation.gd`。
-3. 手感過關後，再決定先上手機實機還是先做第二階段哪一項。
+1. **套用多米給的素材**（他 2026-12-16 交辦，還沒做）：
+   - 地板場景：`E:\多米遊戲素材大全\拼接場景地圖`
+   - 音效：`E:\多米遊戲素材大全\音效`
+   - 特效：`E:\多米遊戲素材大全\特效素材`
+   先看三個資料夾裡有什麼、格式與大小、有沒有授權說明檔，挑出合用的複製進 `assets/`，再換掉程式畫的地板（`arena.gd`、`ground.gdshader`）、合成音效（`sfx.gd` 的 `_build_all()`）、方塊粒子與震波（`impact_feedback.gd`、`particle_burst.gd`、`shockwave.gd`）。素材是 2D 還是 3D 要先確認，遊戲是 3D 俯視。換完跑兩種自動試玩並看截圖。
+2. 多米玩第二階段，照 `.vibe/操作清單-待驗.md` 回饋。
+3. 之後才談手機實機或連線。

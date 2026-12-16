@@ -1,5 +1,5 @@
 // 安全區（縮圈）：圈外蓋一層半透明紫紅，圈的邊緣一條亮線。
-// 貼在一張蓋住全場與場外的大平面上，圓心就是平面的中心，半徑由程式每幀寫進來（單位：公尺）。
+// 貼在一張剛好蓋住場地地板的平面上（牆外不染），圓心就是平面的中心，半徑由程式每幀寫進來（單位：公尺）。
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 

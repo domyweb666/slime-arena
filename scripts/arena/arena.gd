@@ -1,6 +1,6 @@
 class_name Arena
 extends Node3D
-## 正方形競技場：地面、四面牆、場外幾個裝飾，以及出生點。
+## 正方形競技場：地面、四面牆、五叢草、場外幾個裝飾，以及出生點。
 ## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
@@ -17,14 +17,20 @@ const CRYSTAL_COLORS: Array[Color] = [
 ]
 ## 出生點離中心的距離，占半邊長的比例。
 const SPAWN_RATIO := 0.68
+## 五叢草的位置（X, Z）。
+const GRASS_SPOTS: Array[Vector2] = [
+	Vector2(-6.0, -4.0), Vector2(6.0, 4.0), Vector2(-4.0, 6.5), Vector2(4.0, -6.5), Vector2(2.5, -2.5),
+]
 
 var _half := 11.0
+var _grass_patches: Array[GrassPatch] = []
 
 
 func _ready() -> void:
 	_half = Cfg.data.arena_half_size
 	_build_ground()
 	_build_walls()
+	_build_grass()
 	_build_decorations()
 
 
@@ -37,6 +43,10 @@ func get_spawn_points() -> Array[Vector3]:
 	for side: Vector2 in [Vector2(0, 1), Vector2(0, -1), Vector2(1, 0), Vector2(-1, 0)]:
 		points.append(Vector3(side.x * reach, 0.0, side.y * reach))
 	return points
+
+
+func get_grass_patches() -> Array[GrassPatch]:
+	return _grass_patches
 
 
 func _build_ground() -> void:
@@ -91,6 +101,15 @@ func _add_wall(center: Vector3, size: Vector3) -> void:
 	visual.material_override = _toon_material(WALL_COLOR)
 	body.add_child(visual)
 	add_child(body)
+
+
+func _build_grass() -> void:
+	for spot in GRASS_SPOTS:
+		var patch := GrassPatch.new()
+		patch.name = "GrassPatch"
+		patch.position = Vector3(spot.x, 0.0, spot.y)
+		add_child(patch)
+		_grass_patches.append(patch)
 
 
 ## 場外裝飾：四角的柱子與幾顆水晶。都在牆外，不影響走位。

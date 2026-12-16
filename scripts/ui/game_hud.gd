@@ -80,12 +80,13 @@ func setup(
 	characters: Array[SlimeCharacter],
 	camera: Camera3D,
 	safe_zone: SafeZone,
+	stealth: StealthSystem,
 ) -> void:
 	_match = match_manager
 	_respawn = respawn_manager
 	_player = player
 	_zone = safe_zone
-	_overlay.setup(camera, characters)
+	_overlay.setup(camera, characters, player, stealth)
 	_match.match_ended.connect(_on_match_ended)
 	_match.overtime_started.connect(_on_overtime_started)
 	_zone.shrink_started.connect(_on_zone_shrink_started)

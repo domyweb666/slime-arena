@@ -46,14 +46,16 @@ extends Resource
 @export var slash_flip_turns := 1.0
 
 @export_group("擊飛與眩暈")
-@export var knockback_distance := 4.6
-@export var knockback_time := 0.42
+@export var knockback_distance := 7.0
+@export var knockback_time := 0.5
 ## 被擊飛時彈起多高。
-@export var knockback_height := 1.3
+@export var knockback_height := 1.7
 ## 被擊飛時翻幾圈（用整數，落地才會是正的）。
 @export var knockback_spin_turns := 1.0
 ## 擊飛落地後還暈多久。
 @export var hit_stun_time := 0.18
+## 擊飛方向偏向場地邊緣的程度：0 = 從落點往外（舊做法），1 = 一律從場地中心往外、直直彈向邊緣。
+@export_range(0.0, 1.0) var knockback_edge_bias := 0.0
 
 @export_group("打擊感")
 ## 一般命中的停頓秒數（只凍住攻擊者與被打的人）。

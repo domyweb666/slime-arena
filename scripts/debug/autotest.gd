@@ -1,6 +1,6 @@
 extends Node
 ## 自動試玩（開發驗證用，正常遊玩不會載入）。
-## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、打到 11 殺結束
+## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、打到 11 殺結束
 ##       godot --path . -- --autotest --timeup   → 跑滿 180 秒、時間到結束
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
 
@@ -66,6 +66,9 @@ func _run() -> void:
 		await _test_book_chain()
 		await _test_book_pickup()
 		await _test_safe_zone()
+		await _test_grass_stealth()
+		await _test_aim_color_invulnerable()
+		await _test_knockback_toward_edge()
 		_set_match_clock_enabled(true)
 		await _test_match_to_kill_target()
 	_report()
@@ -194,7 +197,7 @@ func _test_two_hits_kill() -> void:
 	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.FREE, 2.0)
 	var pushed := _dummy.global_position.x - hit_from.x
 	_check(pushed > _cfg.knockback_distance * 0.8, "被往外擊飛 %.1f 公尺" % pushed)
-	_check(absf(_dummy.global_position.z - hit_from.z) < 0.3, "擊飛方向是從落點往外")
+	_check(absf(_dummy.global_position.z - hit_from.z) < 0.3, "擊飛方向往場地邊緣")
 
 	# 第二下：打死。
 	_player.slash.reset()
@@ -603,7 +606,8 @@ func _test_book_pickup() -> void:
 func _test_safe_zone() -> void:
 	await _settle()
 	var zone := _gm.safe_zone
-	var inside_spots: Array[Vector3] = [Vector3(-1.5, 0, -3), Vector3(1.5, 0, -3)]
+	# 站位避開草叢（(1.5, -3) 會落在草叢裡，玩家看不到，截圖上就少一隻）。
+	var inside_spots: Array[Vector3] = [Vector3(-1.5, 0, -3), Vector3(0.2, 0, -3.8)]
 	var spot_index := 0
 	for character in _gm.characters:
 		if character.is_local_player or character == _dummy:
@@ -728,6 +732,236 @@ func _test_safe_zone() -> void:
 	await _settle()
 
 
+## 草叢與隱身：躲進去看不到、同一叢看得到、出手或被打現形、被跳斬壓平、之後長回來；AI 也看不到。
+func _test_grass_stealth() -> void:
+	_park_enemies()
+	await _settle()
+	var stealth := _gm.stealth
+	var patches := _gm.arena.get_grass_patches()
+	_check(patches.size() == 5, "場上有五叢草（實際 %d 叢）" % patches.size())
+	var patch := patches[0]
+	var center := patch.global_position
+	var blades := patch.get_node(^"Blades") as Node3D
+	# 前面的測試可能砸過這叢草，先等它長好。
+	await _until(patch.conceals, _cfg.grass_regrow_time + 2.0)
+	await _wait(0.6)
+	# 旁觀的 AI：站在草叢外，離假人比離玩家近。用來看 AI 選目標，也當「草叢外的人」。
+	var watcher := _gm.characters[2]
+	var watcher_ai := _gm._find_ai_controller(watcher)
+	var inside := center + Vector3(-0.5, 0, 0.5)
+	var player_outside := center + Vector3(4.0, 0, 1.5)
+	_ready_fighter(_player, player_outside)
+	_ready_fighter(_dummy, center + Vector3(0, 0, 2.8))
+	_ready_fighter(watcher, center + Vector3(-2.5, 0, -1.5))
+	_gm.camera_rig.snap_to_target()
+	await _frames(3)
+	_check(
+		stealth.can_see(_player, _dummy) and _dummy.visual.visible and not stealth.is_concealed(_dummy),
+		"站在草叢外的人看得到",
+	)
+	watcher_ai._update_target(10.0)
+	_check(watcher_ai._target == _dummy, "AI 把草叢外最近的人當目標")
+	await _shot("32_grass_overview")
+
+	# 假人站進草叢。
+	_place(_dummy, inside)
+	await _frames(3)
+	_check(
+		patch.contains(_dummy.global_position) and stealth.is_concealed(_dummy) and not stealth.can_see(_player, _dummy),
+		"假人站進草叢：隱身，玩家看不到（can_see 為 false）",
+	)
+	_check(not _dummy.visual.visible, "躲在草叢裡的人外觀藏起來")
+	watcher_ai._update_target(0.0)
+	_check(watcher_ai._target == _player, "AI 的目標躲進草叢就放掉，改追看得到的人")
+	watcher_ai._update_target(10.0)
+	_check(watcher_ai._target == _player, "AI 重新挑目標時跳過躲在草叢裡的人")
+	await _wait(0.2)
+	await _shot("33_grass_enemy_hidden")
+
+	# 玩家用鍵盤走進同一叢。
+	_place(_player, center + Vector3(2.8, 0, -0.3))
+	await _frames(3)
+	_key(KEY_A, true)
+	await _until(func() -> bool: return stealth.can_see(_player, _dummy), 2.0)
+	_key(KEY_A, false)
+	await _wait(0.3)
+	_check(
+		patch.contains(_player.global_position) and stealth.can_see(_player, _dummy) and _dummy.visual.visible,
+		"玩家走進同一叢草：看得到裡面的人",
+	)
+	_check(
+		stealth.is_concealed(_player) and _player.visual.visible and not stealth.can_see(watcher, _player),
+		"玩家自己在草裡：算隱身（草叢外的人看不到他），自己照樣看得到自己",
+	)
+	_check(
+		stealth.is_concealed(_dummy) and not stealth.can_see(watcher, _dummy),
+		"同一叢草裡互相看得到，草叢外的人還是看不到",
+	)
+	await _shot("34_grass_same_patch")
+
+	# 假人在草裡出手 → 現形。落點選在遠處，不壓到任何草叢。
+	_place(_player, player_outside)
+	await _frames(3)
+	_check(not stealth.can_see(_player, _dummy), "玩家走出草叢：又看不到裡面的人")
+	var cast_at := _game_clock
+	_cast(_dummy, inside + Vector3(0, 0, 6.5))
+	await _frames(2)
+	_check(
+		_dummy.state == SlimeCharacter.State.WINDUP and patch.contains(_dummy.global_position)
+		and stealth.can_see(_player, _dummy) and _dummy.visual.visible,
+		"在草裡出手：一放開就現形",
+	)
+	await _shot("35_grass_reveal_on_cast")
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.FREE, 3.0)
+	_place(_dummy, inside)
+	await _frames(3)
+	_check(patch.conceals() and stealth.can_see(_player, _dummy), "現形期間回到草裡也藏不住")
+	await _until(func() -> bool: return not stealth.can_see(_player, _dummy), _cfg.grass_reveal_time + 1.5)
+	var revealed_for := _game_clock - cast_at
+	_check(
+		absf(revealed_for - _cfg.grass_reveal_time) < 0.15,
+		"出手後現形 %.2f 秒（設定 %.1f），時間到又隱身" % [revealed_for, _cfg.grass_reveal_time],
+	)
+
+	# 被打 → 現形。假人站在草叢靠邊的地方，玩家砸在草叢外面，落點圈掃到他但不壓到草叢。
+	_ready_fighter(_dummy, center + Vector3(1.6, 0, 0))
+	_ready_fighter(_player, center + Vector3(6.0, 0, -1.0))
+	_gm.camera_rig.snap_to_target()
+	await _frames(3)
+	var hidden_before_hit := not stealth.can_see(_player, _dummy)
+	_cast(_player, center + Vector3(1.6 + _cfg.slash_radius, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	await _frames(2)
+	_check(
+		hidden_before_hit and _dummy.health.hp == _cfg.max_hp - _cfg.slash_damage
+		and patch.conceals() and patch.contains(_dummy.global_position)
+		and stealth.can_see(_player, _dummy) and _dummy.visual.visible,
+		"在草裡被打：現形（草叢沒被壓平，血量 %d）" % _dummy.health.hp,
+	)
+	await _shot("36_grass_reveal_on_hit")
+	await _settle()
+
+	# 跳斬落在草叢上 → 壓平。假人站在草叢另一側打不到的地方，確認是「草被壓平」讓他藏不住。
+	var regrow_setting := _cfg.grass_regrow_time
+	var quick_regrow := 2.0
+	_cfg.grass_regrow_time = quick_regrow
+	_ready_fighter(_dummy, center + Vector3(-1.5, 0, 0))
+	_ready_fighter(_player, center + Vector3(7.0, 0, -1.0))
+	_gm.camera_rig.snap_to_target()
+	await _until(func() -> bool: return not stealth.can_see(_player, _dummy), _cfg.grass_reveal_time + 1.0)
+	_check(
+		not stealth.can_see(_player, _dummy) and is_equal_approx(blades.scale.y, 1.0),
+		"壓平之前：草是立著的，裡面的人看不到",
+	)
+	_cast(_player, center + Vector3(2.2, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	var flattened_at := _game_clock
+	await _frames(2)
+	_check(
+		not patch.conceals() and blades.scale.y < 0.2,
+		"跳斬落在草叢上：草被壓平（高度剩 %.2f）" % blades.scale.y,
+	)
+	_check(
+		_dummy.health.hp == _cfg.max_hp and patch.contains(_dummy.global_position)
+		and not stealth.is_concealed(_dummy) and stealth.can_see(_player, _dummy) and _dummy.visual.visible,
+		"草叢被壓平：裡面的人沒被打到也藏不住",
+	)
+	await _wait(0.25)
+	await _shot("37_grass_flattened")
+	await _until(patch.conceals, quick_regrow + 2.0)
+	var flat_for := _game_clock - flattened_at
+	_cfg.grass_regrow_time = regrow_setting
+	_check(
+		patch.conceals() and absf(flat_for - quick_regrow) < 0.15,
+		"草叢被壓平 %.2f 秒後長回來（暫時設成 %.1f 秒）" % [flat_for, quick_regrow],
+	)
+	await _wait(0.6)
+	_check(
+		is_equal_approx(blades.scale.y, 1.0) and not stealth.can_see(_player, _dummy) and not _dummy.visual.visible,
+		"草長回來之後又能藏人",
+	)
+	await _shot("38_grass_regrown")
+
+	for character in _gm.characters:
+		character.health.reset()
+	await _settle()
+
+
+## 瞄準圈的顏色：放得出來是白色；復活無敵中放不出來，要跟冷卻中一樣是灰色。
+func _test_aim_color_invulnerable() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-4, 0, 1))
+	_gm.camera_rig.snap_to_target()
+	await _frames(3)
+	var ring := _gm.get_node(^"AimIndicator/TargetRing") as GroundRing
+	var target := Vector3(0, 0, -1)
+	_mouse_button(true, _screen_of(target))
+	await _hold_mouse(target, 4)
+	var ready_color: Color = ring.material.get_shader_parameter(&"ring_color")
+	_player.invuln_left = 5.0
+	await _hold_mouse(target, 4)
+	var blocked_color: Color = ring.material.get_shader_parameter(&"ring_color")
+	_check(
+		_player.slash.is_aiming and _player.slash.is_ready()
+		and ready_color.is_equal_approx(Color(AimIndicator.READY_COLOR, ready_color.a))
+		and blocked_color.is_equal_approx(Color(AimIndicator.COOLDOWN_COLOR, blocked_color.a)),
+		"瞄準圈：放得出來是白色，復活無敵中（冷卻已好）變灰色",
+	)
+	await _shot("39_aim_invulnerable")
+	# 無敵中放開不會跳出去，順便把瞄準收掉。
+	_mouse_button(false, _screen_of(target))
+	await _frames(3)
+	_player.invuln_left = 0.0
+	await _settle()
+
+
+## 擊飛方向偏向場地邊緣：不管落點在被打的人哪一側，主要都往場地外側彈（可以把人打出安全區）。
+func _test_knockback_toward_edge() -> void:
+	# 預設是 0（從落點往外推）。這裡暫時開到 0.8 驗證這個選項本身還能用，結尾還原。
+	var saved_edge_bias := _cfg.knockback_edge_bias
+	_cfg.knockback_edge_bias = 0.8
+	_park_enemies()
+	await _settle()
+	var stand := Vector3(4, 0, 0)
+
+	# 落點在假人正北：舊做法會往 +Z 推，現在主要往 +X（場地邊緣）。
+	_ready_fighter(_player, Vector3(0, 0, 1))
+	_ready_fighter(_dummy, stand)
+	_gm.camera_rig.snap_to_target()
+	await _frames(3)
+	_cast(_player, stand + Vector3(0, 0, -0.8))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	var hit_first := _dummy.health.hp == _cfg.max_hp - _cfg.slash_damage
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.KNOCKBACK, 1.0)
+	await _wait(0.15)
+	await _shot("40_knockback_toward_edge")
+	await _settle()
+	var side_push := _dummy.global_position - stand
+	_check(
+		hit_first and side_push.x > absf(side_push.z) * 2.0,
+		"擊飛偏向場地邊緣：落點在正北，人主要往外側彈（位移 x %.1f、z %.1f）" % [side_push.x, side_push.z],
+	)
+
+	# 落點在假人外側：舊做法會往場地中心推，現在照樣往 +X。
+	_ready_fighter(_player, Vector3(0, 0, 1))
+	_ready_fighter(_dummy, stand)
+	await _frames(3)
+	_cast(_player, stand + Vector3(0.8, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	var hit_second := _dummy.health.hp == _cfg.max_hp - _cfg.slash_damage
+	await _settle()
+	var outer_push := _dummy.global_position - stand
+	_check(
+		hit_second and outer_push.x > 0.0,
+		"擊飛偏向場地邊緣：落點在人的外側，還是往外彈不往中心（位移 x %.1f、z %.1f）" % [outer_push.x, outer_push.z],
+	)
+	for character in _gm.characters:
+		character.health.reset()
+	await _settle()
+	_cfg.knockback_edge_bias = saved_edge_bias
+
+
 ## AI 全開、時間快轉，玩家掛機，直到有人 11 殺。
 func _test_match_to_kill_target() -> void:
 	for character in _gm.characters:
@@ -744,9 +978,15 @@ func _test_match_to_kill_target() -> void:
 	var zone_shot_at := _cfg.zone_start_delay + _cfg.zone_shrink_duration + _cfg.zone_hold_duration * 0.5
 	var zone_shot_taken := false
 	var shot_taken := false
+	var saw_concealed := false
+	var saw_flattened := false
 	var deadline := Time.get_ticks_msec() + 150000
 	while _gm.match_manager.is_running() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+		for character in _gm.characters:
+			saw_concealed = saw_concealed or _gm.stealth.is_concealed(character)
+		for patch in _gm.arena.get_grass_patches():
+			saw_flattened = saw_flattened or not patch.conceals()
 		if not shot_taken and _gm.match_manager.time_left < _cfg.match_duration - 20.0:
 			shot_taken = true
 			_gm.feedback.base_time_scale = 1.0
@@ -765,6 +1005,8 @@ func _test_match_to_kill_target() -> void:
 	_check(hits[0] > 0, "AI 會主動攻擊並命中（共命中 %d 次）" % hits[0])
 	_check(books_taken[0] > 0, "完整對戰：會出技能書而且有人撿（共撿走 %d 本）" % books_taken[0])
 	_check(saw_shrink[0], "完整對戰：安全區有開始縮小（結束時半徑 %.1f）" % _gm.safe_zone.radius)
+	_check(saw_concealed, "完整對戰：有人躲進草叢隱身過")
+	_check(saw_flattened, "完整對戰：有草叢被跳斬壓平過")
 	var by_kills := winner != null and winner.kills == _cfg.kill_target
 	var by_time := winner != null and is_zero_approx(_gm.match_manager.time_left) and winner == _gm.match_manager.get_ranking()[0]
 	_check(by_kills or by_time, "勝負判定正確：%s 以 %d 殺獲勝（剩 %.0f 秒，%s）" % [

@@ -119,8 +119,10 @@ func _build_plane() -> void:
 	_material.shader = ZONE_SHADER
 	# 比影子、瞄準圈、落點圈都先畫，那些標記才會蓋在染色上面。
 	_material.render_priority = -1
+	# 平面只蓋場地的地板：牆外的場外區域不染色，維持原本的深色。
+	var floor_size := _cfg.arena_half_size * 2.0
 	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(Arena.OUTER_SIZE, Arena.OUTER_SIZE)
+	mesh.size = Vector2(floor_size, floor_size)
 	_plane = MeshInstance3D.new()
 	_plane.name = "ZonePlane"
 	_plane.mesh = mesh
