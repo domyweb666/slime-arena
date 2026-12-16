@@ -1,7 +1,7 @@
 class_name SafeZone
 extends Node3D
 ## 安全區（縮圈）：以場地中心為圓心的圓，照對戰已過的時間分兩段縮小。
-## 站在圈外的人每隔一段時間扣一次血。技能書與復活點都只出在圈內。
+## 站在圈外的人每隔一段時間扣一次血，越後期扣越多。技能書與復活點都只出在圈內。
 ## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（沒人撿得到，撿了也要吃圈外傷害）。
 ## 時間表與傷害都在 GameConfig 的「縮圈」。
 
@@ -38,6 +38,7 @@ func setup(match_manager: MatchManager) -> void:
 func _ready() -> void:
 	assert(_match != null, "SafeZone 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
+	assert(_cfg.zone_damage_by_stage.size() == 3, "zone_damage_by_stage 要剛好三段")
 	_build_plane()
 	radius = radius_at(_elapsed())
 	_material.set_shader_parameter(&"zone_radius", radius)
@@ -83,6 +84,18 @@ func radius_at(elapsed: float) -> float:
 	return lerpf(_cfg.zone_mid_radius, _cfg.zone_final_radius, ratio)
 
 
+## 對戰過了 elapsed 秒時，圈外一次扣多少血（越後期越痛）。
+func damage_at(elapsed: float) -> int:
+	var stages := _cfg.zone_damage_by_stage
+	var second_start := _cfg.zone_start_delay + _cfg.zone_shrink_duration + _cfg.zone_hold_duration
+	var second_end := second_start + _cfg.zone_shrink_duration
+	if elapsed < second_start:
+		return stages[0]
+	if elapsed < second_end:
+		return stages[1]
+	return stages[2]
+
+
 func is_inside(point: Vector3) -> bool:
 	var offset := point - global_position
 	offset.y = 0.0
@@ -123,13 +136,14 @@ func _clear_pickups_outside() -> void:
 
 
 func _damage_outsiders() -> void:
+	var damage := damage_at(_elapsed())
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var character := node as SlimeCharacter
 		if not character.is_alive() or character.is_invulnerable():
 			continue
 		if is_inside(character.global_position):
 			continue
-		character.take_zone_damage(_cfg.zone_damage)
+		character.take_zone_damage(damage)
 
 
 func _build_plane() -> void:

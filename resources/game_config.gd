@@ -163,9 +163,11 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 中期與最後的安全區半徑。
 @export var zone_mid_radius := 8.5
 @export var zone_final_radius := 5.0
-## 在圈外每隔幾秒扣一次血、一次扣多少。
+## 在圈外每隔幾秒扣一次血。
 @export var zone_damage_interval := 1.0
-@export var zone_damage := 10
+## 圈外一次扣多少，越後期越痛，分三段：
+## 第一次縮圈到中間停留、第二次縮圈、縮完之後（最後的小圈與加時）。
+@export var zone_damage_by_stage: Array[int] = [10, 20, 30]
 
 @export_group("草叢")
 @export var grass_radius := 1.9

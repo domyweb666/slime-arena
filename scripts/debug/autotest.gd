@@ -671,6 +671,15 @@ func _test_safe_zone() -> void:
 	await _check_zone_radius(second_start + _cfg.zone_shrink_duration * 0.5, (mid + last) * 0.5, "第二次縮到一半")
 	await _check_zone_radius(second_end, last, "第二次縮完")
 	await _check_zone_radius(_cfg.match_duration, last, "之後維持最後半徑")
+	var stage_damage := [
+		zone.damage_at(first_start + 1.0), zone.damage_at(hold_middle),
+		zone.damage_at(second_start + 1.0), zone.damage_at(second_end + 1.0), zone.damage_at(_cfg.match_duration),
+	]
+	_check(
+		stage_damage[0] == stage_damage[1] and stage_damage[1] < stage_damage[2] and stage_damage[2] < stage_damage[3]
+		and stage_damage[3] == stage_damage[4],
+		"毒圈越後期越痛：第一次縮到停留 %d、第二次縮 %d、縮完之後 %d" % [stage_damage[0], stage_damage[2], stage_damage[3]],
+	)
 	await _shot("28_zone_final")
 	_check(not is_instance_valid(corner_box), "縮圈後，留在圈外的問號箱被收掉")
 
@@ -703,10 +712,11 @@ func _test_safe_zone() -> void:
 	await _set_match_elapsed(hold_middle)
 	var outside := Vector3(mid + 1.4, 0, 0)
 	var interval := _cfg.zone_damage_interval
+	var hold_damage := zone.damage_at(hold_middle)
 	var kills_before := _total_kills()
 	GameEvents.zone_damaged.connect(_record_zone_hit)
 	_ready_fighter(_dummy, outside)
-	_dummy.health.take_damage(_cfg.max_hp - _cfg.zone_damage * 3)
+	_dummy.health.take_damage(_cfg.max_hp - hold_damage * 3)
 	_zone_hits.clear()
 	await _until(func() -> bool: return not _zone_hits.is_empty(), interval + 1.0)
 	await _shot("29_zone_outside_damage")
@@ -715,11 +725,11 @@ func _test_safe_zone() -> void:
 	for i in _zone_hits.size():
 		var hit := _zone_hits[i]
 		var hit_damage: int = hit["damage"]
-		steady = steady and hit["victim"] == _dummy and hit_damage == _cfg.zone_damage
+		steady = steady and hit["victim"] == _dummy and hit_damage == hold_damage
 		if i > 0:
 			var gap: float = hit["at"] - _zone_hits[i - 1]["at"]
 			steady = steady and absf(gap - interval) < 0.15
-	_check(steady, "圈外的人每 %.1f 秒扣 %d 血（共扣 %d 次）" % [interval, _cfg.zone_damage, _zone_hits.size()])
+	_check(steady, "圈外的人每 %.1f 秒扣 %d 血（共扣 %d 次）" % [interval, hold_damage, _zone_hits.size()])
 	_check(not _dummy.is_alive(), "在圈外扣到死")
 	_check(_total_kills() == kills_before, "死在圈外不算任何人的擊殺")
 	_check(_player.health.hp == _cfg.max_hp, "站在圈內的人不扣血")
@@ -743,7 +753,7 @@ func _test_safe_zone() -> void:
 	_player.invuln_left = 0.0
 	await _until(func() -> bool: return _player.health.hp < _cfg.max_hp, interval + 1.0)
 	_check(
-		_player.health.hp == _cfg.max_hp - _cfg.zone_damage,
+		_player.health.hp == _cfg.max_hp - hold_damage,
 		"玩家在圈外被扣血（血量 %d）" % _player.health.hp,
 	)
 	await _shot("30_zone_warning")
@@ -753,7 +763,7 @@ func _test_safe_zone() -> void:
 
 	# 玩家死在圈外。
 	_place(_player, outside)
-	_player.health.take_damage(_player.health.hp - _cfg.zone_damage)
+	_player.health.take_damage(_player.health.hp - hold_damage)
 	await _until(func() -> bool: return not _player.is_alive(), interval + 1.0)
 	await _frames(2)
 	_check(
@@ -1166,9 +1176,10 @@ func _test_item_shield() -> void:
 	_ready_fighter(_player, Vector3(0, 0, 0))
 	_player.items.give(PowerItem.Type.SHIELD)
 	_player.items.use()
-	_player.take_zone_damage(_cfg.zone_damage)
+	var zone_hit: int = _cfg.zone_damage_by_stage[0]
+	_player.take_zone_damage(zone_hit)
 	_check(
-		_player.health.hp == _cfg.max_hp - _cfg.zone_damage and _player.items.has_shield(),
+		_player.health.hp == _cfg.max_hp - zone_hit and _player.items.has_shield(),
 		"果凍護盾：圈外扣血不擋，護盾也不會破（血量 %d）" % _player.health.hp,
 	)
 	_player.items.shield_left = 0.3
