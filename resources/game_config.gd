@@ -232,6 +232,10 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 進出草叢時變透明／變回實心花幾秒。
 @export var grass_ghost_fade_time := 0.15
 
+@export_group("木箱")
+## 木箱被跳斬打碎後多久長回來（原地有人或東西就等空出來再長）。擺在哪裡寫在 Arena 的 CRATE_CELLS。
+@export var crate_respawn_time := 20.0
+
 @export_group("場地與鏡頭")
 ## 場地半邊長（場地是正方形，邊長 = 這個值 × 2）。
 @export var arena_half_size := 11.0

@@ -2,6 +2,7 @@ class_name AIController
 extends Node
 ## 簡單 AI：找最近的敵人 → 靠近 → 進射程就瞄準出手 → 冷卻時保持距離繞圈 → 偶爾閃落點圈。
 ## 另外會：快出安全區就往圓心走、冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
+## 前面有木箱就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
 ## 看不到躲在草叢裡的人（跟玩家一樣，同一叢草裡才看得到）、身上有道具就照簡單規則用掉。
 ## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
 ## 所以血量、傷害、冷卻跟玩家完全同一套規則。
@@ -28,6 +29,14 @@ const MINE_CHASE_DISTANCE := 4.5
 const MINE_CHASE_SPEED_RATIO := 0.4
 ## 震地：震地半徑 × 這個比例以內有敵人才用（太邊緣的推不太動）。
 const QUAKE_RANGE_RATIO := 0.8
+## 繞木箱：要走的方向前面這麼遠（從身體邊緣算，公尺）有立著的木箱擋著，就往側邊繞。
+const CRATE_LOOKAHEAD := 1.0
+## 繞的時候還保留幾成原本的方向（其餘往側邊）。
+const CRATE_STEER_FORWARD := 0.35
+## 卡住偵測：想走（輸入超過一半）卻每 STUCK_CHECK_TIME 秒移動不到 STUCK_MIN_MOVE 公尺，就往隨機側邊走 UNSTICK_TIME 秒。
+const STUCK_CHECK_TIME := 0.5
+const STUCK_MIN_MOVE := 0.15
+const UNSTICK_TIME := 0.5
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -44,6 +53,13 @@ var _wander_point := Vector3.ZERO
 var _threat: SlimeCharacter
 var _will_dodge := false
 var _dodge_delay := 0.0
+## 卡住偵測：上次記下的位置、過了多久；脫困中往哪走、還剩幾秒。
+var _stuck_from := Vector3.ZERO
+var _stuck_timer := 0.0
+var _unstick_direction := Vector3.ZERO
+var _unstick_left := 0.0
+## 上一幀 AI 想走的方向（繞木箱、脫困之前），卡住偵測用。
+var _last_move := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -66,8 +82,11 @@ func _process(delta: float) -> void:
 	assert(_zone != null and _stealth != null, "AIController 要先呼叫 setup()")
 	_character.move_input = Vector2.ZERO
 	if not _character.can_act():
+		_stuck_timer = 0.0
+		_unstick_left = 0.0
 		return
 
+	_update_stuck(delta)
 	_update_target(delta)
 	_update_strafe(delta)
 	_use_item_if_useful()
@@ -75,8 +94,14 @@ func _process(delta: float) -> void:
 	var dodge_move := _dodge_direction(delta)
 	var zone_move := _zone_return_direction()
 	if _target == null:
-		_character.slash.cancel_aim()
 		var idle_move := _pickup_direction()
+		# 沒人可打、附近也沒東西可撿：射程內有木箱、身上沒道具，就打木箱拿問號箱。
+		var crate := _crate_to_smash() if idle_move == Vector3.ZERO else null
+		if crate != null:
+			_aim_at_crate(delta, crate)
+			_set_move(_by_priority(Vector3.ZERO, zone_move, dodge_move))
+			return
+		_character.slash.cancel_aim()
 		if idle_move == Vector3.ZERO:
 			idle_move = _wander_direction()
 		_set_move(_by_priority(idle_move, zone_move, dodge_move))
@@ -342,5 +367,91 @@ func _pick_wander_point() -> void:
 	_wander_point = Vector3(randf_range(-reach, reach), 0.0, randf_range(-reach, reach))
 
 
+## 沒人可打時要去打的木箱：有出問號箱的模式、身上沒道具、放得出跳斬，射程內最近一個立著、在安全區裡的木箱。
+func _crate_to_smash() -> Crate:
+	if not _cfg.items_enabled() or _character.items.has_item() or not _character.can_slash():
+		return null
+	var reach := _cfg.slash_max_range * _cfg.ai_attack_range_ratio
+	var best: Crate = null
+	for node in get_tree().get_nodes_in_group(Crate.GROUP):
+		var crate := node as Crate
+		if not crate.is_standing() or not _zone.is_inside(crate.global_position):
+			continue
+		var distance := _character.flat_distance_to(crate.global_position)
+		if distance < reach:
+			reach = distance
+			best = crate
+	return best
+
+
+## 瞄木箱的正中間，瞄一小段時間後出手（跟打人一樣的瞄準時間）。
+func _aim_at_crate(delta: float, crate: Crate) -> void:
+	var slash := _character.slash
+	if not slash.is_aiming:
+		slash.begin_aim()
+		_aim_left = randf_range(_cfg.ai_aim_time_min, _cfg.ai_aim_time_max)
+	slash.update_aim(crate.global_position)
+	_aim_left -= delta
+	if _aim_left <= 0.0:
+		slash.release()
+
+
+## 卡住偵測：想走卻幾乎沒動（被木箱、牆、別人卡住），就往隨機側邊走一小段。
+func _update_stuck(delta: float) -> void:
+	_unstick_left = maxf(_unstick_left - delta, 0.0)
+	_stuck_timer += delta
+	if _stuck_timer < STUCK_CHECK_TIME:
+		return
+	var moved := _character.flat_distance_to(_stuck_from)
+	if _unstick_left <= 0.0 and _last_move.length() > 0.5 and moved < STUCK_MIN_MOVE:
+		var side := Vector3(-_last_move.z, 0.0, _last_move.x) * (1.0 if randf() < 0.5 else -1.0)
+		_unstick_direction = (side - _last_move * 0.3).normalized()
+		_unstick_left = UNSTICK_TIME
+	_stuck_from = _character.global_position
+	_stuck_timer = 0.0
+
+
+## 前面有立著的木箱擋著就往側邊繞（往離箱子中心遠的那一側）；沒擋著就照原方向。
+func _steer_around_crates(direction: Vector3) -> Vector3:
+	var length := direction.length()
+	if length < 0.001:
+		return direction
+	var forward := direction / length
+	var nearest: Crate = null
+	var nearest_ahead := INF
+	for node in get_tree().get_nodes_in_group(Crate.GROUP):
+		var crate := node as Crate
+		if not crate.is_standing():
+			continue
+		var to_crate := crate.global_position - _character.global_position
+		to_crate.y = 0.0
+		var ahead := to_crate.dot(forward)
+		if ahead <= 0.0 or ahead > crate.half_extent() + _cfg.body_radius + CRATE_LOOKAHEAD:
+			continue
+		# 箱子的對角半徑＋身體半徑：側向距離比這個遠就擦身而過，不用繞。
+		var lateral := (to_crate - forward * ahead).length()
+		if lateral > crate.half_extent() * sqrt(2.0) + _cfg.body_radius:
+			continue
+		if ahead < nearest_ahead:
+			nearest_ahead = ahead
+			nearest = crate
+	if nearest == null:
+		return direction
+	var to_nearest := nearest.global_position - _character.global_position
+	var side := Vector3(-forward.z, 0.0, forward.x)
+	var side_dot := side.dot(to_nearest)
+	# 正對著箱子中心時兩邊一樣，照現在繞圈的方向挑一邊，才不會每幀左右換。
+	if absf(side_dot) < 0.05:
+		side *= _strafe_sign
+	elif side_dot > 0.0:
+		side = -side
+	return (side + forward * CRATE_STEER_FORWARD).normalized() * length
+
+
 func _set_move(direction: Vector3) -> void:
+	_last_move = direction
+	if _unstick_left > 0.0:
+		direction = _unstick_direction
+	else:
+		direction = _steer_around_crates(direction)
 	_character.move_input = Vector2(direction.x, direction.z).limit_length(1.0)

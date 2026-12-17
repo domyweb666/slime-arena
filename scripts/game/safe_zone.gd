@@ -19,6 +19,8 @@ const FULL_RADIUS_RATIO := 1.42
 const FULL_RADIUS_EXTRA := 0.5
 ## 隨機取點最多試幾次。
 const RANDOM_POINT_TRIES := 30
+## 隨機挑點要離立著的木箱至少多遠（公尺）：史萊姆半徑 0.6 再多留一點，AI 閒晃、復活、出書、出問號箱才不會落在木箱上。
+const CRATE_CLEARANCE := 1.0
 ## 收掉圈外撿取物時冒的煙（assets/vfx 底下的資料夾名）與寬度（公尺）。
 const CLEAR_VFX := "dust-puff"
 const CLEAR_VFX_WIDTH := 2.0
@@ -128,7 +130,7 @@ func is_inside(point: Vector3) -> bool:
 	return offset.length() <= radius
 
 
-## 在「安全區 ∩ 場地」裡隨機挑一點，離圈的邊緣與牆都至少 margin 公尺。
+## 在「安全區 ∩ 場地」裡隨機挑一點，離圈的邊緣與牆都至少 margin 公尺，也不落在木箱上（CRATE_CLEARANCE）。
 func random_point_inside(margin: float) -> Vector3:
 	var limit := maxf(_cfg.arena_half_size - margin, 0.0)
 	var reach := maxf(radius - margin, 0.0)
@@ -138,7 +140,7 @@ func random_point_inside(margin: float) -> Vector3:
 		var angle := randf() * TAU
 		var distance := sqrt(randf()) * reach
 		point = local_center + Vector3(cos(angle) * distance, 0.0, sin(angle) * distance)
-		if absf(point.x) <= limit and absf(point.z) <= limit:
+		if absf(point.x) <= limit and absf(point.z) <= limit and not Crate.blocks(get_tree(), global_position + point, CRATE_CLEARANCE):
 			return global_position + point
 	# 試了這麼多次都落在場地外：退回圓心（圓心一定在地板上，也一定在圈內）。
 	return center

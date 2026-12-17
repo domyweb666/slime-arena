@@ -1,6 +1,6 @@
 class_name Arena
 extends Node3D
-## 正方形競技場：地面與地上的小點綴、四面牆、五叢草（草方塊）、場外幾個裝飾，以及出生點。
+## 正方形競技場：地面與地上的小點綴、四面牆、五叢草（草方塊）、可破壞木箱、場外幾個裝飾，以及出生點。
 ## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size；地面、牆、角落柱子貼卡通貼圖。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
@@ -83,8 +83,19 @@ const GRASS_CLUMPS: Array[Array] = [
 	[Vector2i(9, 6), Vector2i(9, 7), Vector2i(10, 7), Vector2i(10, 8), Vector2i(11, 8), Vector2i(12, 8), Vector2i(11, 9), Vector2i(12, 9)],
 ]
 
+## 可破壞木箱（第四版，多米 2026-12-17 點頭的樣板）擺在哪些場地格子：貼著草叢當掩體，單個、兩個並排、三個 L 形，一共 9 個。
+## 不放在出生點上（離出生點至少一格多）、不放在場地中間四格見方（縮圈的圓心常在中間附近，中間要留空地打架）。
+const CRATE_CELLS: Array[Vector2i] = [
+	Vector2i(7, 5),                                       # 左上草叢右邊一個
+	Vector2i(3, 6), Vector2i(4, 6),                        # 左上草叢下面兩個並排
+	Vector2i(10, 4), Vector2i(10, 5),                      # 右上草叢左邊兩個並排
+	Vector2i(8, 12),                                       # 左下草叢右邊一個
+	Vector2i(11, 14), Vector2i(12, 14), Vector2i(12, 15),  # 右下草叢前面三個 L 形
+]
+
 var _half := 11.0
 var _grass_patches: Array[GrassPatch] = []
+var _crates: Array[Crate] = []
 
 
 func _ready() -> void:
@@ -92,6 +103,7 @@ func _ready() -> void:
 	_build_ground()
 	_build_walls()
 	_build_grass()
+	_build_crates()
 	# 點綴要避開草叢，所以草叢先建。
 	_build_floor_decos()
 	_build_decorations()
@@ -121,6 +133,20 @@ func cell_center(cell: Vector2i) -> Vector3:
 
 func get_grass_patches() -> Array[GrassPatch]:
 	return _grass_patches
+
+
+func get_crates() -> Array[Crate]:
+	return _crates
+
+
+func _build_crates() -> void:
+	for cell in CRATE_CELLS:
+		assert(cell.x >= 0 and cell.x < GRID_CELLS and cell.y >= 0 and cell.y < GRID_CELLS, "木箱格子超出場地：%s" % cell)
+		var crate := Crate.new()
+		crate.name = "Crate"
+		crate.position = cell_center(cell)
+		add_child(crate)
+		_crates.append(crate)
 
 
 func _build_ground() -> void:

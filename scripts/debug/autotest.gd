@@ -98,6 +98,7 @@ func _run() -> void:
 		await _test_item_button()
 		await _test_ai_items()
 		await _test_item_death_clear()
+		await _test_crates()
 		_cfg.pickup_mode = saved_mode
 		await _test_lives_and_elimination()
 		_cfg.lives = saved_lives
@@ -1122,7 +1123,10 @@ func _test_grass_stealth() -> void:
 	for dx in range(-3, 4):
 		for dz in range(-3, 4):
 			var probe := center + Vector3(dx, 0, dz) * patch.cell_size()
-			if not patch.contains(probe) and probe.distance_to(center) < patch.cell_size() * 1.6:
+			if (
+				not patch.contains(probe) and probe.distance_to(center) < patch.cell_size() * 1.6
+				and not Crate.blocks(get_tree(), probe, _cfg.body_radius + 0.1)
+			):
 				notch = probe
 	_check(notch != Vector3.INF, "草方塊：中心附近有沒長草的缺口格（形狀不是圓）")
 	_place(_dummy, notch)
@@ -1182,12 +1186,16 @@ func _test_grass_stealth() -> void:
 	_dummy.health.reset()
 	watcher.health.reset()
 
-	# 玩家用鍵盤走進同一叢。
-	_place(_player, center + Vector3(2.8, 0, -0.3))
+	# 玩家用鍵盤從下面走進同一叢（從最前面那一格的正下方往上走；右邊有木箱擋著）。
+	var front_cell := cells[0]
+	for cell in cells:
+		if cell.z > front_cell.z:
+			front_cell = cell
+	_place(_player, front_cell + Vector3(0, 0, 1.8))
 	await _frames(3)
-	_key(KEY_A, true)
+	_key(KEY_W, true)
 	await _until(func() -> bool: return stealth.can_see(_player, _dummy), 2.0)
-	_key(KEY_A, false)
+	_key(KEY_W, false)
 	await _wait(0.3)
 	_check(
 		patch.contains(_player.global_position) and stealth.can_see(_player, _dummy) and _dummy.visual.visible,
@@ -1236,13 +1244,17 @@ func _test_grass_stealth() -> void:
 		"出手後現形 %.2f 秒（設定 %.1f），時間到又隱身" % [revealed_for, _cfg.grass_reveal_time],
 	)
 
-	# 被打 → 現形。假人站在草叢靠邊的地方，玩家砸在草叢外面，落點圈掃到他但不壓到草叢。
-	_ready_fighter(_dummy, center + Vector3(1.6, 0, 0))
-	_ready_fighter(_player, center + Vector3(6.0, 0, -1.0))
+	# 被打 → 現形。假人站在草叢左上角那一格的外角，玩家往左上斜外砸，落點圈掃到他但不壓到草叢
+	# （草叢右邊有木箱，假人站那邊會被箱子擠開）。
+	var corner_cell := _gm.arena.cell_center(Vector2i(4, 4))
+	var outward := Vector3(-1, 0, -1).normalized()
+	var hit_spot := corner_cell + outward * 0.45
+	_ready_fighter(_dummy, hit_spot)
+	_ready_fighter(_player, hit_spot + outward * _cfg.slash_radius + Vector3(-0.8, 0, 2.4))
 	_gm.camera_rig.snap_to_target()
 	await _frames(3)
 	var hidden_before_hit := not stealth.can_see(_player, _dummy)
-	_cast(_player, center + Vector3(1.6 + _cfg.slash_radius, 0, 0))
+	_cast(_player, hit_spot + outward * _cfg.slash_radius)
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
 	await _frames(2)
 	_check(
@@ -1259,7 +1271,7 @@ func _test_grass_stealth() -> void:
 	var quick_regrow := 2.0
 	_cfg.grass_regrow_time = quick_regrow
 	_ready_fighter(_dummy, center + Vector3(-1.5, 0, 0))
-	_ready_fighter(_player, center + Vector3(7.0, 0, -1.0))
+	_ready_fighter(_player, center + Vector3(6.5, 0, 1.0))
 	_gm.camera_rig.snap_to_target()
 	await _until(func() -> bool: return not stealth.can_see(_player, _dummy), _cfg.grass_reveal_time + 1.0)
 	_check(
@@ -1297,6 +1309,96 @@ func _test_grass_stealth() -> void:
 
 	for character in _gm.characters:
 		character.health.reset()
+	await _settle()
+
+
+## 可破壞木箱（第四版）：擋路、跳斬落點圈打到就碎、碎了原地浮出問號箱、過一陣子長回來、AI 會繞。
+## 在「書和道具都有」模式下跑（木箱碎了才會出問號箱）。
+func _test_crates() -> void:
+	_park_enemies()
+	await _settle()
+	var crates := _gm.arena.get_crates()
+	_check(crates.size() >= 6 and crates.size() <= 10, "場上有 6～10 個木箱（實際 %d 個）" % crates.size())
+	var spawn_clear := true
+	for point in _gm.arena.get_spawn_points():
+		if Crate.blocks(get_tree(), point, _cfg.body_radius + 0.3):
+			spawn_clear = false
+	_check(spawn_clear, "木箱不擋出生點")
+	# 左上草叢右邊那個單獨的木箱：右邊是空地。
+	var crate := crates[0]
+	var at := crate.global_position
+	for box in get_tree().get_nodes_in_group(ItemBox.GROUP):
+		box.queue_free()
+	_player.items.clear()
+
+	# 擋路：玩家從右邊往左走，撞到箱子就停住。
+	_ready_fighter(_player, at + Vector3(2.2, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	await _frames(3)
+	_key(KEY_A, true)
+	await _wait(1.0)
+	_key(KEY_A, false)
+	var stop_x := _player.global_position.x - at.x
+	_check(
+		stop_x >= crate.half_extent() + _cfg.body_radius - 0.08,
+		"木箱擋路：玩家往木箱走被擋在外面（離箱子中心 %.2f 公尺）" % stop_x,
+	)
+	await _shot("63_crate_blocks")
+
+	# AI 繞路：往木箱正中間走的方向會被改成往側邊繞。
+	var ai := _gm._find_ai_controller(_gm.characters[1])
+	_place(_gm.characters[1], at + Vector3(-2.0, 0, 0.05))
+	var steered: Vector3 = ai._steer_around_crates(Vector3.RIGHT)
+	_check(
+		steered.length() > 0.9 and steered.dot(Vector3.RIGHT) < 0.6,
+		"AI 繞木箱：正對著木箱走會往側邊繞（方向 %s）" % steered,
+	)
+	_park_enemies()
+
+	# 跳斬：落點在箱子旁邊（圈碰到箱子），箱子碎掉、原地浮出問號箱。
+	var respawn_setting := _cfg.crate_respawn_time
+	_cfg.crate_respawn_time = 1.5
+	# 右邊兩格外還有一個木箱，從右前方的空地出手。
+	var side_spot := at + Vector3(2.4, 0, 1.6)
+	_ready_fighter(_player, side_spot)
+	_gm.camera_rig.snap_to_target()
+	await _frames(3)
+	_cast(_player, at + Vector3(1.8, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
+	await _frames(2)
+	var dropped: ItemBox = null
+	for box in get_tree().get_nodes_in_group(ItemBox.GROUP):
+		if (box as ItemBox).global_position.distance_to(at) < 0.3:
+			dropped = box
+	_check(not crate.is_standing(), "跳斬落點圈打到木箱：木箱碎掉")
+	_check(dropped != null, "木箱碎掉後原地浮出問號箱")
+	await _wait(0.3)
+	await _shot("64_crate_smashed")
+
+	# 碎掉後走得過去（碰撞關掉）。身上先塞一個道具，走過問號箱才不會把它撿走（後面要測長回來）。
+	_player.items.give(PowerItem.Type.SHIELD)
+	_place(_player, at + Vector3(1.8, 0, 0))
+	await _frames(2)
+	_key(KEY_A, true)
+	await _until(func() -> bool: return _player.global_position.x < at.x - 0.5, 1.5)
+	_key(KEY_A, false)
+	_check(_player.global_position.x < at.x - 0.5, "木箱碎掉後原地走得過去")
+	_player.items.clear()
+
+	# 長回來：原地有問號箱就先不長，問號箱拿走才長。
+	_place(_player, side_spot)
+	await _wait(_cfg.crate_respawn_time + 0.3)
+	_check(not crate.is_standing(), "原地還有問號箱：木箱先不長回來")
+	if dropped != null and is_instance_valid(dropped):
+		dropped.queue_free()
+	await _until(crate.is_standing, 2.0)
+	_check(crate.is_standing(), "問號箱拿走後木箱長回來")
+	_cfg.crate_respawn_time = respawn_setting
+	await _wait(0.4)
+	await _shot("65_crate_respawned")
+	for box in get_tree().get_nodes_in_group(ItemBox.GROUP):
+		box.queue_free()
+	_player.items.clear()
 	await _settle()
 
 
