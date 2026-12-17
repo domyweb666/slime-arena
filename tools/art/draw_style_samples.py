@@ -1,6 +1,7 @@
 # 第三版畫風的風格樣板（多米 2026-12-17：卡通版 AI 味重、HD-2D 太雜亂；要大色塊、粗細一致的深色描邊、
 # 明確亮暗面、大葉片草叢、簡單但有變化的地板、道具建築 UI 同一套顏色）。規格在 docs/畫風規格-第三版.md。
-# 一張 1280x720 假遊戲畫面，同一個場景用三組色票各畫一次，再拼一張對比圖。只是樣板，不是遊戲素材。
+# 一張 1280x720 假遊戲畫面。出過 A/B/C 三組色票（git c894b5c），多米選 C 並微調三處，現在只畫 C。只是樣板，不是遊戲素材。
+# 加 BEFORE=<舊圖路徑> 會另外拼一張微調前後對照。
 # 用法：python tools/art/draw_style_samples.py
 import math
 import os
@@ -24,34 +25,14 @@ SLIMES = {
     "yellow": ("FACC47", "D68A22", "FFECA3"),
 }
 
-# ── 三個色票方向（每個 18 色：描邊、奶油白、地板 4、草 3、牆 3、場外 2、琥珀 3、紫 3）──
+# ── 色票（多米 2026-12-17 選 C 陶土，20 色：描邊、奶油白、地板 4、草 3＋亮葉 2、牆 3、場外 2、琥珀 3、紫 3）──
 PALETTES = {
-    "A": {
-        "name": "A 午後石板（暖灰亮地）",
-        "ink": "2B2233", "cream": "FFF6E3",
-        "floor": ("C4B6A6", "9E8F80", "DCD0C2"), "floor_var": "B8A998",
-        "grass": ("2E8A80", "1E625C", "4CAFA0"),
-        "wall": ("8F84A0", "6B6180", "B3A9C2"),
-        "out": ("3B4668", "2C3552"),
-        "amber": ("F29A3A", "BF6526", "FFC680"),
-        "purple": ("9C6BDB", "6D45AB", "C9A3F5"),
-    },
-    "B": {
-        "name": "B 青石夜色（冷調暗地）",
-        "ink": "1A1828", "cream": "F3F0FF",
-        "floor": ("5C6382", "474D6A", "737B9C"), "floor_var": "545B79",
-        "grass": ("2C7D6E", "1D5A50", "44A08C"),
-        "wall": ("B6AFC6", "8C85A1", "D6D1E3"),
-        "out": ("1E2842", "151C31"),
-        "amber": ("FFA04A", "CC6A2C", "FFCB88"),
-        "purple": ("B47AEA", "8350C2", "D8B3FF"),
-    },
     "C": {
         "name": "C 陶土庭院（接近舊卡通）",
         "ink": "2D1F25", "cream": "FFF2DC",
         "floor": ("B5785A", "8F5A44", "CC926F"), "floor_var": "A86E53",
-        "grass": ("23806F", "175C52", "3BA28B"),
-        "wall": ("E0C79F", "B99D76", "F3E3C4"),
+        "grass": ("23806F", "175C52", "3BA28B"), "grass_bright": ("45C29E", "9AE8CF"),  # 亮葉：本色、亮面（暗面借草的本色）
+        "wall": ("C2A781", "9E845F", "D8C19B"),  # 多米：米黃降一點亮度，別太搶眼
         "out": ("1E3A4C", "142A38"),
         "amber": ("F5A13B", "C2672A", "FFCC80"),
         "purple": ("9C6BE0", "6D45AE", "C8A2F6"),
@@ -134,7 +115,7 @@ def draw_floor(cv, pal, rng):
         tone = var if rng.random() < 0.4 else base
         cv.paint(m, tone)
         cv.paint(m - m.shift(3, 3), light)  # 左上一條亮邊
-        if rng.random() < 0.2:
+        if rng.random() < 0.07:  # 多米：石板內部紋理少一點
             draw_crack(cv, pts, dark, rng, region)
 
 
@@ -153,9 +134,6 @@ def draw_crack(cv, pts, color, rng, region):
         b = min(0.85, b + rng.uniform(0.18, 0.3))
         p.append(at(a, b))
     cv.paint(line(p, STROKE_THIN) & region, color)
-    if rng.random() < 0.6:
-        q = p[1]
-        cv.paint(line([q, (q[0] + rng.uniform(10, 22), q[1] + rng.uniform(-4, 6))], STROKE_THIN) & region, color)
 
 
 # ── 牆與角柱 ───────────────────────────────────
@@ -264,24 +242,33 @@ def leaf_mask(bx, by, angle, L, Wd):
 
 def draw_bush(cv, pal, x, y, R, n):
     base, dark, light = pal["grass"]
+    bright = pal["grass_bright"]
     ink = pal["ink"]
     cv.paint(ellipse(x, y + 4, R * 1.05, R * 0.38), ink, SHADOW_ALPHA)
+    # 第三個值：True＝亮青綠葉（多米：加一點明亮的青綠色葉片，更有卡通感）
     if n == 7:
-        back = [(-42, 1.0), (-14, 1.08), (14, 1.08), (42, 1.0)]
-        front = [(-68, 0.78), (0, 0.72), (68, 0.78)]
+        back = [(-42, 1.0, False), (-14, 1.08, True), (14, 1.08, False), (42, 1.0, False)]
+        front = [(-68, 0.78, False), (0, 0.72, True), (68, 0.78, False)]
     else:
-        back = [(-28, 1.0), (0, 1.1), (28, 1.0)]
-        front = [(-60, 0.8), (60, 0.8)]
-    for ang, k in back:
+        back = [(-28, 1.0, False), (0, 1.1, True), (28, 1.0, False)]
+        front = [(-60, 0.8, False), (60, 0.8, True)]
+    for ang, k, lit in back:
         m, rib = leaf_mask(x, y, ang, R * 1.25 * k, R * 0.62)
         outlined(cv, m, ink)
-        cel(cv, m, dark, None, base, 0, 3)
-        cv.paint(line(rib, STROKE_THIN), ink)
-    for ang, k in front:
+        if lit:
+            cel(cv, m, base, None, light, 0, 3)
+        else:
+            cel(cv, m, dark, None, base, 0, 3)
+        cv.paint(line(rib, STROKE_THIN), ink if not lit else dark)
+    for ang, k, lit in front:
         m, rib = leaf_mask(x + ang * 0.12, y + 6, ang, R * 1.25 * k, R * 0.66)
         outlined(cv, m, ink)
-        cel(cv, m, base, dark, light, 6, 3)
-        cv.paint(line(rib, STROKE_THIN), dark)
+        if lit:
+            cel(cv, m, bright[0], base, bright[1], 6, 3)
+            cv.paint(line(rib, STROKE_THIN), base)
+        else:
+            cel(cv, m, base, dark, light, 6, 3)
+            cv.paint(line(rib, STROKE_THIN), dark)
 
 
 # ── 史萊姆：三階明暗＋粗描邊 ─────────────────────────
@@ -568,7 +555,7 @@ def render(key):
 
 def swatches(pal, w):
     """對比圖用的色票條。"""
-    cols = [pal["ink"], pal["cream"], *pal["floor"], pal["floor_var"], *pal["grass"], *pal["wall"], *pal["out"],
+    cols = [pal["ink"], pal["cream"], *pal["floor"], pal["floor_var"], *pal["grass"], *pal["grass_bright"], *pal["wall"], *pal["out"],
             *pal["amber"], *pal["purple"]]
     h = 34
     im = Image.new("RGB", (w, h), "#" + pal["ink"])
@@ -580,31 +567,30 @@ def swatches(pal, w):
 
 
 def main():
+    """畫 C 樣板；有 BEFORE 環境變數（舊版圖檔路徑）時順便拼一張微調前後對比。"""
     os.makedirs(OUT_DIR, exist_ok=True)
-    shots = {}
-    for key in PALETTES:
-        im = render(key)
-        path = os.path.join(OUT_DIR, f"第三版樣板_{key}.png")
-        im.save(path)
-        shots[key] = im
-        print("寫出", path)
-    # 對比圖：三張由上往下排，每張上面標名字、下面一條色票
-    cw, ch = 960, 540
-    head, sw = 52, 34
-    sheet = Image.new("RGB", (cw, (head + ch + sw + 16) * len(shots)), "#1b1a24")
-    d = ImageDraw.Draw(sheet)
-    from flat_lib import font
-    f = font("Heavy", 26)
-    f = f.font_variant(size=26)
-    y = 0
-    for key, im in shots.items():
-        d.text((16, y + 12), PALETTES[key]["name"], font=f, fill="#f3f0e8")
-        sheet.paste(im.resize((cw, ch), Image.LANCZOS), (0, y + head))
-        sheet.paste(swatches(PALETTES[key], cw), (0, y + head + ch))
-        y += head + ch + sw + 16
-    path = os.path.join(OUT_DIR, "第三版樣板對比.png")
-    sheet.save(path)
+    im = render("C")
+    path = os.path.join(OUT_DIR, "第三版樣板_C.png")
+    im.save(path)
     print("寫出", path)
+    before = os.environ.get("BEFORE")
+    if not before:
+        return
+    if not os.path.exists(before):
+        raise FileNotFoundError(f"找不到微調前的圖：{before}")
+    from flat_lib import font
+    f = font("Heavy", 26).font_variant(size=26)
+    cw, ch, head, sw = 960, 540, 52, 34
+    sheet = Image.new("RGB", (cw, (head + ch) * 2 + sw + 16), "#1b1a24")
+    d = ImageDraw.Draw(sheet)
+    d.text((16, 12), "微調前", font=f, fill="#f3f0e8")
+    sheet.paste(Image.open(before).convert("RGB").resize((cw, ch), Image.LANCZOS), (0, head))
+    d.text((16, head + ch + 12), "微調後：石板裂縫變少、圍牆米黃降亮度、草叢加亮青綠葉", font=f, fill="#f3f0e8")
+    sheet.paste(im.resize((cw, ch), Image.LANCZOS), (0, head * 2 + ch))
+    sheet.paste(swatches(PALETTES["C"], cw), (0, (head + ch) * 2))
+    out = os.path.join(OUT_DIR, "第三版樣板_C_微調前後.png")
+    sheet.save(out)
+    print("寫出", out)
 
 
 if __name__ == "__main__":
