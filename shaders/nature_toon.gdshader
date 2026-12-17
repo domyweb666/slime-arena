@@ -20,9 +20,15 @@ uniform vec3 stone_color : source_color = vec3(0.76, 0.655, 0.506);
 uniform float stone_mix : hint_range(0.0, 1.0) = 0.0;
 // 整體亮度（遠處的樹可以壓暗一點，讓場內跳出來）。
 uniform float brightness = 1.0;
+// 飽和度（1 = 原圖；新場景的花草蘑菇包原色偏灰綠，拉高才乾淨）。
+uniform float saturation = 1.0;
 uniform vec3 light_dir_world = vec3(-0.45, 1.0, 0.55);
 uniform float mid_band = 0.86;
 uniform float shadow_band = 0.7;
+// 亮面、中間面的門檻（面朝光的程度大於這個數）。新場景把中間面設成跟亮面一樣（mid_band = 1）、門檻放低，
+// 變成「亮面大、只有背光面暗一階」兩階，低多邊形的小面才不會一面一個顏色碎成一片。
+uniform float lit_threshold = 0.35;
+uniform float mid_threshold = -0.1;
 
 varying vec3 world_normal;
 
@@ -47,12 +53,15 @@ void fragment() {
 	vec3 stone = stone_color * (l / max(luma(stone_color), 0.05));
 	base = mix(base, stone, grey * stone_mix);
 
+	float gray = luma(base);
+	base = max(mix(vec3(gray), base, saturation), vec3(0.0));
+
 	vec3 normal = FRONT_FACING ? world_normal : -world_normal;
 	float lit = dot(normalize(normal), normalize(light_dir_world));
 	float band = shadow_band;
-	if (lit > 0.35) {
+	if (lit > lit_threshold) {
 		band = 1.0;
-	} else if (lit > -0.1) {
+	} else if (lit > mid_threshold) {
 		band = mid_band;
 	}
 	ALBEDO = clamp(base * band * brightness, 0.0, 1.0);

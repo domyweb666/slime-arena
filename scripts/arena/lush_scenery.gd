@@ -1,15 +1,15 @@
 class_name LushScenery
 extends Node3D
 ## 新場景（多米 2026-12-17 晚：用 3D-low花草 的低多邊形物件，搭成像他給的 showdown 場景那樣）：
-## - 牆外：一片素色草地（meadow.gdshader，牆腳一圈深色），沿著四面牆一簇一簇的花草：每簇一個主角（灌木、大蘑菇、石頭、高花）
-##   配幾朵小花、草、小石頭，底下一塊深色草皮；簇跟簇之間留空，不是均勻撒滿。
+## - 牆外：一片素色草地（meadow.gdshader，花紋關掉），沿著四面牆一簇一簇的花草：每簇一個主角（灌木、大蘑菇、石頭、高花）
+##   配幾朵小花、草、小石頭；簇跟簇之間留空，不是均勻撒滿。
 ##   上排（離鏡頭最遠）後面再一排樹當背景；左右兩排偶爾一棵樹；下排（鏡頭這側）只放矮的，不擋視線。四個角各一大簇。
 ## - 場內：牆邊一圈扁平碎石片（貼在地上、不擋路），中間零星幾小撮；避開草叢與木箱。
 ## 只是外觀，不影響玩法；圈外染色照樣蓋得到碎石（render_priority 比染色早）。
 ## 素材：花草蘑菇包（CraftPix，_開頭的模型名）、EEE 葉子包的樹與草（見 NatureKit）。
 
 const MEADOW_SHADER := preload("res://shaders/meadow.gdshader")
-const MEADOW_BASE := Color("8FBF62")
+const MEADOW_BASE := Color("B3CF7C")
 const MEADOW_LIGHT := Color("A2CC72")
 const MEADOW_DARK := Color("6E9F4E")
 ## 草地從牆外面往外鋪多遠（公尺）。
@@ -53,7 +53,6 @@ const SMALLS: Array[Dictionary] = [
 	{"model": "_flower_5", "h": [0.18, 0.22]},
 	{"model": "_grass_1", "h": [0.4, 0.5]},
 	{"model": "_grass_2", "h": [0.45, 0.6]},
-	{"model": "_mashroom_4", "h": [0.35, 0.45]},
 	{"model": "_stone_3", "h": [0.15, 0.2]},
 ]
 const TREES: Array[String] = ["Low_Poly_Tree_004", "Low_Poly_Tree_005", "Low_Poly_Tree_006"]
@@ -67,9 +66,6 @@ const BACK_TREE_GAP := [2.6, 3.6]
 ## 草地上零星的單株小草、小花幾株，撒在牆外多遠的範圍。
 const LOOSE_COUNT := 46
 const LOOSE_OUT := [0.3, 5.0]
-## 主角底下那塊深色草皮的顏色、透明度。
-const BLOB_COLOR := Color("4F7F3C")
-const BLOB_ALPHA := 0.55
 
 ## 場內碎石片：牆邊那圈（離牆內面多遠）、一撮幾片、一片多大、顏色（地板色的深、淺兩種）。
 const PEBBLE_EDGE_BAND := [0.15, 1.0]
@@ -91,7 +87,6 @@ var _grass_spots: Array[Vector2] = []
 var _crate_points: Array = []
 var _clearance := 0.0
 var _rng := RandomNumberGenerator.new()
-var _blob_material: ShaderMaterial
 
 
 func setup(half: float, wall_thickness: float, grass_spots: Array[Vector2], crate_points: Array, clearance := 0.0) -> void:
@@ -126,6 +121,9 @@ func _build_meadow() -> void:
 	material.set_shader_parameter(&"light_color", MEADOW_LIGHT)
 	material.set_shader_parameter(&"dark_color", MEADOW_DARK)
 	material.set_shader_parameter(&"inner_half", _half + _wall_thickness)
+	# 素色草地（多米嫌新場景髒：亮斑跟牆腳深圈太花），花紋關掉。
+	material.set_shader_parameter(&"patch_threshold", 99.0)
+	material.set_shader_parameter(&"rim_width", -99.0)
 	var mesh := PlaneMesh.new()
 	var side := (_half + _wall_thickness + MEADOW_REACH) * 2.0
 	mesh.size = Vector2(side, side)
@@ -167,13 +165,11 @@ func _build_side(side: Vector2) -> void:
 		index += 1
 
 
-## 一簇：一個主角（底下一塊深色草皮）＋ 2 到 4 個配角圍在旁邊，靠牆那側多放一點。
+## 一簇：一個主角＋ 2 到 4 個配角圍在旁邊，靠牆那側多放一點。
 func _cluster(center: Vector3, outward: Vector3, along: Vector3, low_only: bool) -> void:
 	var pick: Dictionary = (HEROES_LOW if low_only else HEROES_TALL)[_rng.randi() % (HEROES_LOW if low_only else HEROES_TALL).size()]
 	var height := _rand(pick["h"])
-	var hero := _put(pick["model"], center, height, NatureKit.Look.PAINTED)
-	var footprint := NatureKit.size_of(pick["model"]) * hero.scale.x
-	_blob(center, maxf(footprint.x, footprint.z) * 0.75 + 0.25)
+	_put(pick["model"], center, height, NatureKit.Look.PAINTED)
 	var count := _rng.randi_range(2, 4)
 	for i in count:
 		var small: Dictionary = SMALLS[_rng.randi() % SMALLS.size()]
@@ -199,11 +195,9 @@ func _build_corner(corner: Vector2) -> void:
 		_put("_bush_" + str(_rng.randi_range(1, 3)), base + along_x * 0.6, _rng.randf_range(1.1, 1.35), NatureKit.Look.PAINTED)
 		_put("_bush_4", base + along_z * 0.8, _rng.randf_range(1.3, 1.5), NatureKit.Look.PAINTED)
 		_put("_stone_2", base - along_x * 0.2 + along_z * 0.1, 0.9, NatureKit.Look.PAINTED)
-		_blob(base, 1.6)
 	else:
 		_put("_stones_1", base, 0.3, NatureKit.Look.PAINTED)
 		_put("_mashroom_" + str([1, 3][_rng.randi() % 2]), base + along_x * 0.7, 0.45, NatureKit.Look.PAINTED)
-		_blob(base, 1.1)
 	for i in 3:
 		var small: Dictionary = SMALLS[_rng.randi() % SMALLS.size()]
 		var spot := base + along_x * _rng.randf_range(-0.6, 1.4) + along_z * _rng.randf_range(-0.6, 1.4)
@@ -232,35 +226,6 @@ func _build_loose() -> void:
 func _put(model: String, at: Vector3, height: float, look: NatureKit.Look) -> Node3D:
 	var scale := height / NatureKit.size_of(model).y
 	return NatureKit.spawn(self, model, at, _rng.randf() * TAU, scale, look)
-
-
-## 主角底下一塊深色的圓草皮（邊緣漸淡），讓東西看起來是長在地上。
-func _blob(at: Vector3, radius: float) -> void:
-	if _blob_material == null:
-		var shader := Shader.new()
-		shader.code = """
-shader_type spatial;
-render_mode unshaded, depth_draw_never, cull_disabled;
-uniform vec4 tint : source_color;
-void fragment() {
-	float d = length(UV - vec2(0.5)) * 2.0;
-	ALBEDO = tint.rgb;
-	ALPHA = tint.a * (1.0 - smoothstep(0.55, 1.0, d));
-}
-"""
-		_blob_material = ShaderMaterial.new()
-		_blob_material.shader = shader
-		_blob_material.set_shader_parameter(&"tint", Color(BLOB_COLOR, BLOB_ALPHA))
-	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(radius * 2.0, radius * 2.0 * _rng.randf_range(0.8, 1.0))
-	var blob := MeshInstance3D.new()
-	blob.name = "Blob"
-	blob.mesh = mesh
-	blob.material_override = _blob_material
-	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	blob.position = Vector3(at.x, MEADOW_HEIGHT + 0.01, at.z)
-	blob.rotation.y = _rng.randf() * TAU
-	add_child(blob)
 
 
 ## 場內碎石片：牆邊一圈一撮一撮（每撮 2 到 4 片），中間零星幾撮。全部併成一個網格。

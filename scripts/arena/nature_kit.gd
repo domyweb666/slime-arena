@@ -29,9 +29,16 @@ const ROCKS_PATH := "res://assets/nature/rocks/rocks.fbx"
 const ROCKS_ATLAS_PATH := "res://assets/nature/rocks/Textures/color_atlas.png"
 const CRAFTPIX_DIR := "res://assets/nature/craftpix/"
 const CRAFTPIX_ATLAS_PATH := "res://assets/nature/craftpix/Ekfs_bush_map.png"
-## 花草蘑菇包的綠拉向色票草綠多少（原色偏灰綠，拉一點才跟場內草叢同一家）、整體亮度。
-const PAINTED_FOLIAGE_MIX := 0.35
-const PAINTED_BRIGHTNESS := 1.0
+## 新場景（花草蘑菇包 PAINTED、石頭 STONE）的乾淨上色（多米 2026-12-17 深夜：新場景看起來髒髒的）：
+## 花草蘑菇包不拉向草綠（拉了反而變暗變灰）、提飽和與亮度；明暗改兩階（亮面大、背光面暗一階）；這兩種都不加外框
+## （灌木葉團是凹的，從中心往外推的外框背面會從凹處穿出來變黑三角；小花小石頭外框遠看只剩黑點）。
+const PAINTED_SATURATION := 1.4
+const PAINTED_BRIGHTNESS := 1.1
+const STONE_BRIGHTNESS := 1.08
+const CLEAN_SHADOW_BAND := 0.8
+const CLEAN_MID_THRESHOLD := -0.3
+## 會加外框的樣子：只剩場外的樹與灌木（FOREST，舊場景也在用，照舊）。
+const OUTLINED_LOOKS: Array[Look] = [Look.FOREST]
 ## 石頭包裡只留這幾種開頭的子物件（小石子、洞穴石等用不到，載完就丟，省記憶體）。
 const ROCK_PREFIXES: Array[String] = ["rockform_", "rockwall_"]
 ## 不加外框的模型（名字開頭）：EEE 的草葉是單面薄片，從中心往外推的外框在薄片背面會整片蓋成深色，所以草不加外框。
@@ -168,6 +175,8 @@ static func _material(template: Template, slot: int, look: Look) -> ShaderMateri
 			material.set_shader_parameter(&"atlas", _atlas)
 			material.set_shader_parameter(&"stone_color", STONE_TINT)
 			material.set_shader_parameter(&"stone_mix", STONE_TINT_MIX)
+			material.set_shader_parameter(&"brightness", STONE_BRIGHTNESS)
+			_set_clean_bands(material)
 		Look.GRASS:
 			material.set_shader_parameter(&"use_atlas", false)
 			material.set_shader_parameter(&"base_color", GRASS_COLOR)
@@ -177,16 +186,24 @@ static func _material(template: Template, slot: int, look: Look) -> ShaderMateri
 				assert(_craftpix_atlas != null, "NatureKit 色票圖載入失敗：%s" % CRAFTPIX_ATLAS_PATH)
 			material.set_shader_parameter(&"use_atlas", true)
 			material.set_shader_parameter(&"atlas", _craftpix_atlas)
-			material.set_shader_parameter(&"foliage_mix", PAINTED_FOLIAGE_MIX)
+			material.set_shader_parameter(&"saturation", PAINTED_SATURATION)
 			material.set_shader_parameter(&"brightness", PAINTED_BRIGHTNESS)
+			_set_clean_bands(material)
 		Look.FOREST:
 			material.set_shader_parameter(&"use_atlas", false)
 			material.set_shader_parameter(&"base_color", TRUNK_COLOR if template.trunk_slots[slot] else LEAF_COLOR)
 			material.set_shader_parameter(&"brightness", FOREST_BRIGHTNESS)
-	if template.outline:
+	if template.outline and OUTLINED_LOOKS.has(look):
 		var outline := ShaderMaterial.new()
 		outline.shader = OUTLINE_SHADER
 		outline.set_shader_parameter(&"center", template.mesh.get_aabb().get_center())
 		material.next_pass = outline
 	_materials[key] = material
 	return material
+
+
+## 兩階明暗：中間面跟亮面一樣亮，只有背光面暗一階（見 nature_toon.gdshader 的 lit_threshold／mid_threshold）。
+static func _set_clean_bands(material: ShaderMaterial) -> void:
+	material.set_shader_parameter(&"mid_band", 1.0)
+	material.set_shader_parameter(&"mid_threshold", CLEAN_MID_THRESHOLD)
+	material.set_shader_parameter(&"shadow_band", CLEAN_SHADOW_BAND)
