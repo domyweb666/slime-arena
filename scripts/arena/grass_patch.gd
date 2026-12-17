@@ -67,7 +67,10 @@ var _fire_blocks_hiding := false
 
 func _ready() -> void:
 	_cfg = Cfg.data
-	_build_base()
+	# 平塗舊場景（定案）只放草（多米 2026-12-17 深夜：不要外面那圈、也不要綠色地板）：不鋪底下的圓草皮，
+	# 壓平時草也不藏起來，直接壓扁成一層矮草根（scale.y = FLAT_HEIGHT_SCALE），看得出這叢被踩過。
+	if not (Art.is_flat() and not Art.is_new_scene()):
+		_build_base()
 	_build_blades()
 	_apply_look(false)
 
@@ -121,6 +124,9 @@ func _regrow() -> void:
 ## 壓平時草皮換成踩扁的那張、草撮藏起來（壓扁的草撮只剩一條條亂線），一眼看得出這叢現在藏不了人；長回來再換回去。
 ## 草撮不調亮暗，顏色照圖（色票色）。
 func _apply_look(flat: bool) -> void:
+	if _base == null:
+		_blades.visible = true
+		return
 	_base_material.albedo_texture = Art.tex(FLAT_TEXTURE_PATH if flat else BASE_TEXTURE_PATH)
 	_blades.visible = not flat
 	if Art.is_new_scene():
