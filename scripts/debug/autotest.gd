@@ -1108,33 +1108,20 @@ func _test_grass_stealth() -> void:
 	_check(watcher_ai._target == _dummy, "AI 把草叢外最近的人當目標")
 	await _shot("32_grass_overview")
 
-	# 第四版草方塊：一叢是一格一格拼成的不規則形狀，站在任何一格裡才算在草裡（不是以中心畫圓）。
-	var cells := patch.cell_centers()
-	var half_cell := patch.cell_size() * 0.5
-	var far_cell := cells[0]
-	for cell in cells:
-		if cell.distance_to(center) > far_cell.distance_to(center):
-			far_cell = cell
+	# 草叢是圓形：半徑以內算在草裡，圓外一點點就不算。
+	var radius := _cfg.grass_radius
+	var rim_inside := center + Vector3(-radius * 0.9, 0, 0)
+	var rim_outside := center + Vector3(0, 0, radius + 0.3)
 	_check(
-		patch.contains(far_cell) and patch.contains(far_cell + Vector3(half_cell * 0.9, 0, -half_cell * 0.9)),
-		"草方塊：最遠那一格（離中心 %.1f 公尺）裡面也算在草裡" % far_cell.distance_to(center),
+		patch.contains(rim_inside) and not patch.contains(rim_outside),
+		"圓形草叢：離中心 %.2f 公尺算在草裡、%.2f 公尺不算（半徑 %.1f）" % [radius * 0.9, radius + 0.3, radius],
 	)
-	var notch := Vector3.INF
-	for dx in range(-3, 4):
-		for dz in range(-3, 4):
-			var probe := center + Vector3(dx, 0, dz) * patch.cell_size()
-			if (
-				not patch.contains(probe) and probe.distance_to(center) < patch.cell_size() * 1.6
-				and not Crate.blocks(get_tree(), probe, _cfg.body_radius + 0.1)
-			):
-				notch = probe
-	_check(notch != Vector3.INF, "草方塊：中心附近有沒長草的缺口格（形狀不是圓）")
-	_place(_dummy, notch)
+	_place(_dummy, rim_outside)
 	await _frames(3)
-	_check(not stealth.is_concealed(_dummy), "站在草叢缺口格（沒長草的那格）不算隱身")
-	_place(_dummy, far_cell)
+	_check(not stealth.is_concealed(_dummy), "站在草叢圓外一點點：不算隱身")
+	_place(_dummy, rim_inside)
 	await _frames(3)
-	_check(stealth.is_concealed(_dummy) and not stealth.can_see(_player, _dummy), "站在草叢最遠那一格：隱身")
+	_check(stealth.is_concealed(_dummy) and not stealth.can_see(_player, _dummy), "站在草叢圓內靠邊的地方：隱身")
 	_ready_fighter(_dummy, center + Vector3(0, 0, 2.8))
 	await _frames(3)
 
@@ -1186,16 +1173,12 @@ func _test_grass_stealth() -> void:
 	_dummy.health.reset()
 	watcher.health.reset()
 
-	# 玩家用鍵盤從下面走進同一叢（從最前面那一格的正下方往上走；右邊有木箱擋著）。
-	var front_cell := cells[0]
-	for cell in cells:
-		if cell.z > front_cell.z:
-			front_cell = cell
-	_place(_player, front_cell + Vector3(0, 0, 1.8))
+	# 玩家用鍵盤從右邊走進同一叢。
+	_place(_player, center + Vector3(2.8, 0, -0.3))
 	await _frames(3)
-	_key(KEY_W, true)
+	_key(KEY_A, true)
 	await _until(func() -> bool: return stealth.can_see(_player, _dummy), 2.0)
-	_key(KEY_W, false)
+	_key(KEY_A, false)
 	await _wait(0.3)
 	_check(
 		patch.contains(_player.global_position) and stealth.can_see(_player, _dummy) and _dummy.visual.visible,
@@ -1244,17 +1227,13 @@ func _test_grass_stealth() -> void:
 		"出手後現形 %.2f 秒（設定 %.1f），時間到又隱身" % [revealed_for, _cfg.grass_reveal_time],
 	)
 
-	# 被打 → 現形。假人站在草叢左上角那一格的外角，玩家往左上斜外砸，落點圈掃到他但不壓到草叢
-	# （草叢右邊有木箱，假人站那邊會被箱子擠開）。
-	var corner_cell := _gm.arena.cell_center(Vector2i(4, 4))
-	var outward := Vector3(-1, 0, -1).normalized()
-	var hit_spot := corner_cell + outward * 0.45
-	_ready_fighter(_dummy, hit_spot)
-	_ready_fighter(_player, hit_spot + outward * _cfg.slash_radius + Vector3(-0.8, 0, 2.4))
+	# 被打 → 現形。假人站在草叢靠邊的地方，玩家砸在草叢外面，落點圈掃到他但不壓到草叢。
+	_ready_fighter(_dummy, center + Vector3(1.6, 0, 0))
+	_ready_fighter(_player, center + Vector3(6.0, 0, -1.0))
 	_gm.camera_rig.snap_to_target()
 	await _frames(3)
 	var hidden_before_hit := not stealth.can_see(_player, _dummy)
-	_cast(_player, hit_spot + outward * _cfg.slash_radius)
+	_cast(_player, center + Vector3(1.6 + _cfg.slash_radius, 0, 0))
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
 	await _frames(2)
 	_check(

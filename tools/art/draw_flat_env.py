@@ -1,8 +1,8 @@
-# 第三版畫風（向量平塗）的環境素材，共 19 張：地板、場外、圍牆、角柱、草叢、地上點綴、場外裝飾。
+# 第三版畫風（向量平塗）的環境素材，共 14 張：地板、場外、圍牆、角柱、地上點綴、場外裝飾。
+# 草叢的圖（grass_base、grass_flat、grass_tuft_*）2026-12-17 改由 draw_flat_grass.py 畫（圓形草叢、草方塊那組配色，兩種畫風共用）。
 #
 # 多米的要求（2026-12-17，規格在 docs/畫風規格-第三版.md，目標長相看 素材原圖/第三版樣板_C.png）：
 #   大色塊、清楚的幾何形狀、粗細一致的深色描邊、三階明暗（本色／右下暗面／左上亮面，光從左上）、圓角幾何。
-#   草叢由大葉片組成（一叢 5～7 片，後排暗、前排本色、每叢一片亮青綠葉，每片自己描邊、一條葉脈）。
 #   第四版（同日）：地板改素色（荒野亂鬥那種，只有兩大片很淡的變化色）、圍牆改一塊一塊的方塊（見「圍牆、角柱」），
 #   整體配色要極簡、場景寧可素；平塗模式地上不放點綴（arena.gd）。
 #   不准像素、抖色、漸層、雜訊、後製。顏色只能用 flat_palette.py 的。
@@ -23,11 +23,9 @@
 #                   做法：在「畫面比例」的畫布（256x108，等比）上畫，最後直向拉長成 128。
 #   wall_top        256x256 貼一塊牆塊的頂面（1.222 x 1.0 公尺），先畫 256x172 再拉成 256。
 #   post.png        256x256 貼角柱的一個側面（1.0 x 1.4 公尺）→ 橫向 K = 5.33，先畫 256x206 再拉成 256。
-#   grass_base/flat 512 蓋 2*1.9*1.08 = 4.10 公尺 → 125 px/m，K = 2.6。
-#   grass_tuft_*    平塗一撮 2.2～2.8 公尺寬（grass_patch.gd，一叢 3～4 撮），取 2.5 → K = 4.3。
-#                   畫的是「畫面上該長的樣子」；FIXED_Y 會把高度壓成 57%，要程式把 scale.y 設 1/cos55° = 1.74 才會一樣。
 #   floor_deco_*    256 蓋 0.5～0.9 公尺，取 0.7 → K = 7.6。
-#   prop_*          512 蓋 2.2～3.0 公尺寬，取 2.6 → K = 4.1。同草撮，FIXED_Y 會壓扁高度。
+#   prop_*          512 蓋 2.2～3.0 公尺寬，取 2.6 → K = 4.1。畫的是「畫面上該長的樣子」；FIXED_Y 會把高度壓成 57%，
+#                   要程式把 scale.y 設 1/cos55° = 1.74 才會一樣。
 #
 # ── 跟 shader 的配合（細節寫在報告，要負責程式的人改）──────────────────────
 #   ground.gdshader 卡通預設會壓暗 0.8、降對比 0.75、降飽和 0.3，平塗要跟 HD-2D 一樣設 1／1／0，不然顏色跑掉。
@@ -63,8 +61,6 @@ FLOOR_WORLD_M = 11.0
 FLOOR_PX = 1024
 K_FLOOR = FLOOR_PX / FLOOR_WORLD_M / PX_PER_M
 K_OUTSIDE = 512 / 8.0 / PX_PER_M
-K_GRASS_BASE = 512 / (2 * 1.9 * 1.08) / PX_PER_M
-K_TUFT = 512 / 2.5 / PX_PER_M
 K_DECO = 256 / 0.7 / PX_PER_M
 K_PROP = 512 / 2.6 / PX_PER_M
 
@@ -75,11 +71,6 @@ SPEC = {
     "tiles/wall_side.png": (256, 128, True),
     "tiles/wall_top.png": (256, 256, True),
     "tiles/post.png": (256, 256, True),
-    "env/grass_base.png": (512, 512, False),
-    "env/grass_flat.png": (512, 512, False),
-    "env/grass_tuft_1.png": (512, 512, False),
-    "env/grass_tuft_2.png": (512, 512, False),
-    "env/grass_tuft_3.png": (512, 512, False),
     **{f"env/floor_deco_{i}.png": (256, 256, False) for i in range(1, 7)},
     "env/prop_boulder.png": (512, 512, False),
     "env/prop_crystal.png": (512, 512, False),
@@ -311,162 +302,6 @@ def post():
     save("tiles/post.png", finish(cv, w, h))
 
 
-# ═══ 草叢 ═══════════════════════════════════════
-def grass_base():
-    """俯視的圓形草皮（512，圓直徑約等於圖寬）：從上往下看的一圈大葉子。外圈 9 片暗面（亮面一彎用本色）、
-    中間 5 片本色，整圈外描邊 3 像素、葉子之間 2 像素細線。上面還會插 8 撮草，所以這張要安靜。"""
-    k = K_GRASS_BASE
-    s = 512
-    c = s / 2
-    stroke, thin = 3 * k, 2 * k
-    tip_r = c - stroke - 4
-    rng = random.Random(31)
-    outer = []
-    n_out = 9
-    for i in range(n_out):
-        a = i * 360 / n_out + rng.uniform(-6, 6)
-        r0 = 40
-        length = tip_r - r0
-        bx, by = c + math.sin(math.radians(a)) * r0, c - math.cos(math.radians(a)) * r0
-        bend = rng.uniform(-12, 12)
-        outer.append((poly(leaf_pts(bx, by, a, length, 170, bend)).rounded(1.5 * k), (bx, by, a, length, bend)))
-    inner = []
-    n_in = 5
-    for i in range(n_in):
-        a = (i + 0.5) * 360 / n_in + rng.uniform(-8, 8)
-        r0 = 10
-        length = rng.uniform(140, 160)
-        bx, by = c + math.sin(math.radians(a)) * r0, c - math.cos(math.radians(a)) * r0
-        bend = rng.uniform(-10, 10)
-        inner.append((poly(leaf_pts(bx, by, a, length, 125, bend)).rounded(1.5 * k), (bx, by, a, length, bend)))
-    core = circle(c, c, 150)
-    sil = union([core] + [m for m, _ in outer])
-    x0, y0, x1, y1 = bbox(sil.grow(stroke))
-    if x0 < 1 or y0 < 1 or x1 > s - 1 or y1 > s - 1:
-        raise ValueError(f"草皮超出圖邊：{(x0, y0, x1, y1)}")
-
-    cv = Canvas(s, s)
-    cv.paint(sil.grow(stroke), INK)
-    cv.paint(core, GRASS[1])
-    for m, (bx, by, a, length, bend) in outer:
-        cv.paint(m.grow(thin), INK)
-        cel(cv, m, GRASS[1], None, GRASS[0], 0, 3 * k)
-        cv.paint(line(leaf_vein(bx, by, a, length, bend, 0.3), thin) & m, INK)
-    for m, (bx, by, a, length, bend) in inner:
-        cv.paint(m.grow(thin), INK)
-        cel(cv, m, GRASS[0], GRASS[1], GRASS[2], 3.5 * k, 3 * k)
-    save("env/grass_base.png", finish(cv, s, s))
-
-
-def grass_flat():
-    """被壓平的草皮：同樣大小的圓，葉子東倒西歪地貼在地上，全部用暗面、沒有亮面，一看就知道藏不了人。"""
-    k = K_GRASS_BASE
-    s = 512
-    c = s / 2
-    stroke, thin = 3 * k, 2 * k
-    rng = random.Random(47)
-    disc = circle(c, c, 205)
-    for i in range(14):
-        a = math.radians(i * 360 / 14 + rng.uniform(-5, 5))
-        disc = disc | circle(c + math.cos(a) * 200, c + math.sin(a) * 200, rng.uniform(34, 44))
-    x0, y0, x1, y1 = bbox(disc.grow(stroke))
-    if x0 < 1 or y0 < 1 or x1 > s - 1 or y1 > s - 1:
-        raise ValueError(f"壓平草皮超出圖邊：{(x0, y0, x1, y1)}")
-    cv = Canvas(s, s)
-    cv.paint(disc.grow(stroke), INK)
-    cv.paint(disc, GRASS[1])
-    inside = disc.shrink(thin)
-    for i in range(13):
-        r = math.sqrt(rng.uniform(0.02, 1.0)) * 170
-        t = rng.uniform(0, 2 * math.pi)
-        bx, by = c + math.cos(t) * r, c + math.sin(t) * r
-        # 葉子大致順著同一個方向倒（被砸扁），帶一點亂。
-        ang = 100 + rng.uniform(-35, 35)
-        m = poly(leaf_pts(bx - 70, by, ang, rng.uniform(120, 160), rng.uniform(60, 80), rng.uniform(-15, 15))).rounded(1.5 * k)
-        m = m & inside
-        cv.paint(m.grow(thin) & inside, INK)
-        cv.paint(m, GRASS[0] if i % 4 == 0 else GRASS[1])
-    save("env/grass_flat.png", finish(cv, s, s))
-
-
-# 草撮：每片 (角色, 角度, 長, 寬, 彎, 葉柄左右偏移)。角色：back 後排暗、back_lit 後排改本色、front 前排、bright 亮葉。
-# 2026-12-17 多米：草叢要「一叢由 5～7 片大葉子組成」、畫面乾淨。一叢只插 3～4 撮大的，葉子照樣板改寬（寬約長的一半），
-# 一撮讀起來是幾片大葉，不是一束細尖葉。
-TUFTS = {
-    # 1 矮寬：6 片
-    "env/grass_tuft_1.png": [
-        ("back", -54, 235, 150, -14, -6),
-        ("back_lit", -6, 270, 160, 10, 0),
-        ("back", 46, 235, 150, 14, 6),
-        ("front", -78, 195, 135, -18, -10),
-        ("front", 76, 195, 135, 20, 10),
-        ("bright", 10, 205, 150, 8, 2),
-    ],
-    # 2 高瘦：5 片
-    "env/grass_tuft_2.png": [
-        ("back", -26, 370, 170, -18, -6),
-        ("back_lit", 6, 410, 178, 14, 0),
-        ("back", 32, 360, 165, 22, 6),
-        ("front", 42, 255, 150, 20, 10),
-        ("bright", -14, 280, 162, -10, -4),
-    ],
-    # 3 中等：6 片
-    "env/grass_tuft_3.png": [
-        ("back", -50, 255, 150, -14, -8),
-        ("back_lit", -6, 315, 165, 10, 0),
-        ("back", 46, 255, 150, 16, 8),
-        ("front", -70, 195, 135, -16, -10),
-        ("front", 68, 192, 135, 16, 10),
-        ("bright", 4, 240, 152, 6, 0),
-    ],
-}
-
-
-def tuft(rel, leaves):
-    """一撮草的側面（512，底貼下緣、左右置中）：大葉片從底部中間放射長出來，後排暗、前排本色，一片亮葉在最前面。"""
-    k = K_TUFT
-    s = 512
-    stroke, thin = 3 * k, 2 * k
-    bx0, by0 = 256, 400
-    parts = []
-    for role, ang, length, width, bend, dx in leaves:
-        bx = bx0 + dx
-        m = poly(leaf_pts(bx, by0, ang, length, width, bend)).rounded(1.5 * k)
-        vein = line(leaf_vein(bx, by0, ang, length, bend, 0.14, 0.74), thin)
-        parts.append((role, m, vein))
-    sil = union([m for _, m, _ in parts]).grow(stroke)
-    x0, y0, x1, y1 = bbox(sil)
-    dx = s / 2 - (x0 + x1) / 2
-    dy = (s - 1) - y1
-    if x1 - x0 > s - 2 or y1 - y0 > s - 2:
-        raise ValueError(f"{rel} 太大塞不進 {s}：{x1 - x0:.0f}x{y1 - y0:.0f}")
-    parts = [(role, m.shift(dx, dy), v.shift(dx, dy)) for role, m, v in parts]
-    roles = [p[0] for p in parts]
-    if not (5 <= len(parts) <= 7 and roles.count("bright") == 1 and roles.count("back_lit") == 1):
-        raise ValueError(f"{rel} 的葉子組成不合規格：{roles}")
-
-    cv = Canvas(s, s)
-    d_dark, d_light = 3.5 * k, 3 * k
-    for role, m, vein in parts:
-        cv.paint(m.grow(stroke), INK)
-        if role == "back":
-            cel(cv, m, GRASS[1], None, GRASS[0], 0, d_light)
-            vc = INK
-        elif role == "back_lit":
-            cel(cv, m, GRASS[0], None, GRASS[2], 0, d_light)
-            vc = GRASS[1]
-        elif role == "front":
-            cel(cv, m, GRASS[0], GRASS[1], GRASS[2], d_dark, d_light)
-            vc = GRASS[1]
-        elif role == "bright":
-            cel(cv, m, LEAF[0], LEAF[1], LEAF[2], d_dark, d_light)
-            vc = LEAF[1]
-        else:
-            raise ValueError(f"不認得的葉子角色 {role}")
-        cv.paint(vein & m.shrink(thin), vc)
-    save(rel, finish(cv, s, s))
-
-
 # ═══ 地上點綴（256，平貼在地上；跟地板一樣不描深色邊，用地板和草的色，要很低調）══════
 def deco_rock():
     k = K_DECO
@@ -676,22 +511,15 @@ def preview():
     # 第一列：地板、場外各拼 2x2（半尺寸）看接縫
     put(tile2(made["tiles/floor.png"], 2, 2).resize((512, 512), Image.LANCZOS), 20, 20, "floor.png 2x2（一張 11 公尺）")
     put(tile2(made["tiles/floor_outside.png"], 2, 2).resize((512, 512), Image.LANCZOS), 552, 20, "floor_outside.png 2x2")
-    # 示意：地板原尺寸一角＋草皮＋幾撮草＋點綴（大小照遊戲裡的公尺換算，草撮高度沒壓扁）
+    # 示意：地板原尺寸一角＋點綴（大小照遊戲裡的公尺換算）
     mock = made["tiles/floor.png"].convert("RGBA").resize((512, 512), Image.LANCZOS)
     px_m = 512 / FLOOR_WORLD_M
-    base = made["env/grass_base.png"].resize((round(4.1 * px_m),) * 2, Image.LANCZOS)
-    mock.alpha_composite(base, (330 - base.size[0] // 2, 330 - base.size[1] // 2))
-    for i, (ox, oy, wm) in enumerate(((-20, -14, 2.4), (22, -4, 2.7), (-4, 22, 2.3))):
-        t = made[f"env/grass_tuft_{i % 3 + 1}.png"]
-        sz = round(wm * px_m)
-        t = t.resize((sz, sz), Image.LANCZOS)
-        mock.alpha_composite(t, (330 + ox - sz // 2, 330 + oy - sz))
     for j, (x, y) in enumerate(((90, 90), (200, 160), (110, 300), (420, 110), (80, 440), (240, 470))):
         dimg = made[f"env/floor_deco_{j + 1}.png"].resize((45, 45), Image.LANCZOS)
         arr = np.array(dimg)
         arr[..., 3] = (arr[..., 3] * 0.85).astype(np.uint8)
         mock.alpha_composite(Image.fromarray(arr), (x, y))
-    put(mock, 1084, 20, "示意（原尺寸地板上放草叢與點綴）")
+    put(mock, 1084, 20, "示意（原尺寸地板上放點綴）")
 
     # 第二列：牆塊示意（照畫面比例，預覽 2 像素 = 畫面 1 像素）：一排 6 塊、塊間留縫，加一根角柱；外框是程式畫的，這裡用描邊色補一圈示意。
     y = 580
@@ -723,8 +551,7 @@ def preview():
 
     # 第三列以後：透明的圖，棋盤底
     y = 1000
-    sprites = ["env/grass_base.png", "env/grass_flat.png", "env/grass_tuft_1.png", "env/grass_tuft_2.png", "env/grass_tuft_3.png",
-               "env/prop_boulder.png", "env/prop_crystal.png", "env/prop_tree.png"]
+    sprites = ["env/prop_boulder.png", "env/prop_crystal.png", "env/prop_tree.png"]
     for i, rel in enumerate(sprites):
         x = 20 + (i % 5) * 320
         yy = y + (i // 5) * 340
@@ -771,10 +598,6 @@ def main():
     wall_side()
     wall_top()
     post()
-    grass_base()
-    grass_flat()
-    for rel, leaves in TUFTS.items():
-        tuft(rel, leaves)
     deco_rock()
     deco_crack()
     deco_sprout()

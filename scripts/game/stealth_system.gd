@@ -6,9 +6,8 @@ extends Node
 
 ## 離地超過這個高度（跳起來、被打飛）就不算躲在草裡。
 const HIDE_MAX_HEIGHT := 0.5
-## 跳斬落點圈與草叢「重疊」的門檻：落點離草叢某一格的中心小於 跳斬半徑＋格寬 × 這個比例
-## （落點圈蓋進那一格大約一半）。
-const FLATTEN_CELL_REACH_RATIO := 0.25
+## 跳斬落點圈與草叢「重疊」的門檻：圓心距小於 跳斬半徑＋草叢半徑 × 這個比例。
+const FLATTEN_OVERLAP_RATIO := 0.5
 
 var _cfg: GameConfig
 var _patches: Array[GrassPatch] = []
@@ -99,12 +98,14 @@ func _on_character_hit(
 	_reveal(victim)
 
 
-## 跳斬落點圈壓到草叢（蓋到任何一格）：那一整叢被壓平。
+## 跳斬落點圈壓到草叢：那一叢被壓平。
 func _on_slash_landed(
 	attacker: SlimeCharacter, center: Vector3, _victims: Array, _kills: int
 ) -> void:
 	# 攻擊圈半徑用這一下實際的（吃了「變大」會比較大）。
+	var reach := attacker.slash.cast_radius() + _cfg.grass_radius * FLATTEN_OVERLAP_RATIO
 	for patch in _patches:
-		var reach := attacker.slash.cast_radius() + patch.cell_size() * FLATTEN_CELL_REACH_RATIO
-		if patch.nearest_cell_distance(center) < reach:
+		var offset := patch.global_position - center
+		offset.y = 0.0
+		if offset.length() < reach:
 			patch.flatten()

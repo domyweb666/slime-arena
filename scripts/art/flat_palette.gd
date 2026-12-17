@@ -9,7 +9,7 @@ const INK := Color("2D1F25")
 const CREAM := Color("FFF2DC")
 ## 牆的亮面（WALL[2]）：角落柱子的頂面；跳斬瞄準的弧線與落點圈在冷卻中（放不出來）也用它（放得出來是 CREAM）。
 const WALL_LIGHT := Color("D8C19B")
-## 第四版草方塊前排草葉的草綠（GRASS_BLOCK[0]）：草叢被壓平時噴的碎草（兩種畫風共用，草方塊兩種畫風同一套圖）。
+## 草叢前排草葉的草綠（GRASS_BLOCK[0]，名字沿用第四版草方塊的配色）：草叢被壓平時噴的碎草（兩種畫風共用，草叢兩種畫風同一套圖）。
 const GRASS_BLOCK := Color("3E9A5E")
 ## 牆的本色（WALL[0]）：木箱碎掉噴的木屑（木箱兩種畫風同一套圖）。
 const WALL := Color("C2A781")
@@ -26,7 +26,7 @@ const FOOT_PLAYER_FILL := Color("5CDB75")
 const FOOT_ENEMY_EDGE := Color("F56166")
 const FOOT_ENEMY_FILL := CRIMSON
 
-## 站在地上的側面圖（草撮、場外石頭水晶樹）是 BILLBOARD_FIXED_Y：只繞直立軸轉，俯視鏡頭下會被壓成約 57% 高。
+## 站在地上的側面圖（場外石頭水晶樹）是 BILLBOARD_FIXED_Y：只繞直立軸轉，俯視鏡頭下會被壓成約 57% 高。
 ## 平塗素材照畫面上該有的比例畫，所以平塗模式把這些圖的 scale.y 乘上這個數拉回來（1 / 0.57 ≈ 1.74）。
 const BILLBOARD_HEIGHT_FIX := 1.74
 
