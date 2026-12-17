@@ -10,6 +10,8 @@ extends Node3D
 const SLIME_SHADER := preload("res://shaders/slime.gdshader")
 const SLIME_GHOST_SHADER := preload("res://shaders/slime_ghost.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
+## 平塗模式的外框：描邊色、螢幕上固定像素粗細（數值寫在 shader 的 uniform 預設值）。
+const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 const RING_SHADER := preload("res://shaders/ring.gdshader")
 
 const SHADOW_HEIGHT := 0.03
@@ -46,9 +48,9 @@ const GROW_SPEED := 4.0
 const SHIELD_RADIUS_RATIO := 1.45
 const SHIELD_COLOR := Color(0.45, 0.85, 1.0, 0.3)
 const SHIELD_BLINK_TIME := 1.0
-## HD-2D 模式：外框用 HD-2D 素材的墨色（深紫黑，不是純黑），粗細配合像素格大小。
-const HD2D_OUTLINE_COLOR := Color("16121c")
-const HD2D_OUTLINE_THICKNESS := 0.07
+## 平塗模式的三階顏色在 FlatPalette.SLIME_TONES；角色色是 GameManager 給的 body_color（PLAYER_COLOR、AI_COLORS），用本色比對找是哪一組。
+## body_color 跟色票本色每個通道最多差多少還算同一色（GameManager 寫的是小數兩位，差不到 0.005）。
+const FLAT_COLOR_TOLERANCE := 0.01
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -396,10 +398,7 @@ func _build_body() -> void:
 	_spin.position.y = _radius
 
 	var outline_material := ShaderMaterial.new()
-	outline_material.shader = OUTLINE_SHADER
-	if Art.is_hd2d():
-		outline_material.set_shader_parameter(&"outline_color", HD2D_OUTLINE_COLOR)
-		outline_material.set_shader_parameter(&"thickness", HD2D_OUTLINE_THICKNESS)
+	outline_material.shader = FLAT_OUTLINE_SHADER if Art.is_flat() else OUTLINE_SHADER
 	_body_material = ShaderMaterial.new()
 	_body_material.shader = SLIME_SHADER
 	_body_material.set_shader_parameter(&"albedo", _character.body_color)
@@ -421,8 +420,13 @@ func _build_body() -> void:
 	_ghost_material = ShaderMaterial.new()
 	_ghost_material.shader = SLIME_GHOST_SHADER
 	_ghost_material.set_shader_parameter(&"albedo", _character.body_color)
-	# HD-2D 模式：身體改成色帶＋抖色的像素畫法（F2 切風格會重載場景，建一次就好）。
-	_set_body_param(&"hd2d", Art.is_hd2d())
+	# 平塗模式：身體改成三階硬邊的平塗畫法（F2 切風格會重載場景，建一次就好）。
+	if Art.is_flat():
+		var tones := _flat_tones(_character.body_color)
+		_set_body_param(&"flat_style", true)
+		_set_body_param(&"flat_base", tones[0])
+		_set_body_param(&"flat_dark", tones[1])
+		_set_body_param(&"flat_light", tones[2])
 
 	# 臉：一片貼著球面的表情貼圖，掛在 Spin 底下，擠壓、翻滾、變大都跟著身體走。
 	_face_material = StandardMaterial3D.new()
@@ -439,6 +443,19 @@ func _build_body() -> void:
 	_face.material_override = _face_material
 	_face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_spin.add_child(_face)
+
+
+## 平塗模式的三階顏色：照角色色找色票裡那一組。對不上（有人改了角色色沒改色票）就大聲報錯，
+## 先用本色加卡通的暗面倍率、往白色推的亮面頂著，畫面還看得出是哪隻。
+func _flat_tones(body_color: Color) -> Array:
+	for tones in FlatPalette.SLIME_TONES:
+		var base: Color = tones[0]
+		if absf(base.r - body_color.r) <= FLAT_COLOR_TOLERANCE \
+				and absf(base.g - body_color.g) <= FLAT_COLOR_TOLERANCE \
+				and absf(base.b - body_color.b) <= FLAT_COLOR_TOLERANCE:
+			return tones
+	push_error("SlimeVisual：角色色 %s 在平塗色票裡找不到（FlatPalette.SLIME_TONES），先用推算的三階頂著" % body_color.to_html(false))
+	return [body_color, body_color.darkened(0.38), body_color.lerp(Color.WHITE, 0.45)]
 
 
 func _build_shield() -> void:

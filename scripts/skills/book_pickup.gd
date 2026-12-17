@@ -6,6 +6,10 @@ extends Node3D
 const GROUP := &"book_pickups"
 const TOON_SHADER := preload("res://shaders/toon.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
+## 平塗模式的外框：描邊色、螢幕上固定像素粗細，方塊模式撐開轉角不裂（數值寫在 shader 的 uniform 預設值）。
+const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
+## 平塗模式外框幾個螢幕像素（720p）：封面貼圖最外緣已經畫了 1 像素描邊色，合起來是規格的 3 像素。
+const FLAT_OUTLINE_PIXELS := 2.0
 const LABEL_FONT := preload("res://default_font.tres")
 
 ## 寬高照封面圖 2:3，封面圖才不會被拉扁。
@@ -20,6 +24,7 @@ const COVER_TEXTURE_PATHS := {
 }
 ## 封面圖離書皮多遠，貼太近會跟書皮搶著畫、一閃一閃。
 const COVER_ART_GAP := 0.003
+## 書頁顏色（平塗模式用 FlatPalette.CREAM）。
 const PAGE_COLOR := Color(0.98, 0.95, 0.85)
 const OUTLINE_THICKNESS := 0.045
 ## 書浮在離地多高、上下飄多少、每秒轉幾弧度。
@@ -108,8 +113,13 @@ func _build_book(color: Color) -> void:
 	_turn.add_child(tilt)
 
 	var outline_material := ShaderMaterial.new()
-	outline_material.shader = OUTLINE_SHADER
-	outline_material.set_shader_parameter(&"thickness", OUTLINE_THICKNESS)
+	if Art.is_flat():
+		outline_material.shader = FLAT_OUTLINE_SHADER
+		outline_material.set_shader_parameter(&"box_mode", true)
+		outline_material.set_shader_parameter(&"pixels_720", FLAT_OUTLINE_PIXELS)
+	else:
+		outline_material.shader = OUTLINE_SHADER
+		outline_material.set_shader_parameter(&"thickness", OUTLINE_THICKNESS)
 	var cover_material := ShaderMaterial.new()
 	cover_material.shader = TOON_SHADER
 	cover_material.set_shader_parameter(&"albedo", color)
@@ -125,7 +135,7 @@ func _build_book(color: Color) -> void:
 	# 書頁：比封面薄一點、上下與翻頁那一側凸出來一點，看起來才像書不像磚塊。
 	var page_material := ShaderMaterial.new()
 	page_material.shader = TOON_SHADER
-	page_material.set_shader_parameter(&"albedo", PAGE_COLOR)
+	page_material.set_shader_parameter(&"albedo", FlatPalette.CREAM if Art.is_flat() else PAGE_COLOR)
 	var page_mesh := BoxMesh.new()
 	page_mesh.size = Vector3(BOOK_SIZE.x, BOOK_SIZE.y + 0.05, BOOK_SIZE.z * 0.55)
 	var pages := MeshInstance3D.new()

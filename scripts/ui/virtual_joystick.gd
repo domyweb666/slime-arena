@@ -13,6 +13,10 @@ signal released(final_value: Vector2)
 const BASE_TEXTURE_PATH := "ui/stick_base.png"
 const KNOB_TEXTURE_PATH := "ui/stick_knob.png"
 const BASE_ALPHA := 0.55
+## 平塗模式：新圖已經把顏色與透明度畫進去（底座 45% 描邊色、握把牆石三階），底座不再調淡、不染 accent、不鋪黑底。
+const FLAT_BASE_ALPHA := 1.0
+## 平塗模式跳斬搖桿的琥珀握把（樣板的跳斬鈕是琥珀色）。卡通版沒有這張，所以不走 Art.tex，直接 load。
+const FLAT_JUMP_KNOB_PATH := "res://assets/flat/ui/stick_knob_jump.png"
 const KNOB_ALPHA_PRESSED := 0.95
 const KNOB_ALPHA_IDLE := 0.7
 
@@ -25,6 +29,8 @@ const KNOB_ALPHA_IDLE := 0.7
 @export var accent := Color(1.0, 1.0, 1.0)
 ## 畫在搖桿頭上的字（瞄準搖桿用）。
 @export var caption := ""
+## 跳斬搖桿：平塗模式握把換成琥珀色那張（卡通模式不受影響）。
+@export var jump_knob := false
 
 ## 套過死區的值，移動用。
 var value := Vector2.ZERO
@@ -36,11 +42,18 @@ var cooldown_ratio := 0.0
 var cooldown_seconds := 0.0
 
 var _touch_index := -1
+## 平塗跳斬搖桿的握把圖（_ready 時載好；其他情況是 null，用 Art.tex 的握把）。
+var _flat_jump_knob: Texture2D
 
 
 func _ready() -> void:
 	custom_minimum_size = Vector2.ONE * base_radius * 2.0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if jump_knob and Art.is_flat():
+		_flat_jump_knob = load(FLAT_JUMP_KNOB_PATH) as Texture2D
+		if _flat_jump_knob == null:
+			push_error("[TouchStick] 平塗跳斬握把載入失敗：%s" % FLAT_JUMP_KNOB_PATH)
+		assert(_flat_jump_knob != null, "平塗跳斬握把載入失敗：%s" % FLAT_JUMP_KNOB_PATH)
 
 
 func _process(_delta: float) -> void:
@@ -91,12 +104,18 @@ func _update_value(point: Vector2) -> void:
 
 func _draw() -> void:
 	var center := size * 0.5
-	# 底下先鋪一層淡淡的黑，環中間的洞在亮的地板上也看得出搖桿範圍。
-	draw_circle(center, base_radius, Color(0.0, 0.0, 0.0, 0.22))
-	draw_texture_rect(Art.tex(BASE_TEXTURE_PATH), _square(center, base_radius), false, Color(accent, BASE_ALPHA))
+	var flat := Art.is_flat()
+	# 平塗的圖自己帶顏色，照原色畫（白色 = 不染色）；卡通的圖是灰色，用 accent 染。
+	var tint := Color.WHITE if flat else accent
+	if not flat:
+		# 底下先鋪一層淡淡的黑，環中間的洞在亮的地板上也看得出搖桿範圍。
+		draw_circle(center, base_radius, Color(0.0, 0.0, 0.0, 0.22))
+	var base_alpha := FLAT_BASE_ALPHA if flat else BASE_ALPHA
+	draw_texture_rect(Art.tex(BASE_TEXTURE_PATH), _square(center, base_radius), false, Color(tint, base_alpha))
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
 	var knob_alpha := KNOB_ALPHA_PRESSED if is_pressed else KNOB_ALPHA_IDLE
-	draw_texture_rect(Art.tex(KNOB_TEXTURE_PATH), _square(knob, knob_radius), false, Color(accent, knob_alpha))
+	var knob_texture := _flat_jump_knob if _flat_jump_knob != null else Art.tex(KNOB_TEXTURE_PATH)
+	draw_texture_rect(knob_texture, _square(knob, knob_radius), false, Color(tint, knob_alpha))
 
 	var font := get_theme_default_font()
 	if cooldown_ratio > 0.0:

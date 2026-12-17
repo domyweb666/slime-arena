@@ -22,6 +22,9 @@ const NAME_FONT_SIZE := 18
 const NAME_COLOR := Color.WHITE
 const NAME_OUTLINE_COLOR := Color(0.05, 0.05, 0.08)
 const NAME_OUTLINE_SIZE := 6
+## 平塗模式：新圖已經畫好顏色，空框不染色；空框底是描邊色六成；字一律奶油白加描邊色字框（含空框的「道具」）。
+const FLAT_EMPTY_FILL := Color(FlatPalette.INK, 0.6)
+const FLAT_EMPTY_SLOT_TINT := Color.WHITE
 ## 短名的中心放在圓心往下「半徑 × 這個比例」的地方。
 const NAME_DROP_RATIO := 0.62
 const POP_SCALE := 1.35
@@ -96,16 +99,22 @@ func _draw() -> void:
 	# 圖示都是「圓填滿整張圖」，所以直接畫在圓的外接正方形裡。
 	var circle_rect := Rect2(center - Vector2.ONE * r, Vector2.ONE * r * 2.0)
 	if not has_item:
-		draw_circle(center, r * EMPTY_FILL_RATIO, EMPTY_FILL)
-		draw_texture_rect(Art.tex(SLOT_TEXTURE_PATH), circle_rect, false, EMPTY_SLOT_TINT)
-		_draw_centered_text(font, center, EMPTY_TEXT, FONT_SIZE, EMPTY_TEXT_COLOR)
+		if Art.is_flat():
+			draw_circle(center, r * EMPTY_FILL_RATIO, FLAT_EMPTY_FILL)
+			draw_texture_rect(Art.tex(SLOT_TEXTURE_PATH), circle_rect, false, FLAT_EMPTY_SLOT_TINT)
+			_draw_centered_text(font, center, EMPTY_TEXT, FONT_SIZE, FlatPalette.CREAM, NAME_OUTLINE_SIZE)
+		else:
+			draw_circle(center, r * EMPTY_FILL_RATIO, EMPTY_FILL)
+			draw_texture_rect(Art.tex(SLOT_TEXTURE_PATH), circle_rect, false, EMPTY_SLOT_TINT)
+			_draw_centered_text(font, center, EMPTY_TEXT, FONT_SIZE, EMPTY_TEXT_COLOR)
 		return
 	var type := item_type as PowerItem.Type
 	var color := PowerItem.color(type)
 	draw_texture_rect(PowerItem.icon(type), circle_rect, false)
 	draw_arc(center, r + 5.0, 0.0, TAU, 48, Color(color, 0.6), 3.0, true)
 	var name_center := center + Vector2(0.0, r * NAME_DROP_RATIO)
-	_draw_centered_text(font, name_center, PowerItem.short_name(type), NAME_FONT_SIZE, NAME_COLOR, NAME_OUTLINE_SIZE)
+	var name_color := FlatPalette.CREAM if Art.is_flat() else NAME_COLOR
+	_draw_centered_text(font, name_center, PowerItem.short_name(type), NAME_FONT_SIZE, name_color, NAME_OUTLINE_SIZE)
 
 
 ## outline_size > 0 時先描一圈深色邊再寫字。
@@ -115,7 +124,8 @@ func _draw_centered_text(
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
 	var origin := center + Vector2(-text_size.x * 0.5, font_size * 0.36)
 	if outline_size > 0:
+		var outline_color := FlatPalette.INK if Art.is_flat() else NAME_OUTLINE_COLOR
 		draw_string_outline(
-			font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, outline_size, NAME_OUTLINE_COLOR
+			font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, outline_size, outline_color
 		)
 	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)

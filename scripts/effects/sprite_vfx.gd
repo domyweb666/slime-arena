@@ -4,13 +4,13 @@ extends MeshInstance3D
 ## 兩種擺法：BILLBOARD 永遠面向鏡頭（爆開、火花、塵土）；GROUND 平貼地面（震波圈）。
 ## 時間跟一般 _process 的 delta 走：擊殺慢動作（Engine.time_scale）會一起變慢，角色自己的 Hit Stop 不影響特效。
 ## 素材放在 res://assets/vfx/<效果名>/，原始素材是 CC0（同資料夾 LICENSE.txt）。
-## HD-2D 模式（Art.is_hd2d()）改讀 res://assets/hd2d/vfx/<效果名>/（tools/art/draw_hd2d_vfx.py 畫的，格數、大小、時間跟卡通版一樣）；
+## 平塗模式（Art.is_flat()）改讀 res://assets/flat/vfx/<效果名>/（格式跟卡通版一樣：manifest.json＋sprite-sheet.png）；
 ## 那邊缺檔就大聲報錯、先用卡通版頂著，跟 Art.tex 一樣。
 
 enum Facing { BILLBOARD, GROUND }
 
 const VFX_ROOT := "res://assets/vfx"
-const HD2D_VFX_ROOT := "res://assets/hd2d/vfx"
+const FLAT_VFX_ROOT := "res://assets/flat/vfx"
 const MANIFEST_SCHEMA := "pvfx.fx.export-manifest/1"
 ## 貼地特效離地高度：蓋過地板，跟落點圈（0.07）差不多高。
 const GROUND_HEIGHT := 0.06
@@ -116,10 +116,16 @@ func _setup(sheet: Sheet, width: float, facing: Facing, ground_stretch: float) -
 
 	_material = StandardMaterial3D.new()
 	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	# strict 版素材每個像素不是全透明就是全不透明，用剪裁就好，不用排序半透明。
-	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	_material.alpha_scissor_threshold = 0.5
-	_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	if Art.is_flat():
+		# 平塗特效邊緣是平滑的、淡出靠整格降透明度、細描邊不到一個貼圖像素：
+		# 用真的半透明加線性取樣，剪裁＋最近鄰會鋸齒、淡出看不到、描邊被剪掉。
+		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	else:
+		# strict 版素材每個像素不是全透明就是全不透明，用剪裁就好，不用排序半透明。
+		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		_material.alpha_scissor_threshold = 0.5
+		_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_material.albedo_texture = sheet.texture
 	_material.uv1_scale = Vector3(
@@ -163,8 +169,8 @@ func _lift_above_ground() -> void:
 
 
 static func _get_sheet(effect: String) -> Sheet:
-	# 卡通、HD-2D 各自快取（F2 切換風格後要換一套圖）。
-	var key := ("hd2d/" if Art.is_hd2d() else "cartoon/") + effect
+	# 卡通、平塗各自快取（F2 切換風格後要換一套圖）。
+	var key := ("flat/" if Art.is_flat() else "cartoon/") + effect
 	if _sheets.has(key):
 		return _sheets[key]
 	var sheet := _load_sheet(_effect_dir(effect))
@@ -173,16 +179,16 @@ static func _get_sheet(effect: String) -> Sheet:
 	return sheet
 
 
-## 這個特效要讀哪個資料夾。HD-2D 模式那邊缺 manifest 或圖就大聲報錯、用卡通版頂著（每種特效只報一次，之後走快取）。
+## 這個特效要讀哪個資料夾。平塗模式那邊缺 manifest 或圖就大聲報錯、用卡通版頂著（每種特效只報一次，之後走快取）。
 static func _effect_dir(effect: String) -> String:
 	var cartoon_dir := VFX_ROOT.path_join(effect)
-	if not Art.is_hd2d():
+	if not Art.is_flat():
 		return cartoon_dir
-	var hd2d_dir := HD2D_VFX_ROOT.path_join(effect)
-	if FileAccess.file_exists(hd2d_dir.path_join("manifest.json")) \
-			and ResourceLoader.exists(hd2d_dir.path_join("sprite-sheet.png")):
-		return hd2d_dir
-	push_error("SpriteVfx：HD-2D 特效還沒畫：%s，先用卡通版頂著" % hd2d_dir)
+	var flat_dir := FLAT_VFX_ROOT.path_join(effect)
+	if FileAccess.file_exists(flat_dir.path_join("manifest.json")) \
+			and ResourceLoader.exists(flat_dir.path_join("sprite-sheet.png")):
+		return flat_dir
+	push_error("SpriteVfx：平塗特效還沒畫：%s，先用卡通版頂著" % flat_dir)
 	return cartoon_dir
 
 

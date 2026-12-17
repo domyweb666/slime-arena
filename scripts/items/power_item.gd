@@ -31,6 +31,14 @@ const COLORS := {
 	Type.QUAKE: Color(1.0, 0.6, 0.3),
 	Type.GROW: Color(1.0, 0.4, 0.75),
 }
+## 平塗模式的顏色（道具鈕外圈、HUD 都用這組）。
+const FLAT_COLORS := {
+	Type.SHIELD: FlatPalette.TEAL,
+	Type.SPRING: FlatPalette.AMBER,
+	Type.MINE: FlatPalette.PURPLE,
+	Type.QUAKE: FlatPalette.CRIMSON,
+	Type.GROW: FlatPalette.PINK,
+}
 ## 道具鈕上的圓形圖示（圓填滿整張圖）。用 Art.tex 拿，卡通圖不在會直接報錯。
 const ICON_PATHS := {
 	Type.SHIELD: "ui/item_shield.png",
@@ -63,8 +71,8 @@ static func short_name(type: Type) -> String:
 
 
 static func color(type: Type) -> Color:
-	assert(COLORS.has(type), "沒有這種道具：%d" % type)
-	return COLORS[type]
+	assert(COLORS.has(type) and FLAT_COLORS.has(type), "沒有這種道具：%d" % type)
+	return FLAT_COLORS[type] if Art.is_flat() else COLORS[type]
 
 
 static func icon(type: Type) -> Texture2D:

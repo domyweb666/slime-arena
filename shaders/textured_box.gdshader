@@ -9,6 +9,10 @@ render_mode unshaded;
 
 uniform sampler2D side_texture : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D top_texture : source_color, filter_linear_mipmap, repeat_enable;
+// 平塗模式的圍牆、柱子側面：同一張側面圖，改用各向異性過濾（圍牆內側斜看時，貼地那條描邊線才不會被 mipmap 糊掉）。
+// use_flat_side_texture 打開才用這張；卡通與問號箱照舊用 side_texture。
+uniform sampler2D flat_side_texture : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool use_flat_side_texture = false;
 uniform vec3 box_size = vec3(1.0);
 uniform vec2 side_tile = vec2(1.0);
 uniform vec2 top_tile = vec2(1.0);
@@ -16,6 +20,16 @@ uniform vec2 top_tile = vec2(1.0);
 uniform bool top_use_color = false;
 uniform vec3 top_color : source_color = vec3(0.95, 0.71, 0.23);
 uniform vec3 light_dir_world = vec3(-0.45, 1.0, 0.55);
+// 平塗模式（Art.is_flat() 時打開）：光固定從畫面左上來，頂面、朝鏡頭的正面、朝左的側面都照貼圖原色（貼圖已經畫好亮面、本色），
+// 只有朝畫面右邊的側面暗一階（docs/畫風規格-第三版.md「立體的東西」）。卡通模式關著，照原本三段明暗。
+uniform bool flat_style = false;
+// 朝右側面乘上的亮度（線性色彩）：約等於色票暗面／本色（牆 #9E845F／#C2A781 換成線性約 0.62）。
+uniform float flat_side_shade : hint_range(0.0, 1.0) = 0.62;
+// 畫面座標的法線 x 超過這個值、而且比往上的成分大，才算朝右的側面。
+uniform float flat_side_threshold : hint_range(0.0, 1.0) = 0.35;
+// 朝上的面（畫面座標法線 y 超過門檻、比朝右的成分大）往白色推幾成（在 sRGB 裡推）。
+// 牆、柱子的頂面貼圖已經畫成亮面，用 0；問號箱六面同一張圖，要自己把頂面提亮一階。
+uniform float flat_top_lighten : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 local_position;
 varying vec3 local_normal;
@@ -45,20 +59,34 @@ void fragment() {
 			u = (n.z > 0.0 ? p.x : -p.x) + half_size.x;
 		}
 		float v = half_size.y - p.y;
-		color = texture(side_texture, vec2(u, v) / side_tile).rgb;
+		vec2 side_uv = vec2(u, v) / side_tile;
+		color = use_flat_side_texture ? texture(flat_side_texture, side_uv).rgb : texture(side_texture, side_uv).rgb;
 	}
 
 	vec3 face_normal = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
 	if (face_normal.z < 0.0) {
 		face_normal = -face_normal;
 	}
-	vec3 light_dir = normalize((VIEW_MATRIX * vec4(light_dir_world, 0.0)).xyz);
-	float lit = dot(face_normal, light_dir);
 	float band = 0.78;
-	if (lit > 0.3) {
-		band = 1.0;
-	} else if (lit > -0.15) {
-		band = 0.9;
+	if (flat_style) {
+		// 平塗用模型自己的面法線（鏡頭座標），不用上面從像素差分算的：圍牆內側那種幾乎側對鏡頭的面，
+		// 差分算的法線每個像素正負亂跳，朝右／不朝右一格一格交錯，變成一片細碎斜紋（2026-12-17 右牆內側）。
+		vec3 flat_normal = normalize(NORMAL);
+		bool faces_right = flat_normal.x > flat_side_threshold && flat_normal.x > flat_normal.y;
+		bool faces_up = flat_normal.y > flat_side_threshold && flat_normal.y >= flat_normal.x;
+		band = faces_right ? flat_side_shade : 1.0;
+		if (faces_up && flat_top_lighten > 0.0) {
+			vec3 srgb = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
+			color = pow(mix(srgb, vec3(1.0), flat_top_lighten), vec3(2.2));
+		}
+	} else {
+		vec3 light_dir = normalize((VIEW_MATRIX * vec4(light_dir_world, 0.0)).xyz);
+		float lit = dot(face_normal, light_dir);
+		if (lit > 0.3) {
+			band = 1.0;
+		} else if (lit > -0.15) {
+			band = 0.9;
+		}
 	}
 	ALBEDO = color * band;
 }

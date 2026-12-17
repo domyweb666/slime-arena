@@ -20,6 +20,14 @@ const COLORS := {
 	Type.LETHAL: Color(1.0, 0.2, 0.28),
 	Type.CHAIN: Color(1.0, 0.55, 0.85),
 }
+## 平塗模式的顏色（書皮、地上的圈、HUD 書名字色都用這組）。
+const FLAT_COLORS := {
+	Type.INSTANT: FlatPalette.TEAL,
+	Type.DOUBLE: FlatPalette.AMBER,
+	Type.SHOCK: FlatPalette.PURPLE,
+	Type.LETHAL: FlatPalette.CRIMSON,
+	Type.CHAIN: FlatPalette.PINK,
+}
 ## HUD 書單每一行左邊的小書圖示。用 Art.tex 拿，卡通圖不在會直接報錯。
 const ICON_PATHS := {
 	Type.INSTANT: "ui/icon_book_instant.png",
@@ -48,8 +56,8 @@ static func display_name(type: Type) -> String:
 
 
 static func color(type: Type) -> Color:
-	assert(COLORS.has(type), "沒有這種技能書：%d" % type)
-	return COLORS[type]
+	assert(COLORS.has(type) and FLAT_COLORS.has(type), "沒有這種技能書：%d" % type)
+	return FLAT_COLORS[type] if Art.is_flat() else COLORS[type]
 
 
 static func icon(type: Type) -> Texture2D:

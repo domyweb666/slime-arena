@@ -19,8 +19,16 @@ const TUFT_COUNT := 8
 ## 每撮草在世界裡的寬度（公尺）。貼圖是正方形，高度一樣。
 const TUFT_WIDTH_MIN := 1.4
 const TUFT_WIDTH_MAX := 2.0
+## 平塗模式：一叢只插 3～4 撮大的（多米要「一叢由 5～7 片大葉子組成」、畫面乾淨，不要一堆小撮疊在一起）。
+## 寬度上限要讓半張寬留在草皮半徑（GameConfig.grass_radius，1.9）裡。
+const FLAT_TUFT_COUNT_MIN := 3
+const FLAT_TUFT_COUNT_MAX := 4
+const FLAT_TUFT_WIDTH_MIN := 2.2
+const FLAT_TUFT_WIDTH_MAX := 2.8
 ## 草撮比底下的草皮亮一點，站起來的草才看得出來（2026-12-17 截圖看太混）。
 const TUFT_BRIGHTNESS := 1.3
+## 平塗模式草撮不提亮：新圖的顏色就是色票，提亮會跑出色票。
+const FLAT_TUFT_BRIGHTNESS := 1.0
 ## 草皮比半徑大一點：圖片邊緣是柔邊，放大一點看起來才剛好蓋滿。
 const BASE_SIZE_RATIO := 1.08
 ## 底下那塊圓的高度：比安全區染色、影子、其他地面標記都低。
@@ -76,12 +84,17 @@ func flatten() -> void:
 	if _regrow_tween != null:
 		_regrow_tween.kill()
 	_blades.scale = Vector3(1.0, FLAT_HEIGHT_SCALE, 1.0)
+	if Art.is_flat():
+		# 平塗的草撮壓扁後只剩一條條亂線，整撮藏起來，只留踩扁的草皮。
+		_blades.visible = false
 	_apply_look(true)
 	_spawn_scraps()
 
 
 func _regrow() -> void:
 	_flattened = false
+	if Art.is_flat():
+		_blades.visible = true
 	_apply_look(false)
 	_regrow_tween = create_tween()
 	_regrow_tween.tween_property(_blades, ^"scale", Vector3.ONE, REGROW_TWEEN_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -90,7 +103,8 @@ func _regrow() -> void:
 ## 壓平時草皮換成踩扁的那張、每撮草調暗，一眼看得出這叢現在藏不了人；長回來再換回去。
 func _apply_look(flat: bool) -> void:
 	_base_material.albedo_texture = Art.tex(FLAT_TEXTURE_PATH if flat else BASE_TEXTURE_PATH)
-	var shade := TUFT_BRIGHTNESS * (FLAT_DARKEN if flat else 1.0)
+	var brightness := FLAT_TUFT_BRIGHTNESS if Art.is_flat() else TUFT_BRIGHTNESS
+	var shade := brightness * (FLAT_DARKEN if flat else 1.0)
 	for tuft in _tufts:
 		tuft.modulate = Color(shade, shade, shade)
 
@@ -134,12 +148,17 @@ func _build_blades() -> void:
 	# 用自己的位置當亂數種子：每次開場草都長得一樣，五叢彼此又不一樣。
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(position)
-	for i in TUFT_COUNT:
+	var flat := Art.is_flat()
+	var count := rng.randi_range(FLAT_TUFT_COUNT_MIN, FLAT_TUFT_COUNT_MAX) if flat else TUFT_COUNT
+	var width_min := FLAT_TUFT_WIDTH_MIN if flat else TUFT_WIDTH_MIN
+	var width_max := FLAT_TUFT_WIDTH_MAX if flat else TUFT_WIDTH_MAX
+	assert(width_max * 0.5 < _cfg.grass_radius, "草撮半張寬 %.2f 超出草皮半徑 %.2f" % [width_max * 0.5, _cfg.grass_radius])
+	for i in count:
 		var texture := Art.tex(TUFT_TEXTURE_PATHS[rng.randi() % TUFT_TEXTURE_PATHS.size()])
-		var width := rng.randf_range(TUFT_WIDTH_MIN, TUFT_WIDTH_MAX)
+		var width := rng.randf_range(width_min, width_max)
 		# 圖片左右各一半寬要留在圓裡面，所以越寬的那撮能離中心越近。
 		var reach := maxf(_cfg.grass_radius - width * 0.5, 0.0)
-		var from_center := sqrt((i + 0.5) / TUFT_COUNT) * reach
+		var from_center := sqrt((i + 0.5) / count) * reach
 		var angle := i * GOLDEN_ANGLE + rng.randf_range(-0.35, 0.35)
 		var tuft := Sprite3D.new()
 		tuft.name = "Tuft"
@@ -155,5 +174,8 @@ func _build_blades() -> void:
 		tuft.centered = true
 		tuft.offset = Vector2(0.0, texture.get_height() * 0.5)
 		tuft.position = Vector3(cos(angle) * from_center, 0.0, sin(angle) * from_center)
+		if Art.is_flat():
+			# 俯視鏡頭會把直立的圖壓扁，平塗素材照畫面比例畫，這裡拉回來（見 FlatPalette.BILLBOARD_HEIGHT_FIX）。
+			tuft.scale.y = FlatPalette.BILLBOARD_HEIGHT_FIX
 		_blades.add_child(tuft)
 		_tufts.append(tuft)

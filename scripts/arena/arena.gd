@@ -6,12 +6,16 @@ extends Node3D
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 ## 地面的卡通石板地圖磚（512x512，可無縫拼接，2026-12-17 用 Codex 生）。
 const GROUND_TEXTURE_PATH := "tiles/floor.png"
+## 平塗模式的地板一張圖在世界裡蓋多大（公尺）。
+const FLAT_GROUND_TEXTURE_WORLD_SIZE := 8.0
 ## 場外的地面：從上往下看的深藍水面（512x512，可無縫拼接）。
 const OUTER_TEXTURE_PATH := "tiles/floor_outside.png"
 ## 場外地面一張貼圖在世界裡蓋多大（公尺）。
 const OUTER_TEXTURE_WORLD_SIZE := 8.0
 ## 圍牆與角落柱子共用：側面一張、頂面一張的貼圖方塊。
 const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
+## 平塗模式圍牆與角落柱子加外框（卡通模式沒有外框）：描邊色、螢幕上固定像素粗細、方塊模式（數值寫在 shader 的 uniform 預設值）。
+const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 ## 圍牆側面（正面看過去的紫色石磚牆，左右可接）；上緣是牆頂。
 const WALL_SIDE_TEXTURE_PATH := "tiles/wall_side.png"
 ## 圍牆頂面（從上往下看的牆帽，左右可接）。
@@ -46,6 +50,9 @@ const FLOOR_DECO_TEXTURE_PATHS: Array[String] = [
 ## 抽圖的籤筒：裂縫（索引 1）放兩支，出現得稍微多一點。
 const FLOOR_DECO_PICKS: Array[int] = [0, 1, 1, 2, 3, 4, 5]
 const FLOOR_DECO_COUNT := 22
+## 平塗模式：點綴減半、不放裂縫（索引 1），多米要石板乾淨。
+const FLAT_FLOOR_DECO_PICKS: Array[int] = [0, 2, 3, 4, 5]
+const FLAT_FLOOR_DECO_COUNT := 11
 ## 每片點綴的邊長（公尺）。
 const FLOOR_DECO_SIZE_MIN := 0.5
 const FLOOR_DECO_SIZE_MAX := 0.9
@@ -115,8 +122,10 @@ func _build_ground() -> void:
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = GROUND_SHADER
 	ground_material.set_shader_parameter(&"ground_texture", Art.tex(GROUND_TEXTURE_PATH))
-	if Art.is_hd2d():
-		# HD-2D 的地板圖畫的時候就是定稿顏色，不再壓暗、降對比、降飽和（卡通照 shader 預設值）。
+	if Art.is_flat():
+		# 平塗的地板圖畫的時候就是定稿顏色，不再壓暗、降對比、降飽和（卡通照 shader 預設值）。
+		# 新地板一張圖畫的是 8 公尺見方（卡通版是 shader 預設的 4 公尺）。
+		ground_material.set_shader_parameter(&"texture_world_size", FLAT_GROUND_TEXTURE_WORLD_SIZE)
 		ground_material.set_shader_parameter(&"brightness", 1.0)
 		ground_material.set_shader_parameter(&"contrast", 1.0)
 		ground_material.set_shader_parameter(&"desaturate", 0.0)
@@ -140,9 +149,11 @@ func _build_floor_decos() -> void:
 	rng.seed = FLOOR_DECO_SEED
 	var grass_keep_out := Cfg.data.grass_radius + FLOOR_DECO_GRASS_MARGIN
 	var placed: Array[Vector2] = []
+	var count := FLAT_FLOOR_DECO_COUNT if Art.is_flat() else FLOOR_DECO_COUNT
+	var picks := FLAT_FLOOR_DECO_PICKS if Art.is_flat() else FLOOR_DECO_PICKS
 	# 抽到位置不合格就重抽；給足次數，抽不滿也不會卡住。
 	var attempts := 0
-	while placed.size() < FLOOR_DECO_COUNT and attempts < FLOOR_DECO_COUNT * 40:
+	while placed.size() < count and attempts < count * 40:
 		attempts += 1
 		var side := rng.randf_range(FLOOR_DECO_SIZE_MIN, FLOOR_DECO_SIZE_MAX)
 		var reach := _half - FLOOR_DECO_WALL_MARGIN - side * 0.5
@@ -150,7 +161,7 @@ func _build_floor_decos() -> void:
 		if not _floor_deco_spot_ok(spot, grass_keep_out, placed):
 			continue
 		placed.append(spot)
-		var texture := Art.tex(FLOOR_DECO_TEXTURE_PATHS[FLOOR_DECO_PICKS[rng.randi() % FLOOR_DECO_PICKS.size()]])
+		var texture := Art.tex(FLOOR_DECO_TEXTURE_PATHS[picks[rng.randi() % picks.size()]])
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -249,7 +260,8 @@ func _build_decorations() -> void:
 			POST_SIZE, post_texture, post_texture, Vector2(POST_SIZE.x, POST_SIZE.y), Vector2(POST_SIZE.x, POST_SIZE.z)
 		)
 		post_material.set_shader_parameter(&"top_use_color", true)
-		post_material.set_shader_parameter(&"top_color", POST_TOP_COLOR)
+		# 平塗模式頂面用牆的亮面（規格：立體的東西頂面用亮面）。
+		post_material.set_shader_parameter(&"top_color", FlatPalette.WALL_LIGHT if Art.is_flat() else POST_TOP_COLOR)
 		post.material_override = post_material
 		post.position = Vector3(sign_pair.x * corner, POST_SIZE.y * 0.5, sign_pair.y * corner)
 		add_child(post)
@@ -280,6 +292,9 @@ func _build_decorations() -> void:
 		prop.centered = true
 		prop.offset = Vector2(0.0, texture.get_height() * 0.5)
 		prop.position = spots[i]
+		if Art.is_flat():
+			# 俯視鏡頭會把直立的圖壓扁，平塗素材照畫面比例畫，這裡拉回來（見 FlatPalette.BILLBOARD_HEIGHT_FIX）。
+			prop.scale.y = FlatPalette.BILLBOARD_HEIGHT_FIX
 		add_child(prop)
 
 
@@ -294,4 +309,13 @@ func _box_material(
 	material.set_shader_parameter(&"top_texture", top_texture)
 	material.set_shader_parameter(&"side_tile", side_tile)
 	material.set_shader_parameter(&"top_tile", top_tile)
+	if Art.is_flat():
+		# 平塗：只有朝畫面右邊的面暗一階，其他面照貼圖原色；加一圈描邊色外框。
+		material.set_shader_parameter(&"flat_style", true)
+		material.set_shader_parameter(&"flat_side_texture", side_texture)
+		material.set_shader_parameter(&"use_flat_side_texture", true)
+		var outline_material := ShaderMaterial.new()
+		outline_material.shader = FLAT_OUTLINE_SHADER
+		outline_material.set_shader_parameter(&"box_mode", true)
+		material.next_pass = outline_material
 	return material

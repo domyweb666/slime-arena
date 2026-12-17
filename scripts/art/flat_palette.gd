@@ -1,0 +1,29 @@
+class_name FlatPalette
+extends RefCounted
+## 第三版平塗畫風在遊戲程式裡用到的顏色（與幾個多處共用的平塗數值），全部放這裡，別的檔案不要自己另寫一份。
+## 數值照 tools/art/flat_palette.py（畫素材用的色票），規格在 docs/畫風規格-第三版.md。
+## 兩邊要一起改。shader 裡的描邊色（outline_flat.gdshader）因為 shader 讀不到這裡，另外寫在 uniform 預設值。
+## 只在 Art.is_flat() 時用；卡通模式的顏色照各檔原本的常數。
+
+const INK := Color("2D1F25")
+const CREAM := Color("FFF2DC")
+## 牆的亮面（WALL[2]）：角落柱子的頂面。
+const WALL_LIGHT := Color("D8C19B")
+## 各組的本色（技能書、道具、地上的圈用）。
+const AMBER := Color("F5A13B")
+const PURPLE := Color("9C6BE0")
+const TEAL := Color("3E9BC2")
+const CRIMSON := Color("C23B52")
+const PINK := Color("E36AAE")
+
+## 站在地上的側面圖（草撮、場外石頭水晶樹）是 BILLBOARD_FIXED_Y：只繞直立軸轉，俯視鏡頭下會被壓成約 57% 高。
+## 平塗素材照畫面上該有的比例畫，所以平塗模式把這些圖的 scale.y 乘上這個數拉回來（1 / 0.57 ≈ 1.74）。
+const BILLBOARD_HEIGHT_FIX := 1.74
+
+## 四個角色色各自的三階（本色、暗面、亮面），照 SLIME_GREEN／RED／BLUE／YELLOW。
+const SLIME_TONES: Array[Array] = [
+	[Color("5CDB75"), Color("2E9E5B"), Color("B4F2B0")],
+	[Color("F56166"), Color("B8384F"), Color("FFB3AE")],
+	[Color("5C9EFA"), Color("3461C4"), Color("B5D6FF")],
+	[Color("FACC47"), Color("D68A22"), Color("FFECA3")],
+]

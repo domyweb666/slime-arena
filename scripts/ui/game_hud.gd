@@ -479,6 +479,7 @@ func _build_sticks() -> void:
 	aim_stick.name = "AimStick"
 	aim_stick.accent = Color(1.0, 0.8, 0.3)
 	aim_stick.caption = "跳斬"
+	aim_stick.jump_knob = true
 	_root.add_child(aim_stick)
 	aim_stick.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	aim_stick.offset_left = -STICK_MARGIN.x - stick_size.x
