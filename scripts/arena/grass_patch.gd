@@ -52,6 +52,12 @@ const TILE_SIZE := 0.6
 const TILE_CLUMP_WIDTH := 1.15
 const TILE_HEIGHT := 0.62
 const TILE_EDGE_MARGIN := 0.1
+## 方塊草叢的實心底座（參考荒野亂鬥：草格子本身是一塊深綠方塊，葉子長在上面，看不到地板）：多高、什麼顏色。
+## 只有外圍沒鄰格的那一邊才有側面，整叢是一整塊。葉子顏色往中間色收（TILE_LEAF_CONTRAST），整片接近同一個綠。
+const TILE_BODY_HEIGHT := 0.3
+const TILE_BODY_COLOR := Color("1F6046")
+const TILE_LEAF_MID := Color("2C8A5C")
+const TILE_LEAF_CONTRAST := 0.45
 
 ## 新場景的堆疊草叢（GrassClump）：一叢多寬（公尺）、相鄰兩叢中心隔多遠（六角形排列，小於寬度才會疊在一起）、
 ## 高度（中間高、外圈矮，實際再乘 0.92～1.08）、整叢離草皮圓邊至少留多少。
@@ -66,6 +72,10 @@ const CLUMP_BASE_SCALE := 0.82
 var _cfg: GameConfig
 var _base_material: StandardMaterial3D
 var _base: MeshInstance3D
+## 方塊草叢的葉子（壓平時藏起來；底座留著壓扁）。
+var _leaves: Node3D
+static var _tile_leaf_material: ShaderMaterial
+static var _tile_body_material: ShaderMaterial
 var _blades: Node3D
 var _flattened := false
 var _regrow_left := 0.0
@@ -77,7 +87,7 @@ var _fire_blocks_hiding := false
 func _ready() -> void:
 	_cfg = Cfg.data
 	# 平塗舊場景（定案）只放草（多米 2026-12-17 深夜：不要外面那圈、也不要綠色地板）：不鋪底下的圓草皮，
-	# 壓平時草也不藏起來，直接壓扁成一層矮草根（scale.y = FLAT_HEIGHT_SCALE），看得出這叢被踩過。
+	# 壓平時葉子藏起來、底座壓扁成一塊扁草墊（scale.y = FLAT_HEIGHT_SCALE），看得出這叢被踩過。
 	if not (Art.is_flat() and not Art.is_new_scene()):
 		_build_base()
 	_build_blades()
@@ -135,6 +145,8 @@ func _regrow() -> void:
 func _apply_look(flat: bool) -> void:
 	if _base == null:
 		_blades.visible = true
+		if _leaves != null:
+			_leaves.visible = not flat
 		return
 	_base_material.albedo_texture = Art.tex(FLAT_TEXTURE_PATH if flat else BASE_TEXTURE_PATH)
 	_blades.visible = not flat
@@ -270,26 +282,85 @@ func _build_clumps(rng: RandomNumberGenerator) -> void:
 		_blades.add_child(clump)
 
 
-## 平塗舊場景：圓範圍裡排滿方格，一格一叢（見 TILE_SIZE 那段）。格子對齊草叢中心，左右、前後對稱。
+## 平塗舊場景：圓範圍裡排滿方格（見 TILE_SIZE 那段）。格子對齊草叢中心，左右、前後對稱。
+## 底下一整塊實心深綠底座（外圍才有側面），上面一格一叢低對比的 GrassClump。
 func _build_tiles(rng: RandomNumberGenerator) -> void:
 	var reach := _cfg.grass_radius - TILE_EDGE_MARGIN
 	var half_count := int(ceil(reach / TILE_SIZE))
-	var spots: Array[Vector2] = []
+	var cells: Dictionary[Vector2i, bool] = {}
 	for row in range(-half_count, half_count):
 		for column in range(-half_count, half_count):
-			var spot := Vector2((column + 0.5) * TILE_SIZE, (row + 0.5) * TILE_SIZE)
-			if spot.length() <= reach:
-				spots.append(spot)
+			if _tile_center(Vector2i(column, row)).length() <= reach:
+				cells[Vector2i(column, row)] = true
+	_blades.add_child(_tile_body(cells))
+	_leaves = Node3D.new()
+	_leaves.name = "Leaves"
+	_blades.add_child(_leaves)
+	var spots: Array[Vector2] = []
+	for cell in cells:
+		spots.append(_tile_center(cell))
 	spots.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
-	var material := GrassClump.material()
 	for spot in spots:
 		var clump := MeshInstance3D.new()
 		clump.name = "Tile"
 		clump.mesh = GrassClump.mesh(rng.randi() % GrassClump.VARIANTS)
-		clump.material_override = material
+		clump.material_override = _tile_leaves_material()
 		clump.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		clump.position = Vector3(spot.x, 0.0, spot.y)
+		clump.position = Vector3(spot.x, TILE_BODY_HEIGHT * 0.5, spot.y)
 		# 只轉 90 度的倍數，方格的邊才整齊。
 		clump.rotation.y = (rng.randi() % 4) * PI * 0.5
 		clump.scale = Vector3(TILE_CLUMP_WIDTH, TILE_HEIGHT * rng.randf_range(0.95, 1.05), TILE_CLUMP_WIDTH)
-		_blades.add_child(clump)
+		_leaves.add_child(clump)
+
+
+func _tile_center(cell: Vector2i) -> Vector2:
+	return Vector2((cell.x + 0.5) * TILE_SIZE, (cell.y + 0.5) * TILE_SIZE)
+
+
+## 底座：每格一個頂面，外圍沒鄰格的邊才補側面，整叢是一整塊（格跟格之間沒有縫、沒有內牆）。
+func _tile_body(cells: Dictionary[Vector2i, bool]) -> MeshInstance3D:
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var h := TILE_BODY_HEIGHT
+	var half := TILE_SIZE * 0.5
+	for cell in cells:
+		var c := _tile_center(cell)
+		var x0 := c.x - half
+		var x1 := c.x + half
+		var z0 := c.y - half
+		var z1 := c.y + half
+		_quad(tool, Vector3(x0, h, z0), Vector3(x1, h, z0), Vector3(x1, h, z1), Vector3(x0, h, z1))
+		if not cells.has(cell + Vector2i(0, 1)):
+			_quad(tool, Vector3(x0, h, z1), Vector3(x1, h, z1), Vector3(x1, 0, z1), Vector3(x0, 0, z1))
+		if not cells.has(cell + Vector2i(0, -1)):
+			_quad(tool, Vector3(x1, h, z0), Vector3(x0, h, z0), Vector3(x0, 0, z0), Vector3(x1, 0, z0))
+		if not cells.has(cell + Vector2i(1, 0)):
+			_quad(tool, Vector3(x1, h, z1), Vector3(x1, h, z0), Vector3(x1, 0, z0), Vector3(x1, 0, z1))
+		if not cells.has(cell + Vector2i(-1, 0)):
+			_quad(tool, Vector3(x0, h, z0), Vector3(x0, h, z1), Vector3(x0, 0, z1), Vector3(x0, 0, z0))
+	tool.generate_normals()
+	if _tile_body_material == null:
+		_tile_body_material = ShaderMaterial.new()
+		_tile_body_material.shader = NatureKit.TOON_SHADER
+		_tile_body_material.set_shader_parameter(&"use_atlas", false)
+		_tile_body_material.set_shader_parameter(&"base_color", TILE_BODY_COLOR)
+	var body := MeshInstance3D.new()
+	body.name = "Body"
+	body.mesh = tool.commit()
+	body.material_override = _tile_body_material
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return body
+
+
+## 四個角照順時針（從外面看）排的四邊形。
+func _quad(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	for v in [a, b, c, a, c, d]:
+		tool.add_vertex(v)
+
+
+static func _tile_leaves_material() -> ShaderMaterial:
+	if _tile_leaf_material == null:
+		_tile_leaf_material = GrassClump.material().duplicate() as ShaderMaterial
+		_tile_leaf_material.set_shader_parameter(&"tone_contrast", TILE_LEAF_CONTRAST)
+		_tile_leaf_material.set_shader_parameter(&"tone_mid", TILE_LEAF_MID)
+	return _tile_leaf_material

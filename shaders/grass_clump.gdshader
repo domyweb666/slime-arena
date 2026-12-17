@@ -6,6 +6,9 @@ render_mode unshaded, cull_disabled;
 // 明暗照平塗共用的 flat_common。
 #include "res://shaders/flat_common.gdshaderinc"
 
+// 顏色往中間色收（1 = 頂點色原樣；方塊草叢用比較低的對比，整片接近同一個綠，不會一根根跳出來）。
+uniform float tone_contrast = 1.0;
+uniform vec3 tone_mid : source_color = vec3(0.184, 0.588, 0.388);
 uniform float sway_amount = 0.035;
 uniform float sway_speed = 1.6;
 
@@ -25,7 +28,7 @@ vec3 srgb_to_linear(vec3 c) {
 }
 
 void fragment() {
-	vec3 base = srgb_to_linear(COLOR.rgb);
+	vec3 base = mix(tone_mid, srgb_to_linear(COLOR.rgb), tone_contrast);
 	vec3 normal = FRONT_FACING ? world_normal : -world_normal;
 	ALBEDO = base * flat_band(normal);
 }
