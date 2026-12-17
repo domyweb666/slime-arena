@@ -36,12 +36,13 @@ const REGROW_TWEEN_TIME := 0.4
 ## 碎草的顏色：草撮前排的草綠。
 const SCRAP_COLOR := FlatPalette.GRASS_BLOCK
 ## 平塗的 3D 草叢（EEE 葉子包草 1、草 2，見 NatureKit）：中間那叢用哪種、多高（公尺；多米 2026-12-17 深夜：草太高，要小小的，1.05 → 0.6），
-## 以及內外兩圈（離中心占半徑幾成、幾叢、用哪幾種、多高）。高度實際在這個數的九成到十一成之間。
+## 以及三圈（離中心占半徑幾成、幾叢、用哪幾種、多高；多米 2026-12-17 深夜：只放草之後太稀，補密到 1＋5＋9＋13 叢，外圈貼著範圍邊緣排，看得出能躲的範圍）。高度實際在這個數的九成到十一成之間。
 const GRASS_CENTER_MODEL := "Low_Poly_Grass_001"
 const GRASS_TALL_HEIGHT := 0.6
 const GRASS_RINGS: Array[Dictionary] = [
-	{"at": 0.55, "count": 3, "models": ["Low_Poly_Grass_001", "Low_Poly_Grass_002"], "height": 0.55},
-	{"at": 0.85, "count": 5, "models": ["Low_Poly_Grass_002", "Low_Poly_Grass_001"], "height": 0.45},
+	{"at": 0.35, "count": 5, "models": ["Low_Poly_Grass_001", "Low_Poly_Grass_002"], "height": 0.58},
+	{"at": 0.65, "count": 9, "models": ["Low_Poly_Grass_002", "Low_Poly_Grass_001"], "height": 0.52},
+	{"at": 0.92, "count": 13, "models": ["Low_Poly_Grass_001", "Low_Poly_Grass_002"], "height": 0.45},
 ]
 
 ## 新場景的堆疊草叢（GrassClump）：一叢多寬（公尺）、相鄰兩叢中心隔多遠（六角形排列，小於寬度才會疊在一起）、
