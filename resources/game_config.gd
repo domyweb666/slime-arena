@@ -222,7 +222,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var zone_damage_interval := 1.0
 
 @export_group("草叢")
-@export var grass_radius := 1.9
+## 草叢的形狀與位置（第四版草方塊，一格一格）寫在 Arena 的 GRASS_CLUMPS。
 ## 被跳斬壓平後多久長回來。
 @export var grass_regrow_time := 6.0
 ## 在草裡出手或被打之後，現形多久。

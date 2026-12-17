@@ -19,6 +19,21 @@ const SHADOW_SCALE := 1.15
 const SHADOW_ALPHA := 0.38
 ## 跳到這個高度時影子縮到最小。
 const SHADOW_FADE_HEIGHT := 4.0
+## 腳下的圈（荒野亂鬥式，看得出誰是自己、誰是敵人）：自己綠、敵人紅。半透明填色＋較亮的邊，
+## 貼在地上、畫在影子上面（render_priority 比影子高）、被身體擋住（身體不透明）。跳起來時留在地上跟著走。
+## 跟著整個外觀一起藏（草叢裡看不到的敵人連圈一起藏）；死掉藏起來、復活再出現。
+const FOOT_RING_HEIGHT := 0.035
+## 半徑是身體半徑的幾倍（「變大」時跟著變大）。影子是 SHADOW_SCALE 倍，圈比影子大一點，邊才露得出來。
+const FOOT_RING_RATIO := 1.3
+## 邊的寬度占半徑的比例。
+const FOOT_RING_WIDTH := 0.12
+const FOOT_RING_EDGE_ALPHA := 0.9
+const FOOT_RING_FILL_ALPHA := 0.3
+## 卡通模式的顏色（平塗模式用 FlatPalette.FOOT_*）。玩家的綠偏薄荷、比本色亮，跟身體、黏液地雷的黃綠虛線圈分得開。
+const FOOT_PLAYER_EDGE := Color(0.62, 1.0, 0.72)
+const FOOT_PLAYER_FILL := Color(0.3, 0.88, 0.5)
+const FOOT_ENEMY_EDGE := Color(1.0, 0.32, 0.3)
+const FOOT_ENEMY_FILL := Color(0.9, 0.15, 0.18)
 const SPRING_STEP := 0.008
 const STRETCH_MIN := 0.3
 const STRETCH_MAX := 1.9
@@ -58,6 +73,7 @@ var _radius := 0.6
 
 var _shadow: MeshInstance3D
 var _shadow_material: ShaderMaterial
+var _foot_ring: GroundRing
 var _height_pivot: Node3D
 var _yaw: Node3D
 var _lean: Node3D
@@ -98,6 +114,7 @@ func _ready() -> void:
 	_radius = _cfg.body_radius
 	_clock = randf() * 10.0
 	_build_shadow()
+	_build_foot_ring()
 	_build_body()
 	_build_shield()
 	GameEvents.character_hit.connect(_on_character_hit)
@@ -162,6 +179,7 @@ func update_visual(delta: float) -> void:
 	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE * lerpf(1.0, 0.6, lifted) * _grow
 	_update_shield()
 	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
+	_foot_ring.set_radius(_radius * FOOT_RING_RATIO * _grow)
 
 	_flash = maxf(_flash - delta / _cfg.hit_flash_time, 0.0)
 	_set_body_param(&"flash", _flash)
@@ -248,11 +266,13 @@ func ghost_amount() -> float:
 func play_death() -> void:
 	_height_pivot.visible = false
 	_shadow.visible = false
+	_foot_ring.visible = false
 
 
 func play_respawn() -> void:
 	_height_pivot.visible = true
 	_shadow.visible = true
+	_foot_ring.visible = true
 	_flash = 0.0
 	_appear = 0.0
 	_stretch = 0.5
@@ -387,6 +407,32 @@ func _build_shadow() -> void:
 	_shadow.position.y = SHADOW_HEIGHT
 	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE
 	add_child(_shadow)
+
+
+func _build_foot_ring() -> void:
+	var own := _character.is_local_player
+	var edge: Color
+	var fill: Color
+	if Art.is_flat():
+		edge = FlatPalette.FOOT_PLAYER_EDGE if own else FlatPalette.FOOT_ENEMY_EDGE
+		fill = FlatPalette.FOOT_PLAYER_FILL if own else FlatPalette.FOOT_ENEMY_FILL
+	else:
+		edge = FOOT_PLAYER_EDGE if own else FOOT_ENEMY_EDGE
+		fill = FOOT_PLAYER_FILL if own else FOOT_ENEMY_FILL
+	_foot_ring = GroundRing.new()
+	_foot_ring.name = "FootRing"
+	_foot_ring.position.y = FOOT_RING_HEIGHT
+	_foot_ring.set_radius(_radius * FOOT_RING_RATIO)
+	_foot_ring.set_ring_width(FOOT_RING_WIDTH)
+	_foot_ring.set_colors(Color(edge, FOOT_RING_EDGE_ALPHA), Color(fill, FOOT_RING_FILL_ALPHA))
+	# 影子是預設的 0，圈要畫在影子上面。
+	_foot_ring.material.render_priority = 1
+	add_child(_foot_ring)
+
+
+## 腳下的圈（自動試玩用）。
+func foot_ring() -> GroundRing:
+	return _foot_ring
 
 
 func _build_body() -> void:

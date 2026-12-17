@@ -190,8 +190,8 @@ func update_cast(delta: float) -> void:
 				GameEvents.slash_jumped.emit(_character)
 		SlimeCharacter.State.AIRBORNE:
 			var ratio := air_progress()
-			_character.global_position = _cast_start.lerp(cast_target, _travel_curve(ratio))
-			_character.visual_height = _jump_height * _height_curve(ratio)
+			_character.global_position = _cast_start.lerp(cast_target, _travel_curve(ratio, _cast_instant))
+			_character.visual_height = _jump_height * _height_curve(ratio, _cast_instant)
 			if ratio >= 1.0:
 				_land()
 			else:
@@ -210,9 +210,7 @@ func _start_cast(target: Vector3) -> void:
 	_cast_radius = _character.slash_radius()
 	_windup_time = _windup_time_for(_cast_instant)
 	_air_time = _air_time_for(distance, _cast_instant)
-	_jump_height = _cfg.slash_jump_height_base + distance * _cfg.slash_jump_height_per_unit
-	if _cast_instant:
-		_jump_height = _cfg.instant_jump_height
+	_jump_height = _jump_height_for(distance, _cast_instant)
 	_cast_time = 0.0
 	# 冷卻好了就照常進冷卻；冷卻還沒好代表用掉的是額外那一次，不重置冷卻。
 	_cast_is_followup = cooldown_left > 0.0
@@ -306,10 +304,27 @@ func _air_time_for(distance: float, instant: bool) -> float:
 	return _cfg.slash_air_time_base + distance * _cfg.slash_air_time_per_unit
 
 
+## 瞄準預覽用：照身上現在的書，從 start 跳到 target，滯空進度 ratio（0～1）時人在哪。
+## y 是身體底部離地的高度（跟 visual_height 一樣），算法跟真的跳出去完全相同。
+func preview_point(start: Vector3, target: Vector3, ratio: float) -> Vector3:
+	var instant := _has_instant_book()
+	var offset := target - start
+	offset.y = 0.0
+	var point := start.lerp(target, _travel_curve(ratio, instant))
+	point.y = _jump_height_for(offset.length(), instant) * _height_curve(ratio, instant)
+	return point
+
+
+func _jump_height_for(distance: float, instant: bool) -> float:
+	if instant:
+		return _cfg.instant_jump_height
+	return _cfg.slash_jump_height_base + distance * _cfg.slash_jump_height_per_unit
+
+
 ## 高度曲線 0→1→0：爆發起跳 → 頂端停頓（微微下沉） → 越掉越快砸下。
 ## 刻意不照真實物理（真實是左右對稱的拋物線），要的是蓄力砸地的力量感。
-func _height_curve(ratio: float) -> float:
-	if _cast_instant:
+func _height_curve(ratio: float, instant: bool) -> float:
+	if instant:
 		return _instant_height_curve(ratio)
 	var rise := _cfg.slash_rise_ratio
 	var hang_end := _cfg.slash_hang_end_ratio
@@ -324,8 +339,8 @@ func _height_curve(ratio: float) -> float:
 
 
 ## 水平進度 0→1：起跳到停頓一路等速往前飛，砸下時水平也加速，整段是直接撲過去。
-func _travel_curve(ratio: float) -> float:
-	if _cast_instant:
+func _travel_curve(ratio: float, instant: bool) -> float:
+	if instant:
 		return ratio
 	var hang_end := _cfg.slash_hang_end_ratio
 	if ratio < hang_end:

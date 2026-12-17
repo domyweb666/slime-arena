@@ -1,6 +1,6 @@
 class_name Arena
 extends Node3D
-## 正方形競技場：地面與地上的小點綴、四面牆、五叢草、場外幾個裝飾，以及出生點。
+## 正方形競技場：地面與地上的小點綴、四面牆、五叢草（草方塊）、場外幾個裝飾，以及出生點。
 ## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size；地面、牆、角落柱子貼卡通貼圖。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
@@ -60,7 +60,7 @@ const FLOOR_DECO_COUNT := 22
 ## 每片點綴的邊長（公尺）。
 const FLOOR_DECO_SIZE_MIN := 0.5
 const FLOOR_DECO_SIZE_MAX := 0.9
-## 高度比草皮（0.015）還低，疊在一起時草皮蓋在上面。
+## 貼在地板上的高度（比安全區染色低）。
 const FLOOR_DECO_HEIGHT := 0.008
 ## 稍微透一點，看起來像長在地板裡，不會搶走地板的可讀性。
 const FLOOR_DECO_ALPHA := 0.85
@@ -72,9 +72,15 @@ const FLOOR_DECO_SPACING := 1.2
 const FLOOR_DECO_SEED := 20261217
 ## 出生點離中心的距離，占半邊長的比例。
 const SPAWN_RATIO := 0.68
-## 五叢草的位置（X, Z）。
-const GRASS_SPOTS: Array[Vector2] = [
-	Vector2(-6.0, -4.0), Vector2(6.0, 4.0), Vector2(-4.0, 6.5), Vector2(4.0, -6.5), Vector2(2.5, -2.5),
+## 五叢草（第四版草方塊，多米 2026-12-17 點頭的樣板）：每叢是場地格子 (欄, 列) 的清單，一格 cell_size() 公尺，
+## 欄 0 在最左（-X）、列 0 在最後面（-Z）。形狀照樣板（鋸齒、L 形、長條、Z 形），位置大致在舊的五叢圓形草皮附近；
+## 一共 38 格 ≈ 57 平方公尺，跟舊的五叢（半徑 1.9 公尺的圓）總面積差不多。不壓在出生點上。
+const GRASS_CLUMPS: Array[Array] = [
+	[Vector2i(4, 4), Vector2i(5, 4), Vector2i(4, 5), Vector2i(5, 5), Vector2i(6, 5), Vector2i(5, 6), Vector2i(6, 6), Vector2i(6, 7)],
+	[Vector2i(13, 11), Vector2i(14, 11), Vector2i(12, 12), Vector2i(13, 12), Vector2i(14, 12), Vector2i(11, 13), Vector2i(12, 13), Vector2i(13, 13)],
+	[Vector2i(3, 12), Vector2i(4, 12), Vector2i(5, 12), Vector2i(4, 13), Vector2i(5, 13), Vector2i(6, 13), Vector2i(7, 13)],
+	[Vector2i(11, 3), Vector2i(12, 3), Vector2i(11, 4), Vector2i(12, 4), Vector2i(13, 4), Vector2i(13, 5), Vector2i(14, 5)],
+	[Vector2i(9, 6), Vector2i(9, 7), Vector2i(10, 7), Vector2i(10, 8), Vector2i(11, 8), Vector2i(12, 8), Vector2i(11, 9), Vector2i(12, 9)],
 ]
 
 var _half := 11.0
@@ -84,9 +90,10 @@ var _grass_patches: Array[GrassPatch] = []
 func _ready() -> void:
 	_half = Cfg.data.arena_half_size
 	_build_ground()
-	_build_floor_decos()
 	_build_walls()
 	_build_grass()
+	# 點綴要避開草叢，所以草叢先建。
+	_build_floor_decos()
 	_build_decorations()
 
 
@@ -104,6 +111,12 @@ func get_spawn_points() -> Array[Vector3]:
 ## 一格多寬（公尺）。
 func cell_size() -> float:
 	return _half * 2.0 / GRID_CELLS
+
+
+## 場地格子 (欄, 列) 的中心（地面高度）。
+func cell_center(cell: Vector2i) -> Vector3:
+	var size := cell_size()
+	return Vector3(-_half + (cell.x + 0.5) * size, 0.0, -_half + (cell.y + 0.5) * size)
 
 
 func get_grass_patches() -> Array[GrassPatch]:
@@ -159,7 +172,6 @@ func _build_floor_decos() -> void:
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = FLOOR_DECO_SEED
-	var grass_keep_out := Cfg.data.grass_radius + FLOOR_DECO_GRASS_MARGIN
 	var placed: Array[Vector2] = []
 	var count := FLOOR_DECO_COUNT
 	var picks := FLOOR_DECO_PICKS
@@ -170,7 +182,7 @@ func _build_floor_decos() -> void:
 		var side := rng.randf_range(FLOOR_DECO_SIZE_MIN, FLOOR_DECO_SIZE_MAX)
 		var reach := _half - FLOOR_DECO_WALL_MARGIN - side * 0.5
 		var spot := Vector2(rng.randf_range(-reach, reach), rng.randf_range(-reach, reach))
-		if not _floor_deco_spot_ok(spot, grass_keep_out, placed):
+		if not _floor_deco_spot_ok(spot, placed):
 			continue
 		placed.append(spot)
 		var texture := Art.tex(FLOOR_DECO_TEXTURE_PATHS[picks[rng.randi() % picks.size()]])
@@ -180,7 +192,7 @@ func _build_floor_decos() -> void:
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		material.albedo_texture = texture
 		material.albedo_color = Color(1.0, 1.0, 1.0, FLOOR_DECO_ALPHA)
-		# 跟草皮一樣比安全區的染色還早畫，圈外的點綴才會跟地板一起被染到。
+		# 比安全區的染色還早畫，圈外的點綴才會跟地板一起被染到。
 		material.render_priority = -2
 		var mesh := PlaneMesh.new()
 		mesh.size = Vector2(side, side)
@@ -195,11 +207,13 @@ func _build_floor_decos() -> void:
 		holder.add_child(deco)
 
 
-## 這個位置能不能放點綴：不在任何草叢附近，也不跟已經放的太近。
-func _floor_deco_spot_ok(spot: Vector2, grass_keep_out: float, placed: Array[Vector2]) -> bool:
-	for grass in GRASS_SPOTS:
-		if spot.distance_to(grass) < grass_keep_out:
-			return false
+## 這個位置能不能放點綴：不在任何一格草（往外多留 FLOOR_DECO_GRASS_MARGIN）上，也不跟已經放的太近。
+func _floor_deco_spot_ok(spot: Vector2, placed: Array[Vector2]) -> bool:
+	var keep_out := cell_size() * 0.5 + FLOOR_DECO_GRASS_MARGIN
+	for patch in _grass_patches:
+		for center in patch.cell_centers():
+			if absf(spot.x - center.x) < keep_out and absf(spot.y - center.z) < keep_out:
+				return false
 	for other in placed:
 		if spot.distance_to(other) < FLOOR_DECO_SPACING:
 			return false
@@ -276,11 +290,24 @@ func _add_wall_blocks(body: StaticBody3D, wall_size: Vector3) -> void:
 		body.add_child(block)
 
 
+## 每叢草的節點放在那叢格子的中心平均，格子位置相對它算。
 func _build_grass() -> void:
-	for spot in GRASS_SPOTS:
+	for clump in GRASS_CLUMPS:
+		var centers: Array[Vector3] = []
+		var middle := Vector3.ZERO
+		for cell: Vector2i in clump:
+			assert(cell.x >= 0 and cell.x < GRID_CELLS and cell.y >= 0 and cell.y < GRID_CELLS, "草叢格子超出場地：%s" % cell)
+			var center := cell_center(cell)
+			centers.append(center)
+			middle += center
+		middle /= centers.size()
+		var local_cells: Array[Vector2] = []
+		for center in centers:
+			local_cells.append(Vector2(center.x - middle.x, center.z - middle.z))
 		var patch := GrassPatch.new()
 		patch.name = "GrassPatch"
-		patch.position = Vector3(spot.x, 0.0, spot.y)
+		patch.position = middle
+		patch.setup(local_cells, cell_size())
 		add_child(patch)
 		_grass_patches.append(patch)
 

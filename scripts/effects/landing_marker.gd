@@ -4,7 +4,7 @@ extends Node3D
 ## 跳斬被打斷或落地後自己消失。
 
 const MARKER_HEIGHT := 0.07
-const OWN_COLOR := Color(1.0, 1.0, 1.0)
+## 自己的落點圈跟瞄準時的落點圈同色（AimIndicator.ready_color()），放開前後才接得上。
 const ENEMY_COLOR := Color(1.0, 0.25, 0.2)
 
 var _character: SlimeCharacter
@@ -18,7 +18,7 @@ func setup(character: SlimeCharacter, center: Vector3) -> void:
 
 func _ready() -> void:
 	assert(_character != null, "LandingMarker 要先呼叫 setup() 再加進場景")
-	var color := OWN_COLOR if _character.is_local_player else ENEMY_COLOR
+	var color := AimIndicator.ready_color() if _character.is_local_player else ENEMY_COLOR
 	_ring = GroundRing.new()
 	_ring.set_radius(_character.slash.cast_radius())
 	_ring.set_ring_width(0.08)

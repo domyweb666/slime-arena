@@ -81,6 +81,8 @@ func _run() -> void:
 		await _test_safe_zone()
 		await _test_grass_stealth()
 		await _test_aim_color_invulnerable()
+		await _test_foot_rings()
+		await _test_aim_arc()
 		await _test_knockback_toward_edge()
 		await _test_pickup_modes()
 		await _test_item_roll_weights()
@@ -299,6 +301,7 @@ func _test_two_hits_kill() -> void:
 	_gm.feedback.kill_streak = 0
 	await _until(func() -> bool: return not _dummy.hit_stop.is_active(), 1.0)
 	await _frames(4)
+	_check(not _dummy.visual.foot_ring().is_visible_in_tree(), "敵人死掉（身體爆開）：腳下的紅圈跟影子一起藏起來")
 	await _shot("10_kill_burst")
 	await _until(func() -> bool: return is_equal_approx(Engine.time_scale, 1.0), 2.0)
 	_check(is_equal_approx(Engine.time_scale, 1.0), "慢動作結束後時間恢復")
@@ -310,6 +313,10 @@ func _test_two_hits_kill() -> void:
 
 	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
 	_check(_dummy.is_alive() and _dummy.health.hp == _cfg.max_hp, "敵人死後復活、血量回滿")
+	_check(
+		_dummy.is_invulnerable() and _dummy.visual.foot_ring().is_visible_in_tree(),
+		"敵人復活（無敵中）：腳下的紅圈又出現",
+	)
 	await _wait(0.2)
 	await _shot("11_enemy_respawned")
 
@@ -1100,6 +1107,33 @@ func _test_grass_stealth() -> void:
 	_check(watcher_ai._target == _dummy, "AI 把草叢外最近的人當目標")
 	await _shot("32_grass_overview")
 
+	# 第四版草方塊：一叢是一格一格拼成的不規則形狀，站在任何一格裡才算在草裡（不是以中心畫圓）。
+	var cells := patch.cell_centers()
+	var half_cell := patch.cell_size() * 0.5
+	var far_cell := cells[0]
+	for cell in cells:
+		if cell.distance_to(center) > far_cell.distance_to(center):
+			far_cell = cell
+	_check(
+		patch.contains(far_cell) and patch.contains(far_cell + Vector3(half_cell * 0.9, 0, -half_cell * 0.9)),
+		"草方塊：最遠那一格（離中心 %.1f 公尺）裡面也算在草裡" % far_cell.distance_to(center),
+	)
+	var notch := Vector3.INF
+	for dx in range(-3, 4):
+		for dz in range(-3, 4):
+			var probe := center + Vector3(dx, 0, dz) * patch.cell_size()
+			if not patch.contains(probe) and probe.distance_to(center) < patch.cell_size() * 1.6:
+				notch = probe
+	_check(notch != Vector3.INF, "草方塊：中心附近有沒長草的缺口格（形狀不是圓）")
+	_place(_dummy, notch)
+	await _frames(3)
+	_check(not stealth.is_concealed(_dummy), "站在草叢缺口格（沒長草的那格）不算隱身")
+	_place(_dummy, far_cell)
+	await _frames(3)
+	_check(stealth.is_concealed(_dummy) and not stealth.can_see(_player, _dummy), "站在草叢最遠那一格：隱身")
+	_ready_fighter(_dummy, center + Vector3(0, 0, 2.8))
+	await _frames(3)
+
 	# 假人站進草叢。
 	_place(_dummy, inside)
 	await _frames(3)
@@ -1108,6 +1142,10 @@ func _test_grass_stealth() -> void:
 		"假人站進草叢：隱身，玩家看不到（can_see 為 false）",
 	)
 	_check(not _dummy.visual.visible, "躲在草叢裡的人外觀藏起來")
+	_check(
+		not _dummy.visual.foot_ring().is_visible_in_tree() and watcher.visual.foot_ring().is_visible_in_tree(),
+		"躲在草裡看不到的敵人：腳下的紅圈跟著藏起來（草叢外的敵人照樣有圈）",
+	)
 	watcher_ai._update_target(0.0)
 	_check(watcher_ai._target == _player, "AI 的目標躲進草叢就放掉，改追看得到的人")
 	watcher_ai._update_target(10.0)
@@ -1126,6 +1164,8 @@ func _test_grass_stealth() -> void:
 		hidden_texts == 0 and shown_texts == 1,
 		"圈外扣血：躲在草裡的人不跳字，看得到的人照跳（%d／%d）" % [hidden_texts, shown_texts],
 	)
+	# 先等前面留下的特效（例如圈外扣血）播完，不然它中途消失會被算成少一個。
+	await _until(func() -> bool: return _count_vfx(_gm.feedback) == 0, 3.0)
 	var stars_before := _count_vfx(_gm.feedback)
 	_gm.book_spawner.spawn_at(SkillBook.Type.SHOCK, _dummy.global_position)
 	await _until(func() -> bool: return _dummy.inventory.has_book(SkillBook.Type.SHOCK), 2.0)
@@ -1156,6 +1196,10 @@ func _test_grass_stealth() -> void:
 	_check(
 		stealth.is_concealed(_player) and _player.visual.visible and not stealth.can_see(watcher, _player),
 		"玩家自己在草裡：算隱身（草叢外的人看不到他），自己照樣看得到自己",
+	)
+	_check(
+		_player.visual.foot_ring().is_visible_in_tree() and _dummy.visual.foot_ring().is_visible_in_tree(),
+		"自己躲草：自己的綠圈照樣看得到，同一叢草裡的敵人紅圈也看得到",
 	)
 	_check(
 		stealth.is_concealed(_dummy) and not stealth.can_see(watcher, _dummy),
@@ -1256,7 +1300,7 @@ func _test_grass_stealth() -> void:
 	await _settle()
 
 
-## 瞄準圈的顏色：放得出來是白色；復活無敵中放不出來，要跟冷卻中一樣是灰色。
+## 瞄準圈的顏色：放得出來是奶油白；復活無敵中放不出來，要跟冷卻中一樣換冷卻色（卡通灰、平塗牆的亮面米灰）。
 func _test_aim_color_invulnerable() -> void:
 	_park_enemies()
 	await _settle()
@@ -1273,15 +1317,123 @@ func _test_aim_color_invulnerable() -> void:
 	var blocked_color: Color = ring.material.get_shader_parameter(&"ring_color")
 	_check(
 		_player.slash.is_aiming and _player.slash.is_ready()
-		and ready_color.is_equal_approx(Color(AimIndicator.READY_COLOR, ready_color.a))
-		and blocked_color.is_equal_approx(Color(AimIndicator.COOLDOWN_COLOR, blocked_color.a)),
-		"瞄準圈：放得出來是白色，復活無敵中（冷卻已好）變灰色",
+		and ready_color.is_equal_approx(Color(AimIndicator.ready_color(), ready_color.a))
+		and blocked_color.is_equal_approx(Color(AimIndicator.cooldown_color(), blocked_color.a)),
+		"瞄準圈：放得出來是奶油白，復活無敵中（冷卻已好）換冷卻色",
 	)
 	await _shot("39_aim_invulnerable")
 	# 無敵中放開不會跳出去，順便把瞄準收掉。
 	_mouse_button(false, _screen_of(target))
 	await _frames(3)
 	_player.invuln_left = 0.0
+	await _settle()
+
+
+## 瞄準的弧線（荒野亂鬥式）：形狀照真的跳斬軌跡算，最高點跟真的跳起來一樣高（吃了瞬發就是低弧線）；
+## 落點圈半徑等於攻擊圈；射程圈平常很淡，落點拉到最遠才變明顯。
+func _test_aim_arc() -> void:
+	_park_enemies()
+	await _settle()
+	# 等上一項的落地震波散掉，截圖才乾淨。
+	await _wait(0.6)
+	_ready_fighter(_player, Vector3(-4, 0, 2))
+	_gm.camera_rig.snap_to_target()
+	await _frames(3)
+	var indicator := _gm.get_node(^"AimIndicator") as AimIndicator
+	var arc := indicator.get_node(^"AimArc") as MeshInstance3D
+	var ring := indicator.get_node(^"TargetRing") as GroundRing
+	var target := Vector3(1, 0, -1)
+	_mouse_button(true, _screen_of(target))
+	await _hold_mouse(target, 4)
+	var distance := _player.flat_distance_to(_player.slash.aim_target)
+	var expected_peak := _cfg.slash_jump_height_base + distance * _cfg.slash_jump_height_per_unit
+	var arc_peak := indicator.arc_peak_height()
+	_check(
+		_player.slash.is_aiming and arc.is_visible_in_tree() and absf(arc_peak - expected_peak) < 0.05,
+		"瞄準弧線：有畫出來，最高點 %.2f 公尺（跳斬跳 %.1f 公尺遠的高度 %.2f）" % [arc_peak, distance, expected_peak],
+	)
+	_check(
+		is_equal_approx(ring.scale.x, _player.slash_radius()),
+		"落點圈半徑 %.2f 等於攻擊圈 %.2f" % [ring.scale.x, _player.slash_radius()],
+	)
+	_check(
+		is_equal_approx(indicator.range_ring_alpha(), AimIndicator.RANGE_FAINT_ALPHA),
+		"射程圈：還沒拉到最遠時很淡（透明度 %.2f）" % indicator.range_ring_alpha(),
+	)
+	await _shot("60_aim_arc")
+
+	var far := _player.global_position + Vector3(12, 0, -2)
+	await _hold_mouse(far, 3)
+	_check(
+		is_equal_approx(indicator.range_ring_alpha(), AimIndicator.RANGE_AT_LIMIT_ALPHA),
+		"射程圈：落點拉到最遠時變明顯（透明度 %.2f）" % indicator.range_ring_alpha(),
+	)
+	await _shot("61_aim_arc_max_range")
+
+	# 原地瞄（落點就在腳下）：不畫弧線，只留落點圈。
+	await _hold_mouse(_player.global_position, 3)
+	_check(not arc.visible and ring.is_visible_in_tree(), "原地瞄準：不畫弧線，只有落點圈")
+
+	# 瞬發：弧線變成貼地的低弧線。
+	_player.inventory.add(SkillBook.Type.INSTANT)
+	await _hold_mouse(target, 3)
+	var instant_peak := indicator.arc_peak_height()
+	_check(
+		absf(instant_peak - _cfg.instant_jump_height) < 0.05,
+		"有瞬發書：弧線變低（最高 %.2f，瞬發跳斬高度 %.2f）" % [instant_peak, _cfg.instant_jump_height],
+	)
+	_player.inventory.clear()
+
+	# 放開：真的飛的最高點跟弧線畫的一樣。
+	await _hold_mouse(target, 3)
+	var locked_peak := indicator.arc_peak_height()
+	_mouse_button(false, _screen_of(target))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.AIRBORNE, 1.0)
+	var flown_peak := 0.0
+	while _player.state == SlimeCharacter.State.AIRBORNE:
+		flown_peak = maxf(flown_peak, _player.visual_height)
+		await get_tree().process_frame
+	_check(
+		flown_peak > 1.0 and absf(flown_peak - locked_peak) < 0.1,
+		"放開後真的飛的最高點 %.2f 公尺，跟弧線畫的 %.2f 一樣" % [flown_peak, locked_peak],
+	)
+	_check(not indicator.visible, "放開後瞄準提示收掉")
+	await _settle()
+
+
+## 腳下的圈（荒野亂鬥式）：自己綠圈、每個敵人紅圈，貼在地上、比身體大一圈；跳起來時圈留在地上跟著走。
+func _test_foot_rings() -> void:
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-2, 0, 1))
+	_ready_fighter(_dummy, Vector3(1.5, 0, 0.5))
+	_gm.camera_rig.snap_to_target()
+	await _frames(3)
+	var own := _player.visual.foot_ring()
+	var own_color: Color = own.material.get_shader_parameter(&"ring_color")
+	var own_ok := own.is_visible_in_tree() and own_color.g > own_color.r and own_color.g > own_color.b
+	var enemies_ok := true
+	for character in _gm.characters:
+		if character == _player:
+			continue
+		var ring := character.visual.foot_ring()
+		var color: Color = ring.material.get_shader_parameter(&"ring_color")
+		enemies_ok = enemies_ok and ring.is_visible_in_tree() and color.r > color.g and color.r > color.b
+	_check(own_ok and enemies_ok, "腳下的圈：自己是綠圈，每個敵人（不管身體什麼顏色）都是紅圈")
+	_check(
+		own.global_position.y < 0.1 and own.scale.x > _cfg.body_radius,
+		"腳下的圈貼在地上（離地 %.2f）、比身體大一圈（半徑 %.2f）" % [own.global_position.y, own.scale.x],
+	)
+	await _shot("62_foot_rings")
+
+	# 跳起來：圈留在地上，跟著人水平移動。
+	_cast(_player, Vector3(-2, 0, -3))
+	await _until(func() -> bool: return _player.visual_height > 1.5, 1.5)
+	var flat_offset := Vector2(own.global_position.x - _player.global_position.x, own.global_position.z - _player.global_position.z)
+	_check(
+		own.is_visible_in_tree() and own.global_position.y < 0.1 and flat_offset.length() < 0.01,
+		"跳起來時腳下的圈留在地上、跟著人走",
+	)
 	await _settle()
 
 
