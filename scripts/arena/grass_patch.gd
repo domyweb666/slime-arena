@@ -45,6 +45,14 @@ const GRASS_RINGS: Array[Dictionary] = [
 	{"at": 0.92, "count": 13, "models": ["Low_Poly_Grass_001", "Low_Poly_Grass_002"], "height": 0.45},
 ]
 
+## 平塗舊場景的方塊草叢（多米 2026-12-17 深夜：參考 arcade_grass，變成正方形組塊）：草叢的圓範圍切成小方格，
+## 一格一叢 GrassClump（粗草葉、根深尖亮），格子中心在圓裡（往內縮 TILE_EDGE_MARGIN）的才放，外輪廓是一階一階的方塊。
+## 一叢比一格寬一點，相鄰的疊在一起變成實心的方塊；草要小小的，所以整片一樣矮。只改外觀，能躲的範圍照舊是圓。
+const TILE_SIZE := 0.6
+const TILE_CLUMP_WIDTH := 1.15
+const TILE_HEIGHT := 0.62
+const TILE_EDGE_MARGIN := 0.1
+
 ## 新場景的堆疊草叢（GrassClump）：一叢多寬（公尺）、相鄰兩叢中心隔多遠（六角形排列，小於寬度才會疊在一起）、
 ## 高度（中間高、外圈矮，實際再乘 0.92～1.08）、整叢離草皮圓邊至少留多少。
 const CLUMP_WIDTH := 1.12
@@ -177,7 +185,7 @@ func _build_blades() -> void:
 		_build_clumps(rng)
 		return
 	if Art.is_flat():
-		_build_bushes(rng)
+		_build_tiles(rng)
 		return
 	assert(TUFT_FORWARD_SHIFT < TUFT_WIDTH_MIN * 0.5, "草撮往前挪太多，最前面那撮會跑出草皮")
 	assert(TUFT_WIDTH_MAX * 0.5 < _cfg.grass_radius, "草撮半張寬 %.2f 超出草皮半徑 %.2f" % [TUFT_WIDTH_MAX * 0.5, _cfg.grass_radius])
@@ -259,4 +267,29 @@ func _build_clumps(rng: RandomNumberGenerator) -> void:
 		clump.position = Vector3(spot.x, 0.0, spot.y)
 		clump.rotation.y = rng.randf() * TAU
 		clump.scale = Vector3(CLUMP_WIDTH, height, CLUMP_WIDTH)
+		_blades.add_child(clump)
+
+
+## 平塗舊場景：圓範圍裡排滿方格，一格一叢（見 TILE_SIZE 那段）。格子對齊草叢中心，左右、前後對稱。
+func _build_tiles(rng: RandomNumberGenerator) -> void:
+	var reach := _cfg.grass_radius - TILE_EDGE_MARGIN
+	var half_count := int(ceil(reach / TILE_SIZE))
+	var spots: Array[Vector2] = []
+	for row in range(-half_count, half_count):
+		for column in range(-half_count, half_count):
+			var spot := Vector2((column + 0.5) * TILE_SIZE, (row + 0.5) * TILE_SIZE)
+			if spot.length() <= reach:
+				spots.append(spot)
+	spots.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
+	var material := GrassClump.material()
+	for spot in spots:
+		var clump := MeshInstance3D.new()
+		clump.name = "Tile"
+		clump.mesh = GrassClump.mesh(rng.randi() % GrassClump.VARIANTS)
+		clump.material_override = material
+		clump.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		clump.position = Vector3(spot.x, 0.0, spot.y)
+		# 只轉 90 度的倍數，方格的邊才整齊。
+		clump.rotation.y = (rng.randi() % 4) * PI * 0.5
+		clump.scale = Vector3(TILE_CLUMP_WIDTH, TILE_HEIGHT * rng.randf_range(0.95, 1.05), TILE_CLUMP_WIDTH)
 		_blades.add_child(clump)
