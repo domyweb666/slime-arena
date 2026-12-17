@@ -9,6 +9,8 @@ const SHOT_DIR := "res://.autotest/"
 const TIMEUP_FLAG := "--timeup"
 ## 只跑「戰鬥表現力」的固定鏡頭截圖（做改前改後對照圖用），存成 .autotest/showcase_*.png。
 const SHOWCASE_FLAG := "--showcase"
+## 只截場景對照圖（舊／新場景各跑一次，配 --scene=old|new）：對戰中一張、拉遠俯瞰一張，存成 .autotest/scene_<名>_*.png。
+const SCENESHOT_FLAG := "--sceneshot"
 const FAST_FORWARD := 6.0
 ## 史萊姆身體（翻滾、無敵閃爍都作用在這個節點）在 SlimeVisual 底下的路徑。
 const SPIN_PATH := ^"HeightPivot/Yaw/Lean/Squash/Spin"
@@ -47,6 +49,10 @@ func _run() -> void:
 	await _frames(10)
 	if _restarted:
 		await _test_after_restart()
+	elif SCENESHOT_FLAG in OS.get_cmdline_user_args():
+		await _scene_shots()
+		get_tree().quit()
+		return
 	elif SHOWCASE_FLAG in OS.get_cmdline_user_args():
 		_set_ai_enabled(false)
 		_set_match_clock_enabled(false)
@@ -121,6 +127,30 @@ func _run() -> void:
 
 
 # ---------- 各項測試 ----------
+
+## 場景對照截圖：AI 打一陣子截一張遊戲畫面，再把鏡頭拉高拉遠截整個場地。
+func _scene_shots() -> void:
+	var prefix := "scene_%s_" % ("new" if Art.is_new_scene() else "old")
+	_set_match_clock_enabled(false)
+	_gm.safe_zone.lethal = false
+	_place(_player, Vector3(0.5, 0, 1.0))
+	_gm.camera_rig.snap_to_target()
+	await _wait(2.5)
+	await _shot(prefix + "1_play")
+	# 拉遠：同一個鏡頭角度，視角放大，看得到牆外一圈。
+	var camera := _gm.camera_rig.camera
+	var saved_fov := camera.fov
+	camera.far = 300.0
+	camera.fov = 62.0
+	_place(_player, Vector3(0.0, 0, 0.0))
+	await _wait(0.8)
+	await _shot(prefix + "2_overview")
+	camera.fov = saved_fov
+	_gm.camera_rig.process_mode = Node.PROCESS_MODE_DISABLED
+	camera.global_position = Vector3(-6, 7.5, 2.0)
+	camera.look_at(Vector3(-9.5, 0, -6.5))
+	await _frames(3)
+	await _shot(prefix + "3_corner")
 
 ## 戰鬥表現力的固定鏡頭：同一個擺位，截蓄勢、起跳、空中、命中、擊殺停頓、擊殺爆開六張。
 ## 改前改後各跑一次（--showcase），拿來拼對照圖。
@@ -1683,11 +1713,10 @@ func _test_crates() -> void:
 		if Crate.blocks(get_tree(), point, _cfg.body_radius + 0.3):
 			spawn_clear = false
 	_check(spawn_clear, "木箱不擋出生點")
-	# 左上草叢右邊那個單獨的木箱：右邊是空地。
+	# 左邊中段那個單獨的木箱：右邊是空地。16 公尺場地上前面幾項的跳斬會順手把它打碎（碎箱上的問號箱還擋著它長回來），先全部還原。
+	await _reset_crates()
 	var crate := crates[0]
 	var at := crate.global_position
-	for box in get_tree().get_nodes_in_group(ItemBox.GROUP):
-		box.queue_free()
 	_player.items.clear()
 
 	# 擋路：玩家從右邊往左走，撞到箱子就停住。
@@ -1908,7 +1937,11 @@ func _test_knockback_toward_edge() -> void:
 	_cfg.knockback_hurt_bonus = 0.0
 	_park_enemies()
 	await _settle()
-	var stand := Vector3(4, 0, 0)
+	var stand := Vector3(_cfg.arena_half_size * 0.4, 0, 0)
+	# 16 公尺場地：站點離牆不到一次擊飛的距離，撞牆後會沿牆滑走、方向就看不準。
+	# 這項只看方向，擊飛距離暫時縮到撞不到牆（站點到牆邊的 8 成），結尾還原。
+	var saved_kb_distance := _cfg.knockback_distance
+	_cfg.knockback_distance = minf(saved_kb_distance, (_cfg.arena_half_size - _cfg.body_radius - stand.x) * 0.8)
 
 	# 落點在假人正北：舊做法會往 +Z 推，現在主要往 +X（場地邊緣）。
 	_ready_fighter(_player, Vector3(0, 0, 1))
@@ -1946,6 +1979,7 @@ func _test_knockback_toward_edge() -> void:
 	await _settle()
 	_cfg.knockback_edge_bias = saved_edge_bias
 	_cfg.knockback_hurt_bonus = saved_hurt_bonus
+	_cfg.knockback_distance = saved_kb_distance
 
 
 ## 受傷越重擊飛越遠：同一招（跳斬，傷害暫時調成 0，被打前後血量才一樣）打滿血與半血的人，
@@ -2378,6 +2412,8 @@ func _test_item_button() -> void:
 func _test_ai_items() -> void:
 	_park_enemies()
 	await _settle()
+	# 16 公尺場地：前面幾項的跳斬會順手打碎附近的木箱，碎箱掉的問號箱比測試放的近，AI 會先去撿那個。先全部還原。
+	await _reset_crates()
 	var ai := _dummy
 	# 其他人都先開長時間無敵，AI 沒有目標，只會去撿東西。
 	for character in _gm.characters:
@@ -2410,10 +2446,10 @@ func _test_ai_items() -> void:
 	await _shot("54_ai_quake")
 	await _settle()
 
-	# 果凍護盾：玩家正在瞄準他。
+	# 果凍護盾：玩家正在瞄準他。玩家站的地方不能在草叢裡（16 公尺場地 (-3, -3) 在左上草叢裡，AI 看不到就不算被瞄準）。
 	ai.items.give(PowerItem.Type.SHIELD)
 	_ready_fighter(ai, Vector3(-3, 0, 2))
-	_ready_fighter(_player, Vector3(-3, 0, -3))
+	_ready_fighter(_player, Vector3(-1.5, 0, -3))
 	ai.slash.cooldown_left = _cfg.slash_cooldown
 	_player.slash.begin_aim()
 	_player.slash.update_aim(ai.global_position)
@@ -3832,6 +3868,15 @@ func _clear_pickups() -> void:
 		for node in get_tree().get_nodes_in_group(group):
 			node.queue_free()
 	await _frames(1)
+
+
+## 地上的撿取物清掉，被打碎的木箱全部原地立回來（不等長回來的時間），碰撞在下一幀打開。
+func _reset_crates() -> void:
+	await _clear_pickups()
+	for crate in _gm.arena.get_crates():
+		if not crate.is_standing():
+			crate._restore()
+	await _frames(2)
 
 
 ## 對戰計時與自動出書、出問號箱一起開關。重新打開時把時間調回開場。

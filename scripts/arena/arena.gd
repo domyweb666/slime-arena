@@ -16,6 +16,13 @@ const OUTER_TEXTURE_PATH := "tiles/floor_outside.png"
 const OUTER_TEXTURE_WORLD_SIZE := 8.0
 ## 圍牆與角落柱子共用：側面一張、頂面一張的貼圖方塊。
 const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
+## 方塊圍牆（平塗舊場景）、角柱加外框（描邊色、螢幕上固定像素粗細、方塊模式）。
+const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
+## 方塊圍牆（第四版，多米 2026-12-17：之前那版一塊塊正方形的；深夜改成舊場景用、新場景用石頭）：
+## 牆的外觀是一格一塊的方塊，塊跟塊之間留這麼寬的縫（公尺），每塊各自一圈外框。碰撞照舊是整面牆一個長方體。
+const FLAT_WALL_BLOCK_GAP := 0.06
+## 方塊圍牆的角柱：跟牆一樣厚的方塊，比牆塊高一截（公尺）。
+const FLAT_POST_HEIGHT := 1.4
 ## 圍牆側面（正面看過去的紫色石磚牆，左右可接）；上緣是牆頂。
 const WALL_SIDE_TEXTURE_PATH := "tiles/wall_side.png"
 ## 圍牆頂面（從上往下看的牆帽，左右可接）。
@@ -181,7 +188,8 @@ func _build_inner_ground() -> void:
 		ground_material.set_shader_parameter(&"desaturate", 0.0)
 	var ground_mesh := PlaneMesh.new()
 	# 平塗：地板一路鋪到牆外緣，石頭圍欄底下也是地板，石頭跟地板之間才不會露出外面的草地（多米：中間有接縫）。
-	var ground_half := _half + FLAT_GROUND_UNDER_ROCKS if Art.is_flat() else _half
+	# 方塊圍牆（舊場景）地板鋪到牆內面就好；石頭圍欄（新場景）地板鋪到石頭底下。
+	var ground_half := _half + FLAT_GROUND_UNDER_ROCKS if _rock_fence() else _half
 	ground_mesh.size = Vector2(ground_half * 2.0, ground_half * 2.0)
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
@@ -271,8 +279,11 @@ func _add_wall(center: Vector3, size: Vector3) -> void:
 	collider.shape = shape
 	body.add_child(collider)
 	add_child(body)
-	if Art.is_flat():
-		# 平塗（2026-12-17 場景大改造）：牆本身看不見，外觀是 NatureScenery 沿牆擺的石頭。
+	if _block_fence():
+		_add_wall_blocks(body, size)
+		return
+	if _rock_fence():
+		# 新場景：牆本身看不見，外觀是 NatureScenery 沿牆擺的石頭。
 		return
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -294,6 +305,60 @@ func _add_wall(center: Vector3, size: Vector3) -> void:
 	body.add_child(visual)
 
 
+## 平塗舊場景用方塊圍牆（多米 2026-12-17 深夜：舊、新場景的圍欄互換）。
+func _block_fence() -> bool:
+	return Art.is_flat() and not Art.is_new_scene()
+
+
+## 平塗新場景用石頭圍欄（NatureScenery 的石牆、岩壁）。
+func _rock_fence() -> bool:
+	return Art.is_new_scene()
+
+
+## 方塊圍牆：沿著牆的長邊一格一塊方塊（只鋪場地那一段，四個角是角柱），每面剛好貼一張圖。
+func _add_wall_blocks(body: StaticBody3D, wall_size: Vector3) -> void:
+	var along_x := wall_size.x > wall_size.z
+	var cell := cell_size()
+	var length := cell - FLAT_WALL_BLOCK_GAP
+	var block_size := Vector3(length, WALL_HEIGHT, WALL_THICKNESS) if along_x else Vector3(WALL_THICKNESS, WALL_HEIGHT, length)
+	var material := _box_material(
+		block_size,
+		Art.tex(WALL_SIDE_TEXTURE_PATH),
+		Art.tex(WALL_TOP_TEXTURE_PATH),
+		Vector2(length, WALL_HEIGHT),
+		Vector2(length, WALL_THICKNESS),
+	)
+	var mesh := BoxMesh.new()
+	mesh.size = block_size
+	for i in GRID_CELLS:
+		var offset := -_half + (i + 0.5) * cell
+		var block := MeshInstance3D.new()
+		block.name = "WallBlock"
+		block.mesh = mesh
+		block.material_override = material
+		block.position = Vector3(offset, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, offset)
+		body.add_child(block)
+
+
+## 方塊圍牆的角柱：跟牆一樣厚、高一截的方塊，側面是琥珀菱形那張、頂面跟牆塊同一張。
+func _add_flat_post(ground_point: Vector3) -> void:
+	var size := Vector3(WALL_THICKNESS, FLAT_POST_HEIGHT, WALL_THICKNESS)
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var post := MeshInstance3D.new()
+	post.name = "CornerPost"
+	post.mesh = mesh
+	post.material_override = _box_material(
+		size,
+		Art.tex(POST_TEXTURE_PATH),
+		Art.tex(WALL_TOP_TEXTURE_PATH),
+		Vector2(size.x, size.y),
+		Vector2(size.x, size.z),
+	)
+	post.position = ground_point + Vector3(0.0, size.y * 0.5, 0.0)
+	add_child(post)
+
+
 func _build_grass() -> void:
 	for spot in GRASS_SPOTS:
 		var patch := GrassPatch.new()
@@ -305,11 +370,31 @@ func _build_grass() -> void:
 
 ## 場外裝飾：四角的柱子，加上幾個水晶、大石頭、樹。都在牆外，不影響走位。
 func _build_decorations() -> void:
+	if Art.is_new_scene():
+		# 新場景：石頭圍欄（NatureScenery 只蓋圍欄）＋牆外花草樹叢、場內牆邊碎石（LushScenery）。
+		var fence := NatureScenery.new()
+		fence.name = "NatureScenery"
+		fence.setup(_half, WALL_THICKNESS, true, false)
+		add_child(fence)
+		var lush := LushScenery.new()
+		lush.name = "LushScenery"
+		lush.setup(
+			_half,
+			WALL_THICKNESS,
+			GRASS_SPOTS,
+			CRATE_CELLS.map(func(cell: Vector2i) -> Vector3: return cell_center(cell)),
+			LushScenery.ROCK_FENCE_CLEARANCE,
+		)
+		add_child(lush)
+		return
 	if Art.is_flat():
-		# 平塗：石頭圍欄、四角大石堆、牆外樹林（3D 低多邊形，見 NatureScenery）。
+		# 平塗舊場景：四角方塊角柱（圍牆是 _add_wall_blocks）＋牆外樹林（NatureScenery 不蓋石頭圍欄）。
+		var corner_at := _half + WALL_THICKNESS * 0.5
+		for sign_pair: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+			_add_flat_post(Vector3(sign_pair.x * corner_at, 0.0, sign_pair.y * corner_at))
 		var scenery := NatureScenery.new()
 		scenery.name = "NatureScenery"
-		scenery.setup(_half, WALL_THICKNESS)
+		scenery.setup(_half, WALL_THICKNESS, false, true)
 		add_child(scenery)
 		return
 	var corner := _half + WALL_THICKNESS * 0.5
@@ -370,4 +455,13 @@ func _box_material(
 	material.set_shader_parameter(&"top_texture", top_texture)
 	material.set_shader_parameter(&"side_tile", side_tile)
 	material.set_shader_parameter(&"top_tile", top_tile)
+	if Art.is_flat():
+		# 平塗（第四版方塊圍牆與角柱）：只有朝畫面右邊的面暗一階，其他面照貼圖原色；加一圈描邊色外框。
+		material.set_shader_parameter(&"flat_style", true)
+		material.set_shader_parameter(&"flat_side_texture", side_texture)
+		material.set_shader_parameter(&"use_flat_side_texture", true)
+		var outline_material := ShaderMaterial.new()
+		outline_material.shader = FLAT_OUTLINE_SHADER
+		outline_material.set_shader_parameter(&"box_mode", true)
+		material.next_pass = outline_material
 	return material

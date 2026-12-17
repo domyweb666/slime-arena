@@ -76,23 +76,31 @@ const SEED := 20261217
 
 var _half := 8.0
 var _wall_thickness := 1.0
+## 蓋不蓋石頭圍欄（四角轉角件、四排直段、上排後面那排高石牆）、蓋不蓋牆外的樹林。
+## 多米 2026-12-17 深夜舊、新場景圍欄互換：舊場景只要樹林（圍欄改方塊），新場景只要石頭圍欄（牆外是 LushScenery）。
+var _with_fence := true
+var _with_forest := true
 var _rng := RandomNumberGenerator.new()
 ## 四個角的轉角件沿牆蓋到哪裡（離中心多遠，公尺）：鍵是角的方向（X, Z 各 ±1），值的 x 是沿 X 牆、y 是沿 Z 牆。
 var _corner_reach: Dictionary[Vector2, Vector2] = {}
 
 
-func setup(half: float, wall_thickness: float) -> void:
+func setup(half: float, wall_thickness: float, with_fence: bool, with_forest: bool) -> void:
 	_half = half
 	_wall_thickness = wall_thickness
+	_with_fence = with_fence
+	_with_forest = with_forest
 
 
 func _ready() -> void:
 	_rng.seed = SEED
-	# 先擺四個角，直段才知道要從哪裡排到哪裡。
-	_build_corners()
-	_build_fence()
-	_build_back_rocks()
-	_build_forest()
+	if _with_fence:
+		# 先擺四個角，直段才知道要從哪裡排到哪裡。
+		_build_corners()
+		_build_fence()
+		_build_back_rocks()
+	if _with_forest:
+		_build_forest()
 
 
 ## 四個角各一塊轉角件：L 形兩條手臂的內面分別貼著兩面牆的內面（最多凸 INNER_BULGE），兩排直段在這裡接起來。

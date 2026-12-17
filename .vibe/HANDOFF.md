@@ -1,5 +1,18 @@
 # 交接便條（2026-12-17）
 
+## 最新：新場景（F3 切換舊／新，2026-12-17 深夜）
+
+多米：圍欄不要石頭，要之前那版正方形方塊；草參考 Downloads/arcade_grass.glb 的堆疊；用 3D-low花草 搭成像 Downloads/scene-default_showdown.glb 那樣；「目前是舊場景（極簡），再搭個新場景讓我對比」。
+- **舊場景完全沒動**。新場景只在平塗畫風：`Art.new_scene`／`Art.is_new_scene()`，F3 切換（存在 user://art_style.cfg 的 scene 鍵），命令列 `--scene=old|new`。
+- **多米看完第一版說「舊場景和新場景的圍欄互換」**：現在舊場景＝方塊圍牆＋角柱＋EEE 樹林（深色外圍地面照舊）；新場景＝石頭圍欄＋堆疊草＋牆外花草。`arena._block_fence()`／`_rock_fence()` 決定；`NatureScenery.setup(half, wall, with_fence, with_forest)`；新場景 LushScenery 整體往外挪 `ROCK_FENCE_CLEARANCE` 0.9 公尺避開石頭。
+- 方塊圍牆：`arena.gd` 的 `_add_wall_blocks`、`_add_flat_post`、`_box_material` 平塗分支（從 7ae6d7c 搬回，13 格）。
+- 堆疊草：新檔 `scripts/arena/grass_clump.gd`（程式長的一叢粗草葉，根深尖亮）＋`shaders/grass_clump.gdshader`（三階明暗、微風）；`grass_patch._build_clumps` 六角形排滿、叢距小於叢寬；草皮底圓縮 0.82 藏在根部，壓平時恢復原大小。
+- 牆外：新檔 `scripts/arena/lush_scenery.gd`＋`shaders/meadow.gdshader`（素色草地、牆腳深色一圈）；沿牆一簇簇（主角灌木／大蘑菇／石頭＋小花草），上排後面一排 EEE 樹、左右偶爾一棵、下排只放矮的、四角各一大簇；場內牆邊碎石片（不擋路，避開草叢與木箱）。
+- 素材：花草蘑菇包（CraftPix 免費可商用、不必標作者）複製到 `assets/nature/craftpix/`（20 個 fbx＋色票圖 Ekfs_bush_map.png＋授權說明），`NatureKit.Look.PAINTED` 照色票上色，模型名就是檔名（底線開頭）。
+- 全組試玩：新場景 378 過 3 失敗、舊場景 382 過 4 失敗；失敗都是「被打飛出圈算擊殺」那組（擊殺數 4 → 6），舊場景沒動程式也一樣，是整合後原本就有的問題，不是場景造成的；舊場景多一項「一邊移動一邊瞄準」偶發。
+- 截圖：`--autotest --sceneshot --art=flat --scene=old|new` 存 `.autotest/scene_*`；對照圖 `素材原圖/新舊場景對照.png` 已傳多米，等他選哪個。
+- 兩個參考 glb 是 brawlhub 抽出來的荒野亂鬥原檔，只拿來看構圖，**沒有複製進專案**，也不能用。
+
 ## 最新：整合提交 b4ae74d（2026-12-17 晚，多米說「目前進度可以先 commit 起來」）
 
 三個會話同一工作樹一起提交（共用檔交疊拆不開）：主會話（草叢改回圓形 1696dfb、出圈即死、戰鬥表現力）、「四人對戰的大亂鬥元素」（擊飛隨受傷加長、決勝特寫、必殺球 40／80 秒、場地事件、突然死亡、頒獎台）、「手機遊戲場地縮小」（場地 8、搖桿手感、暱稱、震動、EEE 草樹＋石頭包）。`assets/tiles/dirt_block.png.import` 不是我們的，沒提交。
@@ -23,7 +36,7 @@
 
 **多米 2026-12-17 晚挑好的**：EEE 葉子包用「草 1、草 2」（Low_Poly_Grass_001/002）當場內草叢、「樹 4、樹 5、樹 6」（Low_Poly_Tree_004/005/006，細長的樹與松樹；他寫「圖4、圖5、圖6」，我解讀成樹 4～6，若不對再問）當場外點綴，EEE 原檔只有白灰，要照上色示意圖自己上色（葉子綠、樹幹棕），並在遊戲裡標作者 Emerald Eel Entertainment；石頭包第 3 頁（rockform 石牆轉角硬／軟、石牆長／短1／短2、rockwall 轉角／直段，深中淺三色）「都可以拿來用」當圍欄。石頭包沒授權檔，正式上架前要查來源。KayKit 不用了（可刪 assets/nature/kaykit 或保留給別處）。原始 zip 在 E:/多米遊戲素材大全/3D-low花草/。注意 rockform 很大（21～42 單位寬，要縮），rockwall 5.8～6.7 寬。截圖 素材原圖/場景改造_3D自然_實機.png。若換素材包：NatureKit 的 MODEL_DIR／模型名、nature_scenery 的模型清單、grass_patch.GRASS_RINGS 要換。
 
-測試：舊尺寸對照複本（同一工作樹、只把場地改回 11）平塗主組本來就 152 項失敗（別的會話改到一半），縮場地多出來的只有「被打飛落在圈內／超過時窗」那 3 項（最後一圈半徑 3，擊飛 7 公尺會飛出圈，測試的 inner 點要改）。另外 autotest 的 _knockback_travel 站在 x=-8（新場地牆在 7.4），要改成跟 arena_half_size 算。沒跑卡通、timeup、sim。
+測試：縮場地造成的測試失敗已修（只改 autotest.gd：_reset_crates()、護盾站點避開草叢、擊飛偏向邊緣站點照 arena_half_size 算），暫存複本平塗全組 386 過 0 失敗；卡通、timeup、sim 沒跑。主體已由「Handoff 繼續」提交，autotest 修正待下一次提交。
 
 ## 最新（2026-12-17 深夜）：第四版已進遊戲
 

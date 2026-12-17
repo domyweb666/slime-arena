@@ -44,8 +44,19 @@ const GRASS_RINGS: Array[Dictionary] = [
 	{"at": 0.85, "count": 5, "models": ["Low_Poly_Grass_002", "Low_Poly_Grass_001"], "height": 0.8},
 ]
 
+## 新場景的堆疊草叢（GrassClump）：一叢多寬（公尺）、相鄰兩叢中心隔多遠（六角形排列，小於寬度才會疊在一起）、
+## 高度（中間高、外圈矮，實際再乘 0.92～1.08）、整叢離草皮圓邊至少留多少。
+const CLUMP_WIDTH := 1.12
+const CLUMP_SPACING := 0.62
+const CLUMP_CENTER_HEIGHT := 1.1
+const CLUMP_EDGE_HEIGHT := 0.8
+const CLUMP_EDGE_MARGIN := 0.36
+## 新場景草叢沒被壓平時，底下那塊圓草皮縮到幾成（藏在草叢根部當深色底，不露出一圈尖尖的外緣）；壓平時照原大小。
+const CLUMP_BASE_SCALE := 0.82
+
 var _cfg: GameConfig
 var _base_material: StandardMaterial3D
+var _base: MeshInstance3D
 var _blades: Node3D
 var _flattened := false
 var _regrow_left := 0.0
@@ -112,6 +123,8 @@ func _regrow() -> void:
 func _apply_look(flat: bool) -> void:
 	_base_material.albedo_texture = Art.tex(FLAT_TEXTURE_PATH if flat else BASE_TEXTURE_PATH)
 	_blades.visible = not flat
+	if Art.is_new_scene():
+		_base.scale = Vector3.ONE * (1.0 if flat else CLUMP_BASE_SCALE)
 
 
 func _spawn_scraps() -> void:
@@ -137,12 +150,12 @@ func _build_base() -> void:
 	var side := _cfg.grass_radius * 2.0 * BASE_SIZE_RATIO
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(side, side)
-	var base := MeshInstance3D.new()
-	base.name = "Base"
-	base.mesh = mesh
-	base.material_override = _base_material
-	base.position.y = BASE_HEIGHT
-	add_child(base)
+	_base = MeshInstance3D.new()
+	_base.name = "Base"
+	_base.mesh = mesh
+	_base.material_override = _base_material
+	_base.position.y = BASE_HEIGHT
+	add_child(_base)
 
 
 func _build_blades() -> void:
@@ -153,6 +166,9 @@ func _build_blades() -> void:
 	# 用自己的位置當亂數種子：每次開場草都長得一樣，五叢彼此又不一樣。
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(position)
+	if Art.is_new_scene():
+		_build_clumps(rng)
+		return
 	if Art.is_flat():
 		_build_bushes(rng)
 		return
@@ -205,3 +221,35 @@ func _build_bushes(rng: RandomNumberGenerator) -> void:
 func _spawn_grass(rng: RandomNumberGenerator, model: String, at: Vector3, height: float) -> void:
 	var scale := height / NatureKit.size_of(model).y
 	NatureKit.spawn(_blades, model, at, rng.randf() * TAU, scale, NatureKit.Look.GRASS)
+
+
+## 新場景（多米 2026-12-17 晚：草要像 arcade_grass 那樣堆疊）：草皮圓裡用六角形排滿一叢叢 GrassClump，
+## 叢跟叢的間距比一叢的寬度小，疊成一整團；中間高、外圈矮，外輪廓是不規則的圓。整團放在 _blades 底下，壓平動畫照舊。
+func _build_clumps(rng: RandomNumberGenerator) -> void:
+	var reach := _cfg.grass_radius - CLUMP_EDGE_MARGIN
+	var row_step := CLUMP_SPACING * sqrt(3.0) * 0.5
+	var rows := int(ceil(reach / row_step))
+	var spots: Array[Vector2] = []
+	for row in range(-rows, rows + 1):
+		var shift := CLUMP_SPACING * 0.5 if posmod(row, 2) == 1 else 0.0
+		var columns := int(ceil(reach / CLUMP_SPACING)) + 1
+		for column in range(-columns, columns + 1):
+			var spot := Vector2(column * CLUMP_SPACING + shift, row * row_step)
+			spot += Vector2(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.08, 0.08))
+			if spot.length() <= reach:
+				spots.append(spot)
+	# 從後面（-Z）排到前面，前面的草蓋在後面的上面（不透明，排序只是讓節點順序好讀）。
+	spots.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
+	var material := GrassClump.material()
+	for spot in spots:
+		var t := clampf(spot.length() / maxf(reach, 0.01), 0.0, 1.0)
+		var height := lerpf(CLUMP_CENTER_HEIGHT, CLUMP_EDGE_HEIGHT, t * t) * rng.randf_range(0.92, 1.08)
+		var clump := MeshInstance3D.new()
+		clump.name = "Clump"
+		clump.mesh = GrassClump.mesh(rng.randi() % GrassClump.VARIANTS)
+		clump.material_override = material
+		clump.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		clump.position = Vector3(spot.x, 0.0, spot.y)
+		clump.rotation.y = rng.randf() * TAU
+		clump.scale = Vector3(CLUMP_WIDTH, height, CLUMP_WIDTH)
+		_blades.add_child(clump)

@@ -5,6 +5,8 @@ extends RefCounted
 ##   草 Low_Poly_Grass_001/002、樹 Low_Poly_Tree_004/005/006、灌木 Low_Poly_Bush_001/002。原檔只有白灰沒顏色，這裡照材質槽上色。
 ## - 石頭包 Rocks（一個 rocks.fbx 裡很多子物件，照節點名取用；來源不明，正式上架前要查，見 assets/nature/rocks/來源與授權說明.txt）：
 ##   rockform_*（石牆、石牆轉角）、rockwall_*（岩壁），深淺三色 _dark／_medium／_light，顏色照它的色票圖。
+## - 花草蘑菇包（CraftPix 免費可商用，不必標作者；assets/nature/craftpix/，新場景用）：模型名就是檔名（底線開頭，例如 _bush_1、_flower_3、
+##   _mashroom_2、_stones_1），顏色照它的色票圖 Ekfs_bush_map.png。
 ## 只在平塗畫風用；卡通畫風照舊（F2 對照）。模型一律換成 nature_toon（三階明暗）＋ nature_outline（外框）。
 ##
 ## 用法：NatureKit.spawn(parent, "rockform_wall_long_medium", position, yaw, scale, NatureKit.Look.STONE)
@@ -18,15 +20,22 @@ enum Look {
 	GRASS,
 	## 場外的樹與灌木：葉子綠、樹幹棕，整體壓暗一點，讓場內跳出來。
 	FOREST,
+	## 花草蘑菇包：照它自己的色票圖上色（新場景牆外的灌木、花、蘑菇、石頭）。
+	PAINTED,
 }
 
 const EEE_DIR := "res://assets/nature/eee/"
 const ROCKS_PATH := "res://assets/nature/rocks/rocks.fbx"
 const ROCKS_ATLAS_PATH := "res://assets/nature/rocks/Textures/color_atlas.png"
+const CRAFTPIX_DIR := "res://assets/nature/craftpix/"
+const CRAFTPIX_ATLAS_PATH := "res://assets/nature/craftpix/Ekfs_bush_map.png"
+## 花草蘑菇包的綠拉向色票草綠多少（原色偏灰綠，拉一點才跟場內草叢同一家）、整體亮度。
+const PAINTED_FOLIAGE_MIX := 0.35
+const PAINTED_BRIGHTNESS := 1.0
 ## 石頭包裡只留這幾種開頭的子物件（小石子、洞穴石等用不到，載完就丟，省記憶體）。
 const ROCK_PREFIXES: Array[String] = ["rockform_", "rockwall_"]
 ## 不加外框的模型（名字開頭）：EEE 的草葉是單面薄片，從中心往外推的外框在薄片背面會整片蓋成深色，所以草不加外框。
-const NO_OUTLINE_PREFIXES: Array[String] = ["Low_Poly_Grass_"]
+const NO_OUTLINE_PREFIXES: Array[String] = ["Low_Poly_Grass_", "_grass_", "_flower_"]
 const TOON_SHADER := preload("res://shaders/nature_toon.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/nature_outline.gdshader")
 
@@ -60,6 +69,7 @@ class Template:
 
 static var _templates: Dictionary[String, Template] = {}
 static var _atlas: Texture2D
+static var _craftpix_atlas: Texture2D
 ## 每個（網格, 材質槽, 樣子）一組材質：外框要知道網格的中心，所以按網格分。
 static var _materials: Dictionary[String, ShaderMaterial] = {}
 
@@ -91,7 +101,10 @@ static func size_of(model: String) -> Vector3:
 
 static func _template(model: String) -> Template:
 	if not _templates.has(model):
-		_load_file(ROCKS_PATH if model.begins_with("rock") else EEE_DIR + model + ".fbx")
+		if model.begins_with("_"):
+			_load_file(CRAFTPIX_DIR + model + ".fbx", model)
+		else:
+			_load_file(ROCKS_PATH if model.begins_with("rock") else EEE_DIR + model + ".fbx")
 	var template: Template = _templates.get(model)
 	if template == null:
 		push_error("[NatureKit] 找不到模型：%s" % model)
@@ -100,7 +113,8 @@ static func _template(model: String) -> Template:
 
 
 ## 載入一個檔案，把裡面的網格都做成擺正好的樣子存起來（石頭包只留 ROCK_PREFIXES 開頭的）。
-static func _load_file(path: String) -> void:
+## as_name 有給的話（花草蘑菇包一個檔一個網格，網格名少了開頭的底線），第一個網格用這個名字存。
+static func _load_file(path: String, as_name := "") -> void:
 	var scene := load(path) as PackedScene
 	if scene == null:
 		push_error("[NatureKit] 模型檔載入失敗：%s" % path)
@@ -111,11 +125,14 @@ static func _load_file(path: String) -> void:
 		var name := String(mesh_instance.name)
 		if path == ROCKS_PATH and not ROCK_PREFIXES.any(func(prefix: String) -> bool: return name.begins_with(prefix)):
 			continue
+		if not as_name.is_empty():
+			_templates[as_name] = _make_template(root, mesh_instance, as_name)
+			break
 		_templates[name] = _make_template(root, mesh_instance)
 	root.free()
 
 
-static func _make_template(root: Node, mesh_instance: MeshInstance3D) -> Template:
+static func _make_template(root: Node, mesh_instance: MeshInstance3D, as_name := "") -> Template:
 	# EEE 的檔案裡網格外面包著轉 -90 度、放大 100 倍的節點，一路乘上去。
 	var to_root := Transform3D.IDENTITY
 	var node: Node = mesh_instance
@@ -128,7 +145,7 @@ static func _make_template(root: Node, mesh_instance: MeshInstance3D) -> Templat
 	template.mesh = mesh_instance.mesh
 	template.transform = Transform3D(Basis.IDENTITY, Vector3(-center.x, -box.position.y, -center.z)) * to_root
 	template.size = box.size
-	var name := String(mesh_instance.name)
+	var name := as_name if not as_name.is_empty() else String(mesh_instance.name)
 	template.outline = not NO_OUTLINE_PREFIXES.any(func(prefix: String) -> bool: return name.begins_with(prefix))
 	for slot in mesh_instance.mesh.get_surface_count():
 		var original := mesh_instance.mesh.surface_get_material(slot) as BaseMaterial3D
@@ -154,6 +171,14 @@ static func _material(template: Template, slot: int, look: Look) -> ShaderMateri
 		Look.GRASS:
 			material.set_shader_parameter(&"use_atlas", false)
 			material.set_shader_parameter(&"base_color", GRASS_COLOR)
+		Look.PAINTED:
+			if _craftpix_atlas == null:
+				_craftpix_atlas = load(CRAFTPIX_ATLAS_PATH) as Texture2D
+				assert(_craftpix_atlas != null, "NatureKit 色票圖載入失敗：%s" % CRAFTPIX_ATLAS_PATH)
+			material.set_shader_parameter(&"use_atlas", true)
+			material.set_shader_parameter(&"atlas", _craftpix_atlas)
+			material.set_shader_parameter(&"foliage_mix", PAINTED_FOLIAGE_MIX)
+			material.set_shader_parameter(&"brightness", PAINTED_BRIGHTNESS)
 		Look.FOREST:
 			material.set_shader_parameter(&"use_atlas", false)
 			material.set_shader_parameter(&"base_color", TRUNK_COLOR if template.trunk_slots[slot] else LEAF_COLOR)
