@@ -25,7 +25,7 @@
 - **戰鬥表現力**（只改畫面聲音，hit stop 沒動）：game_config「打擊感」組新欄位；新檔 impact_ring、combat_trail、screen_flash；對照圖 `素材原圖/戰鬥表現力對照.png` 已傳多米。疑慮：擊殺反相很衝（`kill_invert` 調 0 可關）、擊殺爆開偏大（`kill_burst_width` 5→4）。
 - **草叢**：卡通用重畫的圓草叢（`tools/art/draw_flat_grass.py`）；平塗後來被場地縮小會話換成 EEE 3D 草。`grass_block_*` 素材沒在用、沒刪。
 - **石頭包授權來源不明，上架前一定要查。**
-- **平塗共用明暗與描邊 shader 已做（2026-12-17 深夜，樣板 `素材原圖/平塗共用shader樣板.png` 已傳多米，等他點頭）**：新檔 `shaders/flat_common.gdshaderinc`（一顆光 FLAT_LIGHT_DIR、兩階明暗 FLAT_LIT_THRESHOLD 0.12／FLAT_SHADOW 0.66、描邊色與 3 像素）；slime_body（暗面照這顆光切，亮面橢圓與反光照舊）、textured_box（世界法線）、nature_toon、grass_clump、outline_flat、nature_outline 都 include 它。拿掉 flat_dark_shift、flat_side_shade、nature_toon 的三階 uniform。只改畫面，沒跑全組試玩（場景截圖跑過、卡通截圖沒報錯）。不喜歡就 revert 那個提交。
+- **平塗共用明暗與描邊 shader 已做（2026-12-17 深夜，樣板 `素材原圖/平塗共用shader樣板.png`，多米 2026-12-17 深夜說「就用這套」，定案）**：新檔 `shaders/flat_common.gdshaderinc`（一顆光 FLAT_LIGHT_DIR、兩階明暗 FLAT_LIT_THRESHOLD 0.12／FLAT_SHADOW 0.66、描邊色與 3 像素）；slime_body（暗面照這顆光切，亮面橢圓與反光照舊）、textured_box（世界法線）、nature_toon、grass_clump、outline_flat、nature_outline 都 include 它。拿掉 flat_dark_shift、flat_side_shade、nature_toon 的三階 uniform。只改畫面，沒跑全組試玩（場景截圖跑過、卡通截圖沒報錯）。不喜歡就 revert 那個提交。
 - 守門：專案 `.vibe/hooks/bash-guard.sh` 會攔 `rm -rf`、`git reset --hard` 等並跳權限框給多米按；子代理別用這些指令。同時只能跑一個 Godot，跑前 `tasklist | grep -i godot`。
 
 ## 「手機遊戲場地縮小」會話（2026-12-17 晚，全部沒提交，等「Handoff 繼續」統一跑全組後一起提交）
