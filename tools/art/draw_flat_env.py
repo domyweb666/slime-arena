@@ -3,11 +3,11 @@
 # 多米的要求（2026-12-17，規格在 docs/畫風規格-第三版.md，目標長相看 素材原圖/第三版樣板_C.png）：
 #   大色塊、清楚的幾何形狀、粗細一致的深色描邊、三階明暗（本色／右下暗面／左上亮面，光從左上）、圓角幾何。
 #   草叢由大葉片組成（一叢 5～7 片，後排暗、前排本色、每叢一片亮青綠葉，每片自己描邊、一條葉脈）。
-#   地板簡單但有變化：大塊石板交錯排、不描深色邊、石縫用地板暗面、左上一條亮邊、四成用變化色、
-#   約 7% 有一條不分叉的裂縫（多米要石板內部紋理少、畫面乾淨）。地上點綴要很低調。
+#   第四版（同日）：地板改素色（荒野亂鬥那種，只有兩大片很淡的變化色）、圍牆改一塊一塊的方塊（見「圍牆、角柱」），
+#   整體配色要極簡、場景寧可素；平塗模式地上不放點綴（arena.gd）。
 #   不准像素、抖色、漸層、雜訊、後製。顏色只能用 flat_palette.py 的。
 #
-# 輸出到 assets/flat/<相對路徑>，尺寸跟卡通版一樣（圍牆照 HD-2D 版 1024x200／1024x168，arena.gd 的比例從貼圖算）；
+# 輸出到 assets/flat/<相對路徑>，尺寸跟卡通版一樣（圍牆三張是平塗專用的方塊面，尺寸自己定）；
 # 卡通版透明的地方這裡也透明，地板類不透明。另外拼一張預覽 素材原圖/平塗素材_環境.png。
 #
 # 用法：python tools/art/draw_flat_env.py
@@ -16,17 +16,13 @@
 # 視窗 1280x720，鏡頭 camera_size 15 公尺、俯角 55°、垂直視角 30° → 畫面中間約 720/15 = 48 螢幕像素 = 1 公尺
 # （上緣約 40、下緣約 57）。地面的前後方向再乘 sin55° = 0.82；直立的面（牆、柱、Sprite3D FIXED_Y）
 # 上下方向乘 cos55° = 0.57。外描邊畫面上 3 像素 = 3K 貼圖像素，細線 2 像素 = 2K。
-#   floor.png       512 蓋 8 公尺（要 arena.gd 把 texture_world_size 設 8，見下）→ 64 px/m，K = 1.33。
-#                   石板照樣板大小：一排 1.6 公尺深、一塊 2.4～4.4 公尺寬（樣板最下面一塊 200x70 螢幕像素，
-#                   下緣 57 px/m → 約 3.5x1.3 公尺）。若維持 4 公尺，一張只放得下 4 塊、7% 裂縫做不出來、重複很明顯。
+#   floor.png       1024 蓋 11 公尺（arena.gd 的 FLAT_GROUND_TEXTURE_WORLD_SIZE；22 公尺的場地剛好 2x2 張，
+#                   一張只有兩片變化色，整場約 8 片，跟樣板一樣素）→ 93 px/m，K = 1.94。
 #   floor_outside   512 蓋 8 公尺（arena.gd OUTER_TEXTURE_WORLD_SIZE）→ K = 1.33。
-#   wall_side       1024x200，arena.gd 讓一張蓋 4.608 x 0.9 公尺 → 222 px/m。
-#                   橫向 K = 4.63；直向被俯角壓扁，K = 222/(48*0.57) = 8.07。
-#                   做法：在「畫面比例」的畫布（1024x115，K = 4.63 等比）上畫，最後直向拉長成 200。
-#   wall_top        1024x168，一張蓋 6.095 x 1.0 公尺 → 168 px/m。橫向 K = 3.5；牆厚方向 K = 168/(48*0.82) = 4.27。
-#                   一樣先畫 1024x138 再拉成 168。
-#   post.png        512x512 貼在 1.5 x 1.8 公尺的柱面 → 橫向 K = 7.11、直向 K = 284/(48*0.57) = 10.3。
-#                   先畫 512x353 再拉成 512。
+#   wall_side       256x128 貼一塊牆塊的側面（1.222 x 0.9 公尺）→ 橫向 K = 4.36。
+#                   做法：在「畫面比例」的畫布（256x108，等比）上畫，最後直向拉長成 128。
+#   wall_top        256x256 貼一塊牆塊的頂面（1.222 x 1.0 公尺），先畫 256x172 再拉成 256。
+#   post.png        256x256 貼角柱的一個側面（1.0 x 1.4 公尺）→ 橫向 K = 5.33，先畫 256x206 再拉成 256。
 #   grass_base/flat 512 蓋 2*1.9*1.08 = 4.10 公尺 → 125 px/m，K = 2.6。
 #   grass_tuft_*    平塗一撮 2.2～2.8 公尺寬（grass_patch.gd，一叢 3～4 撮），取 2.5 → K = 4.3。
 #                   畫的是「畫面上該長的樣子」；FIXED_Y 會把高度壓成 57%，要程式把 scale.y 設 1/cos55° = 1.74 才會一樣。
@@ -35,7 +31,7 @@
 #
 # ── 跟 shader 的配合（細節寫在報告，要負責程式的人改）──────────────────────
 #   ground.gdshader 卡通預設會壓暗 0.8、降對比 0.75、降飽和 0.3，平塗要跟 HD-2D 一樣設 1／1／0，不然顏色跑掉。
-#   textured_box.gdshader 每面乘亮度：頂面、正面、朝左的面 1.0，朝右（背光）的面 0.78 ≈ 牆的暗面。
+#   textured_box.gdshader 平塗模式（flat_style）：頂面、正面、朝左的面照原色，朝右的面乘 flat_side_shade ≈ 牆的暗面。
 #   所以牆側與柱面畫「本色」、牆頂畫「亮面」，讓 shader 去把右側面壓成暗面，不用另外改。
 import math
 import os
@@ -63,18 +59,10 @@ PX_PER_M = 48.0
 COS_PITCH = math.cos(math.radians(55))   # 直立的面上下方向被壓扁的比例
 SIN_PITCH = math.sin(math.radians(55))   # 地面前後方向被壓扁的比例
 
-FLOOR_WORLD_M = 8.0
-K_FLOOR = 512 / FLOOR_WORLD_M / PX_PER_M
+FLOOR_WORLD_M = 11.0
+FLOOR_PX = 1024
+K_FLOOR = FLOOR_PX / FLOOR_WORLD_M / PX_PER_M
 K_OUTSIDE = 512 / 8.0 / PX_PER_M
-WALL_SIDE_M = (0.9 * 1024 / 200, 0.9)
-K_WALL_SIDE = 1024 / WALL_SIDE_M[0] / PX_PER_M
-K_WALL_SIDE_V = 200 / WALL_SIDE_M[1] / (PX_PER_M * COS_PITCH)
-WALL_TOP_M = (1.0 * 1024 / 168, 1.0)
-K_WALL_TOP = 1024 / WALL_TOP_M[0] / PX_PER_M
-K_WALL_TOP_V = 168 / WALL_TOP_M[1] / (PX_PER_M * SIN_PITCH)
-POST_M = (1.5, 1.8)
-K_POST = 512 / POST_M[0] / PX_PER_M
-K_POST_V = 512 / POST_M[1] / (PX_PER_M * COS_PITCH)
 K_GRASS_BASE = 512 / (2 * 1.9 * 1.08) / PX_PER_M
 K_TUFT = 512 / 2.5 / PX_PER_M
 K_DECO = 256 / 0.7 / PX_PER_M
@@ -82,11 +70,11 @@ K_PROP = 512 / 2.6 / PX_PER_M
 
 # 每張圖：(寬, 高, 不透明)。尺寸不對就報錯。
 SPEC = {
-    "tiles/floor.png": (512, 512, True),
+    "tiles/floor.png": (1024, 1024, True),
     "tiles/floor_outside.png": (512, 512, True),
-    "tiles/wall_side.png": (1024, 200, True),
-    "tiles/wall_top.png": (1024, 168, True),
-    "tiles/post.png": (512, 512, True),
+    "tiles/wall_side.png": (256, 128, True),
+    "tiles/wall_top.png": (256, 256, True),
+    "tiles/post.png": (256, 256, True),
     "env/grass_base.png": (512, 512, False),
     "env/grass_flat.png": (512, 512, False),
     "env/grass_tuft_1.png": (512, 512, False),
@@ -221,75 +209,20 @@ def leaf_vein(bx, by, ang, length, bend, t0=0.12, t1=0.72, n=12):
 
 # ═══ 地板 ═══════════════════════════════════════
 def floor():
-    """場內地板（512，一張蓋 8 公尺，上下左右無縫）：陶土大石板交錯排，石縫是地板暗面，左上一條亮邊。"""
-    k = K_FLOOR
-    s = 512
-    rows = 5
-    row_h = s / rows                    # 1.6 公尺
-    gap = 4.5 * k                       # 石縫（樣板量起來約 4～6 螢幕像素）
-    radius = 5 * k                      # 石板圓角
-    rim = 2 * k                         # 左上亮邊
-    crack_w = 2 * k
+    """場內地板（512，一張蓋 8 公尺，上下左右無縫）：第四版素色（多米 2026-12-17：要荒野亂鬥那種素色地板、
+    不要一堆紋路；同日又說整體配色要極簡、場景寧可素）。整片地板本色，只有兩大片圓滾滾、跟本色只差一點的變化色，
+    沒有石板、石縫、裂縫。"""
+    s = FLOOR_PX
     px_per_m = s / FLOOR_WORLD_M
-    rng = random.Random(1217)
-
-    # 每排的石板寬（公尺）：2 或 3 塊、每塊 2.4～4.4 公尺、加起來剛好 8；各排的縫要錯開。
-    def row_widths():
-        while True:
-            n = rng.choice((2, 3))
-            ws = [rng.uniform(2.4, 4.4) for _ in range(n - 1)]
-            last = FLOOR_WORLD_M - sum(ws)
-            if 2.4 <= last <= 4.4:
-                return ws + [last]
-
-    def seams(offset, ws):
-        out, x = [], offset
-        for w in ws:
-            out.append(x % FLOOR_WORLD_M)
-            x += w
-        return out
-
-    def cdist(a, b):
-        d = abs(a - b) % FLOOR_WORLD_M
-        return min(d, FLOOR_WORLD_M - d)
-
-    for _ in range(2000):
-        layout = [(rng.uniform(0, FLOOR_WORLD_M), row_widths()) for _ in range(rows)]
-        ok = True
-        for r in range(rows):
-            a = seams(*layout[r])
-            b = seams(*layout[(r + 1) % rows])
-            if min(cdist(x, y) for x in a for y in b) < 0.7:
-                ok = False
-                break
-        if ok:
-            break
-    else:
-        raise RuntimeError("排不出縫錯開的石板，放寬條件")
-
-    slabs = []
-    for r, (offset, ws) in enumerate(layout):
-        x = offset
-        for w in ws:
-            slabs.append((x * px_per_m, r * row_h, w * px_per_m, row_h))
-            x += w
-    n = len(slabs)
-    var_ids = set(rng.sample(range(n), round(n * 0.4)))
-    crack_ids = set(rng.sample(range(n), max(1, round(n * 0.07))))
-
-    cv = Canvas(s, s, bg=FLOOR[1])
-    for i, (x, y, w, h) in enumerate(slabs):
-        slab = rrect(x + gap / 2, y + gap / 2, w - gap, h - gap, radius)
-        light = slab - slab.shift(rim, rim)
-        wrap_paint(cv, slab, FLOOR_VAR if i in var_ids else FLOOR[0], s, s)
-        wrap_paint(cv, light, FLOOR[2], s, s)
-        if i in crack_ids:
-            # 一條不分叉的折線，從石板上緣往下走一段就停。
-            cx = x + w * rng.uniform(0.3, 0.7)
-            pts = [(cx, y + gap / 2), (cx + 0.10 * w, y + 0.38 * h), (cx + 0.02 * w, y + 0.55 * h), (cx + 0.12 * w, y + 0.78 * h)]
-            crack = line(pts, crack_w) & slab.shrink(rim * 0.5)
-            wrap_paint(cv, crack, FLOOR[1], s, s)
-    print(f"  floor：{n} 塊石板，{len(var_ids)} 塊變化色，{len(crack_ids)} 塊有裂縫")
+    cv = Canvas(s, s, bg=FLOOR[0])
+    # (中心 x, 中心 y, 半寬, 半高, 角度)，單位公尺；一大一小錯開，拼起來看不出重複。
+    for cx, cy, rx, ry, ang in ((3.0, 3.2, 2.2, 1.4, 8), (8.2, 8.0, 1.3, 0.85, -6)):
+        pts = []
+        for i in range(48):
+            t = 2 * math.pi * i / 48
+            k = 1 + 0.08 * math.sin(2 * t + math.radians(ang)) + 0.04 * math.cos(3 * t)
+            pts.append(((cx + rx * k * math.cos(t)) * px_per_m, (cy + ry * k * math.sin(t)) * px_per_m))
+        wrap_paint(cv, poly(pts).rounded(6 * K_FLOOR), FLOOR_VAR, s, s)
     save("tiles/floor.png", finish(cv, s, s))
 
 
@@ -327,95 +260,55 @@ def floor_outside():
 
 
 # ═══ 圍牆、角柱 ══════════════════════════════════
+# 第四版（多米 2026-12-17：圍牆要一塊一塊正方形拼成、每塊紋路很簡單）：圍牆在平塗模式是一塊一塊的方塊
+# （arena.gd 的 FLAT_WALL_BLOCK_*），每塊自己一個 BoxMesh、自己一圈程式外框（outline_flat 3 像素），塊跟塊之間留縫。
+# 這三張只給平塗模式用，每個面剛好貼一張：
+#   wall_side.png  牆塊的側面（1.222 x 0.9 公尺）：整片本色，上緣 2 像素暗面（跟頂面的交界），貼地 3 像素描邊色
+#                  （外框撐出去的那圈在地板底下被蓋掉，貼地這條要自己畫）。朝右的面 shader 會自己壓成暗面。
+#   wall_top.png   牆塊與角柱的頂面（1.222 x 1.0 公尺）：整片亮面，中間一個凹框（2 像素本色線）。
+#   post.png       角柱的側面（1.0 x 1.4 公尺，比牆塊高一截）：本色，正中一顆琥珀菱形。
+# 寬度方向都不畫線（左右邊緣由外框和塊間的縫分開），所以 1.0 公尺寬的端面裁掉一點也看不出來。
+WALL_BLOCK_M = (22.0 / 18, 0.9, 1.0)   # 長、高、厚（arena.gd：場地 22 公尺分 18 塊）
+POST_BLOCK_M = (1.0, 1.4)
+K_BLOCK = 256 / (WALL_BLOCK_M[0] * PX_PER_M)
+
+
 def wall_side():
-    """圍牆側面（1024x200，左右無縫）：牆的本色，大石磚兩排、上下縫錯開，縫用暗面。
-    上緣一條 2 像素暗面＝跟頂面的交界線（規格：本色面上的交界線用暗面）；貼地一條 3 像素描邊色
-    （程式的外框 outline_flat 撐出去的那圈在地板底下，被地板蓋掉，所以貼地這條要自己畫）。
-    朝右的面 shader（flat_style）會乘 flat_side_shade，自己變成暗面。"""
-    k = K_WALL_SIDE
-    w = 1024
-    hs = round(200 * K_WALL_SIDE / K_WALL_SIDE_V)   # 畫面比例的畫布高
-    m_px = w / WALL_SIDE_M[0]
-    cv = Canvas(w, hs, bg=WALL[1])
-    bottom_ink = 3 * k
-    top_line = 2 * k
-    joint = 2 * k
-    radius = 2.5 * k
-    row_h = (hs - bottom_ink - joint) / 2
-    rows = [
-        (0.0, [1.75, 1.35, 1.508]),            # 上排（公尺，加起來 4.608）
-        (0.55, [1.05, 1.3, 1.15, 1.108]),      # 下排，往右錯開
-    ]
-    for r, (offset, ws) in enumerate(rows):
-        if abs(sum(ws) - WALL_SIDE_M[0]) > 1e-6:
-            raise ValueError(f"牆磚第 {r} 排加起來 {sum(ws)}，要 {WALL_SIDE_M[0]}")
-        y = r * (row_h + joint)
-        x = offset * m_px
-        for bw in ws:
-            # 上排往上多畫一截，上緣由交界線收（磚的圓角不露出來）。
-            top = y - (radius * 2 if r == 0 else 0)
-            hh = row_h + (radius * 2 if r == 0 else 0)
-            brick = rrect(x + joint / 2, top, bw * m_px - joint, hh, radius)
-            wrap_paint(cv, brick, WALL[0], w)
-            x += bw * m_px
-    cv.paint(rrect(-10, -10, w + 20, top_line + 10, 0), WALL[1])
-    cv.paint(rrect(-10, hs - bottom_ink, w + 20, bottom_ink + 10, 0), INK)
-    save("tiles/wall_side.png", finish(cv, w, 200))
+    k = K_BLOCK
+    w, h = 256, 128
+    hs = round(WALL_BLOCK_M[1] * PX_PER_M * COS_PITCH * k)   # 畫面比例的畫布高
+    cv = Canvas(w, hs, bg=WALL[0])
+    cv.paint(rrect(-10, -10, w + 20, 2 * k + 10, 0), WALL[1])
+    cv.paint(rrect(-10, hs - 3 * k, w + 20, 3 * k + 10, 0), INK)
+    save("tiles/wall_side.png", finish(cv, w, h))
 
 
 def wall_top():
-    """圍牆頂面（1024x168，左右無縫）：整片亮面，壓頂石之間 2 像素暗面接縫。
-    長邊不畫線：朝外的邊是輪廓，程式的外框（outline_flat，3 像素）會畫；朝牆面那邊的交界線畫在 wall_side 上緣。"""
-    k = K_WALL_TOP
-    w = 1024
-    hs = round(168 * K_WALL_TOP / K_WALL_TOP_V)
-    m_px = w / WALL_TOP_M[0]
+    k = K_BLOCK
+    w, h = 256, 256
+    hs = round(WALL_BLOCK_M[2] * PX_PER_M * SIN_PITCH * k)
     cv = Canvas(w, hs, bg=WALL[2])
-    joint = 2 * k
-    x = 0.4 * m_px
-    for sw in (1.65, 1.4, 1.7, WALL_TOP_M[0] - 4.75):
-        jm = rrect(x - joint / 2, -10, joint, hs + 20, 0)
-        wrap_paint(cv, jm, WALL[1], w)
-        x += sw * m_px
-    save("tiles/wall_top.png", finish(cv, w, 168))
+    ins_x, ins_y = w * 0.24, hs * 0.24
+    frame = rrect(ins_x, ins_y, w - 2 * ins_x, hs - 2 * ins_y, 1.5 * k)
+    cv.paint(frame.grow(2 * k) - frame, WALL[0])
+    save("tiles/wall_top.png", finish(cv, w, h))
 
 
 def post():
-    """角柱的一個側面（512，每面一張）：牆的本色，最上面一截蓋石（下面一條描邊和一條暗面影子），
-    正面一顆琥珀菱形徽記。輪廓由程式的外框（outline_flat，3 像素）畫，貼圖只畫交界線：
-    上緣 2 像素暗面（跟頂面的交界）、左右各 1 像素暗面（兩個側面相接拼成 2 像素）、貼地 3 像素描邊色。"""
-    k = K_POST
-    w = 512
-    hs = round(512 * K_POST / K_POST_V)
+    k = 256 / (POST_BLOCK_M[0] * PX_PER_M)
+    w, h = 256, 256
+    hs = round(POST_BLOCK_M[1] * PX_PER_M * COS_PITCH * k)
     cv = Canvas(w, hs, bg=WALL[0])
-    edge = 1 * k
-    top_ink = 2 * k
-    bottom_ink = 3 * k
-    cap_h = 9 * k
-    # 蓋石：本色一截，左上亮邊；下面一條描邊、再一條暗面（蓋石比柱身大，壓出影子）。
-    cap = rrect(-10, top_ink, w + 20, cap_h, 0)
-    cv.paint(cap - cap.shift(0, 2 * k), WALL[2])
-    cv.paint(rrect(-10, top_ink + cap_h, w + 20, 2 * k, 0), INK)
-    cv.paint(rrect(-10, top_ink + cap_h + 2 * k, w + 20, 2.5 * k, 0), WALL[1])
-    # 柱身左邊一條亮面（左上來的光）
-    body_top = top_ink + cap_h + 4.5 * k
-    cv.paint(rrect(edge, body_top, 2 * k, hs - body_top - bottom_ink, 0), WALL[2])
-    # 徽記
-    cx = w / 2
-    body_mid = (body_top + hs - bottom_ink) / 2
-    dw, dh = 10.5 * k, 12.5 * k
-    gem = poly([(cx, body_mid - dh), (cx + dw, body_mid), (cx, body_mid + dh), (cx - dw, body_mid)]).rounded(1.5 * k)
+    cx, cy = w / 2, (2 * k + hs - 3 * k) / 2
+    dw, dh = 9 * k, 11 * k
+    gem = poly([(cx, cy - dh), (cx + dw, cy), (cx, cy + dh), (cx - dw, cy)]).rounded(1.5 * k)
     cv.paint(gem.grow(2 * k), INK)
     cv.paint(gem, AMBER[0])
-    right = poly([(cx, body_mid - dh - 5), (cx + dw + 5, body_mid - dh - 5), (cx + dw + 5, body_mid + dh + 5), (cx, body_mid + dh + 5)])
+    right = rrect(cx, cy - dh - 10, dw + 10, 2 * dh + 20, 0)
     cv.paint(gem & right, AMBER[1])
-    cv.paint(ellipse(cx - dw * 0.38, body_mid - dh * 0.28, 2.2 * k, 3.2 * k, -35) & gem.shrink(1.2 * k), AMBER[2])
-    # 交界線與貼地線
-    cv.paint(rrect(-10, -10, w + 20, top_ink + 10, 0), WALL[1])
-    cv.paint(rrect(-10, -10, edge + 10, hs + 20, 0), WALL[1])
-    cv.paint(rrect(w - edge, -10, edge + 10, hs + 20, 0), WALL[1])
-    cv.paint(rrect(-10, hs - bottom_ink, w + 20, bottom_ink + 10, 0), INK)
-    save("tiles/post.png", finish(cv, w, 512))
+    cv.paint(rrect(-10, -10, w + 20, 2 * k + 10, 0), WALL[1])
+    cv.paint(rrect(-10, hs - 3 * k, w + 20, 3 * k + 10, 0), INK)
+    save("tiles/post.png", finish(cv, w, h))
 
 
 # ═══ 草叢 ═══════════════════════════════════════
@@ -781,10 +674,10 @@ def preview():
         d.text((x, y + im.size[1] + 4), name, font=lab, fill="#FFF2DC")
 
     # 第一列：地板、場外各拼 2x2（半尺寸）看接縫
-    put(tile2(made["tiles/floor.png"], 2, 2).resize((512, 512), Image.LANCZOS), 20, 20, "floor.png 2x2（一張 8 公尺）")
+    put(tile2(made["tiles/floor.png"], 2, 2).resize((512, 512), Image.LANCZOS), 20, 20, "floor.png 2x2（一張 11 公尺）")
     put(tile2(made["tiles/floor_outside.png"], 2, 2).resize((512, 512), Image.LANCZOS), 552, 20, "floor_outside.png 2x2")
     # 示意：地板原尺寸一角＋草皮＋幾撮草＋點綴（大小照遊戲裡的公尺換算，草撮高度沒壓扁）
-    mock = made["tiles/floor.png"].convert("RGBA").copy()
+    mock = made["tiles/floor.png"].convert("RGBA").resize((512, 512), Image.LANCZOS)
     px_m = 512 / FLOOR_WORLD_M
     base = made["env/grass_base.png"].resize((round(4.1 * px_m),) * 2, Image.LANCZOS)
     mock.alpha_composite(base, (330 - base.size[0] // 2, 330 - base.size[1] // 2))
@@ -800,25 +693,33 @@ def preview():
         mock.alpha_composite(Image.fromarray(arr), (x, y))
     put(mock, 1084, 20, "示意（原尺寸地板上放草叢與點綴）")
 
-    # 第二列：牆側、牆頂各拼兩張（半尺寸），角柱
+    # 第二列：牆塊示意（照畫面比例，預覽 2 像素 = 畫面 1 像素）：一排 6 塊、塊間留縫，加一根角柱；外框是程式畫的，這裡用描邊色補一圈示意。
     y = 580
-    put(tile2(made["tiles/wall_side.png"], 2, 1).resize((1024, 100), Image.LANCZOS), 20, y, "wall_side.png x2（左右接縫）")
-    put(tile2(made["tiles/wall_top.png"], 2, 1).resize((1024, 84), Image.LANCZOS), 20, y + 140, "wall_top.png x2")
-    # 牆的示意：照畫面比例（預覽 2 像素 = 畫面 1 像素）把頂面疊在側面上方，看兩張接起來的樣子
     z = 2 * PX_PER_M
-    side_w, side_h = round(WALL_SIDE_M[0] * z), round(WALL_SIDE_M[1] * z * COS_PITCH)
-    top_w, top_h = round(WALL_TOP_M[0] * z), round(WALL_TOP_M[1] * z * SIN_PITCH)
-    side = tile2(made["tiles/wall_side.png"].resize((side_w, side_h), Image.LANCZOS), 3, 1)
-    top = tile2(made["tiles/wall_top.png"].resize((top_w, top_h), Image.LANCZOS), 3, 1)
-    # 最上面 6 像素描邊色＝程式外框（outline_flat 3 螢幕像素）在牆頂外緣畫的那圈。
+    bw, bh_top, bh_side = round(WALL_BLOCK_M[0] * z), round(WALL_BLOCK_M[2] * z * SIN_PITCH), round(WALL_BLOCK_M[1] * z * COS_PITCH)
+    ph_side = round(POST_BLOCK_M[1] * z * COS_PITCH)
+    pw = round(POST_BLOCK_M[0] * z)
     ol = round(3 * z / PX_PER_M)
-    wm = Image.new("RGBA", (1024, ol + top_h + side_h), "#" + INK)
-    wm.alpha_composite(top.crop((0, 0, 1024, top_h)), (0, ol))
-    wm.alpha_composite(side.crop((0, 0, 1024, side_h)), (0, ol + top_h))
-    put(wm, 20, y + 260, "牆示意（程式外框＋頂面＋側面，照畫面比例壓回）")
-    put(made["tiles/post.png"].resize((256, 256), Image.LANCZOS), 1084, y, "post.png")
-    post_screen = made["tiles/post.png"].resize((256, round(256 * K_POST / K_POST_V)), Image.LANCZOS)
-    put(post_screen, 1360, y, "post 畫面比例")
+    gap = round(0.06 * z)
+    row = Image.new("RGBA", (pw + 6 * (bw + gap) + 4 * ol, ol * 2 + bh_top + ph_side), "#" + FLOOR[0])
+    x = ol
+
+    def block(x, top_im, side_im, w, side_h):
+        y0 = row.size[1] - ol - side_h - bh_top
+        dr = ImageDraw.Draw(row)
+        dr.rectangle([x - ol, y0 - ol, x + w + ol - 1, y0 + bh_top + side_h + ol - 1], fill="#" + INK)
+        row.alpha_composite(top_im.resize((w, bh_top), Image.LANCZOS), (x, y0))
+        row.alpha_composite(side_im.resize((w, side_h), Image.LANCZOS), (x, y0 + bh_top))
+
+    block(x, made["tiles/wall_top.png"], made["tiles/post.png"], pw, ph_side)
+    x += pw + gap + ol
+    for _ in range(6):
+        block(x, made["tiles/wall_top.png"], made["tiles/wall_side.png"], bw, bh_side)
+        x += bw + gap + ol
+    put(row, 20, y, "牆塊與角柱示意（照畫面比例放大 2 倍）")
+    put(made["tiles/wall_side.png"], 1084, y, "wall_side.png")
+    put(made["tiles/wall_top.png"], 1084, y + 160, "wall_top.png")
+    put(made["tiles/post.png"], 1360, y, "post.png")
 
     # 第三列以後：透明的圖，棋盤底
     y = 1000
