@@ -8,6 +8,9 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 
+// 光與明暗照平塗共用的 flat_common（兩階：亮面本色、背光面暗一階）。
+#include "res://shaders/flat_common.gdshaderinc"
+
 // 開著用色票圖、關著用 base_color 純色。
 uniform bool use_atlas = true;
 uniform sampler2D atlas : source_color, filter_linear_mipmap;
@@ -22,13 +25,6 @@ uniform float stone_mix : hint_range(0.0, 1.0) = 0.0;
 uniform float brightness = 1.0;
 // 飽和度（1 = 原圖；新場景的花草蘑菇包原色偏灰綠，拉高才乾淨）。
 uniform float saturation = 1.0;
-uniform vec3 light_dir_world = vec3(-0.45, 1.0, 0.55);
-uniform float mid_band = 0.86;
-uniform float shadow_band = 0.7;
-// 亮面、中間面的門檻（面朝光的程度大於這個數）。新場景把中間面設成跟亮面一樣（mid_band = 1）、門檻放低，
-// 變成「亮面大、只有背光面暗一階」兩階，低多邊形的小面才不會一面一個顏色碎成一片。
-uniform float lit_threshold = 0.35;
-uniform float mid_threshold = -0.1;
 
 varying vec3 world_normal;
 
@@ -57,12 +53,5 @@ void fragment() {
 	base = max(mix(vec3(gray), base, saturation), vec3(0.0));
 
 	vec3 normal = FRONT_FACING ? world_normal : -world_normal;
-	float lit = dot(normalize(normal), normalize(light_dir_world));
-	float band = shadow_band;
-	if (lit > lit_threshold) {
-		band = 1.0;
-	} else if (lit > mid_threshold) {
-		band = mid_band;
-	}
-	ALBEDO = clamp(base * band * brightness, 0.0, 1.0);
+	ALBEDO = clamp(base * flat_band(normal) * brightness, 0.0, 1.0);
 }
