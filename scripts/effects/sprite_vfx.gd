@@ -4,10 +4,13 @@ extends MeshInstance3D
 ## 兩種擺法：BILLBOARD 永遠面向鏡頭（爆開、火花、塵土）；GROUND 平貼地面（震波圈）。
 ## 時間跟一般 _process 的 delta 走：擊殺慢動作（Engine.time_scale）會一起變慢，角色自己的 Hit Stop 不影響特效。
 ## 素材放在 res://assets/vfx/<效果名>/，原始素材是 CC0（同資料夾 LICENSE.txt）。
+## HD-2D 模式（Art.is_hd2d()）改讀 res://assets/hd2d/vfx/<效果名>/（tools/art/draw_hd2d_vfx.py 畫的，格數、大小、時間跟卡通版一樣）；
+## 那邊缺檔就大聲報錯、先用卡通版頂著，跟 Art.tex 一樣。
 
 enum Facing { BILLBOARD, GROUND }
 
 const VFX_ROOT := "res://assets/vfx"
+const HD2D_VFX_ROOT := "res://assets/hd2d/vfx"
 const MANIFEST_SCHEMA := "pvfx.fx.export-manifest/1"
 ## 貼地特效離地高度：蓋過地板，跟落點圈（0.07）差不多高。
 const GROUND_HEIGHT := 0.06
@@ -160,17 +163,31 @@ func _lift_above_ground() -> void:
 
 
 static func _get_sheet(effect: String) -> Sheet:
-	if _sheets.has(effect):
-		return _sheets[effect]
-	var sheet := _load_sheet(effect)
+	# 卡通、HD-2D 各自快取（F2 切換風格後要換一套圖）。
+	var key := ("hd2d/" if Art.is_hd2d() else "cartoon/") + effect
+	if _sheets.has(key):
+		return _sheets[key]
+	var sheet := _load_sheet(_effect_dir(effect))
 	if sheet != null:
-		_sheets[effect] = sheet
+		_sheets[key] = sheet
 	return sheet
 
 
+## 這個特效要讀哪個資料夾。HD-2D 模式那邊缺 manifest 或圖就大聲報錯、用卡通版頂著（每種特效只報一次，之後走快取）。
+static func _effect_dir(effect: String) -> String:
+	var cartoon_dir := VFX_ROOT.path_join(effect)
+	if not Art.is_hd2d():
+		return cartoon_dir
+	var hd2d_dir := HD2D_VFX_ROOT.path_join(effect)
+	if FileAccess.file_exists(hd2d_dir.path_join("manifest.json")) \
+			and ResourceLoader.exists(hd2d_dir.path_join("sprite-sheet.png")):
+		return hd2d_dir
+	push_error("SpriteVfx：HD-2D 特效還沒畫：%s，先用卡通版頂著" % hd2d_dir)
+	return cartoon_dir
+
+
 ## 讀 manifest 與圖。任何一項不對都 push_error 並回傳 null，不猜預設值。
-static func _load_sheet(effect: String) -> Sheet:
-	var dir := VFX_ROOT.path_join(effect)
+static func _load_sheet(dir: String) -> Sheet:
 	var manifest_path := dir.path_join("manifest.json")
 	if not FileAccess.file_exists(manifest_path):
 		push_error("SpriteVfx：找不到特效 manifest：%s" % manifest_path)

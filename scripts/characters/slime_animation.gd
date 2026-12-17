@@ -46,6 +46,9 @@ const GROW_SPEED := 4.0
 const SHIELD_RADIUS_RATIO := 1.45
 const SHIELD_COLOR := Color(0.45, 0.85, 1.0, 0.3)
 const SHIELD_BLINK_TIME := 1.0
+## HD-2D 模式：外框用 HD-2D 素材的墨色（深紫黑，不是純黑），粗細配合像素格大小。
+const HD2D_OUTLINE_COLOR := Color("16121c")
+const HD2D_OUTLINE_THICKNESS := 0.07
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -394,6 +397,9 @@ func _build_body() -> void:
 
 	var outline_material := ShaderMaterial.new()
 	outline_material.shader = OUTLINE_SHADER
+	if Art.is_hd2d():
+		outline_material.set_shader_parameter(&"outline_color", HD2D_OUTLINE_COLOR)
+		outline_material.set_shader_parameter(&"thickness", HD2D_OUTLINE_THICKNESS)
 	_body_material = ShaderMaterial.new()
 	_body_material.shader = SLIME_SHADER
 	_body_material.set_shader_parameter(&"albedo", _character.body_color)
@@ -415,6 +421,8 @@ func _build_body() -> void:
 	_ghost_material = ShaderMaterial.new()
 	_ghost_material.shader = SLIME_GHOST_SHADER
 	_ghost_material.set_shader_parameter(&"albedo", _character.body_color)
+	# HD-2D 模式：身體改成色帶＋抖色的像素畫法（F2 切風格會重載場景，建一次就好）。
+	_set_body_param(&"hd2d", Art.is_hd2d())
 
 	# 臉：一片貼著球面的表情貼圖，掛在 Spin 底下，擠壓、翻滾、變大都跟著身體走。
 	_face_material = StandardMaterial3D.new()

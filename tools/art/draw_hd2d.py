@@ -113,27 +113,28 @@ def wrap_cells(size, n, seed):
 
 
 def floor():
-    """場內地板（128 → 512，一張 4x4 公尺，可無縫）：藍灰卵石步道，石縫長青苔。"""
+    """場內地板（128 → 512，一張 4x4 公尺，可無縫）：藍灰卵石步道，石縫長青苔。
+    多米 2026-12-17：卵石跟史萊姆比起來偏大 → 46 顆改 120 顆（一顆約 0.37 公尺）。"""
     s = 128
     cv = Canvas(s, s)
-    owner, border = wrap_cells(s, 46, 21)
+    owner, border = wrap_cells(s, 120, 21)
     moss_n = fbm(s, 5)
     grain = fbm(s, 9, ((16, 0.5), (32, 0.5)))
     rng = random.Random(4)
-    tone = [rng.uniform(0.36, 0.58) for _ in range(46)]
+    tone = [rng.uniform(0.36, 0.58) for _ in range(120)]
     for y in range(s):
         for x in range(s):
             b = border[(x, y)]
             m = moss_n[y][x]
-            if b < 1.3:
-                if m > 0.52:
+            if b < 1.0:
+                if m > 0.58:
                     cv.set(x, y, ramp_pick(MOSS, 0.15 + (m - 0.5) * 1.1 + grain[y][x] * 0.15, x, y))
                 else:
                     cv.set(x, y, ramp_pick(STONE, 0.04 + grain[y][x] * 0.1, x, y))
                 continue
             lit = border[((x + 1) % s, (y + 1) % s)] - border[((x - 1) % s, (y - 1) % s)]
-            v = tone[owner[(x, y)]] + 0.15 * max(-1.0, min(1.0, lit)) + 0.07 * min(b / 5, 1) + 0.16 * (grain[y][x] - 0.5)
-            if m > 0.66 and b < 3.2:
+            v = tone[owner[(x, y)]] + 0.15 * max(-1.0, min(1.0, lit)) + 0.07 * min(b / 3, 1) + 0.16 * (grain[y][x] - 0.5)
+            if m > 0.66 and b < 2.2:
                 cv.set(x, y, ramp_pick(MOSS, 0.3 + (m - 0.6) * 1.2 + 0.15 * max(-1, min(1, lit)), x, y))
             else:
                 cv.set(x, y, ramp_pick(STONE, v, x, y))
@@ -195,36 +196,50 @@ def moss_cap(cv, depth_max, noise, top_y=0):
 
 
 def wall_side():
-    """圍牆側面（256x50 → 1024x200，左右無縫）：上面一層青苔，下面石塊，最底下陰影。"""
+    """圍牆側面（256x50 → 1024x200，左右無縫）：最上面一條亮色壓頂石，下面淺色石塊、深色石縫，最底下陰影。
+    多米 2026-12-17：圍牆在畫面上不太明顯 → 石塊整體調亮、壓頂石一條亮邊，跟深色地板和深色水面拉開。"""
     cv = Canvas(256, 50)
     n = fbm(256, 41, ((8, 0.6), (32, 0.4)))
     noise = lambda x, y: n[y % 256][x % 256]
-    stone_blocks(cv, 0, 50, 32, 12, noise, 3)
+    stone_blocks(cv, 6, 50, 32, 11, lambda x, y: noise(x, y) + 0.35, 3)
+    for x in range(256):  # 壓頂石：亮、厚，邊緣一條暗線
+        for y in range(6):
+            v = (0.98, 0.92, 0.85, 0.78, 0.7, 0.2)[y]
+            cv.set(x, y, ramp_pick(STONE, v + (noise(x, y) - 0.5) * 0.08, x, y))
+        if x % 48 == 0:
+            for y in range(5):
+                cv.set(x, y, STONE[3])
     edge = value_noise(256, 16, 7)
-    moss_cap(cv, 8, lambda x, y: edge[0][x])
-    for y in range(44, 50):  # 貼地的陰影
+    for x in range(256):  # 壓頂石下緣垂一點青苔
+        d = int(edge[0][x] * 5)
+        for y in range(6, 6 + d):
+            cv.set(x, y, ramp_pick(MOSS, 0.7 - 0.12 * (y - 6), x, y))
+    for y in range(45, 50):  # 貼地的陰影
         for x in range(256):
-            if (x + y) % (50 - y) == 0 or y >= 47:
-                cv.set(x, y, STONE[0] if y >= 48 else STONE[1])
+            cv.set(x, y, ramp_pick(STONE, 0.18 - 0.04 * (y - 45), x, y))
     out(cv, "tiles/wall_side.png", 4)
 
 
 def wall_top():
-    """圍牆頂面（256x42 → 1024x168，左右無縫）：中間長滿青苔草，兩邊露出石塊邊。"""
+    """圍牆頂面（256x42 → 1024x168，左右無縫）：淺色壓頂石板，兩邊一道亮緣一道暗縫，零星青苔。
+    多米 2026-12-17：圍牆不明顯 → 從滿滿青苔改成淺色石板，從上面看才分得出牆和草。"""
     cv = Canvas(256, 42)
     n = fbm(256, 51)
+    moss = value_noise(256, 12, 5)
     for y in range(42):
         for x in range(256):
-            v = 0.42 + (n[y][x] - 0.5) * 0.5
-            if (x * 7 + y * 13) % 11 == 0:
-                v += 0.25
-            cv.set(x, y, ramp_pick(MOSS, v, x, y))
-    for y in list(range(0, 5)) + list(range(37, 42)):
-        for x in range(256):
-            v = 0.55 if y in (0, 37) else 0.38
-            if x % 24 == 0:
-                v = 0.08
-            cv.set(x, y, ramp_pick(STONE, v + (n[y][x] - 0.5) * 0.2, x, y))
+            v = 0.8 + (n[y][x] - 0.5) * 0.18
+            if x % 32 == 0:
+                v = 0.3
+            elif x % 32 == 1 or y in (3, 4):
+                v = 0.97
+            elif x % 32 == 31 or y in (37, 38):
+                v = 0.55
+            if y < 3 or y > 38:
+                v = 0.22 if y in (0, 41) else 0.45
+            cv.set(x, y, ramp_pick(STONE, v, x, y))
+            if 6 < y < 36 and moss[y % 256][x] > 0.72 and (x * 5 + y * 3) % 4:
+                cv.set(x, y, ramp_pick(MOSS, 0.45 + (moss[y % 256][x] - 0.72), x, y))
     out(cv, "tiles/wall_top.png", 4)
 
 
