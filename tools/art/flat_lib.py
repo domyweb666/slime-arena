@@ -184,10 +184,15 @@ def text_width(s, size, weight="Heavy"):
 
 # ── 畫布 ─────────────────────────────────────────
 class Canvas:
-    def __init__(self, w, h, bg):
+    """bg 給 None 就是透明底（貼圖用）。縮小時先乘上透明度再平均，邊緣不會有黑邊。"""
+
+    def __init__(self, w, h, bg=None):
         self.w, self.h = w, h
-        self.a = np.empty((h * SS, w * SS, 3), np.float32)
-        self.a[:] = rgb(bg)
+        self.a = np.zeros((h * SS, w * SS, 3), np.float32)
+        self.alpha = np.zeros((h * SS, w * SS), np.float32)
+        if bg is not None:
+            self.a[:] = rgb(bg)
+            self.alpha[:] = 1.0
 
     def paint(self, m, color, alpha=1.0):
         X0, Y0 = max(0, m.x0), max(0, m.y0)
@@ -196,15 +201,39 @@ class Canvas:
             return
         sel = m.a[Y0 - m.y0:Y1 - m.y0, X0 - m.x0:X1 - m.x0] > 0
         reg = self.a[Y0:Y1, X0:X1]
+        ra = self.alpha[Y0:Y1, X0:X1]
         c = rgb(color)
         if alpha >= 1:
             reg[sel] = c
-        else:
-            reg[sel] = reg[sel] * (1 - alpha) + c * alpha
+            ra[sel] = 1.0
+            return
+        old_a = ra[sel][:, None]
+        out_a = alpha + old_a * (1 - alpha)
+        reg[sel] = (c * alpha + reg[sel] * old_a * (1 - alpha)) / np.maximum(out_a, 1e-6)
+        ra[sel] = out_a[:, 0]
+
+    def erase(self, m):
+        """把形狀範圍挖成透明。"""
+        X0, Y0 = max(0, m.x0), max(0, m.y0)
+        X1, Y1 = min(self.a.shape[1], m.x1), min(self.a.shape[0], m.y1)
+        if X0 >= X1 or Y0 >= Y1:
+            return
+        sel = m.a[Y0 - m.y0:Y1 - m.y0, X0 - m.x0:X1 - m.x0] > 0
+        self.alpha[Y0:Y1, X0:X1][sel] = 0.0
+
+    def rgba(self):
+        """縮回原尺寸的 RGBA 圖（每 SSxSS 格取面積平均）。"""
+        h, w = self.h, self.w
+        pre = self.a * self.alpha[..., None]
+        pre = pre.reshape(h, SS, w, SS, 3).mean((1, 3))
+        al = self.alpha.reshape(h, SS, w, SS).mean((1, 3))
+        col = pre / np.maximum(al[..., None], 1e-6)
+        out = np.dstack([col, al[..., None] * 255.0])
+        return Image.fromarray(np.clip(out + 0.5, 0, 255).astype(np.uint8), "RGBA")
 
     def image(self):
-        im = Image.fromarray(np.clip(self.a + 0.5, 0, 255).astype(np.uint8), "RGB")
-        return im.resize((self.w, self.h), Image.BOX)
+        """不透明的 RGB 圖（整張畫面、不透明貼圖用）。"""
+        return self.rgba().convert("RGB")
 
 
 # ── 上色的固定做法 ────────────────────────────────
