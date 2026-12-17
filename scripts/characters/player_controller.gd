@@ -73,8 +73,9 @@ func _use_item() -> void:
 
 func _update_move() -> void:
 	var move := Input.get_vector(&"move_left", &"move_right", &"move_up", &"move_down")
+	# 手機搖桿推過死區就全速，搖桿只管方向（手指在螢幕上很難推滿，推多少走多快會覺得黏）。
 	if _move_stick.value != Vector2.ZERO:
-		move = _move_stick.value
+		move = _move_stick.value.normalized()
 	_character.move_input = move
 
 

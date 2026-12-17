@@ -1,12 +1,13 @@
 class_name RespawnManager
 extends Node
 ## 死亡後等一段時間，在安全區內隨機挑一個離其他人夠遠的位置復活。
+## 已經預告了下一圈就挑在下一圈（白線）裡：圈外即死、圈不認無敵，剛復活的人才不會被縮進來的圈邊掃到。
 ## 開場的出生點不歸這裡管（GameManager 直接用 Arena.get_spawn_points()）。
 
 ## 每次復活隨機試幾個候選位置。
 const SAMPLE_COUNT := 24
 ## 復活點離牆與安全區邊緣至少幾公尺。
-const EDGE_MARGIN := 1.2
+const EDGE_MARGIN := 1.5
 
 var _cfg: GameConfig
 var _match: MatchManager
@@ -51,12 +52,12 @@ func _on_character_died(victim: SlimeCharacter, _killer: SlimeCharacter) -> void
 ## 在「安全區 ∩ 場地」裡隨機試幾個位置：離最近的活人夠遠就直接用，
 ## 都不夠遠就用其中離最近的活人最遠的那個。
 func _pick_spawn_point(character: SlimeCharacter) -> Vector3:
-	var best_point := _zone.random_point_inside(EDGE_MARGIN)
+	var best_point := _zone.random_point_safe(EDGE_MARGIN)
 	var best_distance := _nearest_living_distance(character, best_point)
 	for i in SAMPLE_COUNT - 1:
 		if best_distance >= _cfg.respawn_safe_distance:
 			break
-		var point := _zone.random_point_inside(EDGE_MARGIN)
+		var point := _zone.random_point_safe(EDGE_MARGIN)
 		var nearest := _nearest_living_distance(character, point)
 		if nearest > best_distance:
 			best_distance = nearest

@@ -1,5 +1,19 @@
 # 交接便條（2026-12-17）
 
+## 「手機遊戲場地縮小」會話（2026-12-17 晚，全部沒提交，等「Handoff 繼續」統一跑全組後一起提交）
+
+多米交辦四件，程式都寫完、能載入（headless --quit 無錯）：
+1. **場地縮小**（「場地太大，節奏要緊湊」）：arena_half_size 11→8（16 公尺）、GRID_CELLS 18→13（一格仍約 1.23 公尺）、GRASS_SPOTS 照 8/11 內收、grass_radius 1.9→1.6、木箱 9→7 個重排（CRATE_CELLS，CRATE_GRASS_CLEARANCE 2.45）、zone_round_radius [6.0, 4.3, 3.0]、respawn_safe_distance 5→4、平塗地板圖 8 公尺一張。
+2. **操作手感 1～5**（多米選「1～5 都做」，第 6 輕點自動瞄準、第 7 瞄準曲線沒做）：浮動搖桿（virtual_joystick.gd float_from/float_to/follow_finger/excluded，game_hud._build_sticks 設左半、右半，道具鈕排除）、搖桿推過死區就全速（player_controller）、急轉／煞車加速×2（slime_character._update_free，move_turn_accel_scale）、跳斬預存 0.3 秒只給本機玩家（jump_slash.release/_can_buffer/_tick_buffer，slash_input_buffer）、手機震動（新檔 scripts/effects/haptics.gd，game_manager 建節點；haptic_* 在 game_config「操作手感」）。
+3. **玩家名字**（「改為玩家自行取的名字，小紅小藍也改掉，隨機取」）：新檔 scripts/game/player_names.gd（42 個暱稱、存 user://profile.cfg、最多 8 字）；game_manager 拿掉 PLAYER_NAME／AI_NAMES；game_result 頭像改照 AI_COLORS 順序、按鈕列加「改名」（輸入框＋確定，下一局生效）。
+4. **場景大改造**（「草、四周圍欄改石頭自然擺放、圍欄外的樹，素材 E:\多米遊戲素材大全\3D-low花草，隨你搭配」）：選 KayKit Forest Nature Pack（CC0），複製到 assets/nature/kaykit/（已 import）。新檔 scripts/arena/nature_kit.gd（載模型＋換材質）、scripts/arena/nature_scenery.gd（石頭圍欄：上排高、左右中、下排矮，貼牆內面往外長；四角石堆；上排後面大石；牆外約 70 棵樹＋灌木＋草，鏡頭這側不種樹）、shaders/nature_toon.gdshader（三階明暗、綠色拉向色票草綠、石頭帶暖色）、shaders/nature_outline.gdshader（從模型中心往外推的外框，低多邊形不裂）。arena.gd 平塗模式：牆看不見（碰撞照舊）、外地面改素色草地 FLAT_OUTER_GRASS_COLOR、裝飾改 NatureScenery；已刪 _add_wall_blocks／_add_flat_post。grass_patch.gd 平塗模式草叢改 3D 灌木（_build_bushes，放在 _blades 底下，壓平動畫照舊）。卡通畫風完全沒動。多米看第一版截圖後改了三處：地板鋪到石頭底下（FLAT_GROUND_UNDER_ROCKS 0.45，原本石頭跟地板中間露出草地接縫）、牆外樹減到舊版六個位置各一棵（TREE_SPOTS，外加 10 灌木 12 草）、草叢從方塊灌木改成 KayKit 長葉草（grass_patch.GRASS_RINGS：中間一叢＋內圈 6＋外圈 10）。之後多米又要：外圍地面改回舊版（兩種畫風都用 floor_outside 圖，_build_outer_ground）、草叢再稀疏（內圈 3、外圈 5）、他其實不喜歡 KayKit 這包，要看另外三包（EEE 葉子包、花草蘑菇包、Rocks）的預覽再挑；預覽總表已做好並傳給多米（素材原圖/素材預覽_花草蘑菇包.png、_EEE葉子包.png、_EEE葉子包_上色示意.png、_石頭包_1～3.png），等他挑。授權：花草蘑菇包 CraftPix 免費可商用不必標作者；EEE 可商用但要標「Emerald Eel Entertainment」、原檔只有白灰沒顏色要自己上色；石頭包沒有授權檔、來源不明，正式用前要查。轉檔用的 Godot 專案在 scratchpad/preview_proj（暫存，會被清）。
+
+**已換完（2026-12-17 晚，子會話做的，沒提交）**：KayKit 已刪；新素材 assets/nature/eee/（草1、草2、樹4～6、灌木1、2，附 PLEASE READ!.txt）、assets/nature/rocks/（rocks.fbx＋color_atlas.png＋來源與授權說明.txt）；nature_kit.gd 能載 fbx 與 rocks 子物件、EEE 照材質槽純色上色（葉 #5A9A52、幹 #7A5236、草 #3E9A5E，草不加外框）；nature_toon 加 use_atlas/base_color、兩面都畫；nature_scenery 圍欄改石牆長/短（上 1.9m、左右 1.2→0.8m、下排岩壁 0.7m、上兩角石牆轉角、下兩角岩壁轉角、後排深中色石牆）；game_result 底部加「場景素材：Emerald Eel Entertainment」。截圖已傳多米、等他回。沒確認的：showcase 看不全上排與上兩角、結算致謝那行沒截圖、沒跑全組；外圈草 2 底寬，草叢偏集中，要散可外圈只用草 1。以下是原本的挑選紀錄：
+
+**多米 2026-12-17 晚挑好的**：EEE 葉子包用「草 1、草 2」（Low_Poly_Grass_001/002）當場內草叢、「樹 4、樹 5、樹 6」（Low_Poly_Tree_004/005/006，細長的樹與松樹；他寫「圖4、圖5、圖6」，我解讀成樹 4～6，若不對再問）當場外點綴，EEE 原檔只有白灰，要照上色示意圖自己上色（葉子綠、樹幹棕），並在遊戲裡標作者 Emerald Eel Entertainment；石頭包第 3 頁（rockform 石牆轉角硬／軟、石牆長／短1／短2、rockwall 轉角／直段，深中淺三色）「都可以拿來用」當圍欄。石頭包沒授權檔，正式上架前要查來源。KayKit 不用了（可刪 assets/nature/kaykit 或保留給別處）。原始 zip 在 E:/多米遊戲素材大全/3D-low花草/。注意 rockform 很大（21～42 單位寬，要縮），rockwall 5.8～6.7 寬。截圖 素材原圖/場景改造_3D自然_實機.png。若換素材包：NatureKit 的 MODEL_DIR／模型名、nature_scenery 的模型清單、grass_patch.GRASS_RINGS 要換。
+
+測試：舊尺寸對照複本（同一工作樹、只把場地改回 11）平塗主組本來就 152 項失敗（別的會話改到一半），縮場地多出來的只有「被打飛落在圈內／超過時窗」那 3 項（最後一圈半徑 3，擊飛 7 公尺會飛出圈，測試的 inner 點要改）。另外 autotest 的 _knockback_travel 站在 x=-8（新場地牆在 7.4），要改成跟 arena_half_size 算。沒跑卡通、timeup、sim。
+
 ## 最新（2026-12-17 深夜）：第四版已進遊戲
 
 三段都提交了：7ae6d7c 素色地板＋方塊圍牆、590b0cd 草方塊（含瞄準弧線與腳下圈）、ea12e4e 可破壞木箱（9 個、20 秒重生、打碎浮問號箱與隨機出箱並存、AI 繞箱與會打箱）。卡通／平塗自動試玩各 280 全過，sim 10 場正常結束。對照圖 `素材原圖/第四版實機對照.png` 已傳多米。待多米決定：格子 1.22 公尺（18 格，樣板是 12 格較大）、草方塊實心會蓋住腳下圈／落點圓／縮圈線與圈外染色、右半邊草叢左側外框偏細、木箱掉的問號箱不受上限（道具變多）。沒做：規格表與 draw_flat_env.py 舊草圖沒更新、戰鬥表現力（下一步）。下面「交接」那段的第 1、2 步已完成。

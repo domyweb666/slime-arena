@@ -3,8 +3,10 @@ extends Node3D
 ## 安全區（縮圈，像 Apex）：照 GameConfig 的縮圈時刻表一圈一圈縮。每一圈先預告（地上畫出下一圈的白線），
 ## 時間到了，圈就從現在的位置與大小一路移動並縮成下一圈。下一圈的圓心每場隨機，
 ## 整圈落在上一圈裡、也整圈落在場地地板上。
-## 站在圈外的人每隔一段時間扣一次血，越後期扣越多。技能書、問號箱與復活點都只出在圈內。
-## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（沒人撿得到，撿了也要吃圈外傷害）。
+## 圈外即死：落地時人在圈外（包含被縮進來的圈邊掃到）就立刻死一次，圈不認復活無敵；人在空中不判。
+## 開場的圈蓋住整個場地（連角落都在裡面），第一圈開始縮之前場上不可能有人在圈外。
+## 技能書、問號箱與復活點都只出在圈內。
+## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（沒人撿得到，去撿就死）。
 
 ## 每一圈開始縮的那一刻發出（HUD 用來跳提示）。
 signal shrink_started
@@ -37,7 +39,8 @@ var _cfg: GameConfig
 var _match: MatchManager
 var _plane: MeshInstance3D
 var _material: ShaderMaterial
-var _damage_clock := 0.0
+## 測試用：false 時圈外不判死。自動試玩的單項測試會把時間往後調、把人隨手擺在圈外，那段關掉；正式遊戲一直是 true。
+var lethal := true
 ## 每一圈縮完的圓心（相對於本節點，y = 0）。第 k 圈從第 k-1 圈縮過來；第 -1 圈是開場蓋住全場的圈。
 var _round_centers: Array[Vector3] = []
 ## 已經預告過、已經開始縮的圈數（只在跨過那一刻發訊號用）。
@@ -61,7 +64,7 @@ func _ready() -> void:
 	_update_circle(elapsed)
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	var elapsed := _elapsed()
 	_update_circle(elapsed)
 	_emit_round_signals(elapsed)
@@ -70,11 +73,8 @@ func _process(delta: float) -> void:
 		return
 	if _started_rounds > 0:
 		_clear_pickups_outside()
-	_damage_clock += delta
-	if _damage_clock < _cfg.zone_damage_interval:
-		return
-	_damage_clock -= _cfg.zone_damage_interval
-	_damage_outsiders()
+	if lethal:
+		kill_outsiders()
 
 
 ## 重新抽每一圈的圓心。開場呼叫一次；測試也會呼叫，多抽幾次檢查每次都合規矩。
@@ -118,10 +118,18 @@ func center_at(elapsed: float) -> Vector3:
 	return global_position + _round_local_center(k - 1).lerp(_round_centers[k], _shrink_progress(k, elapsed))
 
 
-## 對戰過了 elapsed 秒時，圈外一次扣多少血：照最近一次開始縮的那一圈（越後期越痛）。
-func damage_at(elapsed: float) -> int:
-	var started := _rounds_reached(_cfg.zone_round_shrink_at, elapsed)
-	return _cfg.zone_round_damage[maxi(started - 1, 0)]
+## 對戰已經過了幾秒（AI 用來看幾秒後的圈在哪）。
+func match_elapsed() -> float:
+	return _elapsed()
+
+
+## 已經預告的下一圈（白線）還有幾秒開始縮：正在縮就是 0 以下；沒有預告中的圈就是 INF。
+func seconds_until_shrink() -> float:
+	var now := _elapsed()
+	var pending := _pending_round(now)
+	if pending < 0:
+		return INF
+	return _cfg.zone_round_shrink_at[pending] - now
 
 
 func is_inside(point: Vector3) -> bool:
@@ -132,9 +140,21 @@ func is_inside(point: Vector3) -> bool:
 
 ## 在「安全區 ∩ 場地」裡隨機挑一點，離圈的邊緣與牆都至少 margin 公尺，也不落在木箱上（CRATE_CLEARANCE）。
 func random_point_inside(margin: float) -> Vector3:
+	return _random_point_in(center, radius, margin)
+
+
+## 跟 random_point_inside 一樣，但已經預告了下一圈（白線）就挑在下一圈裡：
+## 縮圈途中的每一刻，圈都整個蓋住下一圈，所以挑在這裡的點在縮完之前都不會被圈邊掃到（復活點用）。
+func random_point_safe(margin: float) -> Vector3:
+	if has_next:
+		return _random_point_in(next_center, next_radius, margin)
+	return random_point_inside(margin)
+
+
+func _random_point_in(circle_center: Vector3, circle_radius: float, margin: float) -> Vector3:
 	var limit := maxf(_cfg.arena_half_size - margin, 0.0)
-	var reach := maxf(radius - margin, 0.0)
-	var local_center := center - global_position
+	var reach := maxf(circle_radius - margin, 0.0)
+	var local_center := circle_center - global_position
 	var point := local_center
 	for i in RANDOM_POINT_TRIES:
 		var angle := randf() * TAU
@@ -143,7 +163,7 @@ func random_point_inside(margin: float) -> Vector3:
 		if absf(point.x) <= limit and absf(point.z) <= limit and not Crate.blocks(get_tree(), global_position + point, CRATE_CLEARANCE):
 			return global_position + point
 	# 試了這麼多次都落在場地外：退回圓心（圓心一定在地板上，也一定在圈內）。
-	return center
+	return circle_center
 
 
 ## 對戰已經過了幾秒。加時賽 time_left 停在 0，所以圈會停在當時的位置與大小。
@@ -242,11 +262,12 @@ func _validate_schedule() -> void:
 	assert(
 		_cfg.zone_round_announce_at.size() == count
 		and _cfg.zone_round_shrink_at.size() == count
-		and _cfg.zone_round_shrink_end_at.size() == count
-		and _cfg.zone_round_damage.size() == count,
+		and _cfg.zone_round_shrink_end_at.size() == count,
 		"縮圈時刻表每一欄的圈數要一樣",
 	)
-	assert(_cfg.zone_damage_interval > 0.0, "zone_damage_interval 要大於 0")
+	assert(_cfg.zone_kill_credit_window >= 0.0, "zone_kill_credit_window 不能是負的")
+	# 開場的圈要蓋住整個場地（連角落），第一圈開始縮之前才不會有人一開場就在圈外。
+	assert(_full_radius() > _cfg.arena_half_size * sqrt(2.0), "開場的圈要蓋住場地角落")
 	var previous_end := 0.0
 	var previous_radius := _full_radius()
 	for k in count:
@@ -278,18 +299,16 @@ func _clear_pickups_outside() -> void:
 			pickup.queue_free()
 
 
-func _damage_outsiders() -> void:
-	var damage := damage_at(_elapsed())
+## 每幀檢查：落地的人在圈外就立刻死一次（圈不認復活無敵）。
+## 人在空中（跳斬、被擊飛）飛過圈外不判，落地還在圈外才死。
+func kill_outsiders() -> void:
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var character := node as SlimeCharacter
-		if not character.is_alive() or character.is_invulnerable():
-			continue
-		# 人在空中（跳斬、被擊飛）飛過圈外不扣，落地還在圈外才扣。
-		if not character.is_grounded():
+		if not character.is_alive() or not character.is_grounded():
 			continue
 		if is_inside(character.global_position):
 			continue
-		character.take_zone_damage(damage)
+		character.die_in_zone()
 
 
 func _build_plane() -> void:

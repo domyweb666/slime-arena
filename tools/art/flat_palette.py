@@ -19,6 +19,8 @@ PURPLE = ("9C6BE0", "6D45AE", "C8A2F6")
 TEAL = ("3E9BC2", "2B6E99", "8FD0EE")
 CRIMSON = ("C23B52", "8A2840", "EE8F9C")
 PINK = ("E36AAE", "A8457F", "F7B3D8")
+# 戰鬥特效的紅（擊殺爆開、地上紅圈）：場景色都壓低，特效用高飽和的琥珀／奶油白／這個紅撐起來。遊戲端 FlatPalette.FX_RED。
+FX_RED = ("FF4B3E", "C2302E", "FFA08F")
 
 # 角色色（固定，不能改）
 SLIME_GREEN = ("5CDB75", "2E9E5B", "B4F2B0")

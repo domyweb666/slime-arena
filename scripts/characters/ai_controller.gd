@@ -1,7 +1,8 @@
 class_name AIController
 extends Node
 ## 簡單 AI：找最近的敵人 → 靠近 → 進射程就瞄準出手 → 冷卻時保持距離繞圈 → 偶爾閃落點圈。
-## 另外會：快出安全區就往圓心走、冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
+## 另外會：快出安全區就往圓心走（圈外即死：縮圈中照幾秒後的圈算、快開始縮就先進白線、跳斬不跳到圈外）、
+## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
 ## 前面有木箱就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
 ## 看不到躲在草叢裡的人（跟玩家一樣，同一叢草裡才看得到）、身上有道具就照簡單規則用掉。
 ## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
@@ -12,8 +13,17 @@ const KEEP_DISTANCE_RATIO := 1.05
 ## 閃避時多跑出圈外幾公尺。
 const DODGE_MARGIN := 0.8
 const WANDER_REACH_DISTANCE := 1.0
-## 離安全區邊緣不到這麼遠（或已經在圈外）就往圓心走。
-const ZONE_RETURN_MARGIN := 1.0
+## 離安全區邊緣不到這麼遠（或已經在圈外）就往圓心走。圈外即死，留寬一點；圈很小時最多留半徑的 ZONE_RETURN_MAX_RATIO。
+const ZONE_RETURN_MARGIN := 2.0
+const ZONE_RETURN_MAX_RATIO := 0.3
+## 離圈邊不到這麼遠就是危險：回圈內比閃落點圈還優先（被砍一下也比掉出圈死掉好）。
+const ZONE_URGENT_MARGIN := 0.9
+## 縮圈中照幾秒後的圈算（圈邊在移動，照現在的圈算會被掃到）。
+const ZONE_LOOKAHEAD := 1.5
+## 下一圈（白線）再幾秒就開始縮（或正在縮），就改成待在白線裡。
+const ZONE_PREMOVE_TIME := 6.0
+## 跳斬的落點離要待的圈邊至少留多遠（落地還在圈外就死）。
+const ZONE_LANDING_MARGIN := 1.0
 ## 這個距離內有自己沒有的技能書（或身上沒道具時的問號箱），冷卻中就走過去撿。
 const BOOK_SEEK_DISTANCE := 8.0
 ## 用道具的規則（都只看看得到、打得到的敵人）：
@@ -60,6 +70,10 @@ var _unstick_direction := Vector3.ZERO
 var _unstick_left := 0.0
 ## 上一幀 AI 想走的方向（繞木箱、脫困之前），卡住偵測用。
 var _last_move := Vector3.ZERO
+## 這一幀要待在哪個圈裡（_update_safe_circle 算），以及是不是已經貼到圈邊（回圈內最優先）。
+var _safe_center := Vector3.ZERO
+var _safe_radius := INF
+var _zone_urgent := false
 
 
 func _ready() -> void:
@@ -91,8 +105,12 @@ func _process(delta: float) -> void:
 	_update_strafe(delta)
 	_use_item_if_useful()
 
+	_update_safe_circle()
 	var dodge_move := _dodge_direction(delta)
 	var zone_move := _zone_return_direction()
+	# 必殺球出現時，離球最近的幾隻去搶（其他照常打人）。
+	if _chase_orb(delta, zone_move, dodge_move):
+		return
 	if _target == null:
 		var idle_move := _pickup_direction()
 		# 沒人可打、附近也沒東西可撿：射程內有木箱、身上沒道具，就打木箱拿問號箱。
@@ -131,8 +149,10 @@ func _process(delta: float) -> void:
 	_set_move(_by_priority(move, zone_move, dodge_move))
 
 
-## 移動的優先順序：閃落點圈 > 回安全區 > 其他（追擊、繞圈、撿書、閒晃）。
+## 移動的優先順序：貼到圈邊時回安全區 > 閃落點圈 > 回安全區 > 其他（追擊、繞圈、撿書、閒晃）。
 func _by_priority(normal_move: Vector3, zone_move: Vector3, dodge_move: Vector3) -> Vector3:
+	if _zone_urgent and zone_move != Vector3.ZERO:
+		return zone_move
 	if dodge_move != Vector3.ZERO:
 		return dodge_move
 	if zone_move != Vector3.ZERO:
@@ -143,15 +163,15 @@ func _by_priority(normal_move: Vector3, zone_move: Vector3, dodge_move: Vector3)
 ## 冷卻好了：不在射程就衝過去；在射程內就瞄準一小段時間後出手。回傳這一幀要往哪走。
 func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Vector3) -> Vector3:
 	var slash := _character.slash
-	var attack_range := _cfg.slash_max_range * _cfg.ai_attack_range_ratio
+	var attack_range := _cfg.slash_max_range * _attack_range_ratio()
 	if not slash.is_aiming:
 		if distance > attack_range:
 			return toward
 		slash.begin_aim()
-		_aim_left = randf_range(_cfg.ai_aim_time_min, _cfg.ai_aim_time_max)
+		_aim_left = randf_range(_cfg.ai_aim_time_min, _cfg.ai_aim_time_max) * _aim_time_scale()
 		_aim_error = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * _cfg.ai_aim_error
 
-	slash.update_aim(_predicted_position(distance) + _aim_error)
+	slash.update_aim(_landing_inside_zone(_predicted_position(distance) + _aim_error))
 	_aim_left -= delta
 	if _aim_left <= 0.0:
 		slash.release()
@@ -232,14 +252,55 @@ func _find_threat() -> SlimeCharacter:
 	return null
 
 
-## 快出安全區（或已經在圈外）：回傳往圓心的方向。還在安全範圍內就回傳零向量。
+## 這一幀要待在哪個圈裡：平常是 ZONE_LOOKAHEAD 秒後的圈（縮圈中圈邊在移動）；
+## 下一圈（白線）快開始縮或正在縮，就是白線（縮圈途中圈一直蓋住白線，待在裡面就不會被掃到）。
+func _update_safe_circle() -> void:
+	if _zone.has_next and _zone.seconds_until_shrink() <= ZONE_PREMOVE_TIME:
+		_safe_center = _zone.next_center
+		_safe_radius = _zone.next_radius
+	else:
+		var later := _zone.match_elapsed() + ZONE_LOOKAHEAD
+		_safe_center = _zone.center_at(later)
+		_safe_radius = _zone.radius_at(later)
+	# 已經貼到圈邊（照現在的圈或幾秒後的圈算都一樣）：回圈內最優先。
+	var later_radius := minf(_zone.radius_at(_zone.match_elapsed() + ZONE_LOOKAHEAD), _zone.radius)
+	var later_center := _zone.center_at(_zone.match_elapsed() + ZONE_LOOKAHEAD)
+	_zone_urgent = not _covers_floor(_zone.center, _zone.radius) and (
+		_character.flat_distance_to(later_center) > later_radius - ZONE_URGENT_MARGIN
+		or _character.flat_distance_to(_zone.center) > _zone.radius - ZONE_URGENT_MARGIN
+	)
+
+
+## 快出要待的圈（或已經在圈外）：回傳往圓心的方向。還在安全範圍內就回傳零向量。
 func _zone_return_direction() -> Vector3:
-	var from_center := _character.global_position - _zone.center
+	# 圈還蓋住整個地板（第一次縮之前）：站哪裡都安全，不用往圓心走。
+	if _covers_floor(_safe_center, _safe_radius):
+		return Vector3.ZERO
+	var from_center := _character.global_position - _safe_center
 	from_center.y = 0.0
 	var distance := from_center.length()
-	if distance < 0.001 or distance <= _zone.radius - ZONE_RETURN_MARGIN:
+	var margin := minf(ZONE_RETURN_MARGIN, _safe_radius * ZONE_RETURN_MAX_RATIO)
+	if distance < 0.001 or distance <= _safe_radius - margin:
 		return Vector3.ZERO
 	return -from_center / distance
+
+
+## 這個圈是不是把整個地板（角色走得到的範圍）都蓋住了。
+func _covers_floor(circle_center: Vector3, circle_radius: float) -> bool:
+	var limit := _cfg.arena_half_size - _cfg.body_radius
+	var far := Vector2(absf(circle_center.x) + limit, absf(circle_center.z) + limit)
+	return far.length() <= circle_radius
+
+
+## 跳斬的落點拉回要待的圈裡（離圈邊至少 ZONE_LANDING_MARGIN）：落地還在圈外就死。
+## 只改落點不改目標，靠圈邊的人照樣打（攻擊圈夠大，落點往內拉一點還是砍得到）。
+func _landing_inside_zone(point: Vector3) -> Vector3:
+	var offset := point - _safe_center
+	offset.y = 0.0
+	var limit := maxf(_safe_radius - ZONE_LANDING_MARGIN, 0.0)
+	if offset.length() <= limit:
+		return point
+	return _safe_center + offset.limit_length(limit)
 
 
 ## 最近一個「在附近、在安全區內、撿得起來」的東西的方向：自己還沒有的技能書，
@@ -359,9 +420,9 @@ func _wander_direction() -> Vector3:
 
 
 func _pick_wander_point() -> void:
-	# 拿到安全區之後，閒晃的目的地只挑圈內的。
+	# 拿到安全區之後，閒晃的目的地只挑圈內的（已經預告了下一圈就挑白線裡的）。
 	if _zone != null:
-		_wander_point = _zone.random_point_inside(ZONE_RETURN_MARGIN + 1.0)
+		_wander_point = _zone.random_point_safe(ZONE_RETURN_MARGIN + 1.0)
 		return
 	var reach := _cfg.arena_half_size * 0.7
 	_wander_point = Vector3(randf_range(-reach, reach), 0.0, randf_range(-reach, reach))
@@ -390,7 +451,7 @@ func _aim_at_crate(delta: float, crate: Crate) -> void:
 	if not slash.is_aiming:
 		slash.begin_aim()
 		_aim_left = randf_range(_cfg.ai_aim_time_min, _cfg.ai_aim_time_max)
-	slash.update_aim(crate.global_position)
+	slash.update_aim(_landing_inside_zone(crate.global_position))
 	_aim_left -= delta
 	if _aim_left <= 0.0:
 		slash.release()
@@ -454,4 +515,198 @@ func _set_move(direction: Vector3) -> void:
 		direction = _unstick_direction
 	else:
 		direction = _steer_around_crates(direction)
+	# 場地事件：離開著火的草叢、繞開坑。
+	direction = _avoid_stage_hazards(direction)
+	# 突然死亡：躲炸彈預告圈。
+	direction = _avoid_bombs(direction)
 	_character.move_input = Vector2(direction.x, direction.z).limit_length(1.0)
+
+
+# ---------- 必殺球與三連斬 ----------
+
+## 必殺球出現時，活著的人裡離球最近的這幾個（玩家也算一個）如果是 AI 就去搶；
+## 其他 AI 照常打人，不會全部只顧打球。
+const ORB_CHASERS := 2
+## 離球的正下方不到「最遠射程 × 這個比例」而且放得出跳斬，就瞄球出手。
+const ORB_ATTACK_RANGE_RATIO := 0.9
+## 冷卻中走到離球的正下方這麼近就停下來等。
+const ORB_WAIT_DISTANCE := 1.0
+## 身上有三連斬時：出手距離放寬到「最遠射程 × 這個比例」、瞄準時間縮成幾成（積極出手）。
+const FINISHER_ATTACK_RANGE_RATIO := 1.0
+const FINISHER_AIM_TIME_SCALE := 0.5
+
+
+## 要不要去搶必殺球：要的話這一幀的移動與出手都在這裡處理完，回傳 true。
+func _chase_orb(delta: float, zone_move: Vector3, dodge_move: Vector3) -> bool:
+	var orb := _orb_to_chase()
+	if orb == null:
+		return false
+	var to_orb := orb.ground_position() - _character.global_position
+	to_orb.y = 0.0
+	var distance := to_orb.length()
+	var move := Vector3.ZERO
+	if _character.can_slash() and distance <= _cfg.slash_max_range * ORB_ATTACK_RANGE_RATIO:
+		_aim_at_orb(delta, orb, distance)
+	else:
+		_character.slash.cancel_aim()
+		if distance > ORB_WAIT_DISTANCE:
+			move = to_orb / distance
+	_set_move(_by_priority(move, zone_move, dodge_move))
+	return true
+
+
+## 場上的必殺球，而且我是離它最近的 ORB_CHASERS 個人之一；不然（或我已經有三連斬）回傳 null。
+func _orb_to_chase() -> FinisherOrb:
+	if not _character.is_alive() or _character.slash.finisher.is_active():
+		return null
+	var orb := get_tree().get_first_node_in_group(FinisherOrb.GROUP) as FinisherOrb
+	if orb == null or orb.is_broken():
+		return null
+	var point := orb.ground_position()
+	var mine := _character.flat_distance_to(point)
+	var closer := 0
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var other := node as SlimeCharacter
+		if other == _character or not other.is_alive():
+			continue
+		# 一樣近的時候照節點編號排先後，才不會大家一樣近就全部都去搶。
+		var theirs := other.flat_distance_to(point)
+		if theirs < mine or (is_equal_approx(theirs, mine) and other.get_instance_id() < _character.get_instance_id()):
+			closer += 1
+	return orb if closer < ORB_CHASERS else null
+
+
+## 瞄球的正下方（照球飄的速度預判），瞄一小段時間後出手（跟打人一樣的瞄準時間）。
+func _aim_at_orb(delta: float, orb: FinisherOrb, distance: float) -> void:
+	var slash := _character.slash
+	if not slash.is_aiming:
+		slash.begin_aim()
+		_aim_left = randf_range(_cfg.ai_aim_time_min, _cfg.ai_aim_time_max)
+	slash.update_aim(orb.ground_position() + orb.drift_velocity() * slash.lead_time_for(distance))
+	_aim_left -= delta
+	if _aim_left <= 0.0:
+		slash.release()
+
+
+## 出手距離的比例：有三連斬時放寬。
+func _attack_range_ratio() -> float:
+	if _character.slash.finisher.is_active():
+		return FINISHER_ATTACK_RANGE_RATIO
+	return _cfg.ai_attack_range_ratio
+
+
+## 瞄準時間的倍數：有三連斬時縮短。
+func _aim_time_scale() -> float:
+	return FINISHER_AIM_TIME_SCALE if _character.slash.finisher.is_active() else 1.0
+
+
+# ---------- 場地事件（地板塌陷、草叢起火） ----------
+
+## 往前看多遠（公尺，從身體中心算）有危險區（坑、冒煙或燒著的草叢）就轉向。
+const HAZARD_LOOKAHEAD := 1.1
+## 人在危險區裡時，往外找出口：試幾個方向、每個方向最遠看幾公尺（一步多遠）。
+const HAZARD_EXIT_DIRECTIONS := 16
+const HAZARD_EXIT_STEP := 0.6
+const HAZARD_EXIT_STEPS := 5
+
+
+## 人站在危險區（冒煙或燒著的草叢）裡：不管原本想去哪，往最近的出口走。
+## 要走的方向前面是危險區：往側邊轉（先照現在繞圈的那一邊，每次多轉 45 度），都轉不開就照原方向（坑本身會擋住）。
+func _avoid_stage_hazards(direction: Vector3) -> Vector3:
+	var here := _character.global_position
+	if StageEvents.hazard_at(get_tree(), here, 0.0):
+		return _hazard_exit_direction(here)
+	var length := direction.length()
+	if length < 0.001:
+		return direction
+	var forward := direction / length
+	if not StageEvents.hazard_at(get_tree(), here + forward * HAZARD_LOOKAHEAD, _cfg.body_radius):
+		return direction
+	for step in [1, -1, 2, -2, 3, -3]:
+		var turned := forward.rotated(Vector3.UP, PI * 0.25 * step * _strafe_sign)
+		if not StageEvents.hazard_at(get_tree(), here + turned * HAZARD_LOOKAHEAD, _cfg.body_radius):
+			return turned * length
+	return direction
+
+
+## 從危險區裡往外最近的出口方向：由近到遠、繞一圈找第一個不在危險區、還在場地裡的點。都找不到就往場地中心走。
+func _hazard_exit_direction(here: Vector3) -> Vector3:
+	var limit := _cfg.arena_half_size - _cfg.body_radius
+	for i in range(1, HAZARD_EXIT_STEPS + 1):
+		for k in HAZARD_EXIT_DIRECTIONS:
+			var angle := TAU * k / HAZARD_EXIT_DIRECTIONS
+			var direction := Vector3(cos(angle), 0.0, sin(angle))
+			var point := here + direction * HAZARD_EXIT_STEP * i
+			if absf(point.x) > limit or absf(point.z) > limit:
+				continue
+			if not StageEvents.hazard_at(get_tree(), point, _cfg.body_radius * 0.5):
+				return direction
+	var to_center := -here
+	to_center.y = 0.0
+	return to_center.normalized() if to_center.length() > 0.001 else Vector3.RIGHT
+
+
+# ---------- 突然死亡：躲炸彈 ----------
+
+## 離預告圈邊緣（再加上身體半徑）至少多遠才算安全（公尺）。
+const BOMB_DODGE_MARGIN := 0.5
+## 要走的方向前面這麼遠是預告圈，就往側邊繞。
+const BOMB_LOOKAHEAD := 1.2
+## 人在預告圈裡時往外找出口：試幾個方向、一步多遠、最多幾步。
+const BOMB_EXIT_DIRECTIONS := 16
+const BOMB_EXIT_STEP := 0.6
+const BOMB_EXIT_STEPS := 10
+
+## 正在躲的那顆炸彈、反應時間還剩幾秒。
+var _bomb_threat: SuddenDeathBomb
+var _bomb_react_left := 0.0
+
+
+## 預告圈罩到自己：反應時間（ai_bomb_dodge_reaction）過後，不管原本想去哪，往最近的安全出口跑（一定躲，不擲骰子）。
+## 沒罩到：要走的方向前面是預告圈就往側邊繞。
+func _avoid_bombs(direction: Vector3) -> Vector3:
+	var here := _character.global_position
+	var margin := _cfg.body_radius + BOMB_DODGE_MARGIN
+	var bomb := SuddenDeathBomb.danger_at(get_tree(), here, margin)
+	if bomb == null:
+		_bomb_threat = null
+		return _steer_around_bombs(here, direction, margin)
+	if bomb != _bomb_threat:
+		_bomb_threat = bomb
+		_bomb_react_left = _cfg.ai_bomb_dodge_reaction
+	_bomb_react_left -= get_process_delta_time()
+	if _bomb_react_left > 0.0:
+		return direction
+	return _bomb_exit_direction(here, bomb, margin)
+
+
+func _steer_around_bombs(here: Vector3, direction: Vector3, margin: float) -> Vector3:
+	var length := direction.length()
+	if length < 0.001:
+		return direction
+	var forward := direction / length
+	if SuddenDeathBomb.danger_at(get_tree(), here + forward * BOMB_LOOKAHEAD, margin) == null:
+		return direction
+	for step in [1, -1, 2, -2, 3, -3]:
+		var turned := forward.rotated(Vector3.UP, PI * 0.25 * step * _strafe_sign)
+		if SuddenDeathBomb.danger_at(get_tree(), here + turned * BOMB_LOOKAHEAD, margin) == null:
+			return turned * length
+	return Vector3.ZERO
+
+
+## 由近到遠、繞一圈找第一個不在任何預告圈裡、還在安全區與場地裡的點，往那裡走。都找不到就直直離開這顆炸彈。
+func _bomb_exit_direction(here: Vector3, bomb: SuddenDeathBomb, margin: float) -> Vector3:
+	var limit := _cfg.arena_half_size - _cfg.body_radius
+	for i in range(1, BOMB_EXIT_STEPS + 1):
+		for k in BOMB_EXIT_DIRECTIONS:
+			var angle := TAU * k / BOMB_EXIT_DIRECTIONS
+			var exit_direction := Vector3(cos(angle), 0.0, sin(angle))
+			var point := here + exit_direction * BOMB_EXIT_STEP * i
+			if absf(point.x) > limit or absf(point.z) > limit or not _zone.is_inside(point):
+				continue
+			if SuddenDeathBomb.danger_at(get_tree(), point, margin) != null:
+				continue
+			return exit_direction
+	var away := here - bomb.global_position
+	away.y = 0.0
+	return away.normalized() if away.length() > 0.001 else Vector3.RIGHT

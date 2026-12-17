@@ -13,9 +13,9 @@ const SIM_SCRIPT := "res://scripts/debug/sim.gd"
 ## 命令列有任何 --sim 開頭的參數就進全 AI 模擬（參數由 sim.gd 驗）。
 const SIM_FLAG_PREFIX := "--sim"
 
-const PLAYER_NAME := "你"
 const PLAYER_COLOR := Color(0.36, 0.86, 0.46)
-const AI_NAMES: Array[String] = ["小紅", "小藍", "小黃"]
+## 名字（2026-12-17 多米：要像玩家自己取的暱稱）：自己的名字存在手機裡（PlayerNames），AI 每場從名字庫隨機抽。
+## AI 的外觀（顏色、結算頭像）照順序輪：紅、藍、黃。
 const AI_COLORS: Array[Color] = [
 	Color(0.96, 0.38, 0.4), Color(0.36, 0.62, 0.98), Color(0.98, 0.8, 0.28),
 ]
@@ -30,7 +30,18 @@ var respawn_manager: RespawnManager
 var stealth: StealthSystem
 var book_spawner: BookSpawner
 var item_spawner: ItemBoxSpawner
+## 場地事件（每場一次：地板塌陷／強風／草叢起火）。
+var stage_events: StageEvents
+## 必殺球（照時刻表出球、打破的人拿到三連斬）。
+var finisher_director: FinisherOrbDirector
+## 突然死亡（時間到同分的人留下來、血變一擊就倒、天上掉炸彈）。
+var sudden_death: SuddenDeath
+## 整場統計（賽後趣味獎用）。
+var match_stats: MatchStats
 var feedback: ImpactFeedback
+var haptics: Haptics
+## 決勝一擊特寫（模擬模式不建，決勝那一殺直接結算）。
+var finale: DecisiveFinale
 var hud: GameHUD
 
 
@@ -46,11 +57,16 @@ func _ready() -> void:
 
 	# 模擬時玩家那一格也換成 AI，而且不算本機玩家（不觸發擊殺慢動作）。
 	var player_scene := AI_SCENE if sim != null else PLAYER_SCENE
-	player = _spawn_character(player_scene, PLAYER_NAME, PLAYER_COLOR, spawn_points[0], sim == null)
+	# 模擬不讀也不寫玩家的存檔，那一格也從名字庫抽。
+	var names := PlayerNames.pick_ai_names(cfg.ai_count + 1, "")
+	var player_name := names[cfg.ai_count] if sim != null else PlayerNames.player_name()
+	if sim == null:
+		names = PlayerNames.pick_ai_names(cfg.ai_count, player_name)
+	player = _spawn_character(player_scene, player_name, PLAYER_COLOR, spawn_points[0], sim == null)
 	for i in cfg.ai_count:
-		var look := i % AI_NAMES.size()
+		var look := i % AI_COLORS.size()
 		var spawn_point := spawn_points[(i + 1) % spawn_points.size()]
-		_spawn_character(AI_SCENE, AI_NAMES[look], AI_COLORS[look], spawn_point, false)
+		_spawn_character(AI_SCENE, names[i], AI_COLORS[look], spawn_point, false)
 
 	camera_rig = CameraRig.new()
 	camera_rig.name = "CameraRig"
@@ -69,6 +85,10 @@ func _ready() -> void:
 	feedback.setup(camera_rig, stealth)
 	add_child(feedback)
 
+	haptics = Haptics.new()
+	haptics.name = "Haptics"
+	add_child(haptics)
+
 	var aim_indicator := AimIndicator.new()
 	aim_indicator.name = "AimIndicator"
 	aim_indicator.setup(player)
@@ -78,6 +98,13 @@ func _ready() -> void:
 	match_manager.name = "MatchManager"
 	match_manager.setup(characters)
 	add_child(match_manager)
+
+	if sim == null:
+		finale = DecisiveFinale.new()
+		finale.name = "DecisiveFinale"
+		finale.setup(camera_rig, feedback)
+		add_child(finale)
+		match_manager.finale = finale
 
 	safe_zone = SafeZone.new()
 	safe_zone.name = "SafeZone"
@@ -99,10 +126,41 @@ func _ready() -> void:
 	item_spawner.setup(match_manager, safe_zone)
 	add_child(item_spawner)
 
+	stage_events = StageEvents.new()
+	stage_events.name = "StageEvents"
+	stage_events.setup(match_manager, safe_zone, arena, characters)
+	add_child(stage_events)
+
+	finisher_director = FinisherOrbDirector.new()
+	finisher_director.name = "FinisherOrbDirector"
+	finisher_director.setup(match_manager, safe_zone, characters, camera_rig)
+	add_child(finisher_director)
+
+	sudden_death = SuddenDeath.new()
+	sudden_death.name = "SuddenDeath"
+	sudden_death.setup(match_manager, safe_zone, camera_rig)
+	add_child(sudden_death)
+
+	match_stats = MatchStats.new()
+	match_stats.name = "MatchStats"
+	match_stats.setup(match_manager, stealth, characters, finisher_director)
+	add_child(match_stats)
+
 	hud = HUD_SCENE.instantiate() as GameHUD
 	add_child(hud)
 	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone, stealth)
+	hud.setup_finisher(finisher_director)
 	hud.restart_requested.connect(_restart)
+	# 場地事件的提示掛在 HUD 底下（預告、進行中、風向箭頭）。
+	var stage_event_hud := StageEventHud.new()
+	stage_event_hud.name = "StageEventHud"
+	stage_event_hud.setup(stage_events, camera_rig.camera, match_manager)
+	hud.add_child(stage_event_hud)
+	# 突然死亡的預告大字掛在 HUD 底下；結算頒獎台要整場統計發趣味獎。
+	var sudden_death_hud := SuddenDeathHud.new()
+	sudden_death_hud.setup(sudden_death)
+	hud.add_child(sudden_death_hud)
+	hud.setup_podium(match_stats)
 
 	if sim == null:
 		var controller := _find_player_controller(player)

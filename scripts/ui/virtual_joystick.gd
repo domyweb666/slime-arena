@@ -1,7 +1,8 @@
 class_name TouchStick
 extends Control
 ## （Godot 4.7 起引擎內建一個同名的 VirtualJoystick 節點，所以這個類別叫 TouchStick。）
-## 固定位置的虛擬搖桿。每支搖桿只認「在自己範圍內按下的那根手指」，
+## 浮動虛擬搖桿（2026-12-17 多米：操作要更絲滑）：平常停在固定位置，手指按在「自己那半邊螢幕」任何地方，
+## 搖桿就搬到手指底下當中心，放開回原位，不用低頭找搖桿。每支搖桿只認自己範圍內按下的那根手指，
 ## 所以左右兩支可以同時操作、互不干擾（多點觸控）。
 ## 電腦上因為專案開了「滑鼠模擬觸控」，用滑鼠左鍵拖也能測。
 
@@ -31,6 +32,15 @@ const KNOB_ALPHA_IDLE := 0.7
 @export var caption := ""
 ## 跳斬搖桿：平塗模式握把換成琥珀色那張（卡通模式不受影響）。
 @export var jump_knob := false
+## 浮動範圍：螢幕寬的哪一段（0～1，左緣到右緣）。左搖桿 0～0.5、右搖桿 0.5～1。兩個都 0 = 不浮動。
+@export var float_from := 0.0
+@export var float_to := 0.0
+## 浮動範圍上方留多少螢幕高度不算（上面是血量、排名等 HUD）。
+@export_range(0.0, 0.9) var float_top_ratio := 0.3
+## 手指拖超過底盤，底盤跟著手指走（移動搖桿用：一直往同方向推不會卡在邊上）。瞄準搖桿不跟，拉多遠＝跳多遠。
+@export var follow_finger := false
+## 這些按鈕的範圍裡按下去不算搖桿（例如道具鈕在右搖桿的浮動範圍裡）。
+var excluded: Array[Control] = []
 
 ## 套過死區的值，移動用。
 var value := Vector2.ZERO
@@ -42,6 +52,8 @@ var cooldown_ratio := 0.0
 var cooldown_seconds := 0.0
 
 var _touch_index := -1
+## 浮動時底盤中心離原位多遠（螢幕像素）；放開歸零。
+var _float_offset := Vector2.ZERO
 ## 平塗跳斬搖桿的握把圖（_ready 時載好；其他情況是 null，用 Art.tex 的握把）。
 var _flat_jump_knob: Texture2D
 
@@ -68,6 +80,8 @@ func _input(event: InputEvent) -> void:
 			if _touch_index == -1 and _is_in_zone(event.position):
 				_touch_index = event.index
 				is_pressed = true
+				if _is_floating() and not _is_near_home(event.position):
+					_float_offset = _clamp_center(event.position) - _home_center()
 				_update_value(event.position)
 				pressed.emit()
 				get_viewport().set_input_as_handled()
@@ -87,23 +101,63 @@ func release_touch() -> void:
 	is_pressed = false
 	value = Vector2.ZERO
 	raw_value = Vector2.ZERO
+	_float_offset = Vector2.ZERO
 
 
+## 現在的底盤中心（螢幕座標）：原位加浮動位移。
 func _center() -> Vector2:
+	return _home_center() + _float_offset
+
+
+func _home_center() -> Vector2:
 	return global_position + size * 0.5
 
 
+func _is_floating() -> bool:
+	return float_to > float_from
+
+
+func _is_near_home(point: Vector2) -> bool:
+	return point.distance_to(_home_center()) <= base_radius * activation_scale
+
+
 func _is_in_zone(point: Vector2) -> bool:
-	return point.distance_to(_center()) <= base_radius * activation_scale
+	for control in excluded:
+		if control != null and control.is_visible_in_tree() and control.get_global_rect().grow(8.0).has_point(point):
+			return false
+	if _is_near_home(point):
+		return true
+	if not _is_floating():
+		return false
+	var screen := get_viewport_rect().size
+	return (
+		point.x >= screen.x * float_from and point.x <= screen.x * float_to
+		and point.y >= screen.y * float_top_ratio
+	)
+
+
+## 浮動的底盤整個留在螢幕裡。
+func _clamp_center(point: Vector2) -> Vector2:
+	var screen := get_viewport_rect().size
+	return Vector2(
+		clampf(point.x, base_radius, screen.x - base_radius),
+		clampf(point.y, base_radius, screen.y - base_radius),
+	)
 
 
 func _update_value(point: Vector2) -> void:
-	raw_value = ((point - _center()) / base_radius).limit_length(1.0)
+	var offset := point - _center()
+	if follow_finger and _is_floating() and offset.length() > base_radius:
+		# 手指拖出底盤：底盤往手指那邊拉，手指剛好停在邊上。
+		var new_center := _clamp_center(point - offset.normalized() * base_radius)
+		_float_offset = new_center - _home_center()
+		offset = point - _center()
+	raw_value = (offset / base_radius).limit_length(1.0)
 	value = raw_value if raw_value.length() >= deadzone else Vector2.ZERO
 
 
 func _draw() -> void:
-	var center := size * 0.5
+	var center := size * 0.5 + _float_offset
 	var flat := Art.is_flat()
 	# 平塗的圖自己帶顏色，照原色畫（白色 = 不染色）；卡通的圖是灰色，用 accent 染。
 	var tint := Color.WHITE if flat else accent

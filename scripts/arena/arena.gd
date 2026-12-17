@@ -6,16 +6,16 @@ extends Node3D
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
 ## 地面的卡通石板地圖磚（512x512，可無縫拼接，2026-12-17 用 Codex 生）。
 const GROUND_TEXTURE_PATH := "tiles/floor.png"
-## 平塗模式的地板一張圖在世界裡蓋多大（公尺）：第四版素色地板，22 公尺的場地剛好 2x2 張。
-const FLAT_GROUND_TEXTURE_WORLD_SIZE := 11.0
+## 平塗模式的地板一張圖在世界裡蓋多大（公尺）：第四版素色地板，16 公尺的場地剛好 2x2 張。
+const FLAT_GROUND_TEXTURE_WORLD_SIZE := 8.0
+## 平塗模式地板往牆外多鋪幾公尺（剛好藏在石頭圍欄底下，最矮的下排石頭也蓋得住）。
+const FLAT_GROUND_UNDER_ROCKS := 0.45
 ## 場外的地面：從上往下看的深藍水面（512x512，可無縫拼接）。
 const OUTER_TEXTURE_PATH := "tiles/floor_outside.png"
 ## 場外地面一張貼圖在世界裡蓋多大（公尺）。
 const OUTER_TEXTURE_WORLD_SIZE := 8.0
 ## 圍牆與角落柱子共用：側面一張、頂面一張的貼圖方塊。
 const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
-## 平塗模式圍牆與角落柱子加外框（卡通模式沒有外框）：描邊色、螢幕上固定像素粗細、方塊模式（數值寫在 shader 的 uniform 預設值）。
-const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 ## 圍牆側面（正面看過去的紫色石磚牆，左右可接）；上緣是牆頂。
 const WALL_SIDE_TEXTURE_PATH := "tiles/wall_side.png"
 ## 圍牆頂面（從上往下看的牆帽，左右可接）。
@@ -24,13 +24,8 @@ const WALL_TOP_TEXTURE_PATH := "tiles/wall_top.png"
 const POST_TEXTURE_PATH := "tiles/post.png"
 
 const WALL_THICKNESS := 1.0
-## 場地切成幾格（每邊）：一格 = 場地邊長 / 這個數（22 公尺 → 約 1.22 公尺）。平塗模式的牆塊一塊一格寬。
-const GRID_CELLS := 18
-## 平塗模式（第四版，多米 2026-12-17：圍牆要一塊一塊正方形拼成）：牆只是外觀換成一格一塊的方塊，
-## 塊跟塊之間留這麼寬的縫（公尺），每塊各自一圈外框，看得出一塊一塊。碰撞照舊是整面牆一個長方體。
-const FLAT_WALL_BLOCK_GAP := 0.06
-## 平塗模式的角柱：跟牆一樣厚的方塊，比牆塊高一截（公尺）。
-const FLAT_POST_HEIGHT := 1.4
+## 場地切成幾格（每邊）：一格 = 場地邊長 / 這個數（16 公尺 → 約 1.23 公尺，跟縮小前 22 公尺 18 格一樣大）。平塗模式的牆塊一塊一格寬。
+const GRID_CELLS := 13
 const WALL_HEIGHT := 0.9
 const OUTER_SIZE := 120.0
 const POST_SIZE := Vector3(1.5, 1.8, 1.5)
@@ -73,22 +68,22 @@ const FLOOR_DECO_SEED := 20261217
 ## 出生點離中心的距離，占半邊長的比例。
 const SPAWN_RATIO := 0.68
 ## 五叢草的位置（X, Z），每叢是半徑 GameConfig.grass_radius 的圓。
+## 2026-12-17 場地縮到 16 公尺：位置照 8/11 等比例往內收。
 const GRASS_SPOTS: Array[Vector2] = [
-	Vector2(-6.0, -4.0), Vector2(6.0, 4.0), Vector2(-4.0, 6.5), Vector2(4.0, -6.5), Vector2(2.5, -2.5),
+	Vector2(-4.4, -2.9), Vector2(4.4, 2.9), Vector2(-2.9, 4.7), Vector2(2.9, -4.7), Vector2(1.8, -1.8),
 ]
 
-## 可破壞木箱（第四版，多米 2026-12-17 點頭的樣板）擺在哪些場地格子：貼在圓草叢旁邊當掩體（不壓到草皮），
-## 單個、兩個並排、三個 L 形，一共 9 個。不放在出生點上（離出生點至少兩格多）、不放在場地中間四格見方
-## （縮圈的圓心常在中間附近，中間要留空地打架）。第一個（左上草叢右邊那個單獨的）右邊要留空地，自動試玩拿它測擋路。
+## 可破壞木箱（第四版，多米 2026-12-17 點頭的樣板）擺在哪些場地格子（13x13 格）：貼在圓草叢旁邊當掩體（不壓到草皮），
+## 單個、兩個並排，一共 7 個（場地縮到 16 公尺後從 9 個減到 7 個，不然太擠）。不擋出生點、不放在場地中間
+## （縮圈的圓心常在中間附近，中間要留空地打架）。第一個（左邊中段那個單獨的）右邊要留空地，自動試玩拿它測擋路。
 const CRATE_CELLS: Array[Vector2i] = [
-	Vector2i(7, 5),                                        # 左上草叢與中間草叢之間一個
-	Vector2i(1, 5), Vector2i(1, 6),                        # 左上草叢左邊（靠牆）兩個並排
-	Vector2i(13, 6), Vector2i(14, 6),                      # 中間草叢右邊、右上草叢下面兩個並排
-	Vector2i(8, 12),                                       # 左下草叢右邊一個
-	Vector2i(11, 14), Vector2i(12, 14), Vector2i(12, 15),  # 右下草叢前面三個 L 形
+	Vector2i(3, 7),                   # 左邊中段、左下草叢上面一個（右邊是空地）
+	Vector2i(4, 1), Vector2i(4, 2),   # 左上草叢上面、靠上牆兩個直排
+	Vector2i(10, 4), Vector2i(11, 4), # 右側中段、右邊草叢上面兩個並排
+	Vector2i(8, 11), Vector2i(9, 11), # 右下、下牆前面兩個並排
 ]
 ## 木箱離草叢圓心至少多遠（公尺）：草皮半徑（含外緣葉尖）＋木箱半個對角線，箱子才不會壓到草皮。
-const CRATE_GRASS_CLEARANCE := 2.75
+const CRATE_GRASS_CLEARANCE := 2.45
 
 var _half := 11.0
 var _grass_patches: Array[GrassPatch] = []
@@ -150,6 +145,12 @@ func _build_crates() -> void:
 
 func _build_ground() -> void:
 	# 場外跟場內用同一支地面 shader，但亮度、對比、飽和都不動，照原圖畫出來。
+	_build_outer_ground()
+	_build_inner_ground()
+
+
+## 牆外地面：兩種畫風都用各自的 floor_outside 圖（多米看了 3D 場景版，比較喜歡舊的外圍地面）。
+func _build_outer_ground() -> void:
 	var outer_material := ShaderMaterial.new()
 	outer_material.shader = GROUND_SHADER
 	outer_material.set_shader_parameter(&"ground_texture", Art.tex(OUTER_TEXTURE_PATH))
@@ -166,6 +167,8 @@ func _build_ground() -> void:
 	outer.position.y = -0.05
 	add_child(outer)
 
+
+func _build_inner_ground() -> void:
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = GROUND_SHADER
 	ground_material.set_shader_parameter(&"ground_texture", Art.tex(GROUND_TEXTURE_PATH))
@@ -177,7 +180,9 @@ func _build_ground() -> void:
 		ground_material.set_shader_parameter(&"contrast", 1.0)
 		ground_material.set_shader_parameter(&"desaturate", 0.0)
 	var ground_mesh := PlaneMesh.new()
-	ground_mesh.size = Vector2(_half * 2.0, _half * 2.0)
+	# 平塗：地板一路鋪到牆外緣，石頭圍欄底下也是地板，石頭跟地板之間才不會露出外面的草地（多米：中間有接縫）。
+	var ground_half := _half + FLAT_GROUND_UNDER_ROCKS if Art.is_flat() else _half
+	ground_mesh.size = Vector2(ground_half * 2.0, ground_half * 2.0)
 	var ground := MeshInstance3D.new()
 	ground.name = "Ground"
 	ground.mesh = ground_mesh
@@ -267,7 +272,7 @@ func _add_wall(center: Vector3, size: Vector3) -> void:
 	body.add_child(collider)
 	add_child(body)
 	if Art.is_flat():
-		_add_wall_blocks(body, size)
+		# 平塗（2026-12-17 場景大改造）：牆本身看不見，外觀是 NatureScenery 沿牆擺的石頭。
 		return
 	var mesh := BoxMesh.new()
 	mesh.size = size
@@ -289,31 +294,6 @@ func _add_wall(center: Vector3, size: Vector3) -> void:
 	body.add_child(visual)
 
 
-## 平塗模式的牆：沿著牆的長邊一格一塊方塊（只鋪場地那一段，四個角是角柱），每面剛好貼一張圖。
-func _add_wall_blocks(body: StaticBody3D, wall_size: Vector3) -> void:
-	var along_x := wall_size.x > wall_size.z
-	var cell := cell_size()
-	var length := cell - FLAT_WALL_BLOCK_GAP
-	var block_size := Vector3(length, WALL_HEIGHT, WALL_THICKNESS) if along_x else Vector3(WALL_THICKNESS, WALL_HEIGHT, length)
-	var material := _box_material(
-		block_size,
-		Art.tex(WALL_SIDE_TEXTURE_PATH),
-		Art.tex(WALL_TOP_TEXTURE_PATH),
-		Vector2(length, WALL_HEIGHT),
-		Vector2(length, WALL_THICKNESS),
-	)
-	var mesh := BoxMesh.new()
-	mesh.size = block_size
-	for i in GRID_CELLS:
-		var offset := -_half + (i + 0.5) * cell
-		var block := MeshInstance3D.new()
-		block.name = "WallBlock"
-		block.mesh = mesh
-		block.material_override = material
-		block.position = Vector3(offset, 0.0, 0.0) if along_x else Vector3(0.0, 0.0, offset)
-		body.add_child(block)
-
-
 func _build_grass() -> void:
 	for spot in GRASS_SPOTS:
 		var patch := GrassPatch.new()
@@ -325,11 +305,15 @@ func _build_grass() -> void:
 
 ## 場外裝飾：四角的柱子，加上幾個水晶、大石頭、樹。都在牆外，不影響走位。
 func _build_decorations() -> void:
+	if Art.is_flat():
+		# 平塗：石頭圍欄、四角大石堆、牆外樹林（3D 低多邊形，見 NatureScenery）。
+		var scenery := NatureScenery.new()
+		scenery.name = "NatureScenery"
+		scenery.setup(_half, WALL_THICKNESS)
+		add_child(scenery)
+		return
 	var corner := _half + WALL_THICKNESS * 0.5
 	for sign_pair: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-		if Art.is_flat():
-			_add_flat_post(Vector3(sign_pair.x * corner, 0.0, sign_pair.y * corner))
-			continue
 		var post_mesh := BoxMesh.new()
 		post_mesh.size = POST_SIZE
 		var post := MeshInstance3D.new()
@@ -341,8 +325,7 @@ func _build_decorations() -> void:
 			POST_SIZE, post_texture, post_texture, Vector2(POST_SIZE.x, POST_SIZE.y), Vector2(POST_SIZE.x, POST_SIZE.z)
 		)
 		post_material.set_shader_parameter(&"top_use_color", true)
-		# 平塗模式頂面用牆的亮面（規格：立體的東西頂面用亮面）。
-		post_material.set_shader_parameter(&"top_color", FlatPalette.WALL_LIGHT if Art.is_flat() else POST_TOP_COLOR)
+		post_material.set_shader_parameter(&"top_color", POST_TOP_COLOR)
 		post.material_override = post_material
 		post.position = Vector3(sign_pair.x * corner, POST_SIZE.y * 0.5, sign_pair.y * corner)
 		add_child(post)
@@ -373,29 +356,7 @@ func _build_decorations() -> void:
 		prop.centered = true
 		prop.offset = Vector2(0.0, texture.get_height() * 0.5)
 		prop.position = spots[i]
-		if Art.is_flat():
-			# 俯視鏡頭會把直立的圖壓扁，平塗素材照畫面比例畫，這裡拉回來（見 FlatPalette.BILLBOARD_HEIGHT_FIX）。
-			prop.scale.y = FlatPalette.BILLBOARD_HEIGHT_FIX
 		add_child(prop)
-
-
-## 平塗模式的角柱：跟牆一樣厚、高一截的方塊，側面是琥珀菱形那張、頂面跟牆塊同一張。
-func _add_flat_post(ground_point: Vector3) -> void:
-	var size := Vector3(WALL_THICKNESS, FLAT_POST_HEIGHT, WALL_THICKNESS)
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	var post := MeshInstance3D.new()
-	post.name = "CornerPost"
-	post.mesh = mesh
-	post.material_override = _box_material(
-		size,
-		Art.tex(POST_TEXTURE_PATH),
-		Art.tex(WALL_TOP_TEXTURE_PATH),
-		Vector2(size.x, size.y),
-		Vector2(size.x, size.z),
-	)
-	post.position = ground_point + Vector3(0.0, size.y * 0.5, 0.0)
-	add_child(post)
 
 
 ## 貼圖方塊的材質（textured_box.gdshader）。tile 是一張貼圖在面上蓋多大（公尺），細節見 shader 開頭。
@@ -409,13 +370,4 @@ func _box_material(
 	material.set_shader_parameter(&"top_texture", top_texture)
 	material.set_shader_parameter(&"side_tile", side_tile)
 	material.set_shader_parameter(&"top_tile", top_tile)
-	if Art.is_flat():
-		# 平塗：只有朝畫面右邊的面暗一階，其他面照貼圖原色；加一圈描邊色外框。
-		material.set_shader_parameter(&"flat_style", true)
-		material.set_shader_parameter(&"flat_side_texture", side_texture)
-		material.set_shader_parameter(&"use_flat_side_texture", true)
-		var outline_material := ShaderMaterial.new()
-		outline_material.shader = FLAT_OUTLINE_SHADER
-		outline_material.set_shader_parameter(&"box_mode", true)
-		material.next_pass = outline_material
 	return material

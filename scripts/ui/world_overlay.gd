@@ -15,8 +15,6 @@ const DAMAGE_RISE := 70.0
 const PLAYER_BAR_COLOR := Color(0.35, 0.95, 0.45)
 const ENEMY_BAR_COLOR := Color(1.0, 0.35, 0.3)
 const DAMAGE_COLOR := Color(1.0, 0.92, 0.3)
-## 圈外扣血的數字用另一個顏色，跟被跳斬打中分開。
-const ZONE_DAMAGE_COLOR := Color(0.95, 0.55, 1.0)
 ## 技能書色點：一本書一顆，排在名字上方。
 const BOOK_DOT_RADIUS := 6.0
 const BOOK_DOT_SPACING := 17.0
@@ -54,7 +52,6 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameEvents.character_hit.connect(_on_character_hit)
-	GameEvents.zone_damaged.connect(_on_zone_damaged)
 
 
 func _process(delta: float) -> void:
@@ -89,6 +86,10 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(0.05, 0.05, 0.08, 0.9))
 	var fill_color := PLAYER_BAR_COLOR if character.is_local_player else ENEMY_BAR_COLOR
 	var fill_size := Vector2(BAR_SIZE.x * character.health.ratio(), BAR_SIZE.y)
+	# 突然死亡（一擊就倒）：血條留一小段看得到，顏色閃奶油白。
+	if character.health.one_hit:
+		fill_size.x = maxf(fill_size.x, BAR_SIZE.x * HealthComponent.ONE_HIT_BAR_RATIO)
+		fill_color = fill_color.lerp(FlatPalette.CREAM, HealthComponent.one_hit_blink())
 	draw_rect(Rect2(top_left, fill_size), fill_color)
 	_draw_outlined_text(
 		font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
@@ -147,13 +148,6 @@ func _on_character_hit(
 	victim: SlimeCharacter, _attacker: SlimeCharacter, damage: int, _lethal: bool
 ) -> void:
 	_add_damage_text(victim, damage, DAMAGE_COLOR)
-
-
-## 圈外扣血的「-N」：躲在草裡玩家看不到的人不跳字（會洩漏位置）。
-func _on_zone_damaged(victim: SlimeCharacter, damage: int) -> void:
-	if not _stealth.can_see(_player, victim):
-		return
-	_add_damage_text(victim, damage, ZONE_DAMAGE_COLOR)
 
 
 func _add_damage_text(victim: SlimeCharacter, damage: int, color: Color) -> void:

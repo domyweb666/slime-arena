@@ -5,8 +5,11 @@ extends Node3D
 
 ## 自己沒參與的戰鬥，音量降這麼多（dB）。
 const BYSTANDER_VOLUME_DB := -9.0
-## 圈外扣血的受擊聲音量（dB）。
-const ZONE_HURT_VOLUME_DB := -11.0
+## 死在圈外（被圈溶解）：卡通畫風用的紫紅（平塗用 FlatPalette.PINK），跟縮圈的圈同一個色系。
+const ZONE_DEATH_CARTOON_COLOR := Color(0.85, 0.25, 0.62)
+## 死在圈外：一道光柱收成腳下光環（復活光借來用）的寬、被打出圈時爆擊星的寬（公尺）。
+const ZONE_DEATH_SHIMMER_WIDTH := 2.4
+const RING_OUT_BURST_WIDTH := 3.8
 
 ## 像素特效：assets/vfx 底下的資料夾名。
 const VFX_DUST := "dust-puff"
@@ -16,11 +19,12 @@ const VFX_LETHAL_HIT := "crit-hit"
 const VFX_DEATH := "death-poof"
 const VFX_RESPAWN := "respawn-shimmer"
 const VFX_PICKUP := "star-burst-pickup"
+## 戰鬥表現力新增、只有平塗版的兩種（卡通畫風改用現有素材頂替，見 _spawn_slam、_spawn_kill_burst）。
+const VFX_SLAM := "slam-burst"
+const VFX_KILL_BURST := "kill-burst"
 ## 各特效一格畫布在世界裡的寬（公尺）。角色直徑約 1.2 公尺。
-const JUMP_DUST_WIDTH := 2.2
+## 起跳塵土、命中火花的寬度在 game_config「打擊感」（takeoff_dust_width、hit_spark_width、lethal_spark_width）。
 const LAND_DUST_WIDTH := 3.4
-const HIT_WIDTH := 2.6
-const LETHAL_HIT_WIDTH := 3.8
 const DEATH_WIDTH := 3.2
 const RESPAWN_WIDTH := 2.3
 const PICKUP_WIDTH := 1.6
@@ -47,6 +51,11 @@ var base_time_scale := 1.0:
 	set(value):
 		base_time_scale = value
 		_apply_time_scale()
+## 決勝一擊特寫的時間倍率（1 = 沒在放特寫）。由 DecisiveFinale 寫，跟擊殺慢動作取比較慢的那個。
+var finale_time_scale := 1.0:
+	set(value):
+		finale_time_scale = value
+		_apply_time_scale()
 
 var _camera_rig: CameraRig
 var _stealth: StealthSystem
@@ -57,6 +66,12 @@ var kill_streak := 0
 var _kill_streak_left := 0.0
 ## 擊飛煙尾：每隻角色離下一團煙還有幾秒。
 var _trail_clock: Dictionary = {}
+## 每隻角色一條拖尾（跳斬滯空、被擊飛時的光帶與殘影）。角色 → CombatTrail。
+var _trails: Dictionary = {}
+## 玩家參與的擊殺閃畫面（反相一瞬間＋奶油白）。
+var screen_flash: ScreenFlash
+## 這一下被打死、玩家有參與的人（身體爆開時碎屑多噴一些）。角色 → true。
+var _showy_deaths: Dictionary = {}
 
 
 func setup(camera_rig: CameraRig, stealth: StealthSystem) -> void:
@@ -75,12 +90,15 @@ func _ready() -> void:
 	GameEvents.death_burst.connect(_on_death_burst)
 	GameEvents.character_respawned.connect(_on_character_respawned)
 	GameEvents.book_acquired.connect(_on_book_acquired)
-	GameEvents.zone_damaged.connect(_on_zone_damaged)
+	GameEvents.zone_killed.connect(_on_zone_killed)
 	GameEvents.item_acquired.connect(_on_item_acquired)
 	GameEvents.item_used.connect(_on_item_used)
 	GameEvents.shield_blocked.connect(_on_shield_blocked)
 	GameEvents.mine_triggered.connect(_on_mine_triggered)
 	GameEvents.air_clashed.connect(_on_air_clashed)
+	screen_flash = ScreenFlash.new()
+	screen_flash.name = "ScreenFlash"
+	add_child(screen_flash)
 
 
 func _exit_tree() -> void:
@@ -94,6 +112,7 @@ func _process(delta: float) -> void:
 		if _kill_streak_left <= 0.0:
 			kill_streak = 0
 	_update_knockback_trails(delta)
+	_ensure_trails()
 	if _slowmo_left <= 0.0:
 		return
 	_slowmo_left -= real_delta
@@ -109,11 +128,23 @@ func _on_slash_started(character: SlimeCharacter, target: Vector3) -> void:
 	add_child(marker)
 
 
+## 離地：腳下塵土＋一圈奶油白往外擴（看得出「蹬」了一下）。躲在草裡玩家看不到的人不出特效也不出聲。
 func _on_slash_jumped(character: SlimeCharacter) -> void:
-	SpriteVfx.spawn(self, VFX_DUST, character.global_position, JUMP_DUST_WIDTH)
+	if not _stealth.visible_to_local(character):
+		return
+	SpriteVfx.spawn(self, VFX_DUST, character.global_position, _cfg.takeoff_dust_width)
+	var ring := ImpactRing.Spec.new()
+	ring.radius_from = _cfg.body_radius * 0.6
+	ring.radius_to = _cfg.takeoff_ring_radius
+	ring.width_from = 0.28
+	ring.width_to = 0.05
+	ring.life = _cfg.takeoff_ring_time
+	ring.color = FlatPalette.CREAM
+	ring.ink_width = 0.04
+	ImpactRing.spawn(self, character.global_position, ring)
 	var volume := _volume_for(character.is_local_player)
 	Sfx.play(&"jump", volume - 4.0)
-	Sfx.play(&"whoosh", volume - 8.0)
+	Sfx.play(&"whoosh", volume + _cfg.takeoff_whoosh_db)
 
 
 func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array, kills: int) -> void:
@@ -126,6 +157,7 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 
 	_spawn_land_ring(center, attacker.slash.cast_radius(), has_hit)
 	SpriteVfx.spawn(self, VFX_DUST, center, LAND_DUST_WIDTH)
+	_spawn_impact_rings(center, attacker.slash.cast_radius(), has_hit)
 	Sfx.play(&"land", volume)
 
 	if not has_hit:
@@ -145,8 +177,11 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 		if involved:
 			# 擊殺音效不加隨機音高，連殺升調才聽得出一階一階。
 			Sfx.play(&"kill", volume - 2.0, _kill_pitch(attacker, kills), 0.0)
+			Sfx.play(&"heavy_hit", volume + _cfg.kill_sub_db, _cfg.kill_sub_pitch)
 			_start_slowmo()
 			_camera_rig.punch_at(_kill_point(victims, center))
+			screen_flash.play()
+		_spawn_kill_show(victims, attacker.slash.cast_radius(), involved)
 	else:
 		_camera_rig.add_shake(_cfg.shake_hit * shake_scale)
 		Sfx.play(&"hit", volume, _cfg.hit_pitch)
@@ -163,22 +198,29 @@ func _on_slash_denied(character: SlimeCharacter) -> void:
 func _on_character_hit(
 	victim: SlimeCharacter, attacker: SlimeCharacter, _damage: int, lethal: bool
 ) -> void:
+	if victim.is_local_player:
+		Sfx.play(&"hurt", -2.0)
+	# 被打的人會現形（StealthSystem 先聽到這個事件），照理都看得到；萬一看不到就不畫，免得火花洩漏位置。
+	if not _stealth.visible_to_local(victim):
+		return
 	var origin := victim.global_position + Vector3.UP * (_cfg.body_radius + victim.visual_height)
 	var away := _away_from(attacker, victim)
 	var main_at := origin + away * _cfg.hit_spark_shift
 	var trail_at := main_at + away * _cfg.hit_spark_trail_gap
-	SpriteVfx.spawn(self, VFX_HIT, trail_at, HIT_WIDTH * _cfg.hit_spark_trail_scale)
+	_spawn_hit_halo(origin, lethal)
+	SpriteVfx.spawn(self, VFX_HIT, trail_at, _cfg.hit_spark_width * _cfg.hit_spark_trail_scale)
 	if lethal:
-		SpriteVfx.spawn(self, VFX_LETHAL_HIT, main_at, LETHAL_HIT_WIDTH)
+		SpriteVfx.spawn(self, VFX_LETHAL_HIT, main_at, _cfg.lethal_spark_width)
 		var back_at := origin - away * _cfg.kill_spark_back_shift
-		SpriteVfx.spawn(self, VFX_HIT, back_at, HIT_WIDTH * _cfg.kill_spark_back_scale)
+		SpriteVfx.spawn(self, VFX_HIT, back_at, _cfg.hit_spark_width * _cfg.kill_spark_back_scale)
 	else:
-		SpriteVfx.spawn(self, VFX_HIT, main_at, HIT_WIDTH)
-	if victim.is_local_player:
-		Sfx.play(&"hurt", -2.0)
+		SpriteVfx.spawn(self, VFX_HIT, main_at, _cfg.hit_spark_width)
 
 
 func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
+	# 死在圈外的人在 _on_zone_killed 放過溶解演出了（看不到的人整個不放），不再往外爆開。
+	if victim.zone_death:
+		return
 	var origin := victim.global_position + Vector3.UP * _cfg.body_radius
 	var chunks := ParticleBurst.Spec.new()
 	chunks.color = victim.body_color
@@ -192,6 +234,23 @@ func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
 	ParticleBurst.spawn(self, origin, chunks)
 	# 身體色的方塊碎塊保留（看得出是誰死掉），原本的白色小方塊換成像素煙霧爆開。
 	SpriteVfx.spawn(self, VFX_DEATH, origin, DEATH_WIDTH)
+	# 玩家參與的擊殺：再噴一把奶油白與琥珀碎屑，爆得更開；底下多一層更低的悶響。
+	var showy: bool = _showy_deaths.get(victim, false)
+	_showy_deaths.erase(victim)
+	if showy:
+		for color: Color in [FlatPalette.CREAM, FlatPalette.AMBER]:
+			var bits := ParticleBurst.Spec.new()
+			bits.color = color
+			bits.amount = maxi(int(_cfg.kill_chips * 0.5), 1)
+			bits.lifetime = 0.6
+			bits.speed_min = 6.0
+			bits.speed_max = 14.0
+			bits.direction = Vector3.UP
+			bits.spread = 180.0
+			bits.flatness = 0.55
+			bits.size = 0.2
+			ParticleBurst.spawn(self, origin, bits)
+		Sfx.play(&"land", _volume_for(true) - 1.0, 0.5)
 
 	Sfx.play(&"death", _volume_for(victim.is_local_player) - 2.0)
 
@@ -213,10 +272,49 @@ func _on_book_acquired(character: SlimeCharacter, _book_type: int) -> void:
 		Sfx.play(&"pickup", -3.0)
 
 
-## 在安全區外被扣血：自己被扣才有聲音，比被跳斬打中小聲。
-func _on_zone_damaged(victim: SlimeCharacter, _damage: int) -> void:
-	if victim.is_local_player:
-		Sfx.play(&"hurt", ZONE_HURT_VOLUME_DB)
+
+
+## 死在圈外：被圈吸收溶解——身體色與紫紅的碎屑往上慢慢飄散、一道光柱收成腳下光環，
+## 配低沉的專屬音效（壓低的復活音＋拉低的水花），不往外爆碎塊、不冒死亡煙霧，跟被打死分得出來。
+## 被打出圈的（有擊殺者）再照一般擊殺放：爆擊星、重擊聲、擊殺音（玩家的連殺照樣升調）；
+## 玩家有參與的話再加擊殺震動、慢動作、鏡頭拉近。躲在草裡玩家看不到的人什麼都不出
+## （身體爆開也一起省掉，見 _on_death_burst）；只有玩家自己打出圈的那一下，擊殺音照放（是他打的，本來就知道）。
+func _on_zone_killed(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
+	var involved := victim.is_local_player or (killer != null and killer.is_local_player)
+	var volume := _volume_for(involved)
+	if killer != null and involved:
+		# 擊殺音效不加隨機音高，連殺升調才聽得出一階一階。
+		Sfx.play(&"kill", volume - 2.0, _kill_pitch(killer, 1), 0.0)
+	if not _stealth.visible_to_local(victim):
+		return
+	var color := FlatPalette.PINK if Art.is_flat() else ZONE_DEATH_CARTOON_COLOR
+	var at := victim.global_position
+	var origin := at + Vector3.UP * _cfg.body_radius
+	for chunk_color: Color in [victim.body_color, color]:
+		var bits := ParticleBurst.Spec.new()
+		bits.color = chunk_color
+		bits.amount = 18
+		bits.lifetime = 1.0
+		bits.speed_min = 1.2
+		bits.speed_max = 3.2
+		bits.direction = Vector3.UP
+		bits.spread = 35.0
+		bits.gravity = Vector3(0.0, 2.5, 0.0)
+		bits.size = 0.24
+		ParticleBurst.spawn(self, origin, bits)
+	SpriteVfx.spawn(self, VFX_RESPAWN, at, ZONE_DEATH_SHIMMER_WIDTH)
+	Sfx.play(&"respawn", volume - 3.0, 0.5)
+	Sfx.play(&"death", volume - 4.0, 0.65)
+	if killer == null:
+		_camera_rig.add_shake(_cfg.shake_hit * (1.0 if involved else _cfg.bystander_shake_scale))
+		return
+	# 被打出圈：照一般擊殺加爆擊星與重擊聲；玩家有參與的再加震動、慢動作、鏡頭拉近。
+	SpriteVfx.spawn(self, VFX_LETHAL_HIT, origin, RING_OUT_BURST_WIDTH)
+	Sfx.play(&"heavy_hit", volume + 2.0, _cfg.kill_pitch)
+	_camera_rig.add_shake(_cfg.shake_kill * (1.0 if involved else _cfg.bystander_shake_scale))
+	if involved:
+		_start_slowmo()
+		_camera_rig.punch_at(at)
 
 
 ## 撿到問號箱：跟撿書一樣頭頂星星爆開，自己撿到才有聲音。躲在草裡玩家看不到的人撿，不爆星星。
@@ -278,6 +376,143 @@ func _on_mine_triggered(victim: SlimeCharacter, placer: SlimeCharacter, at: Vect
 	var involved := victim.is_local_player or placer.is_local_player
 	SpriteVfx.spawn(self, VFX_DEATH, at + Vector3.UP * _cfg.body_radius, MINE_TRIGGER_VFX_WIDTH)
 	Sfx.play(&"death", _volume_for(involved) - 2.0, 1.2)
+
+
+## 落地衝擊圈（兩種畫風共用）：落空是一圈細的奶油白，擴到攻擊範圍就淡掉；
+## 命中是粗的琥珀圈＋裡面一圈奶油白，擴得比攻擊範圍大、播得久，再加尖刺爆開與琥珀碎屑。
+func _spawn_impact_rings(center: Vector3, radius: float, strong: bool) -> void:
+	var outer := ImpactRing.Spec.new()
+	if not strong:
+		outer.radius_from = radius * 0.3
+		outer.radius_to = radius * _cfg.land_miss_ring_scale
+		outer.width_from = 0.16
+		outer.width_to = 0.04
+		outer.life = _cfg.land_miss_ring_time
+		outer.color = FlatPalette.CREAM
+		outer.ink_width = 0.03
+		ImpactRing.spawn(self, center, outer)
+		return
+	outer.radius_from = radius * 0.25
+	outer.radius_to = radius * _cfg.land_hit_ring_scale
+	outer.width_from = 0.7
+	outer.width_to = 0.08
+	outer.life = _cfg.land_hit_ring_time
+	outer.color = FlatPalette.AMBER
+	outer.ink_width = 0.06
+	ImpactRing.spawn(self, center, outer)
+	var inner := ImpactRing.Spec.new()
+	inner.radius_from = radius * 0.1
+	inner.radius_to = radius * _cfg.land_hit_ring_scale * 0.7
+	inner.width_from = 0.4
+	inner.width_to = 0.05
+	inner.life = _cfg.land_hit_ring_time * 0.75
+	inner.color = FlatPalette.CREAM
+	inner.ink_width = 0.04
+	inner.fill_alpha = 0.35
+	ImpactRing.spawn(self, center, inner)
+	_spawn_slam(center, radius)
+	var chips := ParticleBurst.Spec.new()
+	chips.color = FlatPalette.AMBER
+	chips.amount = _cfg.land_hit_chips
+	chips.lifetime = 0.45
+	chips.speed_min = 5.0
+	chips.speed_max = 10.0
+	chips.direction = Vector3.UP
+	chips.spread = 180.0
+	chips.flatness = 0.85
+	chips.size = 0.16
+	ParticleBurst.spawn(self, center + Vector3.UP * 0.2, chips)
+
+
+## 命中落地的尖刺爆開：平塗用新畫的 slam-burst；卡通沒有這張，改用大一號的震波圈頂替。
+func _spawn_slam(center: Vector3, radius: float) -> void:
+	if Art.is_flat():
+		SpriteVfx.spawn(
+			self, VFX_SLAM, center, radius * LAND_RING_STRONG_WIDTH_RATIO * 0.9,
+			SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
+		)
+	else:
+		SpriteVfx.spawn(
+			self, VFX_LAND_RING, center, radius * LAND_RING_STRONG_WIDTH_RATIO * 1.25,
+			SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
+		)
+
+
+## 被打中的那一下，在被打的人身後墊一圈奶油白亮圈（只亮一兩幀就縮掉）。
+## 圈心往鏡頭反方向推，所以身體擋在前面、亮圈只從邊緣透出來，不會蓋住角色。
+func _spawn_hit_halo(origin: Vector3, lethal: bool) -> void:
+	var camera := get_viewport().get_camera_3d()
+	var behind := Vector3.ZERO
+	if camera != null:
+		behind = -camera.global_basis.z * (_cfg.body_radius * 1.6)
+	var halo := ImpactRing.Spec.new()
+	var size := _cfg.hit_halo_radius * (1.35 if lethal else 1.0)
+	halo.radius_from = size * 0.8
+	halo.radius_to = size * 1.15
+	halo.width_from = size * 0.35
+	halo.width_to = size * 0.12
+	halo.life = _cfg.hit_halo_time * (1.5 if lethal else 1.0)
+	halo.color = FlatPalette.AMBER if not lethal else FlatPalette.FX_RED
+	halo.fill_alpha = 0.95
+	halo.ink_width = 0.05
+	halo.fade_from = 0.4
+	halo.ease_power = 1.5
+	halo.facing = ImpactRing.Facing.CAMERA
+	# 裡面填奶油白、外圈琥珀（致命是紅）。
+	halo.fill_color = FlatPalette.CREAM
+	ImpactRing.spawn(self, origin + behind, halo)
+
+
+## 擊殺演出：每個被打死的人腳下一圈紅往外擴、身上爆一圈放射線；玩家沒參與的全部縮小（不閃畫面、不另加碎屑）。
+func _spawn_kill_show(victims: Array, radius: float, involved: bool) -> void:
+	var size_scale := 1.0 if involved else _cfg.bystander_kill_scale
+	for victim: SlimeCharacter in victims:
+		if victim.is_alive():
+			continue
+		if involved:
+			_showy_deaths[victim] = true
+		if not _stealth.visible_to_local(victim):
+			continue
+		var ring := ImpactRing.Spec.new()
+		ring.radius_from = radius * 0.3 * size_scale
+		ring.radius_to = radius * _cfg.kill_ring_scale * size_scale
+		ring.width_from = 0.9 * size_scale
+		ring.width_to = 0.1
+		ring.life = _cfg.kill_ring_time
+		ring.color = FlatPalette.FX_RED
+		ring.ink_width = 0.07
+		ImpactRing.spawn(self, victim.global_position, ring)
+		var origin := victim.global_position + Vector3.UP * (_cfg.body_radius + victim.visual_height)
+		# 放射線往鏡頭反方向推一段：攻擊者站在旁邊時身體擋在前面，不會被整片紅蓋住。
+		var camera := get_viewport().get_camera_3d()
+		if camera != null:
+			origin -= camera.global_basis.z * (_cfg.body_radius * 2.5)
+		_spawn_kill_burst(origin, _cfg.kill_burst_width * size_scale)
+
+
+## 擊殺的放射線：平塗用新畫的 kill-burst；卡通沒有這張，改用大一號的爆擊星頂替。
+func _spawn_kill_burst(origin: Vector3, width: float) -> void:
+	if Art.is_flat():
+		SpriteVfx.spawn(self, VFX_KILL_BURST, origin, width)
+	else:
+		SpriteVfx.spawn(self, VFX_LETHAL_HIT, origin, width * 0.85)
+
+
+## 每隻角色一條拖尾，第一次看到就建（角色數固定，之後不會再建）。
+func _ensure_trails() -> void:
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var character := node as SlimeCharacter
+		if _trails.has(character):
+			continue
+		var trail := CombatTrail.new()
+		trail.setup(character, _stealth)
+		add_child(trail)
+		_trails[character] = trail
+
+
+## 某隻角色的拖尾（測試用；還沒建就回傳 null）。
+func trail_of(character: SlimeCharacter) -> CombatTrail:
+	return _trails.get(character)
 
 
 ## 落地震波圈：平貼地面，大小跟著這一下的攻擊半徑走（吃了「變大」會比較大）；有打中人時更大。
@@ -346,7 +581,7 @@ func _start_slowmo() -> void:
 
 func _apply_time_scale() -> void:
 	var slow := _cfg.kill_slowmo_scale if _slowmo_left > 0.0 else 1.0
-	Engine.time_scale = base_time_scale * slow
+	Engine.time_scale = base_time_scale * minf(slow, finale_time_scale)
 
 
 func _volume_for(involved: bool) -> float:

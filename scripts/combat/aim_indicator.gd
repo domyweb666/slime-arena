@@ -115,7 +115,8 @@ func _process(_delta: float) -> void:
 	_range_ring.set_colors(Color(color, RANGE_AT_LIMIT_ALPHA if at_limit else RANGE_FAINT_ALPHA), Color(color, 0.0))
 
 	_target_ring.global_position = Vector3(target.x, TARGET_HEIGHT, target.z)
-	_target_ring.set_radius(_character.slash_radius())
+	# 下一下的攻擊圈（「變大」、三連斬都會放大）。
+	_target_ring.set_radius(slash.next_cast_radius())
 	_target_ring.set_colors(Color(color, TARGET_EDGE_ALPHA), Color(color, TARGET_FILL_ALPHA))
 
 	_arc_material.set_shader_parameter(&"core_color", color)

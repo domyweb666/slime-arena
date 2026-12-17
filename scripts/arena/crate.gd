@@ -106,7 +106,8 @@ func smash() -> void:
 	_spawn_debris()
 	_spawn_chips()
 	Sfx.play(SMASH_SOUND, SMASH_VOLUME_DB, SMASH_PITCH)
-	if _cfg.items_enabled():
+	# 突然死亡期間不出問號箱（打碎照樣碎）。
+	if _cfg.items_enabled() and not SuddenDeath.is_on(get_tree()):
 		var box := ITEM_BOX_SCENE.instantiate() as ItemBox
 		box.setup(position)
 		get_parent().add_child(box)
@@ -119,6 +120,7 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, _victims: Array
 	if distance_to_point(center) > attacker.slash.cast_radius():
 		return
 	smash()
+	GameEvents.crate_smashed.emit(attacker, global_position)
 
 
 func _restore() -> void:

@@ -13,7 +13,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 兩種贏法：先拿到幾殺的人直接獲勝；都沒人拿到，就靠縮圈與命數，活到最後的人獲勝。
 @export var kill_target := 11
 ## 每人幾條命：死滿就出局，不再復活。
-## 時間到還有好幾個人活著，就比活著的人誰擊殺多，一樣多進加時。
+## 時間到還有好幾個人活著，就比活著的人誰擊殺多，一樣多的人進突然死亡（看「突然死亡」那組）。
 @export var lives := 5
 ## 第幾圈開始縮之後，死了就不再復活（不管還剩幾條命）。對照縮圈時刻表。
 @export var no_respawn_from_round := 3
@@ -26,6 +26,8 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var move_speed := 6.0
 ## 加減速快慢，越大越跟手。
 @export var move_accel := 45.0
+## 急轉（要走的方向跟現在速度夾角超過 90 度）或放開搖桿煞車時，加減速乘這個倍數，閃人更跟手。
+@export var move_turn_accel_scale := 2.0
 ## 身體半徑。
 @export var body_radius := 0.6
 
@@ -66,6 +68,12 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var hit_stun_time := 0.18
 ## 擊飛方向偏向場地邊緣的程度：0 = 從落點往外（舊做法），1 = 一律從場地中心往外、直直彈向邊緣。
 @export_range(0.0, 1.0) var knockback_edge_bias := 0.0
+## 受傷越重飛越遠：擊飛距離 ×（1 + 這個值 ×（1 − 被打之後剩下的血／血量上限））。
+## 1.0 = 滿血 1 倍、半血 1.5 倍、沒血 2 倍；0 = 關掉。所有擊飛都套（跳斬、震地、護盾彈開、空中互撞）。
+@export var knockback_hurt_bonus := 1.0
+## 飛得比較遠時，擊飛時間跟著拉長多少：時間 × 倍率^這個值。
+## 0 = 時間不變（全靠飛更快）；1 = 跟距離同比例拉長（速度不變，看起來慢）；0.5 = 一半一半。
+@export_range(0.0, 1.0) var knockback_hurt_time_share := 0.5
 
 @export_group("空中互撞")
 ## 兩隻都還在上升或頂端停頓（還沒往下砸）、身體碰到、高度差小於這個值，就算空中互撞。
@@ -138,15 +146,79 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var shockwave_time := 0.42
 ## 敵人起跳後，是否在地上顯示他的落點圈（讓玩家能躲）。
 @export var show_enemy_landing_marker := true
+## ── 戰鬥表現力（2026-12-17，只改畫面聲音）──
+## 起跳：離地那一下往上彈的力道（拉長多猛）、腳下塵土多寬（公尺）、腳下一圈奶油白擴到多大（公尺）與多久、風切聲音量（dB，相對主體）。
+@export var takeoff_stretch_kick := 12.0
+@export var takeoff_dust_width := 3.0
+@export var takeoff_ring_radius := 1.5
+@export var takeoff_ring_time := 0.22
+@export var takeoff_whoosh_db := -5.0
+## 拖尾（跳斬滯空、被擊飛）：光帶最寬多寬（公尺）、一個點留多久（秒）、最不透明多少；
+## 殘影每隔幾秒留一個、留多久、最不透明多少。看不到的人（草叢裡）不畫。
+@export var trail_slash_width := 1.1
+@export var trail_slash_life := 0.26
+@export var trail_knockback_width := 0.8
+@export var trail_knockback_life := 0.28
+@export_range(0.0, 1.0) var trail_alpha := 0.95
+@export var trail_ghost_interval := 0.05
+@export var trail_ghost_life := 0.18
+@export_range(0.0, 1.0) var trail_ghost_alpha := 0.6
+## 落地衝擊圈：落空是一圈細的奶油白（擴到攻擊半徑 × 倍數）；命中是粗的琥珀圈＋裡面一圈奶油白（擴得更大、更久），
+## 再噴一把琥珀碎屑（幾顆）。
+@export var land_miss_ring_scale := 1.0
+@export var land_miss_ring_time := 0.26
+@export var land_hit_ring_scale := 1.3
+@export var land_hit_ring_time := 0.34
+@export var land_hit_chips := 16
+## 命中火花多寬（公尺，原本寫死 2.6／3.8）；被打的人身後墊一圈奶油白亮圈（半徑、秒數）。
+@export var hit_spark_width := 3.0
+@export var lethal_spark_width := 4.4
+@export var hit_halo_radius := 1.3
+@export var hit_halo_time := 0.1
+## 擊殺：地上一圈紅（擴到攻擊半徑 × 倍數、多久）、爆開的放射線多寬（公尺）、碎屑幾顆；
+## 玩家沒參與的擊殺全部縮成這個倍數，也不閃畫面。
+@export var kill_ring_scale := 1.8
+@export var kill_ring_time := 0.45
+@export var kill_burst_width := 5.0
+@export var kill_chips := 24
+@export_range(0.0, 1.0) var bystander_kill_scale := 0.6
+## 玩家參與的擊殺閃畫面：先反相（多少、幾秒），再蓋奶油白（多少、幾秒淡完）。真實秒數。
+@export_range(0.0, 1.0) var kill_invert := 0.9
+@export var kill_invert_time := 0.05
+@export_range(0.0, 1.0) var kill_flash_alpha := 0.35
+@export var kill_flash_time := 0.16
+## 玩家參與的擊殺多疊一層更低的重擊聲（音高、音量 dB）。
+@export var kill_sub_pitch := 0.55
+@export var kill_sub_db := -3.0
+
+@export_group("決勝一擊")
+## 決定勝負的那一殺（拿到目標殺數、打到只剩一人、突然死亡裡先打死人）放特寫，放完才進結算。
+## 順序：整個畫面停住 → 慢動作（鏡頭推近擊殺點、背景壓暗，攻擊者與被打的人留亮）→ 蓋出「決勝！」→ 結算。
+## 時間到靠擊殺數判勝、最後一個人是被圈扣死的（沒有擊殺者），不放特寫。秒數都是真實時間。
+## 停住多久、停住時時間剩幾成（太接近 0 畫面會整個卡死，留一點點動）。
+@export var finale_freeze_time := 0.4
+@export_range(0.0, 1.0) var finale_freeze_scale := 0.02
+## 慢動作多久、時間剩幾成。
+@export var finale_slowmo_time := 1.3
+@export_range(0.05, 1.0) var finale_slowmo_scale := 0.2
+## 慢動作一開始，鏡頭花幾秒推近到幾倍（畫面中心移到擊殺點）。
+@export var finale_push_time := 0.5
+@export var finale_zoom := 1.7
+## 背景壓暗到多暗（0 = 不暗、1 = 全黑）；攻擊者與被打的人身邊留亮的半徑（公尺）。
+@export_range(0.0, 1.0) var finale_dim := 0.6
+@export var finale_spot_radius := 1.7
+## 慢動作開始後幾秒蓋出「決勝！」；慢動作結束後再停幾秒才進結算。
+@export var finale_title_delay := 0.45
+@export var finale_hold_time := 0.5
 
 @export_group("史萊姆變形")
 ## 彈簧硬度與阻尼：硬度越大回彈越快，阻尼越小晃越久。
 @export var squash_stiffness := 260.0
 @export var squash_damping := 9.0
 ## 蓄勢時壓到多扁（1 = 原形）。
-@export var windup_squash := 0.55
+@export var windup_squash := 0.42
 ## 空中拉到多長。
-@export var air_stretch := 1.32
+@export var air_stretch := 1.45
 ## 落地瞬間壓到多扁。
 @export var land_squash := 0.42
 
@@ -155,7 +227,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 復活後無敵幾秒。這段時間打不到他，他也不能出手。
 @export var respawn_invuln_time := 1.5
 ## 隨機復活點盡量離其他活人這麼遠（找不到就取最遠的那個）。
-@export var respawn_safe_distance := 5.0
+@export var respawn_safe_distance := 4.0
 
 @export_group("技能書")
 ## 開場多久出第一本，之後每隔多久出一本。
@@ -215,15 +287,15 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var zone_round_shrink_at: Array[float] = [45.0, 90.0, 130.0]
 @export var zone_round_shrink_end_at: Array[float] = [60.0, 105.0, 145.0]
 ## 每一圈縮完的半徑（公尺）。
-@export var zone_round_radius: Array[float] = [8.5, 6.0, 4.0]
-## 每一圈開始縮之後，圈外一次扣多少（越後期越痛）。第一圈開始縮之前照第一圈算。
-@export var zone_round_damage: Array[int] = [10, 20, 30]
-## 在圈外每隔幾秒扣一次血。
-@export var zone_damage_interval := 1.0
+## 2026-12-17 場地從 22 縮到 16 公尺（手機節奏要緊湊），三圈跟著等比例縮（原本 8.5／6／4）。
+@export var zone_round_radius: Array[float] = [6.0, 4.3, 3.0]
+## 圈外即死：站在圈外（包含被縮進來的圈邊掃到）立刻死一次、扣一條命。人在空中（跳斬、被擊飛）不判，落地還在圈外才死。
+## 圈不認復活無敵。被人打飛後，擊飛中或落地後這麼多秒內死在圈外，算打飛他的人的擊殺；超過就不算任何人的。
+@export var zone_kill_credit_window := 1.0
 
 @export_group("草叢")
 ## 草叢的半徑（公尺，圓形）。五叢的位置寫在 Arena 的 GRASS_SPOTS。
-@export var grass_radius := 1.9
+@export var grass_radius := 1.6
 ## 被跳斬壓平後多久長回來。
 @export var grass_regrow_time := 6.0
 ## 在草裡出手或被打之後，現形多久。
@@ -237,9 +309,63 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 木箱被跳斬打碎後多久長回來（原地有人或東西就等空出來再長）。擺在哪裡寫在 Arena 的 CRATE_CELLS。
 @export var crate_respawn_time := 20.0
 
+@export_group("必殺球")
+## 必殺球在對戰開始後第幾秒出現，一個數字一顆、照時間先後排（空陣列＝整場不出）。
+## 上一顆還沒被打破（或還在預告）就不出下一顆。
+@export var finisher_orb_spawn_at: Array[float] = [40.0, 80.0]
+## 出現前幾秒先在地上畫預告圈、HUD 跳「必殺球要出現了」。
+@export var finisher_orb_warning_time := 3.0
+## 要被跳斬打中幾下才破（任何人打都算，一起累積）。打破那一下的人拿到必殺。
+@export var finisher_orb_hits := 3
+## 跳斬落點離球的正下方多近算打中一下（公尺）。球腳下地上畫的圈就是這個大小。
+@export var finisher_orb_hit_radius := 1.4
+## 球浮在離地多高（公尺）：約跳斬的頂點（近距離跳 3 公尺，跳最遠 3.7 公尺）。
+@export var finisher_orb_float_height := 3.0
+## 平常在安全區裡慢慢飄的速度；被縮圈留在圈外（或太靠近圈邊）時往圈內飄的速度（公尺／秒）。
+@export var finisher_orb_drift_speed := 0.8
+@export var finisher_orb_return_speed := 2.5
+## 被打中一下往外偏多遠（公尺，從落點往球的方向推）。
+@export var finisher_orb_hit_push := 1.2
+## 必殺「三連斬」：接下來幾次跳斬沒有冷卻、攻擊圈放大幾倍（跟「變大」相乘）、
+## 幾秒內沒用完就消失（死掉也會失去）。
+@export var finisher_strikes := 3
+@export var finisher_radius_scale := 1.6
+@export var finisher_duration := 10.0
+
+@export_group("場地事件")
+## 每場隨機來一次場地事件（地板塌陷／強風／草叢起火三選一，StageEvents），開始的時間在這個區間裡隨機（對戰開始後第幾秒）。
+## 會盡量避開縮圈正在縮的那幾秒（預告到事件主段結束整段都不碰縮圈；排不開才不管）。
+@export var stage_event_time_min := 70.0
+@export var stage_event_time_max := 100.0
+## 事件開始前幾秒 HUD 先跳預告（事件名稱＋一句說明）。
+@export var stage_event_announce_time := 3.0
+## 地板塌陷：幾個坑、每個坑最多幾格（1～這個數，相連）；所有坑加起來最多占安全區面積的幾成。
+@export var pit_count := 3
+@export var pit_max_cells := 2
+@export_range(0.0, 0.5) var pit_max_zone_ratio := 0.2
+## 地板先裂開閃警告幾秒、變成坑留幾秒（之後長回來）。
+@export var pit_crack_time := 2.0
+@export var pit_open_time := 10.0
+## 掉進坑（被擊飛或跳斬落進去、坑開在腳下）扣多少血；從坑邊彈出來後再多滑幾公尺。
+@export var pit_fall_damage := 20
+@export var pit_eject_distance := 1.2
+## 強風：吹幾秒；站著、走路、暈眩時被吹的速度（公尺／秒，順風走變快、逆風走變慢）；被擊飛時被吹的速度（擊飛往風向偏）。
+@export var wind_duration := 8.0
+@export var wind_walk_speed := 1.8
+@export var wind_knockback_speed := 4.0
+## 草叢起火：燒幾叢（隨機 min～max 叢）、先冒煙警告幾秒、燒幾秒、燒完多久長回來。
+@export var fire_patch_min := 1
+@export var fire_patch_max := 2
+@export var fire_smoke_time := 2.0
+@export var fire_burn_time := 6.0
+@export var fire_regrow_time := 15.0
+## 站在燒著的草裡，每隔幾秒扣一次血、一次扣多少。
+@export var fire_damage_interval := 1.0
+@export var fire_damage := 8
+
 @export_group("場地與鏡頭")
-## 場地半邊長（場地是正方形，邊長 = 這個值 × 2）。
-@export var arena_half_size := 11.0
+## 場地半邊長（場地是正方形，邊長 = 這個值 × 2）。2026-12-17 多米：手機上場地太大，22 公尺縮成 16 公尺。
+@export var arena_half_size := 8.0
 ## 鏡頭看著的那一點，畫面高度涵蓋幾公尺。越小角色越大。
 @export var camera_size := 15.0
 ## 鏡頭俯角（90 = 正上方）。
@@ -265,6 +391,54 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var ai_dodge_reaction := 0.18
 ## AI 多久重新挑一次目標。
 @export var ai_retarget_interval := 1.2
+
+@export_group("突然死亡")
+## 時間到，活著的人裡擊殺數最高的有好幾個人同分：這幾個人進突然死亡，其他活著的人出局。
+## 順序：大字「突然死亡！」預告幾秒（這段大家停手）→ 留下的人血都變成 sudden_death_hp（被打一下就倒）→ 天上開始掉炸彈。
+## 突然死亡裡先打死人的人獲勝（這一殺放決勝特寫）；被炸死不算任何人的擊殺，炸到只剩一個人就是他贏（不放特寫）。
+## 這段期間不出技能書、問號箱（木箱打碎也不掉）；必殺球與場地事件照對戰時刻表，時間停在終點也不會再來。
+@export var sudden_death_announce_time := 2.0
+@export var sudden_death_hp := 1
+## 炸彈：地上先畫紅色預告圈幾秒才炸；最後幾秒看得到炸彈從天上掉下來、從多高掉。
+@export var bomb_warning_time := 1.2
+@export var bomb_fall_time := 0.45
+@export var bomb_drop_height := 9.0
+## 爆炸半徑（公尺，預告圈就是這個大小）、扣多少血、把人炸飛幾公尺。人在空中（跳斬、被擊飛）炸不到。
+@export var bomb_radius := 1.8
+@export var bomb_damage := 100
+@export var bomb_knockback_distance := 5.0
+## 掉炸彈的間隔：一開始每隔幾秒一顆，花幾秒慢慢縮短到最短幾秒一顆。
+@export var bomb_interval_start := 1.6
+@export var bomb_interval_min := 0.5
+@export var bomb_interval_ramp_time := 20.0
+## 每顆炸彈有多少機率瞄著某個留下的人丟（落在他附近、最多偏幾公尺），其他就在安全區裡隨機丟。
+@export_range(0.0, 1.0) var bomb_target_chance := 0.6
+@export var bomb_target_spread := 1.5
+## 爆炸時鏡頭震多大（0～1）。
+@export_range(0.0, 1.0) var bomb_shake := 0.45
+## AI 看到預告圈罩到自己，過幾秒開始往圈外跑（一定會跑，不擲骰子）。
+@export var ai_bomb_dodge_reaction := 0.15
+
+@export_group("頒獎")
+## 賽後頒獎台下面發幾個趣味獎：從有明確得主的獎裡隨機挑（同分的獎不發）。
+@export var award_count := 3
+## 神射手：跳斬至少出手幾次才算。
+@export var sharpshooter_min_attempts := 5
+
+
+@export_group("操作手感")
+## 跳斬預存：冷卻快好、剛落地還不能動、復活無敵快結束時放開跳斬，記住這一下，這麼多秒內一能跳就自動跳出去（只給本機玩家）。
+@export var slash_input_buffer := 0.3
+## 手機震動（毫秒、強度 0～1）：起跳、打中人、被打、擊殺（自己殺人或被殺）。電腦上不會震。
+@export var haptics_enabled := true
+@export var haptic_jump_ms := 18
+@export var haptic_jump_amplitude := 0.35
+@export var haptic_hit_ms := 35
+@export var haptic_hit_amplitude := 0.7
+@export var haptic_hurt_ms := 45
+@export var haptic_hurt_amplitude := 0.8
+@export var haptic_kill_ms := 80
+@export var haptic_kill_amplitude := 1.0
 
 
 ## 這個模式會不會出技能書。

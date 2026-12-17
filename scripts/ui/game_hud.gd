@@ -23,9 +23,13 @@ const HP_BAR_SIZE := Vector2(220.0, 16.0)
 const ZONE_COLOR := Color(1.0, 0.55, 0.85)
 const ZONE_SHRINK_TEXT := "安全區開始縮小"
 ## 預告下一圈時的提示，%d 是幾秒後開始縮。
-const ZONE_ANNOUNCE_TEXT := "下一圈出現了（白線），%d 秒後開始縮"
-const ZONE_WARNING_TEXT := "離開安全區了，會持續扣血"
-const ZONE_DEATH_TEXT := "倒在安全區外"
+const ZONE_ANNOUNCE_TEXT := "下一圈出現了（白線），%d 秒後開始縮，圈外直接死"
+## 圈外即死，人只有在空中（跳斬、被擊飛）時才會在圈外活著：提醒他落地前要回到圈內。
+const ZONE_WARNING_TEXT := "在圈外落地會直接死"
+const ZONE_DEATH_TEXT := "掉在安全區外"
+## 被打出圈死掉（算打飛他的人的擊殺）：%s 是對方名字。
+const RING_OUT_KILL_TEXT := "把 %s 打出圈！"
+const RING_OUT_DEATH_TEXT := "被 %s 打出圈"
 ## 勝利條件，%d 是目標殺數。
 const GOAL_TEXT := "先拿 %d 殺，或活到最後"
 ## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
@@ -136,13 +140,13 @@ func setup(
 	_zone = safe_zone
 	_overlay.setup(camera, characters, player, stealth)
 	_match.match_ended.connect(_on_match_ended)
-	_match.overtime_started.connect(_on_overtime_started)
 	_zone.shrink_started.connect(_on_zone_shrink_started)
 	_zone.next_zone_announced.connect(_on_next_zone_announced)
 	_match.death_resolved.connect(_on_death_resolved)
 	_match.respawn_closed.connect(_on_respawn_closed)
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.item_acquired.connect(_on_item_acquired)
+	GameEvents.bomb_damaged.connect(_on_bomb_damaged)
 
 
 func _process(_delta: float) -> void:
@@ -155,11 +159,13 @@ func _process(_delta: float) -> void:
 	_update_item_button()
 	_update_respawn()
 	_update_zone_warning()
+	_update_finisher()
+	_update_one_hit_bar()
 
 
 func _update_timer() -> void:
-	if _match.state == MatchManager.State.OVERTIME:
-		_timer_label.text = "加時"
+	if _match.state == MatchManager.State.SUDDEN_DEATH:
+		_timer_label.text = SUDDEN_DEATH_TIMER_TEXT
 		return
 	var seconds := ceili(_match.time_left)
 	@warning_ignore("integer_division")
@@ -246,7 +252,7 @@ func _update_respawn() -> void:
 		_respawn_label.text = "%.1f 秒後復活" % waiting
 
 
-## 玩家活著站在圈外的期間，一直顯示警告。
+## 玩家活著在圈外的期間（圈外即死，所以只會是人在空中的時候），一直顯示警告。
 func _update_zone_warning() -> void:
 	_zone_warning.visible = (
 		_match.is_running() and _player.is_alive() and not _zone.is_inside(_player.global_position)
@@ -261,15 +267,21 @@ func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, eliminat
 	var out_text := ""
 	if eliminated:
 		out_text = "，出局" if victim == _player else "，%s 出局，剩 %d 人" % [victim.display_name, _match.survivors().size()]
+	var ring_out := victim.zone_death and killer != null
 	if killer == _player:
-		_show_banner("擊殺 %s！%s" % [victim.display_name, out_text.trim_prefix("，")], KILL_COLOR)
+		var kill_text := (RING_OUT_KILL_TEXT if ring_out else "擊殺 %s！") % victim.display_name
+		_show_banner(kill_text + out_text.trim_prefix("，"), KILL_COLOR)
 	elif victim == _player and killer != null:
-		_show_banner("被 %s 擊殺%s" % [killer.display_name, out_text], DEATH_COLOR)
+		var death_text := (RING_OUT_DEATH_TEXT if ring_out else "被 %s 擊殺") % killer.display_name
+		_show_banner(death_text + out_text, DEATH_COLOR)
+	elif victim == _player and victim == _bomb_victim:
+		_show_banner(BOMB_DEATH_TEXT + out_text, DEATH_COLOR)
 	elif victim == _player:
-		# 沒有擊殺者：是在安全區外被扣到死。
+		# 沒有擊殺者：是自己掉在安全區外。
 		_show_banner(ZONE_DEATH_TEXT + out_text, DEATH_COLOR)
 	elif eliminated:
-		_show_banner("%s 出局，剩 %d 人" % [victim.display_name, _match.survivors().size()], OUT_COLOR.lightened(0.3))
+		var how := ("被 %s 打出圈，" % killer.display_name) if ring_out else ""
+		_show_banner("%s %s出局，剩 %d 人" % [victim.display_name, how, _match.survivors().size()], OUT_COLOR.lightened(0.3))
 
 
 func _on_book_acquired(character: SlimeCharacter, book_type: int) -> void:
@@ -309,17 +321,14 @@ func _on_respawn_closed() -> void:
 	_show_banner(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
 
 
-func _on_overtime_started() -> void:
-	_show_banner("加時賽！先領先的人獲勝", Color.WHITE)
-
-
 func _on_match_ended(winner: SlimeCharacter) -> void:
 	move_stick.release_touch()
 	aim_stick.release_touch()
 	move_stick.hide()
 	aim_stick.hide()
-	# 用真實時間等一下再跳結算，讓最後一擊的演出播完。
-	await get_tree().create_timer(RESULT_DELAY, true, false, true).timeout
+	# 用真實時間等一下再跳結算，讓最後一擊的演出播完。決勝特寫已經播完了，就直接跳。
+	if not _match.ended_by_finale:
+		await get_tree().create_timer(RESULT_DELAY, true, false, true).timeout
 	_result.show_result(winner, _match.get_ranking())
 
 
@@ -474,6 +483,10 @@ func _build_sticks() -> void:
 	move_stick.offset_right = STICK_MARGIN.x + stick_size.x
 	move_stick.offset_top = -STICK_MARGIN.y - stick_size.y
 	move_stick.offset_bottom = -STICK_MARGIN.y
+	# 浮動搖桿：左半邊螢幕按哪裡，移動搖桿就在哪裡；右半邊是跳斬。
+	move_stick.float_from = 0.0
+	move_stick.float_to = 0.5
+	move_stick.follow_finger = true
 
 	aim_stick = JOYSTICK_SCENE.instantiate() as TouchStick
 	aim_stick.name = "AimStick"
@@ -499,6 +512,9 @@ func _build_sticks() -> void:
 	item_button.offset_top = button_center.y - button_size.y * 0.5
 	item_button.offset_bottom = button_center.y + button_size.y * 0.5
 	item_button.visible = _cfg.items_enabled()
+	aim_stick.float_from = 0.5
+	aim_stick.float_to = 1.0
+	aim_stick.excluded = [item_button]
 
 
 ## 在 label 底下掛一個上下置中的小圖示（還沒決定左右位置，先藏起來）。
@@ -575,3 +591,121 @@ func _make_label(font_size: int, color: Color) -> Label:
 	label.add_theme_constant_override(&"outline_size", 8)
 	label.add_theme_color_override(&"font_outline_color", Color(0.05, 0.05, 0.08))
 	return label
+
+
+# ---------- 必殺球與三連斬 ----------
+
+## 必殺球要出現時的提示。
+const ORB_WARNING_TEXT := "必殺球要出現了"
+## 玩家打破必殺球、別人打破必殺球（%s 是名字）時的提示。
+const FINISHER_GAINED_TEXT := "取得必殺：三連斬！"
+const FINISHER_OTHER_TEXT := "%s 拿到必殺：三連斬"
+## 跳斬搖桿上方的三連斬狀態：剩幾斬、剩幾秒。
+const FINISHER_STATUS_TEXT := "三連斬　剩 %d 斬｜%.1f 秒"
+## 狀態字的底邊離跳斬搖桿上緣多高、字多大。
+const FINISHER_LABEL_GAP := 14.0
+const FINISHER_LABEL_HEIGHT := 40.0
+const FINISHER_FONT_SIZE := 28
+## 卡通模式的提示色（粉紅）；平塗模式用色票 PINK、狀態字用 AMBER。
+const ORB_CARTOON_COLOR := Color(1.0, 0.55, 0.88)
+const FINISHER_CARTOON_COLOR := Color(1.0, 0.85, 0.3)
+
+var _finisher_label: Label
+
+
+## 由 GameManager 在 setup() 之後呼叫：接上必殺球的提示，建三連斬狀態字。
+func setup_finisher(director: FinisherOrbDirector) -> void:
+	director.orb_warned.connect(func(_point: Vector3) -> void: _show_banner(ORB_WARNING_TEXT, _orb_color()))
+	director.orb_broken.connect(_on_orb_broken)
+	_finisher_label = _make_label(FINISHER_FONT_SIZE, _finisher_color())
+	_finisher_label.name = "FinisherLabel"
+	_finisher_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_finisher_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_finisher_label.hide()
+	_root.add_child(_finisher_label)
+	_finisher_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	var stick_top := -STICK_MARGIN.y - aim_stick.custom_minimum_size.y
+	_finisher_label.offset_right = -SIDE_MARGIN
+	_finisher_label.offset_left = -SIDE_MARGIN - aim_stick.custom_minimum_size.x * 2.0
+	_finisher_label.offset_bottom = stick_top - FINISHER_LABEL_GAP
+	_finisher_label.offset_top = stick_top - FINISHER_LABEL_GAP - FINISHER_LABEL_HEIGHT
+
+
+## 玩家有三連斬：搖桿上方寫剩幾斬、剩幾秒，跳斬搖桿顯示可用（三連斬不看冷卻）。
+func _update_finisher() -> void:
+	if _finisher_label == null:
+		return
+	var finisher := _player.slash.finisher
+	_finisher_label.visible = finisher.is_active() and _match.is_running()
+	if not _finisher_label.visible:
+		return
+	_finisher_label.text = FINISHER_STATUS_TEXT % [finisher.strikes_left, finisher.time_left]
+	aim_stick.cooldown_seconds = 0.0
+	aim_stick.cooldown_ratio = 0.0
+
+
+func _on_orb_broken(_orb: FinisherOrb, breaker: SlimeCharacter) -> void:
+	if breaker == null:
+		return
+	if breaker == _player:
+		_show_banner(FINISHER_GAINED_TEXT, _finisher_color())
+		return
+	_show_banner(FINISHER_OTHER_TEXT % breaker.display_name, _orb_color())
+
+
+func _orb_color() -> Color:
+	return FlatPalette.PINK if Art.is_flat() else ORB_CARTOON_COLOR
+
+
+func _finisher_color() -> Color:
+	return FlatPalette.AMBER if Art.is_flat() else FINISHER_CARTOON_COLOR
+
+
+# ---------- 突然死亡 ----------
+
+## 玩家被炸彈炸倒時的提示。
+const BOMB_DEATH_TEXT := "被炸彈炸倒"
+## 突然死亡時計時器的位置寫這個（時間已經停在 0）。
+const SUDDEN_DEATH_TIMER_TEXT := "突然死亡"
+## 一擊就倒時，左上血條右邊寫的字、字多大、離血條多遠。
+const ONE_HIT_TEXT := "一擊就倒"
+const ONE_HIT_FONT_SIZE := 22
+const ONE_HIT_GAP := 10.0
+
+var _one_hit_label: Label
+## 最近一個被炸彈炸到的人（炸彈先發 bomb_damaged 才死，死亡提示用它分辨是被炸死還是被圈扣死）。
+var _bomb_victim: SlimeCharacter
+
+
+## 突然死亡（血變成一擊就倒）：左上血條留一小段看得到、顏色閃奶油白，右邊寫「一擊就倒」。
+## 字第一次用到才建（掛在血條底板上）。
+func _update_one_hit_bar() -> void:
+	var one_hit := _player.health.one_hit and _player.is_alive()
+	if _one_hit_label == null:
+		if not one_hit:
+			return
+		_one_hit_label = _make_label(ONE_HIT_FONT_SIZE, FlatPalette.FX_RED)
+		_one_hit_label.name = "OneHitLabel"
+		_one_hit_label.text = ONE_HIT_TEXT
+		_one_hit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_one_hit_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_one_hit_label.position = Vector2(HP_BAR_SIZE.x + ONE_HIT_GAP, (HP_BAR_SIZE.y - ONE_HIT_FONT_SIZE * 1.5) * 0.5)
+		_hp_fill.get_parent().add_child(_one_hit_label)
+	_one_hit_label.visible = one_hit and _match.is_running()
+	if not one_hit:
+		_hp_fill.color = WorldOverlay.PLAYER_BAR_COLOR
+		return
+	_hp_fill.size.x = maxf(_hp_fill.size.x, HP_BAR_SIZE.x * HealthComponent.ONE_HIT_BAR_RATIO)
+	_hp_fill.color = WorldOverlay.PLAYER_BAR_COLOR.lerp(FlatPalette.CREAM, HealthComponent.one_hit_blink())
+
+
+func _on_bomb_damaged(victim: SlimeCharacter, _damage: int) -> void:
+	_bomb_victim = victim
+
+
+# ---------- 頒獎台 ----------
+
+## 由 GameManager 在 setup() 之後呼叫：結算頒獎台要問命數（MatchManager）與整場統計（趣味獎）。
+func setup_podium(stats: MatchStats) -> void:
+	_result.setup(_match, stats)
+

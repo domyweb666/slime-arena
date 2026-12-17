@@ -35,6 +35,14 @@ const FLAT_HEIGHT_SCALE := 0.12
 const REGROW_TWEEN_TIME := 0.4
 ## 碎草的顏色：草撮前排的草綠。
 const SCRAP_COLOR := FlatPalette.GRASS_BLOCK
+## 平塗的 3D 草叢（EEE 葉子包草 1、草 2，見 NatureKit）：中間那叢用哪種、多高（公尺），
+## 以及內外兩圈（離中心占半徑幾成、幾叢、用哪幾種、多高）。高度實際在這個數的九成到十一成之間。
+const GRASS_CENTER_MODEL := "Low_Poly_Grass_001"
+const GRASS_TALL_HEIGHT := 1.05
+const GRASS_RINGS: Array[Dictionary] = [
+	{"at": 0.55, "count": 3, "models": ["Low_Poly_Grass_001", "Low_Poly_Grass_002"], "height": 0.95},
+	{"at": 0.85, "count": 5, "models": ["Low_Poly_Grass_002", "Low_Poly_Grass_001"], "height": 0.8},
+]
 
 var _cfg: GameConfig
 var _base_material: StandardMaterial3D
@@ -79,7 +87,10 @@ func set_fire_blocks_hiding(on: bool) -> void:
 
 
 ## 被跳斬砸到：草瞬間壓扁、草皮換成踩扁的那張、噴幾片碎草，過一陣子自己長回來。已經壓平時再砸會重新計時。
+## 場地事件燒著或燒光的時候沒草可壓，什麼都不做（不然燒完長回來後還會被壓平計時卡住）。
 func flatten() -> void:
+	if _fire_blocks_hiding:
+		return
 	_flattened = true
 	_regrow_left = _cfg.grass_regrow_time
 	if _regrow_tween != null:
@@ -142,6 +153,9 @@ func _build_blades() -> void:
 	# 用自己的位置當亂數種子：每次開場草都長得一樣，五叢彼此又不一樣。
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(position)
+	if Art.is_flat():
+		_build_bushes(rng)
+		return
 	assert(TUFT_FORWARD_SHIFT < TUFT_WIDTH_MIN * 0.5, "草撮往前挪太多，最前面那撮會跑出草皮")
 	assert(TUFT_WIDTH_MAX * 0.5 < _cfg.grass_radius, "草撮半張寬 %.2f 超出草皮半徑 %.2f" % [TUFT_WIDTH_MAX * 0.5, _cfg.grass_radius])
 	for i in TUFT_COUNT:
@@ -166,3 +180,28 @@ func _build_blades() -> void:
 		tuft.offset = Vector2(0.0, texture.get_height() * 0.5)
 		tuft.position = Vector3(cos(angle) * from_center, 0.0, sin(angle) * from_center + TUFT_FORWARD_SHIFT)
 		_blades.add_child(tuft)
+
+
+## 平塗（2026-12-17 場景大改造）：草叢是一叢叢 3D 低多邊形草（EEE 葉子包草 1、草 2，上色成草綠，見 NatureKit）。
+## 多米看了灌木版說「很不像草」改成長葉草，後來換成他挑的 EEE 草：中間一叢、內圈三叢、外圈五叢矮的（多米：草要稀疏）。
+## 全部放在 _blades 底下，壓平、長回來的動畫照舊。每叢都縮到整叢留在草皮圓裡（半徑 grass_radius）。
+func _build_bushes(rng: RandomNumberGenerator) -> void:
+	var radius := _cfg.grass_radius
+	_spawn_grass(rng, GRASS_CENTER_MODEL, Vector3.ZERO, GRASS_TALL_HEIGHT)
+	for ring in GRASS_RINGS:
+		var count: int = ring["count"]
+		var start := rng.randf() * TAU
+		for i in count:
+			var model: String = ring["models"][i % ring["models"].size()]
+			var height: float = ring["height"] * rng.randf_range(0.9, 1.1)
+			var size := NatureKit.size_of(model)
+			# 草葉往外撇，隨機轉向時最寬是底面的對角線，用對角線的一半算才保證整叢留在圓裡。
+			var half_width := Vector2(size.x, size.z).length() * height / size.y * 0.5
+			var reach := minf(radius * ring["at"], radius - half_width)
+			var angle := start + TAU * i / count + rng.randf_range(-0.2, 0.2)
+			_spawn_grass(rng, model, Vector3(cos(angle), 0.0, sin(angle)) * maxf(reach, 0.0), height)
+
+
+func _spawn_grass(rng: RandomNumberGenerator, model: String, at: Vector3, height: float) -> void:
+	var scale := height / NatureKit.size_of(model).y
+	NatureKit.spawn(_blades, model, at, rng.randf() * TAU, scale, NatureKit.Look.GRASS)

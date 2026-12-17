@@ -20,6 +20,10 @@ var _punch_left := 0.0
 var _punch_time := 0.0
 var _punch_shift := Vector3.ZERO
 var _zoom := 1.0
+## 決勝一擊特寫：推近到哪一點、推了幾成（0 = 沒推、1 = 推到底）、推到底是幾倍。
+var _finale_point := Vector3.ZERO
+var _finale_weight := 0.0
+var _finale_zoom := 1.0
 
 
 func _ready() -> void:
@@ -46,7 +50,11 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	# 鏡頭用真實時間，慢動作時一樣順。
 	var real_delta := delta / maxf(Engine.time_scale, 0.001)
-	if target != null:
+	if _finale_weight > 0.0:
+		# 決勝特寫：直接對準擊殺點（推近之後畫面小，不用再管場地邊界），不做平滑跟隨。
+		var base := position if target == null else _clamp_focus(target.global_position)
+		position = base.lerp(_finale_point, _finale_weight)
+	elif target != null:
 		var focus := _clamp_focus(target.global_position)
 		position = position.lerp(focus, 1.0 - exp(-_cfg.camera_follow_speed * real_delta))
 	_update_shake(real_delta)
@@ -62,6 +70,16 @@ func punch_at(at: Vector3) -> void:
 	_punch_shift = (shift * _cfg.kill_zoom_shift).limit_length(_cfg.kill_zoom_shift_max)
 	_punch_time = _cfg.kill_zoom_time
 	_punch_left = _punch_time
+	_update_punch(0.0)
+
+
+## 決勝一擊特寫：鏡頭往 at 推近，weight 0～1 是推了幾成（呼叫的人自己做緩動），推到底是 zoom 倍。
+## weight 給 0 就回到平常的跟隨。
+func set_finale_focus(at: Vector3, weight: float, zoom: float) -> void:
+	assert(zoom >= 1.0, "決勝特寫的拉近倍數不能小於 1：%.2f" % zoom)
+	_finale_point = Vector3(at.x, 0.0, at.z)
+	_finale_weight = clampf(weight, 0.0, 1.0)
+	_finale_zoom = zoom
 	_update_punch(0.0)
 
 
@@ -116,7 +134,7 @@ func _update_punch(real_delta: float) -> void:
 	if _punch_time > 0.0:
 		var remaining := _punch_left / _punch_time
 		k = remaining * remaining
-	_zoom = lerpf(1.0, _cfg.kill_zoom, k)
+	_zoom = maxf(lerpf(1.0, _cfg.kill_zoom, k), lerpf(1.0, _finale_zoom, _finale_weight))
 	# 偏移是世界方向，要換到鏡頭架自己的座標（鏡頭架有俯角）。
 	var local_shift := basis.inverse() * (_punch_shift * k)
 	camera.position = Vector3(0.0, 0.0, _base_distance / _zoom) + local_shift

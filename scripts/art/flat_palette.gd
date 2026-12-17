@@ -19,6 +19,8 @@ const PURPLE := Color("9C6BE0")
 const TEAL := Color("3E9BC2")
 const CRIMSON := Color("C23B52")
 const PINK := Color("E36AAE")
+## 戰鬥特效的紅（FX_RED[0]）：擊殺的地上紅圈、爆開放射線。比小紅、深紅都更飽和，場景色都壓低，特效靠它跳出來。
+const FX_RED := Color("FF4B3E")
 ## 腳下的圈（SlimeVisual 畫）：只用角色色既有的色階，不另加新色。
 ## 自己：玩家綠的亮面當邊、本色當半透明填色。敵人：小紅本色當邊、深紅（CRIMSON）當半透明填色。
 const FOOT_PLAYER_EDGE := Color("B4F2B0")

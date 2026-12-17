@@ -29,7 +29,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if not _cfg.books_enabled() or not _match.is_running():
+	# 突然死亡期間不出書。
+	if not _cfg.books_enabled() or not _match.is_running() or _match.is_sudden_death():
 		return
 	_spawn_left -= delta
 	if _spawn_left > 0.0:

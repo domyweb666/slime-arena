@@ -118,7 +118,6 @@ func _ready() -> void:
 	_build_body()
 	_build_shield()
 	GameEvents.character_hit.connect(_on_character_hit)
-	GameEvents.zone_damaged.connect(_on_zone_damaged)
 
 
 ## 每幀更新（角色沒被 Hit Stop 凍住時）。
@@ -202,9 +201,9 @@ func update_frozen() -> void:
 	)
 
 
-## 離地瞬間：往上彈一下。
+## 離地瞬間：往上彈一下（從蓄勢壓扁一下子拉長，力道 takeoff_stretch_kick）。
 func on_takeoff() -> void:
-	_stretch_velocity += 7.0
+	_stretch_velocity += _cfg.takeoff_stretch_kick
 
 
 ## 落地瞬間：直接壓扁，之後彈簧自己回彈。strength 0～1。
@@ -217,6 +216,11 @@ func on_land(strength: float) -> void:
 func flash() -> void:
 	_flash = 1.0
 	_set_body_param(&"flash", _flash)
+
+
+## 現在閃白到什麼程度（0～1，測試用）。Hit Stop 期間停在 1，停頓結束後 hit_flash_time 內淡掉。
+func flash_amount() -> float:
+	return _flash
 
 
 ## 被打中：身體往擊飛方向歪一下、壓扁一下，像果凍被打凹再彈回來。
@@ -334,12 +338,6 @@ func _update_face() -> void:
 ## 被跳斬打中但沒死：擠一下眼。打死的交給 _face_texture 看死亡狀態。
 func _on_character_hit(victim: SlimeCharacter, _attacker: SlimeCharacter, _damage: int, lethal: bool) -> void:
 	if victim == _character and not lethal:
-		_hurt_face_left = FACE_HURT_TIME
-
-
-## 在安全區外被扣血：一樣擠一下眼（扣到死的話死亡表情優先）。
-func _on_zone_damaged(victim: SlimeCharacter, _damage: int) -> void:
-	if victim == _character:
 		_hurt_face_left = FACE_HURT_TIME
 
 
@@ -473,6 +471,8 @@ func _build_body() -> void:
 		_set_body_param(&"flat_base", tones[0])
 		_set_body_param(&"flat_dark", tones[1])
 		_set_body_param(&"flat_light", tones[2])
+		# 受擊閃白用色票的奶油白（純白在平塗畫面裡太冷、跟其他特效的奶油白接不起來）。
+		_set_body_param(&"flash_color", FlatPalette.CREAM)
 
 	# 臉：一片貼著球面的表情貼圖，掛在 Spin 底下，擠壓、翻滾、變大都跟著身體走。
 	_face_material = StandardMaterial3D.new()

@@ -82,6 +82,9 @@ var _victims_total := 0
 var _hit_times: Array[float] = []
 var _slash_kills := 0
 var _zone_deaths := 0
+## 死在圈外（圈外即死）幾次、其中幾次是被打出圈（算打飛他的人的擊殺，也算在 slash_kills 裡）。
+var _zone_outs := 0
+var _ring_out_kills := 0
 ## 每筆 [時間, 擊殺者編號]
 var _kill_log: Array = []
 var _kills: Array[int] = []
@@ -99,6 +102,21 @@ var _quake_pushed := 0
 var _grown_casts := 0
 var _grown_hit_landings := 0
 var _grown_victims := 0
+# 必殺球與三連斬
+var _orbs_warned := 0
+var _orbs_spawned := 0
+var _orb_hits := 0
+var _orbs_broken := 0
+var _orb_break_times: Array[float] = []
+var _finishers_gained := 0
+var _finisher_landings := 0
+var _finisher_hit_landings := 0
+var _finisher_kills := 0
+## 三連斬怎麼沒的：用完／時間到／死掉（Finisher.EndReason 的小寫名字）。
+var _finisher_ended := {"used": 0, "timeout": 0, "death": 0}
+## 每次三連斬從拿到到沒了幾秒；拿到的時間照角色記。
+var _finisher_hold_times: Array[float] = []
+var _finisher_since := {}
 
 # 每隻角色
 var _anchor: Array[float] = []
@@ -220,6 +238,7 @@ func _ready() -> void:
 	GameEvents.slash_started.connect(_on_slash_started)
 	GameEvents.slash_landed.connect(_on_slash_landed)
 	GameEvents.character_died.connect(_on_character_died)
+	GameEvents.zone_killed.connect(_on_zone_killed)
 	GameEvents.character_respawned.connect(_on_character_respawned)
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.item_acquired.connect(_on_item_acquired)
@@ -227,7 +246,14 @@ func _ready() -> void:
 	GameEvents.shield_blocked.connect(_on_shield_blocked)
 	GameEvents.mine_triggered.connect(_on_mine_triggered)
 	_match.match_ended.connect(_on_match_ended)
-	_match.overtime_started.connect(func() -> void: _overtime = true)
+	_match.sudden_death_started.connect(func(_fighters: Array[SlimeCharacter]) -> void: _overtime = true)
+	var director := _gm.finisher_director
+	director.orb_warned.connect(_on_orb_warned)
+	director.orb_spawned.connect(_on_orb_spawned)
+	director.orb_struck.connect(_on_orb_struck)
+	director.finisher_gained.connect(_on_finisher_gained)
+	director.finisher_ended.connect(_on_finisher_ended)
+	GameEvents.slash_landed.connect(_on_finisher_landed)
 	print("[sim] 第 %d/%d 場開始（模式 %s，種子 %d）" % [_index, _total, _mode_name(), _index])
 
 
@@ -283,7 +309,9 @@ func _on_slash_landed(attacker: SlimeCharacter, _center: Vector3, victims: Array
 		if _final_landing_seen or attacker != _match.winner or _kills_count <= 0:
 			return
 		_final_landing_seen = true
-	var grown := attacker.slash.cast_radius() > _cfg.slash_radius + 0.001
+	# 三連斬那幾下攻擊圈本來就放大，扣掉三連斬的倍數才看得出有沒有「變大」。
+	var finisher_scale := _cfg.finisher_radius_scale if attacker.slash.last_cast_was_finisher() else 1.0
+	var grown := attacker.slash.cast_radius() > _cfg.slash_radius * finisher_scale + 0.001
 	if grown:
 		_grown_casts += 1
 	if victims.is_empty():
@@ -294,6 +322,14 @@ func _on_slash_landed(attacker: SlimeCharacter, _center: Vector3, victims: Array
 	if grown:
 		_grown_hit_landings += 1
 		_grown_victims += victims.size()
+
+
+func _on_zone_killed(_victim: SlimeCharacter, killer: SlimeCharacter) -> void:
+	if _ended or _match.state == MatchManager.State.ENDED:
+		return
+	_zone_outs += 1
+	if killer != null:
+		_ring_out_kills += 1
 
 
 func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
@@ -368,6 +404,51 @@ func _on_shield_blocked(_defender: SlimeCharacter, _attacker: SlimeCharacter) ->
 func _on_mine_triggered(_victim: SlimeCharacter, _placer: SlimeCharacter, _at: Vector3) -> void:
 	if not _ignored():
 		_mine_triggers += 1
+
+
+func _on_orb_warned(_point: Vector3) -> void:
+	if not _ignored():
+		_orbs_warned += 1
+
+
+func _on_orb_spawned(_orb: FinisherOrb) -> void:
+	if not _ignored():
+		_orbs_spawned += 1
+
+
+func _on_orb_struck(_orb: FinisherOrb, _attacker: SlimeCharacter, hits_left: int) -> void:
+	if _ignored():
+		return
+	_orb_hits += 1
+	if hits_left <= 0:
+		_orbs_broken += 1
+		_orb_break_times.append(_clock)
+
+
+func _on_finisher_gained(character: SlimeCharacter) -> void:
+	if _ignored():
+		return
+	_finishers_gained += 1
+	_finisher_since[character] = _clock
+
+
+func _on_finisher_ended(character: SlimeCharacter, reason: int) -> void:
+	if _ignored():
+		return
+	_finisher_ended[Finisher.EndReason.keys()[reason].to_lower()] += 1
+	if _finisher_since.has(character):
+		_finisher_hold_times.append(_clock - float(_finisher_since[character]))
+		_finisher_since.erase(character)
+
+
+## 三連斬那幾下落地：幾下、幾下有打中人、打死幾個（決勝那一下在分出勝負之後才發，照樣算）。
+func _on_finisher_landed(attacker: SlimeCharacter, _center: Vector3, victims: Array, kills_count: int) -> void:
+	if _ended or not attacker.slash.last_cast_was_finisher():
+		return
+	_finisher_landings += 1
+	if not victims.is_empty():
+		_finisher_hit_landings += 1
+	_finisher_kills += kills_count
 
 
 ## MatchManager 比我們早接上 character_died，決勝那一殺會在我們記到之前就發 match_ended；
@@ -630,6 +711,8 @@ func _build_record() -> Dictionary:
 		"victims": _victims_total,
 		"slash_kills": _slash_kills,
 		"zone_deaths": _zone_deaths,
+		"zone_outs": _zone_outs,
+		"ring_out_kills": _ring_out_kills,
 		"slashes_per_min": _slashes / minutes,
 		"hits_per_min": _hit_landings / minutes,
 		"kills_per_min": _slash_kills / minutes,
@@ -658,6 +741,17 @@ func _build_record() -> Dictionary:
 		"grown_casts": _grown_casts,
 		"grown_hit_landings": _grown_hit_landings,
 		"grown_victims": _grown_victims,
+		"orbs_warned": _orbs_warned,
+		"orbs_spawned": _orbs_spawned,
+		"orb_hits": _orb_hits,
+		"orbs_broken": _orbs_broken,
+		"orb_break_times": _orb_break_times,
+		"finishers_gained": _finishers_gained,
+		"finisher_landings": _finisher_landings,
+		"finisher_hit_landings": _finisher_hit_landings,
+		"finisher_kills": _finisher_kills,
+		"finisher_ended": _finisher_ended,
+		"finisher_hold_times": _finisher_hold_times,
 		"book_wait": _book_wait,
 		"box_wait": _box_wait,
 		"pickups_left_on_field": still_on_field,
@@ -698,7 +792,8 @@ func _summarize() -> Dictionary:
 		"hit_gap_mean", "hit_gap_max", "no_hit_longest_incl_edges", "long_gap_time_ratio",
 		"lead_changes", "idle_mean", "idle_over_4s_share", "idle_long_time_ratio",
 		"books_picked", "boxes_picked", "shield_blocks", "mine_triggers", "quake_uses",
-		"quake_pushed", "grown_casts", "grown_hit_landings", "slash_kills", "zone_deaths",
+		"quake_pushed", "grown_casts", "grown_hit_landings", "slash_kills", "zone_deaths", "zone_outs", "ring_out_kills",
+		"orbs_spawned", "orbs_broken", "orb_hits", "finishers_gained", "finisher_landings", "finisher_kills",
 	]
 	var summary := {}
 	for key: String in scalar_keys:

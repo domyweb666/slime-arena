@@ -28,8 +28,10 @@ var kills := 0
 var deaths := 0
 ## 對戰結束後鎖住操作。
 var controls_locked := false
-## 復活後的無敵還剩幾秒。這段時間打不到他、圈外不扣血，他也放不出跳斬。
+## 復活後的無敵還剩幾秒。這段時間打不到他，他也放不出跳斬（圈外照樣會死，圈不認無敵）。
 var invuln_left := 0.0
+## 這條命是不是死在安全區外（HUD 與特效用來分辨死因）。復活時清掉。
+var zone_death := false
 
 var health: HealthComponent
 var inventory: SkillInventory
@@ -45,6 +47,9 @@ var _stun_left := 0.0
 var _knockback_stun := 0.0
 var _death_direction := Vector3.ZERO
 var _death_shown := true
+## 最近一次用跳斬把我打飛的人，與「死在圈外還算他的擊殺」的時窗還剩幾秒（擊飛中不倒數，落地才開始倒數）。
+var _ring_out_attacker: SlimeCharacter
+var _ring_out_credit_left := 0.0
 
 
 func _ready() -> void:
@@ -101,6 +106,8 @@ func _process(delta: float) -> void:
 	slash.tick_cooldown(delta)
 	items.tick(delta)
 	invuln_left = maxf(invuln_left - delta, 0.0)
+	if state != State.KNOCKBACK:
+		_ring_out_credit_left = maxf(_ring_out_credit_left - delta, 0.0)
 	match state:
 		State.FREE:
 			_update_free(delta)
@@ -158,6 +165,8 @@ func receive_hit(attacker: SlimeCharacter, damage: int, push_direction: Vector3)
 	else:
 		state = State.KNOCKBACK
 		knockback.start(push_direction, visual_height, _cfg.knockback_distance)
+		_ring_out_attacker = attacker
+		_ring_out_credit_left = _cfg.zone_kill_credit_window
 	return lethal
 
 
@@ -169,6 +178,8 @@ func push_away(direction: Vector3, distance: float) -> void:
 	slash.interrupt()
 	state = State.KNOCKBACK
 	knockback.start(direction, visual_height, distance)
+	# 不是被人用跳斬打飛的：這一飛出圈不算任何人的擊殺。
+	_clear_ring_out_credit()
 
 
 ## 現在的身體半徑：吃了「變大」時放大（空中互撞的碰撞判定用）。
@@ -185,16 +196,29 @@ func slash_radius() -> float:
 	return _cfg.slash_radius
 
 
-## 在安全區外被扣血。沒有攻擊者：不擊飛，扣到死也不算任何人的擊殺。
-func take_zone_damage(amount: int) -> void:
-	if not is_alive() or is_invulnerable():
+## 站在安全區外（SafeZone 只在人落地時呼叫）：立刻死一次，圈不認復活無敵。
+## 剛被人打飛出來的（擊飛中或落地後 zone_kill_credit_window 秒內）算打飛他的人的擊殺，否則不算任何人的。
+func die_in_zone() -> void:
+	if not is_alive():
 		return
-	var lethal := health.take_damage(amount)
-	visual.flash()
-	GameEvents.zone_damaged.emit(self, amount)
-	if lethal:
-		slash.interrupt()
-		_enter_dead(null, Vector3.ZERO)
+	var killer := ring_out_killer()
+	slash.interrupt()
+	health.take_damage(health.hp)
+	zone_death = true
+	GameEvents.zone_killed.emit(self, killer)
+	_enter_dead(killer, Vector3.ZERO)
+
+
+## 現在死在圈外的話算誰的擊殺：時窗內打飛我的人，沒有就是 null。
+func ring_out_killer() -> SlimeCharacter:
+	if _ring_out_credit_left <= 0.0 or not is_instance_valid(_ring_out_attacker):
+		return null
+	return _ring_out_attacker
+
+
+func _clear_ring_out_credit() -> void:
+	_ring_out_attacker = null
+	_ring_out_credit_left = 0.0
 
 
 ## 這次被擊飛，落地後要多暈幾秒（震盪跳斬用）。跟一般落地眩暈取比較長的那個。
@@ -224,6 +248,8 @@ func respawn(spawn_position: Vector3) -> void:
 	_stun_left = 0.0
 	_knockback_stun = 0.0
 	invuln_left = _cfg.respawn_invuln_time
+	zone_death = false
+	_clear_ring_out_credit()
 	health.reset()
 	slash.reset()
 	state = State.FREE
@@ -245,7 +271,11 @@ func _update_free(delta: float) -> void:
 	if not controls_locked:
 		input = move_input.limit_length(1.0)
 	var desired := Vector3(input.x, 0.0, input.y) * _cfg.move_speed
-	velocity = velocity.move_toward(desired, _cfg.move_accel * delta)
+	# 急轉（要走的方向跟現在速度夾角超過 90 度）或放開煞車：加減速加倍，閃人更跟手。
+	var accel := _cfg.move_accel
+	if velocity.length_squared() > 0.01 and velocity.dot(desired) <= 0.0:
+		accel *= _cfg.move_turn_accel_scale
+	velocity = velocity.move_toward(desired, accel * delta)
 	move_and_slide()
 	keep_in_arena()
 	_separate_from_others()
@@ -299,6 +329,7 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
 	_death_direction = push_direction
 	_death_shown = false
 	_knockback_stun = 0.0
+	_clear_ring_out_credit()
 	inventory.clear()
 	items.clear()
 	deaths += 1
@@ -322,3 +353,49 @@ func _separate_from_others() -> void:
 			push_direction = offset / distance
 		global_position += push_direction * (min_distance - distance) * 0.5
 	keep_in_arena()
+
+
+## 被場地事件傷到（掉坑、站在燒著的草裡，StageEvents 呼叫）。沒有攻擊者：不擊飛，扣到死也不算任何人的擊殺。
+## 復活無敵中不扣。
+func take_stage_damage(amount: int) -> void:
+	if not is_alive() or is_invulnerable():
+		return
+	var lethal := health.take_damage(amount)
+	visual.flash()
+	GameEvents.stage_damaged.emit(self, amount)
+	if lethal:
+		slash.interrupt()
+		_enter_dead(null, Vector3.ZERO)
+
+
+## 突然死亡開始時，沒進突然死亡的人直接退場（MatchManager 呼叫）：身體爆開消失，
+## 不算死亡次數、不發 character_died（不是被誰打死的，也不會排復活）。
+func retire() -> void:
+	if not is_alive():
+		return
+	slash.interrupt()
+	inventory.clear()
+	items.clear()
+	state = State.DEAD
+	velocity = Vector3.ZERO
+	_knockback_stun = 0.0
+	_death_direction = Vector3.ZERO
+	# 下一幀 _update_dead 播爆開、發 death_burst。
+	_death_shown = false
+
+
+## 被突然死亡的炸彈炸到（SuddenDeath 呼叫）。沒有攻擊者：往外炸飛＋扣血，扣到死也不算任何人的擊殺。
+## 無敵中不扣。push_direction 是從爆炸中心往外的方向。
+func take_bomb_hit(damage: int, push_direction: Vector3) -> void:
+	if not is_alive() or is_invulnerable():
+		return
+	slash.interrupt()
+	var lethal := health.take_damage(damage)
+	visual.flash()
+	visual.hit_wobble(push_direction, lethal)
+	GameEvents.bomb_damaged.emit(self, damage)
+	if lethal:
+		_enter_dead(null, push_direction)
+	else:
+		state = State.KNOCKBACK
+		knockback.start(push_direction, visual_height, _cfg.bomb_knockback_distance)

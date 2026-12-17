@@ -66,7 +66,7 @@
         25,
         24
       ],
-      "pixel_hash": "sha256:c8118b44723d160b1a516ac2e1f768da5a36e7a2868bff996af5646e7c2314e3",
+      "pixel_hash": "sha256:fb6a8936c1e06104bfb61a2cc8120b0445d09898caefd7c53a6925b61ac90d7b",
       "sheet": {
         "image": "sprite-sheet.png",
         "x": 64,
@@ -98,7 +98,7 @@
         23,
         23
       ],
-      "pixel_hash": "sha256:a3e8e35cbfe306209b0ab04d95954c72b2fd39b717abe7a994ae58b4859d8978",
+      "pixel_hash": "sha256:8a9f9032deb24ac934b4fa3c6aba35ed8c07b7053aa0a7823b97f1eb5add8c98",
       "sheet": {
         "image": "sprite-sheet.png",
         "x": 128,
@@ -130,7 +130,7 @@
         23,
         23
       ],
-      "pixel_hash": "sha256:cf1ff07ad4089ac334f16c30490eff629136ba58d49882e3812d67d3045eaaeb",
+      "pixel_hash": "sha256:d2574e8dcc91a67e4c71abe37235ba6c5986a7e6b2222895f6354075fb872c52",
       "sheet": {
         "image": "sprite-sheet.png",
         "x": 192,
@@ -162,7 +162,7 @@
         27,
         26
       ],
-      "pixel_hash": "sha256:2126abf6bdd5c20784258ea87f2e4065aee6353329989e9518980898a0e4bf0a",
+      "pixel_hash": "sha256:1249764fd3c7d8d3a9e6ee12a41016e88560297b082fd5fa3182a145c8d543a7",
       "sheet": {
         "image": "sprite-sheet.png",
         "x": 256,
@@ -194,7 +194,7 @@
         29,
         28
       ],
-      "pixel_hash": "sha256:9c4f13d1cb3b97a2f97dfd80a4b52719ea5d444ac4366e1bd3a0f14f926eb97e",
+      "pixel_hash": "sha256:73530999fe51c09e8fa98bf4dc54b6831e114bcc3de272a9314a235adebcad82",
       "sheet": {
         "image": "sprite-sheet.png",
         "x": 320,
@@ -226,7 +226,7 @@
         31,
         28
       ],
-      "pixel_hash": "sha256:85ec3134aed8b48fcef8966ef2858a2fdcbde54921a8f8ac39722e0fc9aee282",
+      "pixel_hash": "sha256:05322ce8b8cee19ee3ef90af039f2ce84bad3ea76b9008e26be12eff0f69d017",
       "sheet": {
         "image": "sprite-sheet.png",
         "x": 384,

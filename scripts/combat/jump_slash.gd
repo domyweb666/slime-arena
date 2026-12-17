@@ -3,6 +3,7 @@ extends Node
 ## 跳斬：瞄準 → 蓄勢 → 滯空飛行 → 落地攻擊 → 硬直。
 ## 玩家與 AI 都只呼叫 begin_aim / update_aim / release，後面流程完全一樣。
 ## 技能書會改變這裡的行為：瞬發（蓄勢與滯空變短）、二段與連鎖（免冷卻的額外出手）。
+## 必殺「三連斬」（finisher，打破必殺球拿到）：接下來幾下不進冷卻、攻擊圈放大。
 
 ## 落點離自己這麼近就不轉向（原地跳）。
 const FACE_MIN_DISTANCE := 0.2
@@ -40,8 +41,16 @@ var _cast_radius := 0.0
 var _cast_instant := false
 ## 有一次免冷卻的額外出手可以用（二段跳斬的第二下、連鎖跳斬擊殺後的下一下）。
 var _followup_ready := false
+## 跳斬預存：還剩幾秒有效、落點相對於自己的位移。
+var _buffer_left := 0.0
+var _buffered_offset := Vector3.ZERO
 ## 這一下用掉的是額外出手（不是冷卻好的那一下）。
 var _cast_is_followup := false
+## 這一下是三連斬（出手當下身上有三連斬）。落地後到下一次出手前都保留，給落地特效判斷。
+var _cast_is_finisher := false
+
+## 必殺「三連斬」的狀態（剩幾斬、剩幾秒），在 _ready 建。
+var finisher: Finisher
 
 
 func _ready() -> void:
@@ -52,11 +61,14 @@ func _ready() -> void:
 		_cfg.slash_rise_ratio < _cfg.slash_hang_end_ratio,
 		"slash_rise_ratio 必須小於 slash_hang_end_ratio（起跳要在停頓結束前完成）"
 	)
+	finisher = Finisher.new()
+	finisher.name = "Finisher"
+	add_child(finisher)
 
 
-## 現在放得出來：冷卻好了，或是手上有一次免冷卻的額外出手。
+## 現在放得出來：冷卻好了、手上有一次免冷卻的額外出手，或是身上有三連斬。
 func is_ready() -> bool:
-	return cooldown_left <= 0.0 or _followup_ready
+	return cooldown_left <= 0.0 or _followup_ready or finisher.is_active()
 
 
 ## 手上有一次免冷卻的額外出手（HUD 用）。
@@ -69,6 +81,19 @@ func cast_radius() -> float:
 	return _cast_radius
 
 
+## 下一下出手時的攻擊圈半徑：「變大」放大、三連斬再放大（瞄準圈、出手時都用這個）。
+func next_cast_radius() -> float:
+	var radius := _character.slash_radius()
+	if finisher.is_active():
+		radius *= _cfg.finisher_radius_scale
+	return radius
+
+
+## 最近一次出手是三連斬（落地特效、測試用；下一次出手才會變）。
+func last_cast_was_finisher() -> bool:
+	return _cast_is_finisher
+
+
 ## 目前這一下是瞬發跳斬（外觀用：不翻滾、身體前傾）。
 func is_instant_cast() -> bool:
 	return _cast_instant
@@ -76,6 +101,9 @@ func is_instant_cast() -> bool:
 
 func tick_cooldown(delta: float) -> void:
 	cooldown_left = maxf(cooldown_left - delta, 0.0)
+	_tick_buffer(delta)
+	# 三連斬的倒數跟冷卻一起走（被定格時一起停）。
+	finisher.tick(delta)
 
 
 ## 已經放開、還沒落地（蓄勢或滯空中）。
@@ -141,27 +169,65 @@ func cancel_aim() -> void:
 
 
 ## 放開：冷卻好了就施放，回傳是否真的跳出去。
+## 本機玩家放開時差一點點才能跳（冷卻快好、剛落地、無敵快結束）就先記住，slash_input_buffer 秒內一能跳就自動跳（tick_cooldown 裡）。
 func release() -> bool:
 	if not is_aiming:
 		return false
 	is_aiming = false
+	_buffer_left = 0.0
 	if not _character.can_slash():
+		if _can_buffer():
+			_buffer_left = _cfg.slash_input_buffer
+			_buffered_offset = aim_target - _character.global_position
+			return false
 		GameEvents.slash_denied.emit(_character)
 		return false
 	_start_cast(aim_target)
 	return true
 
 
+## 有沒有預存的跳斬在等。
+func has_buffered_cast() -> bool:
+	return _buffer_left > 0.0
+
+
+func _can_buffer() -> bool:
+	var window := _cfg.slash_input_buffer
+	if not _character.is_local_player or window <= 0.0 or _character.controls_locked:
+		return false
+	if not _character.state in [SlimeCharacter.State.FREE, SlimeCharacter.State.RECOVERY, SlimeCharacter.State.STUNNED]:
+		return false
+	return (is_ready() or cooldown_left <= window) and _character.invuln_left <= window
+
+
+## 預存的跳斬：一能跳就跳（落點照放開時相對於自己的方向與距離），時間到還不能跳才算作廢。
+func _tick_buffer(delta: float) -> void:
+	if _buffer_left <= 0.0:
+		return
+	if _character.can_slash():
+		_buffer_left = 0.0
+		_start_cast(_character.global_position + _buffered_offset)
+		return
+	_buffer_left -= delta
+	if _buffer_left <= 0.0:
+		_buffer_left = 0.0
+		GameEvents.slash_denied.emit(_character)
+
+
 ## 被打斷（受擊、眩暈）。
 func interrupt() -> void:
 	is_aiming = false
+	_buffer_left = 0.0
 
 
-## 復活時恢復基礎跳斬。
+## 復活時恢復基礎跳斬（三連斬死掉時已經沒了，這裡再確認一次）。
 func reset() -> void:
 	is_aiming = false
+	_buffer_left = 0.0
 	cooldown_left = 0.0
 	_followup_ready = false
+	_cast_is_finisher = false
+	finisher.clear(Finisher.EndReason.DEATH)
 
 
 ## 把落點限制在最遠射程與場地範圍內。
@@ -207,16 +273,25 @@ func _start_cast(target: Vector3) -> void:
 	var offset := cast_target - _cast_start
 	var distance := offset.length()
 	_cast_instant = _has_instant_book()
-	_cast_radius = _character.slash_radius()
+	_cast_radius = next_cast_radius()
 	_windup_time = _windup_time_for(_cast_instant)
 	_air_time = _air_time_for(distance, _cast_instant)
 	_jump_height = _jump_height_for(distance, _cast_instant)
 	_cast_time = 0.0
+	# 三連斬：先記下冷卻與額外出手，下面照常算完再還原（這一下不進冷卻、不用掉額外出手），用掉一斬。
+	_cast_is_finisher = finisher.is_active()
+	var kept_cooldown := cooldown_left
+	var kept_followup := _followup_ready
 	# 冷卻好了就照常進冷卻；冷卻還沒好代表用掉的是額外那一次，不重置冷卻。
 	_cast_is_followup = cooldown_left > 0.0
 	_followup_ready = false
 	if not _cast_is_followup:
 		cooldown_left = _cfg.slash_cooldown
+	if _cast_is_finisher:
+		cooldown_left = kept_cooldown
+		_followup_ready = kept_followup
+		_cast_is_followup = false
+		finisher.consume()
 	_character.velocity = Vector3.ZERO
 	if distance > FACE_MIN_DISTANCE:
 		_character.facing = offset / distance
@@ -240,8 +315,8 @@ func _resolve_landing() -> void:
 		_character, cast_target, _cast_radius, _cfg.slash_damage
 	)
 	var books := _character.inventory
-	# 二段跳斬：冷卻好的那一下落地後，送一次額外出手（額外那一下本身不再送）。
-	if books.has_book(SkillBook.Type.DOUBLE) and not _cast_is_followup:
+	# 二段跳斬：冷卻好的那一下落地後，送一次額外出手（額外那一下、三連斬那幾下都不再送）。
+	if books.has_book(SkillBook.Type.DOUBLE) and not _cast_is_followup and not _cast_is_finisher:
 		_followup_ready = true
 	# 連鎖跳斬：這一下有擊殺就再送一次，可以一直連下去。
 	if books.has_book(SkillBook.Type.CHAIN) and result.kills > 0:

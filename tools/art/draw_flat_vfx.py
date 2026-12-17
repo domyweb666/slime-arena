@@ -1,4 +1,5 @@
-# 第三版畫風（向量平塗）的七種打擊特效：火花、爆擊、死亡煙、塵土、震波圈、復活光柱、撿東西的星星。
+# 第三版畫風（向量平塗）的打擊特效：火花、爆擊、死亡煙、塵土、震波圈、復活光柱、撿東西的星星，
+# 加上戰鬥表現力新增的兩種：命中落地的尖刺爆開（slam-burst，貼地）、擊殺的放射線（kill-burst，面向鏡頭）。
 # 格數、每格大小、排法、每格停留時間、pivot、manifest 格式都跟卡通版（assets/vfx/）與 HD-2D 版一樣，
 # 遊戲讀 manifest 的方式不用改，只是換一個資料夾。
 # 畫法照 docs/畫風規格-第三版.md：平塗色塊、三階明暗（光從左上）、INK 描邊、圓角幾何；不抖色、不漸層、不加雜訊。
@@ -45,6 +46,10 @@ STROKES = {
     "shockwave-ring": 1.2,
     "respawn-shimmer": 1.6,
     "star-burst-pickup": 1.5,
+    # 戰鬥表現力新增（2026-12-17）：
+    #   slam-burst  命中落地 2.3 m × 2.9 / 120 → 2.67   kill-burst 6.0 m / 128 → 2.25（旁觀 0.6 倍時 1.35）
+    "slam-burst": 1.15,
+    "kill-burst": 1.35,
 }
 # 震波圈：貼圖縱向 1 像素在畫面上是橫向的幾倍（遊戲拉長 3.4 倍 × 俯角 55 度的 sin）。
 RING_STRETCH = 3.4
@@ -209,7 +214,8 @@ def hit_spark(n):
                 flat(cv, outer, P.CREAM, sw)
             else:
                 solid(cv, outer, P.AMBER, sw, d_dark=1.4, d_light=None)
-                inner = spark_star(cx - 0.6, cy - 0.6, main * 0.52, minor * 0.5, valley * 0.55, rot, 0.5)
+                # 奶油白的芯撐大一點（戰鬥表現力：火花更亮；原本 0.52／0.5／0.55）
+                inner = spark_star(cx - 0.6, cy - 0.6, main * 0.64, minor * 0.62, valley * 0.66, rot, 0.5)
                 cv.paint(inner, P.CREAM)
         fade(cv, (1, 1, 1, 1, 1, 0.9, 0.75, MIN_FADE)[i] if i < 8 else MIN_FADE)
         frames.append(cv)
@@ -504,6 +510,101 @@ def star_burst_pickup(n):
     return frames
 
 
+# ── 戰鬥表現力新增的兩種（沒有卡通版來源，manifest 自己寫；卡通畫風在遊戲裡改用現有素材頂替）──
+def spike(cx, cy, angle_deg, r_in, r_out, half_deg, flat_y=1.0, round_r=0.8):
+    """從圓心往外的一根尖刺（貼地時縱向乘 flat_y）：底在 r_in、尖在 r_out，底的半角 half_deg。"""
+    a = math.radians(angle_deg)
+    h = math.radians(half_deg)
+    pts = [
+        (cx + math.cos(a) * r_out, cy + math.sin(a) * r_out * flat_y),
+        (cx + math.cos(a + h) * r_in, cy + math.sin(a + h) * r_in * flat_y),
+        (cx + math.cos(a) * r_in * 0.82, cy + math.sin(a) * r_in * 0.82 * flat_y),
+        (cx + math.cos(a - h) * r_in, cy + math.sin(a - h) * r_in * flat_y),
+    ]
+    m = poly(pts)
+    return m.rounded(round_r) if round_r > 0 else m
+
+
+def slam_burst(n):
+    """命中落地：地上一下炸開八根琥珀尖刺（中間奶油白的芯），往外衝出去再縮短淡掉；第 0 格是一大片奶油白閃光。
+    跟震波圈一樣在跟螢幕同比例的高畫布上畫，再縱向壓回去。落空不播這個（落空只有震波圈），所以看得出有沒有打中。"""
+    w, h = 120, 52
+    tall_h = round(h * RING_K)
+    cx, cy = 60.0, 30.0 * (tall_h / h)
+    flat_y = math.sin(PITCH)
+    sw = STROKES["slam-burst"]
+    angles = [a + (9 if k % 2 else -4) for k, a in enumerate(range(0, 360, 45))]
+    longs = [1.0, 0.72, 0.95, 0.7, 1.0, 0.75, 0.92, 0.7]
+    frames = []
+    for i in range(n):
+        cv = Canvas(w, tall_h)
+        u = i / (n - 1)
+        if i == 0:
+            disc = ell(cx, cy, 20, 20 * flat_y)
+            flat(cv, disc, P.CREAM, sw)
+        else:
+            reach = 18 + 40 * ease_out(min(1.0, u * 1.5), 2.2)
+            base = 5 + 12 * ease_out(u, 1.6)
+            thin = 1 - 0.55 * u
+            for a, ln in zip(angles, longs):
+                r_out = base + (reach - base) * ln
+                sil = spike(cx, cy, a, base, r_out, 20 * thin + 6, flat_y)
+                solid(cv, sil, P.AMBER, sw, d_dark=1.0, d_light=None)
+                if u < 0.7:
+                    core = spike(cx, cy, a, base + 1.5, base + (r_out - base) * 0.62, (20 * thin + 6) * 0.42, flat_y, 0.4)
+                    cv.paint(core & sil, P.CREAM)
+            if i <= 2:
+                cv.paint(ell(cx, cy, 9 - 2.5 * i, (9 - 2.5 * i) * flat_y), P.CREAM)
+        fade(cv, fade_after(u, 0.5))
+        frames.append(Squashed(squash(cv, h)))
+    return frames
+
+
+def kill_burst(n):
+    """擊殺：面向鏡頭的放射線一圈（紅、奶油白交錯的細長斬痕）從中間往外衝，加一圈紅環往外擴；第 0 格是一大顆奶油白閃光。
+    疊在原本的爆擊星後面，讓擊殺比命中大一個等級。"""
+    w = h = 128
+    cx, cy = 64.0, 64.0
+    sw = STROKES["kill-burst"]
+    rnd = random.Random(31)
+    lines = [(a + rnd.uniform(-6, 6), rnd.uniform(0.8, 1.0), P.FX_RED if k % 2 == 0 else P.CREAM)
+             for k, a in enumerate(range(0, 360, 24))]
+    frames = []
+    for i in range(n):
+        cv = Canvas(w, h)
+        u = i / (n - 1)
+        if i == 0:
+            flat(cv, four_point(cx, cy, 30, 0.3, -45), P.CREAM, sw)
+            flat(cv, ell(cx, cy, 16, 16), P.CREAM, sw)
+        else:
+            k = i - 1
+            if k <= 4:
+                r = 18 + 34 * ease_out(k / 4, 2)
+                th = 7 * (1 - k / 5) + 1.5
+                solid(cv, ring_mask(cx, cy, r, r, th, th), P.FX_RED, sw, d_dark=1.0, d_light=0.9)
+            mid = 24 + 30 * ease_out(u, 1.8)
+            for a, ln, tone in lines:
+                half_len = (22 - 12 * u) * ln
+                half_w = 4.6 * (1 - 0.6 * u) + 0.8
+                x = cx + math.cos(math.radians(a)) * mid * ln
+                y = cy + math.sin(math.radians(a)) * mid * ln
+                sil = lens(x, y, half_len, half_w, a)
+                if tone is P.CREAM:
+                    flat(cv, sil, P.CREAM, sw)
+                else:
+                    solid(cv, sil, tone, sw, d_dark=0.9, d_light=None)
+        fade(cv, fade_after(u, 0.55))
+        frames.append(cv)
+    return frames
+
+
+# 新特效自己的格子規格：(格寬, 格高, pivot, 格數, 每格毫秒)
+NEW_EFFECTS = {
+    "slam-burst": (120, 52, (60, 30), 9, 40),
+    "kill-burst": (128, 128, (64, 64), 10, 40),
+}
+
+
 EFFECTS = {
     "hit-spark": hit_spark,
     "crit-hit": crit_hit,
@@ -512,20 +613,47 @@ EFFECTS = {
     "shockwave-ring": shockwave_ring,
     "respawn-shimmer": respawn_shimmer,
     "star-burst-pickup": star_burst_pickup,
+    "slam-burst": slam_burst,
+    "kill-burst": kill_burst,
 }
+
+
+def new_manifest(name):
+    """新特效（沒有卡通版來源）：照 NEW_EFFECTS 自己寫一份 manifest，格子橫排一列。回傳 (manifest, 整張大小)。"""
+    cell_w, cell_h, pivot, count, ms = NEW_EFFECTS[name]
+    frames = []
+    for i in range(count):
+        frames.append({
+            "frame": i,
+            "duration": {"numerator_ms": ms, "denominator": 1},
+            "sheet": {"image": "sprite-sheet.png", "x": i * cell_w, "y": 0,
+                      "width": cell_w, "height": cell_h, "scale": 1},
+        })
+    manifest = {
+        "schema": "pvfx.fx.export-manifest/1",
+        "tier": "strict",
+        "loop_mode": "none",
+        "source_size": [cell_w, cell_h],
+        "pivot": list(pivot),
+        "frames": frames,
+    }
+    return manifest, (cell_w * count, cell_h)
 
 
 def build(name):
     """畫一種特效、拼成 sprite sheet、寫 manifest。回傳每格的圖（給預覽用）。"""
     draw = EFFECTS[name]
-    src_dir = os.path.join(SRC, name)
-    with open(os.path.join(src_dir, "manifest.json"), encoding="utf-8") as f:
-        manifest = json.load(f)
+    if name in NEW_EFFECTS:
+        manifest, sheet_size = new_manifest(name)
+    else:
+        src_dir = os.path.join(SRC, name)
+        with open(os.path.join(src_dir, "manifest.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        with Image.open(os.path.join(src_dir, "sprite-sheet.png")) as src_sheet:
+            sheet_size = src_sheet.size
     cell_w, cell_h = manifest["source_size"]
     pivot = manifest["pivot"]
     entries = manifest["frames"]
-    with Image.open(os.path.join(src_dir, "sprite-sheet.png")) as src_sheet:
-        sheet_size = src_sheet.size
 
     frames = draw(len(entries))
     if len(frames) != len(entries):
@@ -569,6 +697,7 @@ def build(name):
 PREVIEW_SCALE = {
     "hit-spark": 2, "crit-hit": 2, "death-poof": 3, "dust-puff": 2,
     "shockwave-ring": 1.2, "respawn-shimmer": 2, "star-burst-pickup": 3,
+    "slam-burst": 1.2, "kill-burst": 1.2,
 }
 LABEL_W = 210
 GAP = 6
@@ -580,7 +709,7 @@ def preview(all_cells):
         s = PREVIEW_SCALE[name]
         cw, ch = cells[0].size
         sx = round(cw * s)
-        sy = round(ch * s * (RING_K if name == "shockwave-ring" else 1))
+        sy = round(ch * s * (RING_K if name in ("shockwave-ring", "slam-burst") else 1))
         rows.append((name, cells, sx, sy))
     width = LABEL_W + max(len(c) * (sx + GAP) for _, c, sx, _ in rows) + GAP
     height = sum(sy + 2 * GAP for *_, sy in rows) + GAP
