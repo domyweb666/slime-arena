@@ -2641,6 +2641,10 @@ func _test_lives_and_elimination() -> void:
 	for character in _gm.characters:
 		character.invuln_left = 100.0
 	await _set_match_elapsed(cutoff - 1.0)
+	# 時鐘一開、時間又跳到後期，這場排好的場地事件（一場一次，三選一隨機）會在這裡被預告、3 秒後真的開始，
+	# 一路拖到下一項必殺球測試：排到地板塌陷、坑又剛好開在場中央那一排時，必殺球測試把假人擺上去就掉洞死，
+	# 後面 14 項連鎖失敗（2026-12-20 偶發失敗的原因）。預告一出來就取消；排程已經用掉，不會再發。
+	_gm.stage_events.clear_all()
 	_check(mm.respawn_open() and closed[0] == 0, "第 %d 圈開始縮之前還能復活" % _cfg.no_respawn_from_round)
 	_check(kills_label.text.ends_with("條命"), "左上角寫剩幾條命（%s）" % kills_label.text)
 	await _set_match_elapsed(cutoff + 0.5)
@@ -2659,6 +2663,10 @@ func _test_lives_and_elimination() -> void:
 	_check(not late.is_alive(), "不再復活之後死掉的人沒有復活")
 	mm.respawn_closed.disconnect(on_closed)
 	mm.process_mode = Node.PROCESS_MODE_DISABLED
+	_check(
+		not _gm.stage_events.is_announcing() and not _gm.stage_events.is_active(),
+		"測試準備：這段沒有留下場地事件給後面的測試",
+	)
 	await _set_match_elapsed(0.0)
 	_revive(late, Vector3(3, 0, -2))
 
@@ -2855,9 +2863,15 @@ func _test_finisher_orb() -> void:
 	)
 	await _wait(0.6)
 	await _shot("orb_2_orb_" + art)
-	var drift_from := orb.ground_position()
-	await _wait(1.5)
-	var drifted := (orb.ground_position() - drift_from).length()
+	# 量 1.5 秒裡走過的路，不是頭尾兩點的直線距離：球飄到目的地會換下一個目的地，
+	# 剛好在這 1.5 秒裡掉頭的話，頭尾直線距離會很短（2026-12-20 偶發失敗：只有 0.3 公尺）。
+	var drifted := 0.0
+	var drift_last := orb.ground_position()
+	var drift_until := _game_clock + 1.5
+	while _game_clock < drift_until and is_instance_valid(orb):
+		await get_tree().process_frame
+		drifted += (orb.ground_position() - drift_last).length()
+		drift_last = orb.ground_position()
 	_check(drifted > 0.5 and zone.is_inside(orb.ground_position()), "必殺球：在安全區裡慢慢飄（1.5 秒飄了 %.1f 公尺）" % drifted)
 
 	# ---- 2. 打三下破（球先停住不飄，擺到空地上）----
@@ -3190,16 +3204,10 @@ func _test_full_match() -> void:
 			saw_flattened = saw_flattened or not patch.conceals()
 		if not shot_taken and _gm.match_manager.time_left < _cfg.match_duration - 20.0:
 			shot_taken = true
-			_gm.feedback.base_time_scale = 1.0
-			await _wait(0.3)
-			await _shot("15_ai_battle")
-			_gm.feedback.base_time_scale = FAST_FORWARD
+			await _mid_match_shot("15_ai_battle")
 		if not zone_shot_taken and _gm.match_manager.time_left < _cfg.match_duration - zone_shot_at:
 			zone_shot_taken = true
-			_gm.feedback.base_time_scale = 1.0
-			await _wait(0.3)
-			await _shot("31_full_match_zone")
-			_gm.feedback.base_time_scale = FAST_FORWARD
+			await _mid_match_shot("31_full_match_zone")
 	_gm.feedback.base_time_scale = 1.0
 	mm.death_resolved.disconnect(on_death)
 	var winner := _gm.match_manager.winner
@@ -3248,6 +3256,22 @@ func _test_full_match() -> void:
 	_check(_gm.hud._result.visible, "完整對戰：結算畫面出現")
 	await _shot("16_result")
 	await _check_podium("74_podium_" + ("flat" if Art.is_flat() else "cartoon"))
+
+
+## 完整對戰打到一半拍一張：先回到正常速度等 0.3 秒（遊戲時間）再拍，拍完繼續快轉。
+## 等的這段比賽剛好分出勝負就不拍、馬上回去：決勝特寫會把時間壓到 0.02～0.2 倍，照舊等滿 0.3 秒遊戲時間
+## 要花掉一秒多的真實時間，回去檢查特寫時「停住、慢動作」兩段早就過了（2026-12-20 偶發失敗的原因：
+## 那場剛好在第 62 秒拍縮圈截圖時分出勝負，檢查到的 time_scale 是 1.0）。
+func _mid_match_shot(shot_name: String) -> void:
+	var mm := _gm.match_manager
+	_gm.feedback.base_time_scale = 1.0
+	var left := 0.3
+	while left > 0.0 and mm.is_running():
+		await get_tree().process_frame
+		left -= get_process_delta_time()
+	if mm.is_running():
+		await _shot(shot_name)
+	_gm.feedback.base_time_scale = FAST_FORWARD
 
 
 ## 跑滿 180 秒，確認時間到會結束：命數調到用不完，到了不再復活的那一圈之前讓大家休戰（全員無敵），撐到時間到。
