@@ -17,6 +17,12 @@ uniform float desaturate : hint_range(0.0, 1.0) = 0.3;
 // 這張貼圖的平均色，降對比時往這個顏色靠。
 uniform vec3 average_color : source_color = vec3(0.768, 0.459, 0.22);
 
+// 棋盤格（平塗舊場景，多米 2026-12-17 深夜：戰鬥地板也要是格子，跟方塊草叢對齊）：一格多寬（公尺，0 = 不畫）、
+// 格子從哪裡開始對齊（世界座標，場地左上角）、相鄰格子亮暗差多少（亮的格子乘 1 + checker_strength，暗的乘 1 − checker_strength）。
+uniform float checker_size = 0.0;
+uniform vec2 checker_origin = vec2(0.0);
+uniform float checker_strength : hint_range(0.0, 0.5) = 0.04;
+
 varying vec3 world_position;
 
 void vertex() {
@@ -29,5 +35,10 @@ void fragment() {
 	color = mix(average_color, color, contrast);
 	float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
 	color = mix(color, vec3(luma), desaturate);
+	if (checker_size > 0.0) {
+		vec2 cell = floor((world_position.xz - checker_origin) / checker_size);
+		float parity = mod(cell.x + cell.y, 2.0);
+		color *= parity < 0.5 ? 1.0 + checker_strength : 1.0 - checker_strength;
+	}
 	ALBEDO = color * brightness;
 }

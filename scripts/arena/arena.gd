@@ -10,6 +10,8 @@ const GROUND_TEXTURE_PATH := "tiles/floor.png"
 const FLAT_GROUND_TEXTURE_WORLD_SIZE := 8.0
 ## 平塗模式地板往牆外多鋪幾公尺（剛好藏在石頭圍欄底下，最矮的下排石頭也蓋得住）。
 const FLAT_GROUND_UNDER_ROCKS := 0.45
+## 平塗舊場景地板棋盤格相鄰兩格亮暗差多少（淡淡的，看得出格子就好）。
+const FLAT_CHECKER_STRENGTH := 0.045
 ## 場外的地面：從上往下看的深藍水面（512x512，可無縫拼接）。
 const OUTER_TEXTURE_PATH := "tiles/floor_outside.png"
 ## 場外地面一張貼圖在世界裡蓋多大（公尺）。
@@ -123,6 +125,16 @@ func cell_size() -> float:
 	return _half * 2.0 / GRID_CELLS
 
 
+## 地板棋盤格、方塊草叢的小格多寬（公尺）：場地格子的一半。
+func floor_tile_size() -> float:
+	return cell_size() * 0.5
+
+
+## 地板小格的原點（場地左上角，世界座標 XZ）。草叢的小格照這個對齊。
+func floor_tile_origin() -> Vector2:
+	return Vector2(-_half, -_half)
+
+
 ## 場地格子 (欄, 列) 的中心（地面高度）。
 func cell_center(cell: Vector2i) -> Vector3:
 	var size := cell_size()
@@ -186,6 +198,11 @@ func _build_inner_ground() -> void:
 		ground_material.set_shader_parameter(&"brightness", 1.0)
 		ground_material.set_shader_parameter(&"contrast", 1.0)
 		ground_material.set_shader_parameter(&"desaturate", 0.0)
+	if _block_fence():
+		# 平塗舊場景：地板畫淡淡的棋盤格，一格是場地格子的一半（跟方塊草叢的小格一樣大、對齊）。
+		ground_material.set_shader_parameter(&"checker_size", floor_tile_size())
+		ground_material.set_shader_parameter(&"checker_origin", Vector2(-_half, -_half))
+		ground_material.set_shader_parameter(&"checker_strength", FLAT_CHECKER_STRENGTH)
 	var ground_mesh := PlaneMesh.new()
 	# 平塗：地板一路鋪到牆外緣，石頭圍欄底下也是地板，石頭跟地板之間才不會露出外面的草地（多米：中間有接縫）。
 	# 方塊圍牆（舊場景）地板鋪到牆內面就好；石頭圍欄（新場景）地板鋪到石頭底下。
@@ -363,6 +380,8 @@ func _build_grass() -> void:
 	for spot in GRASS_SPOTS:
 		var patch := GrassPatch.new()
 		patch.name = "GrassPatch"
+		patch.tile_size = floor_tile_size()
+		patch.tile_origin = floor_tile_origin()
 		patch.position = Vector3(spot.x, 0.0, spot.y)
 		add_child(patch)
 		_grass_patches.append(patch)

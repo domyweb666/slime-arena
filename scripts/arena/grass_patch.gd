@@ -55,6 +55,8 @@ const TILE_EDGE_MARGIN := 0.1
 ## 方塊草叢的實心底座（參考荒野亂鬥：草格子本身是一塊深綠方塊，葉子長在上面，看不到地板）：多高、什麼顏色。
 ## 只有外圍沒鄰格的那一邊才有側面，整叢是一整塊。葉子顏色往中間色收（TILE_LEAF_CONTRAST），整片接近同一個綠。
 const TILE_BODY_HEIGHT := 0.3
+## 外圍描邊多寬（公尺，貼地那圈深色比格子多出來的寬度）。
+const TILE_BORDER := 0.07
 const TILE_BODY_COLOR := Color("1F6046")
 const TILE_LEAF_MID := Color("2C8A5C")
 const TILE_LEAF_CONTRAST := 0.45
@@ -69,6 +71,9 @@ const CLUMP_EDGE_MARGIN := 0.36
 ## 新場景草叢沒被壓平時，底下那塊圓草皮縮到幾成（藏在草叢根部當深色底，不露出一圈尖尖的外緣）；壓平時照原大小。
 const CLUMP_BASE_SCALE := 0.82
 
+## 方塊草叢的小格對齊地板棋盤格（Arena 建草叢時設）：一格多寬、格子原點（世界 XZ）。沒設就用 TILE_SIZE、以草叢中心對齊。
+var tile_size := 0.0
+var tile_origin := Vector2.ZERO
 var _cfg: GameConfig
 var _base_material: StandardMaterial3D
 var _base: MeshInstance3D
@@ -285,13 +290,19 @@ func _build_clumps(rng: RandomNumberGenerator) -> void:
 ## 平塗舊場景：圓範圍裡排滿方格（見 TILE_SIZE 那段）。格子對齊草叢中心，左右、前後對稱。
 ## 底下一整塊實心深綠底座（外圍才有側面），上面一格一叢低對比的 GrassClump。
 func _build_tiles(rng: RandomNumberGenerator) -> void:
+	if tile_size <= 0.0:
+		tile_size = TILE_SIZE
+		tile_origin = Vector2(position.x, position.z)
 	var reach := _cfg.grass_radius - TILE_EDGE_MARGIN
-	var half_count := int(ceil(reach / TILE_SIZE))
+	# 草叢中心落在哪一格，往四周找格子中心在圓裡的格（格子照地板棋盤格對齊，草叢跟地板是同一套格子）。
+	var center_cell := Vector2i(((Vector2(position.x, position.z) - tile_origin) / tile_size).floor())
+	var span := int(ceil(reach / tile_size)) + 1
 	var cells: Dictionary[Vector2i, bool] = {}
-	for row in range(-half_count, half_count):
-		for column in range(-half_count, half_count):
-			if _tile_center(Vector2i(column, row)).length() <= reach:
-				cells[Vector2i(column, row)] = true
+	for row in range(-span, span + 1):
+		for column in range(-span, span + 1):
+			var cell := center_cell + Vector2i(column, row)
+			if _tile_center(cell).length() <= reach:
+				cells[cell] = true
 	_blades.add_child(_tile_body(cells))
 	_leaves = Node3D.new()
 	_leaves.name = "Leaves"
@@ -313,8 +324,9 @@ func _build_tiles(rng: RandomNumberGenerator) -> void:
 		_leaves.add_child(clump)
 
 
+## 這一格的中心（相對草叢中心，XZ）。
 func _tile_center(cell: Vector2i) -> Vector2:
-	return Vector2((cell.x + 0.5) * TILE_SIZE, (cell.y + 0.5) * TILE_SIZE)
+	return tile_origin + (Vector2(cell) + Vector2(0.5, 0.5)) * tile_size - Vector2(position.x, position.z)
 
 
 ## 底座：每格一個頂面，外圍沒鄰格的邊才補側面，整叢是一整塊（格跟格之間沒有縫、沒有內牆）。
@@ -322,7 +334,7 @@ func _tile_body(cells: Dictionary[Vector2i, bool]) -> MeshInstance3D:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var h := TILE_BODY_HEIGHT
-	var half := TILE_SIZE * 0.5
+	var half := tile_size * 0.5
 	for cell in cells:
 		var c := _tile_center(cell)
 		var x0 := c.x - half
@@ -338,6 +350,25 @@ func _tile_body(cells: Dictionary[Vector2i, bool]) -> MeshInstance3D:
 			_quad(tool, Vector3(x1, h, z1), Vector3(x1, h, z0), Vector3(x1, 0, z0), Vector3(x1, 0, z1))
 		if not cells.has(cell + Vector2i(-1, 0)):
 			_quad(tool, Vector3(x0, h, z0), Vector3(x0, h, z1), Vector3(x0, 0, z1), Vector3(x0, 0, z0))
+	# 外圍一圈描邊（多米：參考荒野亂鬥草叢外圍那圈深色）：貼地一層描邊色，每格往外多 TILE_BORDER，
+	# 葉子蓋不住，看起來是整叢方塊外面一圈深色。描在底座模型上會被葉子蓋掉，所以畫在地上。
+	var border := SurfaceTool.new()
+	border.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for cell in cells:
+		var c := _tile_center(cell)
+		var e := half + TILE_BORDER
+		var y := BASE_HEIGHT
+		_quad(border, Vector3(c.x - e, y, c.y - e), Vector3(c.x + e, y, c.y - e), Vector3(c.x + e, y, c.y + e), Vector3(c.x - e, y, c.y + e))
+	var border_material := StandardMaterial3D.new()
+	border_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	border_material.albedo_color = FlatPalette.INK
+	border_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var border_mesh := MeshInstance3D.new()
+	border_mesh.name = "Border"
+	border_mesh.mesh = border.commit()
+	border_mesh.material_override = border_material
+	border_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_blades.add_child(border_mesh)
 	tool.generate_normals()
 	if _tile_body_material == null:
 		_tile_body_material = ShaderMaterial.new()
