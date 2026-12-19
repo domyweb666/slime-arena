@@ -3,7 +3,7 @@
 # 長相參考多米給的截圖（碎石板地、中間一圈方石、靠邊一條方石帶）；圖是這裡自己算出來的，沒有用任何現成素材。
 #   - 碎石板：亂數撒點切出來的不規則多邊形（Voronoi），石頭之間一條細縫。
 #   - 中間一圈方石（圓環）、離牆一小段的一圈方石帶（方框）。
-#   - 顏色只用 flat_palette.py 的 AAP-64：石頭＝地板本色，少數幾顆換成變化色；縫是深一階的磚紅。
+#   - 顏色：石縫是 AAP-64 的磚紅；石頭是地板本色加幾階很淡的深淺（多米點頭破例用色盤外的顏色，見 STONE_TONES）。
 #     對比刻意壓低：地板是背景，不能搶走史萊姆、草叢、地上警告的可讀性。
 #
 # 遊戲裡怎麼用（arena.gd 的 _build_floor_tiles ＋ shaders/floor_tiles.gdshader）：
@@ -35,13 +35,17 @@ SS = 2           # 超取樣倍數
 SEED = 20261220
 
 STONE = PAL.FLOOR[0]        # 石頭：地板本色 bb7547
-STONE_VAR = "ba756a"        # 少數幾顆石頭的變化色（AAP-64，跟本色幾乎同亮度、偏粉一點）
 SEAM = "8e5252"             # 石縫（AAP-64，比本色深一階的磚紅；地板暗面 71413b 太黑，整片會變成網子）
-BAND_STONE = PAL.FLOOR[0]   # 圓環、方框的方石：跟碎石同色，只靠排得整齊看出來
+# 石頭的深淺（多米 2026-12-20 點頭破例：這幾階不在 AAP-64 裡，是地板本色往暗面 71413b（負）或亮面 dba463（正）靠幾成調出來的；
+# 色盤裡最接近的 ba756a 偏粉，試過整片像長斑）。差距刻意很小，只是讓石頭一顆顆分得出來。後面是每一階抽到的機率。
+STONE_TONES = (-0.07, -0.035, 0.0, 0.05, 0.1)
+STONE_TONE_WEIGHTS = (0.16, 0.24, 0.3, 0.2, 0.1)
+# 石縫往石頭本色靠幾成（多米 2026-12-20：地板紋路再淡一點）。0 = 原本的磚紅。
+SEAM_FADE = 0.45
+BAND_TONE = 0.1             # 圓環、方框的方石：比碎石亮一點點，整圈看得出來
 
 STONE_SPACING = 0.44        # 碎石板大約多大（公尺）
 STONE_JITTER = 0.36         # 撒點離格子中心最多偏幾成（越大越亂）
-STONE_VAR_RATIO = 0.0       # 幾成的石頭用變化色
 SEAM_WIDTH = 0.024          # 石縫多寬（公尺）
 CORNER_ROUND = 0.03         # 石頭的角磨圓多少（公尺）
 
@@ -51,6 +55,12 @@ BAND_STONE_LENGTH = 0.42    # 方石沿著圈大約多長（公尺）
 FRAME_INSET = 0.55          # 方框外緣離牆多遠（公尺）
 BAND_SIDE_CLEAR = 0.3       # 亂撒的點離方石帶至少多遠（公尺）
 BAND_SIDE_ROW = 0.2         # 沿著方石帶兩側補的那列點離帶子多遠（公尺）
+
+
+def _tone(amount):
+    """地板本色往亮面（正）或暗面（負）靠 amount 成。"""
+    target = rgb(PAL.FLOOR[2]) if amount >= 0 else rgb(PAL.FLOOR[1])
+    return rgb(STONE) * (1 - abs(amount)) + target * abs(amount)
 
 
 def main():
@@ -135,11 +145,12 @@ def main():
 
     # ── 上色。
     image = np.empty((n, n, 3), np.float32)
-    image[:] = rgb(SEAM)
-    is_var = rng.random(len(sites)) < STONE_VAR_RATIO
-    image[cobble & ~is_var[owner]] = rgb(STONE)
-    image[cobble & is_var[owner]] = rgb(STONE_VAR)
-    image[band_stone] = rgb(BAND_STONE)
+    image[:] = rgb(SEAM) * (1 - SEAM_FADE) + rgb(STONE) * SEAM_FADE
+    # 每顆石頭從 STONE_TONES 抽一階深淺（往地板暗面或亮面靠幾成）。
+    tones = np.array([_tone(t) for t in STONE_TONES], np.float32)
+    pick = rng.choice(len(STONE_TONES), size=len(sites), p=STONE_TONE_WEIGHTS)
+    image[cobble] = tones[pick[owner[cobble]]]
+    image[band_stone] = _tone(BAND_TONE)
 
     small = cv2.resize(image, (SIZE, SIZE), interpolation=cv2.INTER_AREA)
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
