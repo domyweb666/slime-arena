@@ -32,6 +32,8 @@ const FINISHER_WAVE_FROM := 0.5
 const FINISHER_WAVE_TO := 1.35
 const FINISHER_WAVE_TIME := 0.4
 const FINISHER_WAVE_WIDTH := 0.1
+## 平塗（手繪特效風）的震波不平滑放大，分這麼多階跳著變大（每階停 FINISHER_WAVE_TIME ÷ 階數 秒），不淡出。
+const FLAT_WAVE_STEPS := 5
 ## 另外疊一張像素震波（比一般落地的大一號）：一格畫布寬 = 攻擊半徑 × 這個倍數。
 const FINISHER_WAVE_VFX_RATIO := 4.0
 ## 震波素材是斜看的橢圓，平貼地面時縱向拉長這麼多倍才是正圓（跟 ImpactFeedback 一樣）。
@@ -227,10 +229,22 @@ func _play_finisher_wave(attacker: SlimeCharacter, center: Vector3) -> void:
 	wave.set_colors(Color(color, 1.0), Color(color, 0.12))
 	wave.set_radius(radius * FINISHER_WAVE_FROM)
 	add_child(wave)
-	var tween := wave.create_tween().set_parallel()
-	tween.tween_property(wave, ^"scale", Vector3(radius * FINISHER_WAVE_TO, 1.0, radius * FINISHER_WAVE_TO), FINISHER_WAVE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_method(wave.set_opacity, 1.0, 0.0, FINISHER_WAVE_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tween.chain().tween_callback(wave.queue_free)
+	if Art.is_flat():
+		# 平塗：跳格放大（先快後慢），每階停一下，不淡出；最後一階停完直接消失。
+		var step_time := FINISHER_WAVE_TIME / FLAT_WAVE_STEPS
+		var steps := wave.create_tween()
+		for step in range(1, FLAT_WAVE_STEPS):
+			var left := 1.0 - float(step) / (FLAT_WAVE_STEPS - 1)
+			var ratio := lerpf(FINISHER_WAVE_FROM, FINISHER_WAVE_TO, 1.0 - left * left)
+			steps.tween_interval(step_time)
+			steps.tween_callback(wave.set_radius.bind(radius * ratio))
+		steps.tween_interval(step_time)
+		steps.tween_callback(wave.queue_free)
+	else:
+		var tween := wave.create_tween().set_parallel()
+		tween.tween_property(wave, ^"scale", Vector3(radius * FINISHER_WAVE_TO, 1.0, radius * FINISHER_WAVE_TO), FINISHER_WAVE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tween.tween_method(wave.set_opacity, 1.0, 0.0, FINISHER_WAVE_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tween.chain().tween_callback(wave.queue_free)
 	SpriteVfx.spawn(self, VFX_SHOCKWAVE, center, radius * FINISHER_WAVE_VFX_RATIO, SpriteVfx.Facing.GROUND, VFX_GROUND_STRETCH)
 	Sfx.play(&"heavy_hit", _volume_for(attacker) - 2.0, 0.7)
 	_shake(SHAKE_FINISHER_WAVE, attacker)

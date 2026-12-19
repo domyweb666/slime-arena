@@ -35,6 +35,9 @@ const FRAME_KILLER_MAX_SHIFT := 1.2
 const FRAME_DROP := 1.0
 ## 結算跳出來之後，壓暗與大字淡掉花幾秒。
 const FADE_OUT_TIME := 0.25
+## 平塗（手繪特效風）：壓暗不是平滑變深、變淡，是分幾階跳；亮圈邊的尖角一秒重抽幾次（用真實時間算）。
+const FLAT_DIM_STEPS := 4.0
+const FLAT_REDRAW_RATE := 10.0
 
 var _camera_rig: CameraRig
 var _feedback: ImpactFeedback
@@ -130,7 +133,9 @@ func _update_playing(t: float) -> void:
 	var push := clampf((t - slow_start) / maxf(_cfg.finale_push_time, 0.001), 0.0, 1.0)
 	var eased := 1.0 - pow(1.0 - push, 3.0)
 	_camera_rig.set_finale_focus(_focus_point, eased, _cfg.finale_zoom)
-	_dim_material.set_shader_parameter(&"dim", _cfg.finale_dim * eased)
+	# 平塗：壓暗照推近的進度分階跳上去（鏡頭照舊平滑推）。
+	var dim_amount := ceilf(push * FLAT_DIM_STEPS) / FLAT_DIM_STEPS if Art.is_flat() else eased
+	_dim_material.set_shader_parameter(&"dim", _cfg.finale_dim * dim_amount)
 	_update_spots()
 
 	var title_at := slow_start + _cfg.finale_title_delay
@@ -147,7 +152,11 @@ func _update_playing(t: float) -> void:
 ## 結算跳出來之後：鏡頭留在推近的位置當結算的背景，壓暗與大字淡掉。
 func _update_fade(t: float) -> void:
 	_update_spots()
-	_root.modulate.a = 1.0 - clampf(t / FADE_OUT_TIME, 0.0, 1.0)
+	var left := 1.0 - clampf(t / FADE_OUT_TIME, 0.0, 1.0)
+	# 平塗：分階跳著淡掉（壓暗與大字在同一層，一起跳）。
+	if Art.is_flat():
+		left = ceilf(left * FLAT_DIM_STEPS) / FLAT_DIM_STEPS
+	_root.modulate.a = left
 	if t >= FADE_OUT_TIME:
 		_fade_start_usec = -1
 		visible = false
@@ -180,6 +189,8 @@ func _update_spots() -> void:
 	_dim_material.set_shader_parameter(&"radius_a", a.z)
 	_dim_material.set_shader_parameter(&"spot_b", Vector2(b.x, b.y))
 	_dim_material.set_shader_parameter(&"radius_b", b.z)
+	if Art.is_flat():
+		_dim_material.set_shader_parameter(&"redraw", floorf(_seconds_since(_start_usec) * FLAT_REDRAW_RATE))
 
 
 ## 角色身體中心在畫面上的位置（x、y）與亮圈半徑換成像素（z）。
@@ -205,6 +216,7 @@ func _build() -> void:
 	_dim_material = ShaderMaterial.new()
 	_dim_material.shader = SPOTLIGHT_SHADER
 	_dim_material.set_shader_parameter(&"tint", FlatPalette.INK)
+	_dim_material.set_shader_parameter(&"hard_edge", Art.is_flat())
 	_dim.material = _dim_material
 	_root.add_child(_dim)
 

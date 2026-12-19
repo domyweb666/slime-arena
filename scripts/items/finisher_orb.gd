@@ -43,6 +43,9 @@ const DRIFT_REACH := 0.5
 const PUSH_DECAY := 7.0
 ## 被打中：閃白多久、放大到幾倍再彈回來、晃多大多久。
 const FLASH_TIME := 0.18
+## 平塗（手繪特效風）的閃白不做中間值：整顆白一格、原色一格，跳這麼多下；每格幾秒。
+const FLAT_FLASH_FRAME := 0.06
+const FLAT_FLASH_BLINKS := 2
 const HIT_PUNCH_SCALE := 1.35
 const HIT_PUNCH_TIME := 0.3
 const SHAKE_AMOUNT := 0.18
@@ -142,7 +145,7 @@ func strike(from: Vector3, fallback: Vector3) -> bool:
 		away = Vector3(fallback.x, 0.0, fallback.z)
 	if away.length() > 0.001:
 		_push_velocity = away.normalized() * _cfg.finisher_orb_hit_push * PUSH_DECAY
-	_flash_left = FLASH_TIME
+	_flash_left = _flash_total()
 	_shake_left = SHAKE_TIME
 	_update_satellites()
 	if _punch_tween != null:
@@ -203,7 +206,24 @@ func _animate(delta: float) -> void:
 		shake = Vector3(randf_range(-amount, amount), randf_range(-amount, amount), randf_range(-amount, amount))
 	_float.position = Vector3(0.0, _cfg.finisher_orb_float_height + sin(_clock * BOB_SPEED) * BOB_AMOUNT, 0.0) + shake
 	_flash_left = maxf(_flash_left - delta, 0.0)
-	_ball_material.set_shader_parameter(&"flash", _flash_left / FLASH_TIME)
+	_ball_material.set_shader_parameter(&"flash", _flash_amount())
+
+
+## 閃白從頭到尾幾秒。平塗：白、原色輪流，最後一格白完就結束（跳 2 下 = 白、原色、白 三格）。
+func _flash_total() -> float:
+	if Art.is_flat():
+		return FLAT_FLASH_FRAME * (FLAT_FLASH_BLINKS * 2 - 1)
+	return FLASH_TIME
+
+
+## 現在要多白（0～1）。卡通：從全白平滑退回原色。平塗：只有全白或原色，照格子跳。
+func _flash_amount() -> float:
+	if not Art.is_flat():
+		return _flash_left / FLASH_TIME
+	if _flash_left <= 0.0:
+		return 0.0
+	var frame := int((_flash_total() - _flash_left) / FLAT_FLASH_FRAME)
+	return 1.0 if frame % 2 == 0 else 0.0
 
 
 ## 小光球顯示幾顆＝還要打幾下，平均排一圈。

@@ -94,12 +94,15 @@ void fragment() {
 				float angle = turn + float(i) * 1.2566;
 				vec2 dir = vec2(cos(angle), sin(angle));
 				vec2 side = vec2(-dir.y, dir.x);
-				vec2 bend = dir * 0.2 * crack + side * 0.05;
-				vec2 tip = dir * 0.46 * crack - side * 0.04;
+				// 手繪風：折點與尖端往旁邊偏多少跟著裂縫的階數換（StagePit 讓裂縫一階一階長，每長一階像重畫一次）。
+				float redraw_bend = sin(crack * 41.0 + float(i) * 2.3);
+				float redraw_tip = sin(crack * 29.0 + float(i) * 4.1);
+				vec2 bend = dir * 0.2 * crack + side * (0.05 + 0.03 * redraw_bend);
+				vec2 tip = dir * 0.46 * crack - side * (0.04 + 0.035 * redraw_tip);
 				d = min(d, min(segment_distance(p, vec2(0.0), bend), segment_distance(p, bend, tip)));
 			}
-			float crack_soft = fwidth(p.x) * 1.5;
-			float line = 1.0 - smoothstep(crack_width * 0.5, crack_width * 0.5 + crack_soft, d);
+			// 線硬邊。
+			float line = 1.0 - step(crack_width * 0.5, d);
 			color = mix(color, crack_color, line);
 		}
 	} else {

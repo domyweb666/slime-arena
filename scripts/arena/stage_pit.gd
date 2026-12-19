@@ -38,6 +38,10 @@ const TILE_WARN_DARK_MIX := 0.6
 const TILE_WARN_RED_MIX := 0.7
 ## 地板磚版：剛裂開時搖幾成（之後越搖越兇，快塌時搖到十成）。
 const TILE_SHAKE_START := 0.35
+## 手繪風（平塗畫風）：裂縫分幾次跳著長到底、長回來時（洞縮起來／磚升回來）分幾階走完、地板磚掉下去分幾階。
+const SKETCH_CRACK_STEPS := 4
+const SKETCH_CLOSE_STEPS := 5
+const SKETCH_DROP_STEPS := 4
 
 var state := State.CRACKING
 
@@ -52,6 +56,8 @@ var _collider: CollisionShape3D
 var _arena: Arena
 var _cell := Vector2i(-1, -1)
 var _uses_tile := false
+## 要不要畫成手繪風（平塗畫風才要，疊圖版、地板磚版都看它）：警告色硬切、裂縫與洞（或磚）一階一階跳。
+var _sketch := false
 
 
 ## 加進場景前呼叫：一格多寬、裂開幾秒、坑留幾秒；arena 與 cell 是這個坑在哪個場地的哪一格（有地板磚的場地用來動那塊磚）。
@@ -75,6 +81,7 @@ func _ready() -> void:
 	_collider.position.y = COLLIDER_HEIGHT * 0.5
 	add_child(_collider)
 
+	_sketch = Art.is_flat()
 	_uses_tile = _arena != null and _arena.has_floor_tiles()
 	if _uses_tile:
 		_apply_look()
@@ -87,6 +94,7 @@ func _ready() -> void:
 	_material.set_shader_parameter(&"hole_color", HOLE_COLOR)
 	_material.set_shader_parameter(&"wall_color", WALL_COLOR)
 	_material.set_shader_parameter(&"seed", randf() * TAU)
+	_material.set_shader_parameter(&"sketch", _sketch)
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(_size, _size)
 	var visual := MeshInstance3D.new()
@@ -183,14 +191,23 @@ func _apply_look() -> void:
 		return
 	match state:
 		State.CRACKING:
+			var grown := clampf(_time / maxf(_crack_time, 0.001), 0.0, 1.0)
+			var flash := 0.5 + 0.5 * sin(_flash_phase)
+			if _sketch:
+				# 手繪風：裂縫跳著長（最後一階長到底）、警告色只有琥珀與紅兩種，一拍換一次。
+				grown = minf(floorf(grown * (SKETCH_CRACK_STEPS + 1)) / SKETCH_CRACK_STEPS, 1.0)
+				flash = 1.0 if flash >= 0.5 else 0.0
 			_material.set_shader_parameter(&"phase", 0.0)
-			_material.set_shader_parameter(&"crack", clampf(0.25 + 0.75 * _time / maxf(_crack_time, 0.001), 0.0, 1.0))
-			_material.set_shader_parameter(&"flash", 0.5 + 0.5 * sin(_flash_phase))
+			_material.set_shader_parameter(&"crack", clampf(0.25 + 0.75 * grown, 0.0, 1.0))
+			_material.set_shader_parameter(&"flash", flash)
 		State.OPEN:
 			_material.set_shader_parameter(&"phase", 1.0)
 			_material.set_shader_parameter(&"hole", 1.0)
 		State.CLOSING:
 			var ratio := clampf((_time - _crack_time - _open_time) / CLOSE_TIME, 0.0, 1.0)
+			if _sketch:
+				# 手繪風：洞一階一階縮，不平滑。
+				ratio = floorf(ratio * SKETCH_CLOSE_STEPS) / SKETCH_CLOSE_STEPS
 			_material.set_shader_parameter(&"phase", 1.0)
 			_material.set_shader_parameter(&"hole", 1.0 - ratio)
 
@@ -201,15 +218,26 @@ func _apply_tile_look() -> void:
 		State.CRACKING:
 			var ratio := clampf(_time / maxf(_crack_time, 0.001), 0.0, 1.0)
 			var flash := 0.5 + 0.5 * sin(_flash_phase)
+			var grown := ratio
+			if _sketch:
+				# 手繪風：磚面只有暗磚色與警告紅兩種，一拍換一次；裂縫跳著長（最後一階長到底）。
+				flash = 1.0 if flash >= 0.5 else 0.0
+				grown = minf(floorf(ratio * (SKETCH_CRACK_STEPS + 1)) / SKETCH_CRACK_STEPS, 1.0)
 			var tint := TILE_WARN_DARK.lerp(TILE_WARN_RED, flash)
 			tint.a = lerpf(TILE_WARN_DARK_MIX, TILE_WARN_RED_MIX, flash)
-			_arena.set_tile_look(_cell, 0.0, lerpf(TILE_SHAKE_START, 1.0, ratio), 0.25 + 0.75 * ratio, tint)
+			_arena.set_tile_look(_cell, 0.0, lerpf(TILE_SHAKE_START, 1.0, ratio), 0.25 + 0.75 * grown, tint)
 		State.OPEN:
 			var fall := clampf((_time - _crack_time) / TILE_DROP_TIME, 0.0, 1.0)
+			if _sketch:
+				# 手繪風：磚一階一階往下跳（一變成坑就先跳第一階）。
+				fall = minf(floorf(fall * SKETCH_DROP_STEPS) + 1.0, SKETCH_DROP_STEPS) / SKETCH_DROP_STEPS
 			# 越掉越快。
 			_arena.set_tile_look(_cell, fall * fall, 0.0, 1.0, Color(TILE_WARN_DARK, TILE_WARN_DARK_MIX))
 		State.CLOSING:
 			var ratio := clampf((_time - _crack_time - _open_time) / CLOSE_TIME, 0.0, 1.0)
+			if _sketch:
+				# 手繪風：磚一階一階升回來。
+				ratio = floorf(ratio * SKETCH_CLOSE_STEPS) / SKETCH_CLOSE_STEPS
 			# 升回來：先快後慢，回到原位時是一塊完好的新磚。
 			var left := (1.0 - ratio) * (1.0 - ratio)
 			_arena.set_tile_look(_cell, left, 0.0, 0.0, Color(TILE_WARN_DARK, TILE_WARN_DARK_MIX * left))

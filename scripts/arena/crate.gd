@@ -24,6 +24,29 @@ const DEBRIS_SIZE := 1.6
 const DEBRIS_HEIGHT := 0.012
 const DEBRIS_TIME := 1.2
 const DEBRIS_FADE_TIME := 0.4
+## 平塗畫風的碎箱不淡出：整張切成一邊幾格的亂數格，分幾階破洞到消失（同草叢火焦痕的做法）。
+const DEBRIS_FLAT_NOISE_CELLS := 8
+const DEBRIS_FLAT_STEPS := 5.0
+## 平塗碎箱的材質：顏色與透明度照貼圖，每格一個 0～1 的亂數，比 hole 小的格子整格不畫。
+const DEBRIS_FLAT_SHADER_CODE := "
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+
+uniform sampler2D albedo_texture : source_color, filter_linear_mipmap;
+uniform float noise_cells = 8.0;
+uniform float hole = 0.0;
+
+void fragment() {
+	vec2 cell = floor(UV * noise_cells);
+	float noise = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+	if (noise < hole) {
+		discard;
+	}
+	vec4 tex = texture(albedo_texture, UV);
+	ALBEDO = tex.rgb;
+	ALPHA = tex.a;
+}
+"
 ## 碎裂聲：沿用命中音，音量小一點、音高低一點，聽起來像木頭裂開。
 const SMASH_SOUND := &"hit"
 const SMASH_VOLUME_DB := -3.0
@@ -40,6 +63,8 @@ var _visual: MeshInstance3D
 var _collider: CollisionShape3D
 var _standing := true
 var _respawn_left := 0.0
+## 平塗碎箱的 shader，所有木箱共用一份（第一次打碎時才建）。
+static var _debris_flat_shader: Shader
 
 
 ## 這個點（只看 XZ）附近 margin 公尺內有沒有立著的木箱（在箱子裡面也算）。
@@ -171,8 +196,12 @@ func _build_visual() -> void:
 	add_child(_visual)
 
 
-## 碎箱：平貼在地上的一張圖，留一下子再淡掉。
+## 碎箱：平貼在地上的一張圖，留一下子再消失。
+## 平塗畫風（手繪特效風）不淡出，破洞一階一階變大到整張不見；卡通畫風照舊淡掉。
 func _spawn_debris() -> void:
+	if Art.is_flat():
+		_spawn_flat_debris()
+		return
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -190,6 +219,36 @@ func _spawn_debris() -> void:
 	var tween := debris.create_tween()
 	tween.tween_interval(DEBRIS_TIME)
 	tween.tween_property(material, ^"albedo_color:a", 0.0, DEBRIS_FADE_TIME)
+	tween.tween_callback(debris.queue_free)
+
+
+## 平塗畫風的碎箱：同一張圖，停 DEBRIS_TIME 後破洞分 DEBRIS_FLAT_STEPS 階變大（做法同草叢火的平塗焦痕）。
+func _spawn_flat_debris() -> void:
+	if _debris_flat_shader == null:
+		_debris_flat_shader = Shader.new()
+		_debris_flat_shader.code = DEBRIS_FLAT_SHADER_CODE
+	var material := ShaderMaterial.new()
+	material.shader = _debris_flat_shader
+	material.set_shader_parameter(&"albedo_texture", Art.tex(BROKEN_TEXTURE_PATH))
+	material.set_shader_parameter(&"noise_cells", float(DEBRIS_FLAT_NOISE_CELLS))
+	material.set_shader_parameter(&"hole", 0.0)
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(DEBRIS_SIZE, DEBRIS_SIZE)
+	var debris := MeshInstance3D.new()
+	debris.name = "Debris"
+	debris.mesh = mesh
+	debris.material_override = material
+	debris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	debris.position.y = DEBRIS_HEIGHT
+	add_child(debris)
+	var tween := debris.create_tween()
+	tween.tween_interval(DEBRIS_TIME)
+	# gone 從 0 走到 1，切成幾階再交給 shader：亂數比 hole 小的格子不畫。
+	tween.tween_method(
+		func(gone: float) -> void:
+			material.set_shader_parameter(&"hole", floorf(gone * DEBRIS_FLAT_STEPS) / DEBRIS_FLAT_STEPS),
+		0.0, 1.0, DEBRIS_FADE_TIME,
+	)
 	tween.tween_callback(debris.queue_free)
 
 
