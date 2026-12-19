@@ -7,14 +7,15 @@ extends Node3D
 ##  - 地板塌陷：安全區內隨機幾小塊地板（場地格子，相連 1～pit_max_cells 格）先裂開閃警告，再變成坑（StagePit），過一陣子長回來。
 ##    不挑草叢、木箱、出生點、靠牆那一圈、地上有技能書或問號箱的格子，所有坑加起來不超過安全區面積的 pit_max_zone_ratio。
 ##    坑在地上走不過去（碰撞層 StagePit.LAYER：走路、暈眩、蓄勢、落地硬直時撞得到；被擊飛時撞不到，會飛進去），
-##    身體中心進到坑裡、又離地夠低（被擊飛落進去、跳斬落進去、坑開在腳下）：扣 pit_fall_damage、從最近的坑邊彈出來。
+##    身體中心進到坑裡、又離地夠低（被擊飛落進去、跳斬落進去、坑開在腳下）：直接死一次（SlimeCharacter.die_in_pit），
+##    復活無敵也擋不住；擊殺算誰的跟圈外即死同一套（剛被人打飛的算打飛者的，自己掉進去不算任何人的）。
 ##  - 強風：全場往同一個隨機方向推（站著、走路、暈眩時推 wind_walk_speed，被擊飛時推 wind_knockback_speed）。
 ##    推的時候會撞牆、撞木箱、撞坑（撞牆照舊不扣血）。跳斬在空中不受影響（落點照瞄的地方）。
 ##  - 草叢起火：隨機一到兩叢草先冒煙、再燒（GrassFire）。燒的時候藏不了人、站在裡面的人每隔一段時間扣血；燒完草沒了，過一陣子長回來。
 ## 坑（裂開中也算）、冒煙或燒著的草叢都算「危險區」（hazard_at）：AI 會繞開、離開；
-## 復活點、技能書、問號箱（含地雷）落在坑上（含裂開中）就挪到最近的坑邊（這裡每幀檢查，不改 SafeZone 的挑點）；
-## 掉坑彈出來的落點以安全區裡為優先。
-## 掉坑、燒傷走自己的扣血（SlimeCharacter.take_stage_damage）：沒有攻擊者、不算任何人的擊殺、復活無敵中不扣。
+## 復活點、技能書、問號箱（含地雷）落在坑上（含裂開中）就挪到最近的坑邊（這裡每幀檢查，不改 SafeZone 的挑點），
+## 挪過去的落點以安全區裡為優先。
+## 燒傷走自己的扣血（SlimeCharacter.take_stage_damage）：沒有攻擊者、不算任何人的擊殺、復活無敵中不扣。
 
 enum Kind { PIT, WIND, FIRE }
 
@@ -24,7 +25,7 @@ signal announced(kind: Kind, seconds: float)
 signal started(kind: Kind)
 ## 事件主要的那段結束（坑開始長回來、風停、火燒完）。燒光的草、正在收的坑之後自己收尾。
 signal finished(kind: Kind)
-## 有人掉進坑（已經扣完血、正在彈出來）。
+## 有人掉進坑（已經死了，正在沉下去）。
 signal pit_fallen(character: SlimeCharacter)
 
 const GROUP := &"stage_events"
@@ -33,16 +34,14 @@ const ALL_KINDS: Array[Kind] = [Kind.PIT, Kind.WIND, Kind.FIRE]
 const SCHEDULE_TRIES := 40
 ## 離地超過這個高度（跳斬在空中、被擊飛彈在半空）就不會掉進坑。
 const PIT_FALL_MAX_HEIGHT := 0.5
-## 掉坑後多久內不會再掉一次（正在彈出來）。
-const PIT_FALL_COOLDOWN := 1.0
-## 彈出來的落點離坑邊多遠（身體半徑之外再多留這麼多，公尺）。
+## 復活點、撿取物從坑上挪開時，落點離坑邊多遠（身體半徑之外再多留這麼多，公尺）。
 const PIT_EXIT_CLEARANCE := 0.15
 ## 挑坑的格子：離出生點至少這麼遠、離地上的技能書／問號箱／地雷至少這麼遠（公尺，從格子中心算）。
 const PIT_SPAWN_CLEARANCE := 1.6
 const PIT_PICKUP_CLEARANCE := 1.0
-## 不同的坑之間至少隔幾格（Chebyshev 距離，3 = 中間至少空兩格），彈出來才不會又落進隔壁的坑。
+## 不同的坑之間至少隔幾格（Chebyshev 距離，3 = 中間至少空兩格）。
 const PIT_MIN_GAP_CELLS := 3
-## 掉坑時噴的煙（assets/vfx 底下的資料夾名）與寬度（公尺）。
+## 掉坑的人沉下去後坑口冒的煙（assets/vfx 底下的資料夾名）與寬度（公尺）。
 const PIT_FALL_VFX := "dust-puff"
 const PIT_FALL_VFX_WIDTH := 1.8
 ## 坑塌下去那一下的聲音（沿用落地重擊，低一點）。
@@ -55,7 +54,7 @@ const WIND_PITCH := 0.6
 const ANNOUNCE_SOUND := &"deny"
 const ANNOUNCE_VOLUME_DB := -4.0
 const ANNOUNCE_PITCH := 0.75
-## 自己掉坑、被火燒的受擊音（跟圈外扣血一樣小聲一點）。
+## 自己被火燒的受擊音（跟圈外扣血一樣小聲一點）。
 const HURT_SOUND := &"hurt"
 const HURT_VOLUME_DB := -4.0
 
@@ -84,8 +83,8 @@ var _wind_lines: WindLines
 var _pits: Array[StagePit] = []
 var _fires: Array[GrassFire] = []
 var _fire_clock := 0.0
-## 角色 → 掉坑冷卻還剩幾秒。
-var _fall_cooldown: Dictionary = {}
+## 正在沉進坑裡的人 → 那一格坑的中心（沉完要在那裡冒煙）。
+var _sinking: Dictionary = {}
 
 
 ## 這個點（只看 XZ）離危險區（坑、冒煙或燒著的草）不到 margin 公尺（在裡面也算）。
@@ -112,6 +111,7 @@ func _ready() -> void:
 	# 角色移動完（優先序 0）才算掉坑、吹風、燒傷。
 	process_priority = 10
 	GameEvents.character_respawned.connect(_on_character_respawned)
+	GameEvents.death_burst.connect(_on_death_burst)
 	_schedule()
 
 
@@ -123,7 +123,6 @@ func _process(delta: float) -> void:
 			_begin(_announce_kind)
 	if _active_left >= 0.0:
 		_update_active(delta)
-	_tick_fall_cooldowns(delta)
 	_drop_finished()
 	_move_off_pits()
 	if _match.is_running():
@@ -160,7 +159,7 @@ func title_of(kind: Kind) -> String:
 func hint_of(kind: Kind) -> String:
 	match kind:
 		Kind.PIT:
-			return "閃紅的地板快塌了，掉進坑扣 %d 血" % _cfg.pit_fall_damage
+			return "閃紅的地板快塌了，掉進去會死"
 		Kind.WIND:
 			return "全場往箭頭方向吹 %d 秒" % roundi(_cfg.wind_duration)
 		Kind.FIRE:
@@ -173,7 +172,7 @@ func hint_of(kind: Kind) -> String:
 func active_hint_of(kind: Kind) -> String:
 	match kind:
 		Kind.PIT:
-			return "坑走不過去，被打飛進去會扣血"
+			return "坑走不過去，被打飛進去會死"
 		Kind.WIND:
 			return "順風走變快、逆風走變慢，被打飛會被吹偏"
 		Kind.FIRE:
@@ -339,7 +338,7 @@ func clear_all() -> void:
 			fire.remove_now()
 	_pits.clear()
 	_fires.clear()
-	_fall_cooldown.clear()
+	_sinking.clear()
 	_update_collision_masks()
 
 
@@ -509,29 +508,27 @@ func _check_pit_falls() -> void:
 			continue
 		if character.hit_stop.is_active() or character.visual_height > PIT_FALL_MAX_HEIGHT:
 			continue
-		if _fall_cooldown.get(character, 0.0) > 0.0:
+		var pit := open_pit_at(character.global_position)
+		if pit == null:
 			continue
-		if open_pit_at(character.global_position) == null:
-			continue
-		_fall_into_pit(character)
+		_fall_into_pit(character, pit)
 
 
-## 掉坑：原地噴一團煙、扣血、往最近的坑邊彈出來（走擊飛那一套，這段時間撞不到坑）。
-func _fall_into_pit(character: SlimeCharacter) -> void:
-	var from := character.global_position
-	var exit := _pit_exit_point(from)
-	var outward := exit - from
-	outward.y = 0.0
-	if outward.length() < 0.01:
-		outward = Vector3.RIGHT
-	SpriteVfx.spawn(get_parent(), PIT_FALL_VFX, from, PIT_FALL_VFX_WIDTH)
-	_fall_cooldown[character] = PIT_FALL_COOLDOWN
-	character.take_stage_damage(_cfg.pit_fall_damage)
-	if character.is_local_player:
-		Sfx.play(HURT_SOUND, HURT_VOLUME_DB)
-	if character.is_alive():
-		character.push_away(outward.normalized(), outward.length() + _cfg.pit_eject_distance)
+## 掉坑：直接死一次。史萊姆往掉進去的那一格中心滑過去、沉下去（畫面在 SlimeVisual），沉完坑口冒一團煙（_on_death_burst）。
+func _fall_into_pit(character: SlimeCharacter, pit: StagePit) -> void:
+	var pit_center := pit.global_position
+	_sinking[character] = pit_center
+	character.die_in_pit(pit_center)
 	pit_fallen.emit(character)
+
+
+## 掉坑的人沉到底、身體收掉的那一刻：坑口冒一團煙。其他死法不歸這裡管。
+func _on_death_burst(victim: SlimeCharacter, _direction: Vector3) -> void:
+	if not _sinking.has(victim):
+		return
+	var pit_center: Vector3 = _sinking[victim]
+	_sinking.erase(victim)
+	SpriteVfx.spawn(get_parent(), PIT_FALL_VFX, pit_center, PIT_FALL_VFX_WIDTH)
 
 
 ## 從 from 出發最近的坑外落點：每個坑的四邊（照 from 投影過去）與四角，
@@ -567,7 +564,7 @@ func _pit_exit_point(from: Vector3) -> Vector3:
 				best = candidate
 	if best_score < INF:
 		return best
-	push_error("[場地事件] 掉坑：附近找不到坑外的落點，改在安全區裡隨機挑一點")
+	push_error("[場地事件] 從坑上挪開：附近找不到坑外的落點，改在安全區裡隨機挑一點")
 	return _zone.random_point_inside(1.0)
 
 
@@ -593,6 +590,8 @@ func _move_off_pits() -> void:
 
 ## 復活點落在坑上或坑邊（含裂開中）：挪到最近的坑邊。
 func _on_character_respawned(character: SlimeCharacter) -> void:
+	# 下沉畫面還沒播完就復活了（復活等待比下沉短時才會）：那團煙不補放。
+	_sinking.erase(character)
 	if _pits.is_empty() or not _near_any_pit(character.global_position, _cfg.body_radius):
 		return
 	var spot := _pit_exit_point(character.global_position)
@@ -611,13 +610,6 @@ func _drop_finished() -> void:
 		if is_instance_valid(fire) and not fire.is_queued_for_deletion():
 			fires.append(fire)
 	_fires = fires
-
-
-func _tick_fall_cooldowns(delta: float) -> void:
-	for character: SlimeCharacter in _fall_cooldown.keys():
-		_fall_cooldown[character] = _fall_cooldown[character] - delta
-		if _fall_cooldown[character] <= 0.0:
-			_fall_cooldown.erase(character)
 
 
 ## 坑的碰撞：走路、暈眩、蓄勢、落地硬直的人撞得到（擋路）；被擊飛、跳斬在空中、死掉的人撞不到（會飛進坑）。

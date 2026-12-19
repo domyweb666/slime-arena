@@ -293,6 +293,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var zone_round_radius: Array[float] = [6.0, 4.3, 3.0]
 ## 圈外即死：站在圈外（包含被縮進來的圈邊掃到）立刻死一次、扣一條命。人在空中（跳斬、被擊飛）不判，落地還在圈外才死。
 ## 圈不認復活無敵。被人打飛後，擊飛中或落地後這麼多秒內死在圈外，算打飛他的人的擊殺；超過就不算任何人的。
+## 掉進地洞（地板塌陷的坑）的擊殺也照這個時窗算。
 @export var zone_kill_credit_window := 1.0
 
 @export_group("草叢")
@@ -348,9 +349,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 地板先裂開閃警告幾秒、變成坑留幾秒（之後長回來）。
 @export var pit_crack_time := 2.0
 @export var pit_open_time := 10.0
-## 掉進坑（被擊飛或跳斬落進去、坑開在腳下）扣多少血；從坑邊彈出來後再多滑幾公尺。
-@export var pit_fall_damage := 20
-@export var pit_eject_distance := 1.2
 ## 強風：吹幾秒；站著、走路、暈眩時被吹的速度（公尺／秒，順風走變快、逆風走變慢）；被擊飛時被吹的速度（擊飛往風向偏）。
 @export var wind_duration := 8.0
 @export var wind_walk_speed := 1.8

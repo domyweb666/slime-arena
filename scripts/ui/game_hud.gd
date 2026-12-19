@@ -38,6 +38,10 @@ const ZONE_DEATH_TEXT := "掉在安全區外"
 ## 被打出圈死掉（算打飛他的人的擊殺）：%s 是對方名字。
 const RING_OUT_KILL_TEXT := "把 %s 打出圈！"
 const RING_OUT_DEATH_TEXT := "被 %s 打出圈"
+## 掉進地洞（地板塌陷的坑）死掉：自己掉進去；被打進去的算打飛他的人的擊殺，%s 是對方名字。
+const PIT_DEATH_TEXT := "掉進地洞"
+const PIT_KILL_TEXT := "把 %s 打進地洞！"
+const PIT_KILLED_TEXT := "被 %s 打進地洞"
 ## 勝利條件，%d 是目標殺數。
 const GOAL_TEXT := "先拿 %d 殺，或活到最後"
 ## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
@@ -272,19 +276,35 @@ func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, eliminat
 	if eliminated:
 		out_text = "，出局" if victim == _player else "，%s 出局，剩 %d 人" % [victim.display_name, _match.survivors().size()]
 	var ring_out := victim.zone_death and killer != null
+	var pit_kill := victim.pit_death and killer != null
 	if killer == _player:
-		var kill_text := (RING_OUT_KILL_TEXT if ring_out else "擊殺 %s！") % victim.display_name
-		_show_banner(kill_text + out_text.trim_prefix("，"), KILL_COLOR)
+		var kill_text := "擊殺 %s！"
+		if ring_out:
+			kill_text = RING_OUT_KILL_TEXT
+		elif pit_kill:
+			kill_text = PIT_KILL_TEXT
+		_show_banner(kill_text % victim.display_name + out_text.trim_prefix("，"), KILL_COLOR)
 	elif victim == _player and killer != null:
-		var death_text := (RING_OUT_DEATH_TEXT if ring_out else "被 %s 擊殺") % killer.display_name
-		_show_banner(death_text + out_text, DEATH_COLOR)
+		var death_text := "被 %s 擊殺"
+		if ring_out:
+			death_text = RING_OUT_DEATH_TEXT
+		elif pit_kill:
+			death_text = PIT_KILLED_TEXT
+		_show_banner(death_text % killer.display_name + out_text, DEATH_COLOR)
 	elif victim == _player and victim == _bomb_victim:
 		_show_banner(BOMB_DEATH_TEXT + out_text, DEATH_COLOR)
+	elif victim == _player and victim.pit_death:
+		# 沒有擊殺者：是自己掉進地洞。
+		_show_banner(PIT_DEATH_TEXT + out_text, DEATH_COLOR)
 	elif victim == _player:
 		# 沒有擊殺者：是自己掉在安全區外。
 		_show_banner(ZONE_DEATH_TEXT + out_text, DEATH_COLOR)
 	elif eliminated:
-		var how := ("被 %s 打出圈，" % killer.display_name) if ring_out else ""
+		var how := ""
+		if ring_out:
+			how = RING_OUT_DEATH_TEXT % killer.display_name + "，"
+		elif pit_kill:
+			how = PIT_KILLED_TEXT % killer.display_name + "，"
 		_show_banner("%s %s出局，剩 %d 人" % [victim.display_name, how, _match.survivors().size()], OUT_COLOR.lightened(0.3))
 
 

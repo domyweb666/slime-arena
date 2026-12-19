@@ -65,6 +65,11 @@ const SHIELD_COLOR := Color(0.45, 0.85, 1.0, 0.3)
 const SHIELD_BLINK_TIME := 1.0
 ## 平塗模式的三階顏色在 FlatPalette.SLIME_TONES；角色色是 GameManager 給的 body_color（PLAYER_COLOR、AI_COLORS），用本色比對找是哪一組。
 ## body_color 跟色票本色每個通道最多差多少還算同一色（GameManager 寫的是小數兩位，差不到 0.005）。
+## 掉進地洞：滑到坑中心、縮小沉下去花幾秒；沉多深（身體直徑的幾倍）；沉到底縮到幾成；邊沉邊水平轉幾圈。
+const PIT_FALL_TIME := 0.45
+const PIT_FALL_DEPTH_RATIO := 1.1
+const PIT_FALL_END_SCALE := 0.4
+const PIT_FALL_TURNS := 0.75
 const FLAT_COLOR_TOLERANCE := 0.01
 
 var _character: SlimeCharacter
@@ -105,6 +110,9 @@ var _last_height := 0.0
 var _appear := 1.0
 ## 「變大」的目前倍數（1 = 正常）。
 var _grow := 1.0
+## 掉進地洞的下沉畫面走到哪（0～1；< 0 代表沒在播），與坑中心相對於角色的位置（只有 XZ）。
+var _pit_fall := -1.0
+var _pit_offset := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -169,6 +177,8 @@ func update_visual(delta: float) -> void:
 	_yaw.rotation.y = lerp_angle(_yaw.rotation.y, yaw_target, 1.0 - exp(-16.0 * delta))
 	_lean.rotation.x = lerpf(_lean.rotation.x, lean_target, 1.0 - exp(-12.0 * delta))
 	_spin.rotation.x = spin_angle
+	if _pit_fall >= 0.0:
+		_step_pit_fall(delta, height)
 	# 復活無敵：身體快速閃爍；無敵一結束就固定顯示。
 	_spin.visible = true
 	if _character.is_invulnerable():
@@ -273,7 +283,42 @@ func play_death() -> void:
 	_foot_ring.visible = false
 
 
+## 掉進地洞（SlimeCharacter 死掉後呼叫）：身體往坑中心滑過去，邊縮小、邊轉、邊沉到地板下面。
+## 影子與腳下圈馬上收掉（人已經不在地上了）；沉完由 SlimeCharacter 接著呼叫 play_death 收掉身體。
+func play_pit_fall(pit_center: Vector3) -> void:
+	_pit_fall = 0.0
+	_pit_offset = pit_center - _character.global_position
+	_pit_offset.y = 0.0
+	_shadow.visible = false
+	_foot_ring.visible = false
+
+
+## 下沉畫面還在播嗎。
+func is_pit_falling() -> bool:
+	return _pit_fall >= 0.0 and _pit_fall < 1.0
+
+
+## 現在沉到地板下面多深（公尺，測試用）；沒在播就是 0。
+func pit_fall_depth() -> float:
+	if _pit_fall < 0.0:
+		return 0.0
+	return _radius * 2.0 * PIT_FALL_DEPTH_RATIO * _pit_fall * _pit_fall
+
+
+func _step_pit_fall(delta: float, height: float) -> void:
+	_pit_fall = minf(_pit_fall + delta / PIT_FALL_TIME, 1.0)
+	# 先快後慢滑到坑中心；往下是越掉越快。
+	var slide := 1.0 - (1.0 - _pit_fall) * (1.0 - _pit_fall)
+	_height_pivot.position = Vector3(_pit_offset.x * slide, height - pit_fall_depth(), _pit_offset.z * slide)
+	_squash.scale *= lerpf(1.0, PIT_FALL_END_SCALE, _pit_fall)
+	_spin.rotation.y = TAU * PIT_FALL_TURNS * _pit_fall
+
+
 func play_respawn() -> void:
+	_pit_fall = -1.0
+	_pit_offset = Vector3.ZERO
+	_height_pivot.position = Vector3.ZERO
+	_spin.rotation.y = 0.0
 	_height_pivot.visible = true
 	_shadow.visible = true
 	_foot_ring.visible = true

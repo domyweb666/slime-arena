@@ -85,6 +85,9 @@ var _zone_deaths := 0
 ## 死在圈外（圈外即死）幾次、其中幾次是被打出圈（算打飛他的人的擊殺，也算在 slash_kills 裡）。
 var _zone_outs := 0
 var _ring_out_kills := 0
+## 掉進地洞死幾次、其中幾次是被打進去的（算打飛他的人的擊殺，也算在 slash_kills 裡；自己掉進去的算在 zone_deaths 裡）。
+var _pit_deaths := 0
+var _pit_kills := 0
 ## 每筆 [時間, 擊殺者編號]
 var _kill_log: Array = []
 var _kills: Array[int] = []
@@ -239,6 +242,7 @@ func _ready() -> void:
 	GameEvents.slash_landed.connect(_on_slash_landed)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.zone_killed.connect(_on_zone_killed)
+	GameEvents.pit_killed.connect(_on_pit_killed)
 	GameEvents.character_respawned.connect(_on_character_respawned)
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.item_acquired.connect(_on_item_acquired)
@@ -330,6 +334,14 @@ func _on_zone_killed(_victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	_zone_outs += 1
 	if killer != null:
 		_ring_out_kills += 1
+
+
+func _on_pit_killed(_victim: SlimeCharacter, killer: SlimeCharacter) -> void:
+	if _ended or _match.state == MatchManager.State.ENDED:
+		return
+	_pit_deaths += 1
+	if killer != null:
+		_pit_kills += 1
 
 
 func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
@@ -713,6 +725,8 @@ func _build_record() -> Dictionary:
 		"zone_deaths": _zone_deaths,
 		"zone_outs": _zone_outs,
 		"ring_out_kills": _ring_out_kills,
+		"pit_deaths": _pit_deaths,
+		"pit_kills": _pit_kills,
 		"slashes_per_min": _slashes / minutes,
 		"hits_per_min": _hit_landings / minutes,
 		"kills_per_min": _slash_kills / minutes,
@@ -793,6 +807,7 @@ func _summarize() -> Dictionary:
 		"lead_changes", "idle_mean", "idle_over_4s_share", "idle_long_time_ratio",
 		"books_picked", "boxes_picked", "shield_blocks", "mine_triggers", "quake_uses",
 		"quake_pushed", "grown_casts", "grown_hit_landings", "slash_kills", "zone_deaths", "zone_outs", "ring_out_kills",
+		"pit_deaths", "pit_kills",
 		"orbs_spawned", "orbs_broken", "orb_hits", "finishers_gained", "finisher_landings", "finisher_kills",
 	]
 	var summary := {}

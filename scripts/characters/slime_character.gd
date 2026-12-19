@@ -32,6 +32,8 @@ var controls_locked := false
 var invuln_left := 0.0
 ## 這條命是不是死在安全區外（HUD 與特效用來分辨死因）。復活時清掉。
 var zone_death := false
+## 這條命是不是掉進地洞死的（HUD 與特效用來分辨死因）。復活時清掉。
+var pit_death := false
 
 var health: HealthComponent
 var inventory: SkillInventory
@@ -50,6 +52,9 @@ var _death_shown := true
 ## 最近一次用跳斬把我打飛的人，與「死在圈外還算他的擊殺」的時窗還剩幾秒（擊飛中不倒數，落地才開始倒數）。
 var _ring_out_attacker: SlimeCharacter
 var _ring_out_credit_left := 0.0
+## 掉進去的那一格坑的中心（掉坑的下沉畫面要往這裡滑），與下沉畫面開始了沒。
+var _pit_center := Vector3.ZERO
+var _pit_sink_started := false
 
 
 func _ready() -> void:
@@ -201,15 +206,34 @@ func slash_radius() -> float:
 func die_in_zone() -> void:
 	if not is_alive():
 		return
-	var killer := ring_out_killer()
-	slash.interrupt()
-	health.take_damage(health.hp)
+	var killer := _begin_field_death()
 	zone_death = true
 	GameEvents.zone_killed.emit(self, killer)
 	_enter_dead(killer, Vector3.ZERO)
 
 
-## 現在死在圈外的話算誰的擊殺：時窗內打飛我的人，沒有就是 null。
+## 掉進地洞（StageEvents 呼叫，pit_center 是掉進去的那一格坑的中心）：立刻死一次，復活無敵也擋不住。
+## 擊殺算誰的跟圈外即死同一套。身體不爆開，改成往坑中心滑過去、縮小沉下去（SlimeVisual.play_pit_fall）。
+func die_in_pit(pit_center: Vector3) -> void:
+	if not is_alive():
+		return
+	var killer := _begin_field_death()
+	pit_death = true
+	_pit_center = pit_center
+	_pit_sink_started = false
+	GameEvents.pit_killed.emit(self, killer)
+	_enter_dead(killer, Vector3.ZERO)
+
+
+## 圈外即死、掉進地洞共用的前半段：打斷跳斬、血歸零，回傳這次算誰的擊殺（時窗內打飛我的人，沒有就是 null）。
+func _begin_field_death() -> SlimeCharacter:
+	var killer := ring_out_killer()
+	slash.interrupt()
+	health.take_damage(health.hp)
+	return killer
+
+
+## 現在死在圈外（或掉進地洞）的話算誰的擊殺：時窗內打飛我的人，沒有就是 null。
 func ring_out_killer() -> SlimeCharacter:
 	if _ring_out_credit_left <= 0.0 or not is_instance_valid(_ring_out_attacker):
 		return null
@@ -249,6 +273,7 @@ func respawn(spawn_position: Vector3) -> void:
 	_knockback_stun = 0.0
 	invuln_left = _cfg.respawn_invuln_time
 	zone_death = false
+	pit_death = false
 	_clear_ring_out_credit()
 	health.reset()
 	slash.reset()
@@ -307,7 +332,15 @@ func _update_stunned(delta: float) -> void:
 func _update_dead() -> void:
 	if _death_shown:
 		return
-	# 走到這裡代表擊殺停頓已經結束：身體爆開。
+	# 掉進地洞：先播滑進坑裡沉下去的畫面，沉完才收掉身體、發 death_burst（坑口那團煙聽這個）。
+	if pit_death:
+		if not _pit_sink_started:
+			_pit_sink_started = true
+			visual.play_pit_fall(_pit_center)
+			return
+		if visual.is_pit_falling():
+			return
+	# 走到這裡代表擊殺停頓（或掉坑的下沉）已經結束：身體爆開（掉坑、圈外的不爆，ImpactFeedback 會跳過）。
 	_death_shown = true
 	visual_height = 0.0
 	visual.play_death()
@@ -355,7 +388,7 @@ func _separate_from_others() -> void:
 	keep_in_arena()
 
 
-## 被場地事件傷到（掉坑、站在燒著的草裡，StageEvents 呼叫）。沒有攻擊者：不擊飛，扣到死也不算任何人的擊殺。
+## 被場地事件傷到（站在燒著的草裡，StageEvents 呼叫）。沒有攻擊者：不擊飛，扣到死也不算任何人的擊殺。
 ## 復活無敵中不扣。
 func take_stage_damage(amount: int) -> void:
 	if not is_alive() or is_invulnerable():

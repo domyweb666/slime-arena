@@ -91,6 +91,7 @@ func _ready() -> void:
 	GameEvents.character_respawned.connect(_on_character_respawned)
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.zone_killed.connect(_on_zone_killed)
+	GameEvents.pit_killed.connect(_on_pit_killed)
 	GameEvents.item_acquired.connect(_on_item_acquired)
 	GameEvents.item_used.connect(_on_item_used)
 	GameEvents.shield_blocked.connect(_on_shield_blocked)
@@ -219,7 +220,8 @@ func _on_character_hit(
 
 func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
 	# 死在圈外的人在 _on_zone_killed 放過溶解演出了（看不到的人整個不放），不再往外爆開。
-	if victim.zone_death:
+	# 掉進地洞的人是整隻沉下去（SlimeVisual.play_pit_fall），坑口的煙由 StageEvents 放，也不爆開。
+	if victim.zone_death or victim.pit_death:
 		return
 	var origin := victim.global_position + Vector3.UP * _cfg.body_radius
 	var chunks := ParticleBurst.Spec.new()
@@ -308,8 +310,33 @@ func _on_zone_killed(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	if killer == null:
 		_camera_rig.add_shake(_cfg.shake_hit * (1.0 if involved else _cfg.bystander_shake_scale))
 		return
-	# 被打出圈：照一般擊殺加爆擊星與重擊聲；玩家有參與的再加震動、慢動作、鏡頭拉近。
-	SpriteVfx.spawn(self, VFX_LETHAL_HIT, origin, RING_OUT_BURST_WIDTH)
+	_knocked_out_kill_show(at, volume, involved)
+
+
+## 掉進地洞：身體沉下去的畫面在 SlimeVisual、坑口的煙在 StageEvents，這裡只管聲音與鏡頭。
+## 自己掉進去：低沉的死亡音（玩家自己再加受擊音）、輕震一下；被打進去的（有擊殺者）照被打出圈那一套放。
+## 躲著玩家看不到的人不出（玩家自己打進去的那一下，擊殺音照放）。
+func _on_pit_killed(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
+	var involved := victim.is_local_player or (killer != null and killer.is_local_player)
+	var volume := _volume_for(involved)
+	if killer != null and involved:
+		# 擊殺音效不加隨機音高，連殺升調才聽得出一階一階。
+		Sfx.play(&"kill", volume - 2.0, _kill_pitch(killer, 1), 0.0)
+	if not _stealth.visible_to_local(victim):
+		return
+	if victim.is_local_player:
+		Sfx.play(&"hurt", -4.0)
+	Sfx.play(&"death", volume - 4.0, 0.65)
+	if killer == null:
+		_camera_rig.add_shake(_cfg.shake_hit * (1.0 if involved else _cfg.bystander_shake_scale))
+		return
+	_knocked_out_kill_show(victim.global_position, volume, involved)
+
+
+## 被人打出圈、打進地洞（有擊殺者）：照一般擊殺加爆擊星與重擊聲；玩家有參與的再加震動、慢動作、鏡頭拉近。
+## at 是死掉的人腳下的位置。
+func _knocked_out_kill_show(at: Vector3, volume: float, involved: bool) -> void:
+	SpriteVfx.spawn(self, VFX_LETHAL_HIT, at + Vector3.UP * _cfg.body_radius, RING_OUT_BURST_WIDTH)
 	Sfx.play(&"heavy_hit", volume + 2.0, _cfg.kill_pitch)
 	_camera_rig.add_shake(_cfg.shake_kill * (1.0 if involved else _cfg.bystander_shake_scale))
 	if involved:

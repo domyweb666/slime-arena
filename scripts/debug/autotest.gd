@@ -3584,7 +3584,7 @@ func _check_finale(shot_name: String) -> void:
 
 # ---------- 工具 ----------
 
-## 場地事件（地板塌陷、強風、草叢起火）：排程、HUD 預告、坑擋路、落坑扣血彈出、風推位移、起火扣血與現形、長回來。
+## 場地事件（地板塌陷、強風、草叢起火）：排程、HUD 預告、坑擋路、落坑即死（擊殺歸屬、下沉畫面、復活）、風推位移、起火扣血與現形、長回來。
 ## 測試直接指定事件、方向、格子與草叢，不靠隨機。為了不拖太久，測試期間把幾個秒數調短，測完還原。
 func _test_stage_events() -> void:
 	var events := _gm.stage_events
@@ -3728,39 +3728,156 @@ func _test_stage_events() -> void:
 		"AI 繞坑：正對著坑走會轉向（方向 %s）" % steered,
 	)
 
-	# 擊飛落進坑：扣血、彈出來。
+	# 掉進坑直接死（不扣血彈出）。先測自己掉進去：被推開（沒有攻擊者）落進坑，不算任何人的擊殺。
 	var falls: Array[SlimeCharacter] = []
 	var on_fall := func(character: SlimeCharacter) -> void: falls.append(character)
 	events.pit_fallen.connect(on_fall)
+	var pit_kills: Array = []
+	var on_pit_killed := func(victim: SlimeCharacter, killer: SlimeCharacter) -> void: pit_kills.append([victim, killer])
+	GameEvents.pit_killed.connect(on_pit_killed)
+	var banner := _hud_label("Banner")
+	var kills_before := _total_kills()
+	await _until(func() -> bool: return not _has_vfx_named("death_poof"), 3.0)
 	_ready_fighter(dummy, pit_center + Vector3(-2.5, 0, 0))
+	_gm.camera_rig.snap_to_target()
 	await _frames(1)
 	dummy.push_away(Vector3.RIGHT, 2.5)
 	await _until(func() -> bool: return falls.has(dummy), 2.0)
 	_check(
-		falls.has(dummy) and dummy.health.hp == max_hp - _cfg.pit_fall_damage,
-		"擊飛落進坑：扣 %d 血（剩 %d）" % [_cfg.pit_fall_damage, dummy.health.hp],
+		falls.has(dummy) and not dummy.is_alive() and dummy.pit_death and not dummy.zone_death,
+		"擊飛落進坑：直接死（不是扣血彈出來）",
 	)
-	await _until(func() -> bool: return dummy.state == SlimeCharacter.State.FREE, 3.0)
-	var out_gap := main_pit.distance_to_point(dummy.global_position)
 	_check(
-		dummy.is_alive() and events.open_pit_at(dummy.global_position) == null and out_gap >= _cfg.body_radius - 0.05,
-		"掉坑後從坑邊彈出來（離坑 %.2f 公尺），不是直接死" % out_gap,
+		pit_kills.size() == 1 and pit_kills[0][0] == dummy and pit_kills[0][1] == null and _total_kills() == kills_before,
+		"自己掉進坑（沒有人打飛）不算任何人的擊殺",
+	)
+	# 下沉途中：身體往坑中心滑、縮小、沉到地板下面，影子收掉；死掉的人頭上不畫名牌血條（WorldOverlay 只畫活人）。
+	await _wait(0.28)
+	var sink_depth := dummy.visual.pit_fall_depth()
+	var sink_scale := dummy.visual._squash.scale.y
+	_check(
+		dummy.visual.is_pit_falling() and sink_depth > 0.15 and sink_scale < 0.9
+		and dummy.visual._height_pivot.visible and not dummy.visual._shadow.visible,
+		"掉坑的畫面：史萊姆縮小沉進坑裡（沉了 %.2f 公尺、縮到 %.2f 倍），影子收掉" % [sink_depth, sink_scale],
+	)
+	await _shot("73b_stage_pit_sink")
+	var scene_root := events.get_parent()
+	await _until(func() -> bool: return not dummy.visual._height_pivot.visible, 2.0)
+	await _frames(2)
+	# 那團煙面向鏡頭，為了不插進地板會沿視線往鏡頭挪一點，所以位置只比「在那一格坑附近」。
+	var smoke: SpriteVfx = null
+	for child in scene_root.get_children():
+		if child is SpriteVfx and String(child.name).contains("dust_puff") and main_pit.distance_to_point(child.position) < 0.3:
+			smoke = child
+	_check(
+		not dummy.visual._height_pivot.visible and smoke != null and not _has_vfx_named("death_poof"),
+		"沉下去之後：身體收掉、坑口冒一團煙（%s），不放被打死的爆開煙霧（%s）" % [smoke != null, _feedback_fx_names()],
+	)
+	_check(main_pit.contains(dummy.global_position), "掉坑的人沒有被彈出坑外")
+	# 死後正常復活：外觀還原（位置、旋轉、縮放）、復活點不在坑上。
+	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
+	await _wait(0.8)
+	var look := dummy.visual
+	_check(
+		dummy.is_alive() and not dummy.pit_death and look._height_pivot.visible and look._shadow.visible
+		and Vector2(look._height_pivot.position.x, look._height_pivot.position.z).length() < 0.001
+		and absf(look._spin.rotation.y) < 0.001 and look.pit_fall_depth() == 0.0
+		and absf(look._squash.scale.y - 1.0) < 0.15 and absf(look._squash.scale.x - 1.0) < 0.15,
+		"掉坑死後正常復活，外觀還原（縮放 %.2f、水平偏移 %.3f、旋轉 %.3f）" % [
+			look._squash.scale.y, Vector2(look._height_pivot.position.x, look._height_pivot.position.z).length(), look._spin.rotation.y,
+		],
+	)
+	_check(
+		not StageEvents.hazard_at(get_tree(), dummy.global_position, _cfg.body_radius - 0.01),
+		"掉坑死後的復活點不在坑上",
+	)
+	# 復活點剛好挑在坑上：會被挪到坑邊，不會一復活又掉進去。
+	dummy.respawn(pit_center)
+	await _frames(3)
+	_check(
+		dummy.is_alive() and not StageEvents.hazard_at(get_tree(), dummy.global_position, _cfg.body_radius - 0.01),
+		"復活點落在坑上：挪到坑邊（離坑 %.2f 公尺），沒有掉進去" % main_pit.distance_to_point(dummy.global_position),
 	)
 
-	# 跳斬落進坑。
+	# 復活無敵擋不住掉坑（跟圈外即死一樣）。
+	_ready_fighter(dummy, pit_center + Vector3(-2.5, 0, 0))
+	dummy.invuln_left = 5.0
+	await _frames(1)
+	falls.clear()
+	dummy.push_away(Vector3.RIGHT, 2.5)
+	await _until(func() -> bool: return falls.has(dummy), 2.0)
+	_check(falls.has(dummy) and not dummy.is_alive() and dummy.pit_death, "復活無敵中被推進坑一樣死（坑不認無敵）")
+	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
+
+	# 跳斬落進坑：自己跳進去，死、HUD 寫掉進地洞、不算任何人的擊殺。
 	_park_enemies()
 	_ready_fighter(_player, pit_center + Vector3(4.5, 0, 0))
 	await _frames(1)
+	falls.clear()
+	pit_kills.clear()
+	kills_before = _total_kills()
 	_cast(_player, pit_center)
 	await _until(func() -> bool: return falls.has(_player), 3.0)
+	await _frames(2)
 	_check(
-		falls.has(_player) and _player.health.hp == _player.health.max_hp - _cfg.pit_fall_damage,
-		"跳斬落進坑：扣 %d 血（剩 %d）" % [_cfg.pit_fall_damage, _player.health.hp],
+		falls.has(_player) and not _player.is_alive() and _player.pit_death and main_pit.contains(_player.global_position),
+		"跳斬落進坑：直接死，沒有彈出來",
 	)
-	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
-	_check(events.open_pit_at(_player.global_position) == null, "跳斬落進坑也會彈出來")
+	_check(
+		pit_kills.size() == 1 and pit_kills[0][1] == null and _total_kills() == kills_before,
+		"自己跳進坑不算任何人的擊殺",
+	)
+	_check(
+		banner.visible and banner.text == GameHUD.PIT_DEATH_TEXT,
+		"玩家自己掉進坑，HUD 跳出「%s」" % banner.text,
+	)
+	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
+	await _settle()
 
-	# 坑開在腳下：一樣扣血彈出來。
+	# 被人打飛進坑：算打飛他的人的擊殺（跟打出圈同一套）。直接對假人下一記玩家的跳斬命中（往左飛），
+	# 起點離坑剛好是這一下會飛的距離，落點就是坑中心。
+	var fly := _cfg.knockback_distance * Knockback.hurt_multiplier(float(max_hp - 1) / max_hp)
+	_ready_fighter(_player, pit_center + Vector3(0, 0, 3.5))
+	_ready_fighter(dummy, pit_center + Vector3(fly, 0, 0))
+	_gm.camera_rig.snap_to_target()
+	await _frames(2)
+	falls.clear()
+	pit_kills.clear()
+	var player_kills := _player.kills
+	dummy.receive_hit(_player, 1, Vector3.LEFT)
+	await _until(func() -> bool: return falls.has(dummy), 3.0)
+	await _frames(2)
+	_check(
+		not dummy.is_alive() and dummy.pit_death and pit_kills.size() == 1 and pit_kills[0][1] == _player,
+		"被打飛落進坑：算打飛他的人的擊殺",
+	)
+	_check(_player.kills == player_kills + 1, "把人打進坑的人擊殺數 +1（%d → %d）" % [player_kills, _player.kills])
+	_check(
+		banner.visible and banner.text == GameHUD.PIT_KILL_TEXT % dummy.display_name,
+		"把人打進坑時 HUD 跳出「%s」" % banner.text,
+	)
+	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
+	await _settle()
+
+	# 反過來：玩家被假人打飛進坑，HUD 寫被誰打進地洞。
+	_ready_fighter(dummy, pit_center + Vector3(0, 0, 3.5))
+	_ready_fighter(_player, pit_center + Vector3(fly, 0, 0))
+	await _frames(2)
+	falls.clear()
+	var dummy_kills := dummy.kills
+	_player.receive_hit(dummy, 1, Vector3.LEFT)
+	await _until(func() -> bool: return falls.has(_player), 3.0)
+	await _frames(2)
+	_check(
+		not _player.is_alive() and _player.pit_death and dummy.kills == dummy_kills + 1
+		and banner.visible and banner.text == GameHUD.PIT_KILLED_TEXT % dummy.display_name,
+		"玩家被打進坑：算對方的擊殺，HUD 跳出「%s」" % banner.text,
+	)
+	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
+	await _settle()
+	GameEvents.pit_killed.disconnect(on_pit_killed)
+
+	# 坑開在腳下沒走開：一樣掉進去死。
 	# 坑開在腳下的那格：右邊中段的空地，離上面兩格坑四格遠。只留 1.5 秒，順便測長回來。
 	_cfg.pit_open_time = 1.5
 	var under_cell := Vector2i(10, 6)
@@ -3768,11 +3885,12 @@ func _test_stage_events() -> void:
 	var under_cells: Array[Vector2i] = [under_cell]
 	_ready_fighter(dummy, _gm.arena.cell_center(under_cell))
 	await _frames(1)
+	falls.clear()
 	events.start_pits(under_cells)
-	await _until(func() -> bool: return falls.count(dummy) >= 2, _cfg.pit_crack_time + 1.5)
+	await _until(func() -> bool: return falls.has(dummy), _cfg.pit_crack_time + 1.5)
 	_check(
-		falls.count(dummy) >= 2 and dummy.health.hp == max_hp - _cfg.pit_fall_damage,
-		"坑開在腳下：扣 %d 血、彈出坑外" % _cfg.pit_fall_damage,
+		falls.has(dummy) and not dummy.is_alive() and dummy.pit_death,
+		"坑開在腳下沒走開：掉進去死",
 	)
 	events.pit_fallen.disconnect(on_fall)
 
@@ -3785,6 +3903,7 @@ func _test_stage_events() -> void:
 			_cfg.pit_open_time, under_gone.call(), main_pit.is_open(),
 		],
 	)
+	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
 	_ready_fighter(dummy, under_center + Vector3(-2.2, 0, 0))
 	dummy.move_input = Vector2(1, 0)
 	await _wait(0.8)
