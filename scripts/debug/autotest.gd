@@ -879,7 +879,12 @@ func _test_touch_sticks() -> void:
 
 	_touch(1, right + Vector2(0, -80), false)
 	await _frames(3)
-	_check(_player.state == SlimeCharacter.State.WINDUP, "放開右搖桿施放跳斬")
+	# 蓄力只有 slash_windup_time（0.136 秒）：上面截圖存檔那一格如果卡久一點，等完 3 格人已經跳起來了
+	# （2026-12-20 偶發失敗的根因），所以蓄力中或已經在空中都算放出來了。
+	_check(
+		_player.state in [SlimeCharacter.State.WINDUP, SlimeCharacter.State.AIRBORNE],
+		"放開右搖桿施放跳斬",
+	)
 	_check(_gm.hud.move_stick.is_pressed, "放開右手不影響左搖桿")
 	var jump_from := _player.global_position
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
@@ -1228,6 +1233,20 @@ func _test_safe_zone() -> void:
 			previous_radius = r
 	_check(nested, "抽 50 次圓心：每一圈都整圈落在上一圈裡")
 	_check(on_floor, "抽 50 次圓心：每一圈都整圈落在場地地板上")
+	# 後面第 6 項要一叢「整叢在圈外」的草（最晚在不再復活那一圈開始縮之前）。圓心是亂抽的，抽到靠場地中間時
+	# 五叢草都還有一角在圈裡，那一項就找不到草（2026-12-20 偶發失敗的根因）。這裡多抽幾次，抽到有草整叢在圈外的才用。
+	var hide_round := _cfg.no_respawn_from_round - 2
+	assert(hide_round >= 0, "不再復活那一圈之前至少要有一圈，才有草會整叢落在圈外")
+	var hide_plan_ok := false
+	for attempt in 200:
+		for patch in _gm.arena.get_grass_patches():
+			var at := Vector3(patch.global_position.x, 0.0, patch.global_position.z)
+			if zone.round_center(hide_round).distance_to(at) > _cfg.zone_round_radius[hide_round] + patch.reach() + 0.3:
+				hide_plan_ok = true
+		if hide_plan_ok:
+			break
+		zone.plan_rounds()
+	_check(hide_plan_ok, "抽得到一組圓心：不再復活那一圈之前有草整叢在圈外")
 	var centers: Array[Vector3] = []
 	for k in rounds:
 		centers.append(zone.round_center(k))
