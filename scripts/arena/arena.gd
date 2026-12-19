@@ -40,8 +40,9 @@ const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 ## 方塊圍牆（第四版，多米 2026-12-17：之前那版一塊塊正方形的；深夜改成舊場景用、新場景用石頭）：
 ## 牆的外觀是一格一塊的方塊，塊跟塊之間留這麼寬的縫（公尺），每塊各自一圈外框。碰撞照舊是整面牆一個長方體。
 const FLAT_WALL_BLOCK_GAP := 0.06
-## 方塊圍牆的角柱：跟牆一樣厚的方塊，比牆塊高一截（公尺）。
-const FLAT_POST_HEIGHT := 1.4
+## 方塊圍牆的角柱多高（公尺）。多米 2026-12-20：圍欄四周的角看起來很奇怪（原本 1.4 高、側面一顆琥珀菱形，
+## 高出來的那截跟旁邊的牆塊疊在一起、菱形被擋掉一半）→ 改成跟牆塊一樣高、側面跟牆塊同一張圖，四個角就是一塊普通的牆塊。
+const FLAT_POST_HEIGHT := WALL_HEIGHT
 ## 方塊圍牆與角柱的外框（多米 2026-12-20：牆也要像新地板那樣的畫風，不要粗描邊）：牆的暗面色、畫面上這麼多像素（原本是描邊色 3 像素）。
 const FLAT_WALL_LINE_COLOR := Color("a08662")
 const FLAT_WALL_LINE_PIXELS := 2.0
@@ -488,7 +489,7 @@ func _add_wall_blocks(body: StaticBody3D, wall_size: Vector3) -> void:
 		body.add_child(block)
 
 
-## 方塊圍牆的角柱：跟牆一樣厚、高一截的方塊，側面是琥珀菱形那張、頂面跟牆塊同一張。
+## 方塊圍牆的角柱：跟牆塊一樣厚、一樣高的方塊，側面、頂面都跟牆塊同一張圖。
 func _add_flat_post(ground_point: Vector3) -> void:
 	var size := Vector3(WALL_THICKNESS, FLAT_POST_HEIGHT, WALL_THICKNESS)
 	var mesh := BoxMesh.new()
@@ -498,7 +499,7 @@ func _add_flat_post(ground_point: Vector3) -> void:
 	post.mesh = mesh
 	post.material_override = _box_material(
 		size,
-		Art.tex(POST_TEXTURE_PATH),
+		Art.tex(WALL_SIDE_TEXTURE_PATH),
 		Art.tex(WALL_TOP_TEXTURE_PATH),
 		Vector2(size.x, size.y),
 		Vector2(size.x, size.z),

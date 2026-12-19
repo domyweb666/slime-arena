@@ -79,6 +79,11 @@ const TILE_LEAVES: Array[Vector3] = [
 ## 大葉多長、最寬處多寬（公尺）。
 const TILE_LEAF_LENGTH := 0.8
 const TILE_LEAF_WIDTH := 0.54
+## 打散用：每叢左右、前後最多亂挪多少公尺（x 左右、y 前後）；大葉長度、寬度的亂數範圍（倍率）；葉子撇的角度最多亂幾度。
+const TILE_SCATTER := Vector2(0.13, 0.2)
+const TILE_LENGTH_RANGE := Vector2(0.68, 1.12)
+const TILE_WIDTH_RANGE := Vector2(0.82, 1.1)
+const TILE_ANGLE_JITTER_DEG := 14.0
 ## 葉子的輪廓（從根到頂）：x = 在葉子上多高（占長度幾成）、y = 那裡的半寬（占葉寬幾成）。上面收成圓頭，不收成尖。
 const TILE_LEAF_PROFILE: Array[Vector2] = [
 	Vector2(0.0, 0.3),
@@ -484,14 +489,17 @@ func _tuft_row(
 	var x_range := Vector2(x_low - TILE_SIDE_OVERHANG, x_high + TILE_SIDE_OVERHANG)
 	# 大葉整片要留在左右範圍裡。
 	var inset := TILE_LEAF_WIDTH * size * 0.5 - TILE_SIDE_OVERHANG
-	_foot(tool, Vector2(x_low, x_high), z)
+	# 根部貼地那條深色邊不鋪了（多米 2026-12-20：草的地板不需要填上顏色）；_foot 留著沒呼叫。
 	var tilt := deg_to_rad(TILE_LEAF_TILT_DEG)
 	for i in count + 1 if shifted else count:
-		var x := x_low + (i + (0.0 if shifted else 0.5)) * spacing + rng.randf_range(-0.025, 0.025) * size
+		# 多米 2026-12-20：草叢內部還是有點一排排，再自然一點 → 每叢左右、前後都亂挪，高矮胖瘦也差多一點，不再排成整齊的一列。
+		# 前後只往後多挪、往前少挪：最前面那列不能長出磚的前緣。
+		var x := x_low + (i + (0.0 if shifted else 0.5)) * spacing + rng.randf_range(-TILE_SCATTER.x, TILE_SCATTER.x) * size
 		x = clampf(x, x_low + inset, x_high - inset)
-		var root := Vector3(x, 0.0, z)
+		var root := Vector3(x, 0.0, z + rng.randf_range(-TILE_SCATTER.y, TILE_SCATTER.y * 0.2) * size)
 		_stub(stub_tool, rng, root, size, row_index % 2 == 0)
-		var length := TILE_LEAF_LENGTH * size * rng.randf_range(0.86, 1.08)
+		var length := TILE_LEAF_LENGTH * size * rng.randf_range(TILE_LENGTH_RANGE.x, TILE_LENGTH_RANGE.y)
+		var fat := rng.randf_range(TILE_WIDTH_RANGE.x, TILE_WIDTH_RANGE.y)
 		var sway := Vector2(rng.randf() * TAU, length)
 		# 相鄰兩叢的葉子會疊到，隔一叢多推半層。
 		var push := (i % 2) * TILE_LEAF_LAYER * 0.5
@@ -501,8 +509,8 @@ func _tuft_row(
 			_leaf(
 				tool,
 				root,
-				deg_to_rad(leaf.x + rng.randf_range(-5.0, 5.0)),
-				Vector2(TILE_LEAF_WIDTH * size * leaf.z, length * leaf.y),
+				deg_to_rad(leaf.x + rng.randf_range(-TILE_ANGLE_JITTER_DEG, TILE_ANGLE_JITTER_DEG)),
+				Vector2(TILE_LEAF_WIDTH * size * leaf.z * (fat if is_main else 1.0), length * leaf.y * (1.0 if is_main else rng.randf_range(0.8, 1.15))),
 				sway,
 				x_range,
 				TILE_FACE_COLOR if is_main else TILE_ROOT_COLOR,

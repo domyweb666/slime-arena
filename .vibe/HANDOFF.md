@@ -19,6 +19,12 @@
   - 多米：草和四周牆也要像地板這樣的畫風、不要粗描邊 → 草的邊從 221c1a 改成深綠 23674e、寬 0.055→0.03（`TILE_OUTLINE_*`）；牆塊與角柱的外框從描邊色 3 像素改成牆暗面 a08662、2 像素（`outline_flat.gdshader` 新增 `use_line_color`／`line_color`，`arena.gd` 的 `FLAT_WALL_LINE_*`），`wall_side.png`、`post.png` 的貼地線與菱形邊也改成牆暗面（`draw_flat_env.py`）
   - 沒動：史萊姆、道具、技能書、HUD 的描邊（多米只點名草和牆）
 
+- 同日第三輪（已提交）：
+  - 草叢再自然一點（多米：內部還是有點一排排；草的地板不需要填上顏色）：每叢左右前後亂挪、高矮胖瘦差更多（`TILE_SCATTER`、`TILE_LENGTH_RANGE`、`TILE_WIDTH_RANGE`、`TILE_ANGLE_JITTER_DEG`）；根部貼地那條深色邊不鋪了（`_foot` 留著沒呼叫）
+  - 地板紋路淡到快看不見（多米原話）：`STONE_TONES` 縮到 ±3～4%、`SEAM_FADE` 0.8
+  - 圍欄四個角（多米：看起來很奇怪）：角柱改成跟牆塊一樣高、同一張側面圖，琥珀菱形拿掉（`FLAT_POST_HEIGHT := WALL_HEIGHT`；`post.png` 平塗舊場景不再用）
+  - 試玩新發現兩個偶發失敗（連跑三次各出現一次，第三次全過，跟這輪外觀改動無關、沒查根因）：「找得到一叢在圈外的草」（`_patch_outside_zone`，看圈縮到哪）、「放開右搖桿施放跳斬」
+
 ### 這一輪還沒驗、可以再調的
 
 - 草叢：內部還是有點一排排；葉頂約 0.72 公尺比原本高一點；搖擺動態、起火畫面、手機效能沒看
