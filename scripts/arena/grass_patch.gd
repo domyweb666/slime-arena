@@ -45,23 +45,49 @@ const GRASS_RINGS: Array[Dictionary] = [
 	{"at": 0.92, "count": 13, "models": ["Low_Poly_Grass_001", "Low_Poly_Grass_002"], "height": 0.45},
 ]
 
-## 平塗舊場景的方塊草叢（多米 2026-12-17 深夜：參考 arcade_grass，變成正方形組塊）：草叢的圓範圍切成小方格，
-## 一格一叢 GrassClump（粗草葉、根深尖亮），格子中心在圓裡（往內縮 TILE_EDGE_MARGIN）的才放，外輪廓是一階一階的方塊。
-## 一叢比一格寬一點，相鄰的疊在一起變成實心的方塊；草要小小的，所以整片一樣矮。
-## 2026-12-19（多米：草叢也放在拼接的格子內）：Arena 有給 floor_cells 時，草叢佔的是那幾塊完整的地板磚
-## （一塊磚上 2x2 小格），能躲的範圍、壓平的範圍也照那幾塊磚算（contains／distance_to_point）；沒給才是圓。
+## 平塗舊場景的方塊草叢：Arena 給 floor_cells 時，草叢佔的是那幾塊完整的地板磚，能躲的範圍、壓平的範圍也照那幾塊磚算
+## （contains／distance_to_point）；沒給才是圓（圓範圍切成 TILE_SIZE 的小方格，格子中心在圓裡、往內縮 TILE_EDGE_MARGIN 的才算）。
+## 外觀（多米 2026-12-19：照荒野亂鬥的做法重做，原本「看起來髒髒的」）：
+## - 一塊磚排 3x3 叢（叢距 TILE_TUFT_SPACING），整齊成列、前後列錯開半格；每叢三片寬而尖的大葉排成扇形，全部面向鏡頭（+Z）、葉尖微微往後仰。
+## - 顏色只有兩個綠：一片葉子從根部 TILE_ROOT_COLOR 平順漸到葉面 TILE_FACE_COLOR，葉尖帶一點 TILE_TIP_COLOR；不照法線分明暗。
+## - 底下一塊跟根部同色的實心底座（擋住葉子之間的地板）；沒有描邊。最前面多一排長在地上的葉子，蓋住底座正面。
+## - 左右兩側收齊：葉子最多超出磚邊 TILE_SIDE_OVERHANG，會超出的葉子收直。
+## 整叢的葉子合成一個網格、底座一個網格，共用一個材質（shaders/grass_tile.gdshader）。
+const TILE_SHADER := preload("res://shaders/grass_tile.gdshader")
 const TILE_SIZE := 0.6
-const TILE_CLUMP_WIDTH := 1.15
-const TILE_HEIGHT := 0.62
 const TILE_EDGE_MARGIN := 0.1
-## 方塊草叢的實心底座（參考荒野亂鬥：草格子本身是一塊深綠方塊，葉子長在上面，看不到地板）：多高、什麼顏色。
-## 只有外圍沒鄰格的那一邊才有側面，整叢是一整塊。葉子顏色往中間色收（TILE_LEAF_CONTRAST），整片接近同一個綠。
-const TILE_BODY_HEIGHT := 0.3
-## 外圍描邊多寬（公尺，貼地那圈深色比格子多出來的寬度）。
-const TILE_BORDER := 0.07
-const TILE_BODY_COLOR := Color("23674e")
-const TILE_LEAF_MID := Color("328464")
-const TILE_LEAF_CONTRAST := 0.45
+const TILE_BODY_HEIGHT := 0.22
+const TILE_ROOT_COLOR := Color("328464")
+const TILE_FACE_COLOR := Color("5daf8d")
+const TILE_TIP_COLOR := Color("92dcba")
+## 葉尖往葉尖亮色靠幾成（少量）。
+const TILE_TIP_MIX := 0.3
+## 相鄰兩叢中心隔多遠（公尺；一塊 1.23 公尺的磚剛好 3 叢）。下面的葉子尺寸都是這個叢距時的大小，叢距不同就照比例縮放。
+const TILE_TUFT_SPACING := 0.41
+## 一叢的葉子（從後排到前）：x = 往旁邊撇幾度、y = 長度是中間那片的幾成。中間最高，越外側越矮越斜。
+const TILE_LEAVES: Array[Vector2] = [
+	Vector2(0.0, 1.0),
+	Vector2(-26.0, 0.8),
+	Vector2(26.0, 0.8),
+]
+## 中間那片葉子多長、葉子最寬處多寬（公尺）。
+const TILE_LEAF_LENGTH := 0.66
+const TILE_LEAF_WIDTH := 0.26
+## 葉子的輪廓（從根到尖）：x = 在葉子上多高（占長度幾成）、y = 那裡的半寬（占葉寬幾成）、z = 顏色從根部色到葉面色走了幾成。最上面收成一個尖。
+const TILE_LEAF_PROFILE: Array[Vector3] = [
+	Vector3(0.0, 0.3, 0.0),
+	Vector3(0.25, 0.5, 0.2),
+	Vector3(0.55, 0.4, 0.75),
+]
+## 葉尖往後（-Z，離鏡頭）仰幾度：俯視鏡頭看到的葉面比較大。
+const TILE_LEAF_TILT_DEG := 25.0
+## 葉子的根在多高（公尺，埋在底座裡一點）。
+const TILE_LEAF_ROOT_Y := 0.18
+## 同一列的葉子都在同一個斜面上，疊在一起的每片往前錯開這麼多（公尺），不然會閃爍。
+const TILE_LEAF_LAYER := 0.008
+## 最前面那排（長在地上、蓋住底座正面）在底座前面多遠（公尺）。
+const TILE_SKIRT_OUT := 0.11
+const TILE_SIDE_OVERHANG := 0.04
 
 ## 新場景的堆疊草叢（GrassClump）：一叢多寬（公尺）、相鄰兩叢中心隔多遠（六角形排列，小於寬度才會疊在一起）、
 ## 高度（中間高、外圈矮，實際再乘 0.92～1.08）、整叢離草皮圓邊至少留多少。
@@ -86,8 +112,7 @@ var _base_material: StandardMaterial3D
 var _base: MeshInstance3D
 ## 方塊草叢的葉子（壓平時藏起來；底座留著壓扁）。
 var _leaves: Node3D
-static var _tile_leaf_material: ShaderMaterial
-static var _tile_body_material: ShaderMaterial
+static var _tile_material: ShaderMaterial
 var _blades: Node3D
 var _flattened := false
 var _regrow_left := 0.0
@@ -324,69 +349,51 @@ func _build_clumps(rng: RandomNumberGenerator) -> void:
 		_blades.add_child(clump)
 
 
-## 平塗舊場景：草叢佔的地板磚（floor_cells）每塊鋪 2x2 小格；沒給 floor_cells 就在圓範圍裡排滿小格（見 TILE_SIZE 那段）。
-## 底下一整塊實心深綠底座（外圍才有側面），上面一格一叢低對比的 GrassClump。
+## 平塗舊場景的方塊草叢（外觀說明見 TILE_SHADER 那段）：草叢佔的地板磚（floor_cells）一塊一格；
+## 沒給 floor_cells 就在圓範圍裡排滿 tile_size 的小格。底下一塊實心底座，上面一列列葉子。
 func _build_tiles(rng: RandomNumberGenerator) -> void:
-	if tile_size <= 0.0:
-		tile_size = TILE_SIZE
-		tile_origin = Vector2(position.x, position.z)
+	var unit := floor_cell_size
+	var origin := floor_origin
 	var cells: Dictionary[Vector2i, bool] = {}
 	if not floor_cells.is_empty():
-		assert(
-			is_equal_approx(tile_size * 2.0, floor_cell_size) and tile_origin.is_equal_approx(floor_origin),
-			"方塊草叢的小格要是地板磚的一半、同一個原點",
-		)
+		assert(floor_cell_size > 0.0, "佔地板磚的草叢要給一塊磚多寬（floor_cell_size）")
 		for floor_cell in floor_cells:
-			for sub: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
-				cells[floor_cell * 2 + sub] = true
+			cells[floor_cell] = true
 	else:
+		if tile_size <= 0.0:
+			tile_size = TILE_SIZE
+			tile_origin = Vector2(position.x, position.z)
+		unit = tile_size
+		origin = tile_origin
 		var tile_reach := _cfg.grass_radius - TILE_EDGE_MARGIN
 		# 草叢中心落在哪一格，往四周找格子中心在圓裡的格。
-		var center_cell := Vector2i(((Vector2(position.x, position.z) - tile_origin) / tile_size).floor())
-		var span := int(ceil(tile_reach / tile_size)) + 1
+		var center_cell := Vector2i(((Vector2(position.x, position.z) - origin) / unit).floor())
+		var span := int(ceil(tile_reach / unit)) + 1
 		for row in range(-span, span + 1):
 			for column in range(-span, span + 1):
 				var cell := center_cell + Vector2i(column, row)
-				if _tile_center(cell).length() <= tile_reach:
+				var center := origin + (Vector2(cell) + Vector2(0.5, 0.5)) * unit - Vector2(position.x, position.z)
+				if center.length() <= tile_reach:
 					cells[cell] = true
-	_blades.add_child(_tile_body(cells))
-	_leaves = Node3D.new()
-	_leaves.name = "Leaves"
+	# 第 (0, 0) 格的左上角（相對草叢中心，XZ）。
+	var corner := origin - Vector2(position.x, position.z)
+	_blades.add_child(_tile_body(cells, corner, unit))
+	_leaves = _tile_leaves(cells, corner, unit, rng)
 	_blades.add_child(_leaves)
-	var spots: Array[Vector2] = []
-	for cell in cells:
-		spots.append(_tile_center(cell))
-	spots.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
-	for spot in spots:
-		var clump := MeshInstance3D.new()
-		clump.name = "Tile"
-		clump.mesh = GrassClump.mesh(rng.randi() % GrassClump.VARIANTS)
-		clump.material_override = _tile_leaves_material()
-		clump.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		clump.position = Vector3(spot.x, TILE_BODY_HEIGHT * 0.5, spot.y)
-		# 只轉 90 度的倍數，方格的邊才整齊。
-		clump.rotation.y = (rng.randi() % 4) * PI * 0.5
-		clump.scale = Vector3(TILE_CLUMP_WIDTH, TILE_HEIGHT * rng.randf_range(0.95, 1.05), TILE_CLUMP_WIDTH)
-		_leaves.add_child(clump)
 
 
-## 這一格的中心（相對草叢中心，XZ）。
-func _tile_center(cell: Vector2i) -> Vector2:
-	return tile_origin + (Vector2(cell) + Vector2(0.5, 0.5)) * tile_size - Vector2(position.x, position.z)
-
-
-## 底座：每格一個頂面，外圍沒鄰格的邊才補側面，整叢是一整塊（格跟格之間沒有縫、沒有內牆）。
-func _tile_body(cells: Dictionary[Vector2i, bool]) -> MeshInstance3D:
+## 底座：每格一個頂面，外圍沒鄰格的邊才補側面，整叢是一整塊（格跟格之間沒有縫、沒有內牆）。整塊都是根部的綠。
+func _tile_body(cells: Dictionary[Vector2i, bool], corner: Vector2, unit: float) -> MeshInstance3D:
 	var tool := SurfaceTool.new()
 	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	tool.set_color(TILE_ROOT_COLOR)
+	tool.set_uv(Vector2.ZERO)
 	var h := TILE_BODY_HEIGHT
-	var half := tile_size * 0.5
 	for cell in cells:
-		var c := _tile_center(cell)
-		var x0 := c.x - half
-		var x1 := c.x + half
-		var z0 := c.y - half
-		var z1 := c.y + half
+		var x0 := corner.x + cell.x * unit
+		var x1 := x0 + unit
+		var z0 := corner.y + cell.y * unit
+		var z1 := z0 + unit
 		_quad(tool, Vector3(x0, h, z0), Vector3(x1, h, z0), Vector3(x1, h, z1), Vector3(x0, h, z1))
 		if not cells.has(cell + Vector2i(0, 1)):
 			_quad(tool, Vector3(x0, h, z1), Vector3(x1, h, z1), Vector3(x1, 0, z1), Vector3(x0, 0, z1))
@@ -396,37 +403,10 @@ func _tile_body(cells: Dictionary[Vector2i, bool]) -> MeshInstance3D:
 			_quad(tool, Vector3(x1, h, z1), Vector3(x1, h, z0), Vector3(x1, 0, z0), Vector3(x1, 0, z1))
 		if not cells.has(cell + Vector2i(-1, 0)):
 			_quad(tool, Vector3(x0, h, z0), Vector3(x0, h, z1), Vector3(x0, 0, z1), Vector3(x0, 0, z0))
-	# 外圍一圈描邊（多米：參考荒野亂鬥草叢外圍那圈深色）：貼地一層描邊色，每格往外多 TILE_BORDER，
-	# 葉子蓋不住，看起來是整叢方塊外面一圈深色。描在底座模型上會被葉子蓋掉，所以畫在地上。
-	var border := SurfaceTool.new()
-	border.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for cell in cells:
-		var c := _tile_center(cell)
-		var e := half + TILE_BORDER
-		var y := BASE_HEIGHT
-		_quad(border, Vector3(c.x - e, y, c.y - e), Vector3(c.x + e, y, c.y - e), Vector3(c.x + e, y, c.y + e), Vector3(c.x - e, y, c.y + e))
-	var border_material := StandardMaterial3D.new()
-	border_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	border_material.albedo_color = FlatPalette.INK
-	border_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var border_mesh := MeshInstance3D.new()
-	border_mesh.name = "Border"
-	border_mesh.mesh = border.commit()
-	border_mesh.material_override = border_material
-	border_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_blades.add_child(border_mesh)
-	tool.generate_normals()
-	if _tile_body_material == null:
-		_tile_body_material = ShaderMaterial.new()
-		_tile_body_material.shader = NatureKit.TOON_SHADER
-		_tile_body_material.set_shader_parameter(&"use_atlas", false)
-		_tile_body_material.set_shader_parameter(&"base_color", TILE_BODY_COLOR)
-		# 毒圈外的部分不畫（圈外要一片純深紅，草叢不能凸出來）。
-		_tile_body_material.set_shader_parameter(&"zone_clip_on", true)
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	body.mesh = tool.commit()
-	body.material_override = _tile_body_material
+	body.material_override = _tile_shared_material()
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return body
 
@@ -437,10 +417,135 @@ func _quad(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) ->
 		tool.add_vertex(v)
 
 
-static func _tile_leaves_material() -> ShaderMaterial:
-	if _tile_leaf_material == null:
-		_tile_leaf_material = GrassClump.material().duplicate() as ShaderMaterial
-		_tile_leaf_material.set_shader_parameter(&"tone_contrast", TILE_LEAF_CONTRAST)
-		_tile_leaf_material.set_shader_parameter(&"tone_mid", TILE_LEAF_MID)
-		_tile_leaf_material.set_shader_parameter(&"zone_clip_on", true)
-	return _tile_leaf_material
+## 整叢的葉子（一個網格）：每一橫排格子裡，連在一起的格子當一段，一段裡從左排到右、一格 per_cell 列；
+## 前面沒有鄰格的那幾格，在底座正前方的地上多長一排，蓋住底座正面。
+func _tile_leaves(cells: Dictionary[Vector2i, bool], corner: Vector2, unit: float, rng: RandomNumberGenerator) -> MeshInstance3D:
+	var per_cell := maxi(1, roundi(unit / TILE_TUFT_SPACING))
+	var spacing := unit / per_cell
+	var tool := SurfaceTool.new()
+	tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows: Dictionary[int, Array] = {}
+	for cell in cells:
+		if not rows.has(cell.y):
+			rows[cell.y] = []
+		rows[cell.y].append(cell.x)
+	var row_keys := rows.keys()
+	row_keys.sort()
+	for y: int in row_keys:
+		var columns: Array = rows[y]
+		columns.sort()
+		for run in _runs(columns):
+			var x_low := corner.x + run.x * unit
+			var x_high := corner.x + (run.y + 1) * unit
+			for j in per_cell:
+				var z := corner.y + (y + (j + 0.5) / per_cell) * unit
+				_tuft_row(tool, rng, x_low, x_high, Vector2(TILE_LEAF_ROOT_Y, z), y * per_cell + j, spacing)
+		var front: Array = columns.filter(func(x: int) -> bool: return not cells.has(Vector2i(x, y + 1)))
+		for run in _runs(front):
+			var x_low := corner.x + run.x * unit
+			var x_high := corner.x + (run.y + 1) * unit
+			var z := corner.y + (y + 1) * unit + TILE_SKIRT_OUT
+			_tuft_row(tool, rng, x_low, x_high, Vector2(0.0, z), (y + 1) * per_cell, spacing)
+	var leaves := MeshInstance3D.new()
+	leaves.name = "Leaves"
+	leaves.mesh = tool.commit()
+	leaves.material_override = _tile_shared_material()
+	leaves.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return leaves
+
+
+## 排好序的整數切成一段段連號：每段回傳 (第一個, 最後一個)。
+func _runs(sorted_values: Array) -> Array[Vector2i]:
+	var runs: Array[Vector2i] = []
+	for value: int in sorted_values:
+		if not runs.is_empty() and runs[-1].y == value - 1:
+			runs[-1].y = value
+		else:
+			runs.append(Vector2i(value, value))
+	return runs
+
+
+## 一列草：從 x_low 排到 x_high，每隔 spacing 一叢；單數列錯開半格（兩端那兩叢往裡收，貼著邊長）。
+## at.x = 根在多高、at.y = 這一列的 Z。
+func _tuft_row(
+	tool: SurfaceTool, rng: RandomNumberGenerator, x_low: float, x_high: float, at: Vector2, row_index: int, spacing: float
+) -> void:
+	var count := roundi((x_high - x_low) / spacing)
+	var shifted := posmod(row_index, 2) == 1 and count > 1
+	var size := spacing / TILE_TUFT_SPACING
+	var inset := TILE_LEAF_WIDTH * size * 0.35
+	for i in count + 1 if shifted else count:
+		var x := x_low + (i + (0.0 if shifted else 0.5)) * spacing + rng.randf_range(-0.025, 0.025) * size
+		x = clampf(x, x_low + inset, x_high - inset)
+		# 相鄰兩叢的葉子會疊到，隔一叢往前錯開半層。
+		var root := Vector3(x, at.x, at.y + (i % 2) * TILE_LEAF_LAYER * 0.5)
+		var length := TILE_LEAF_LENGTH * size * rng.randf_range(0.93, 1.07)
+		var phase := rng.randf() * TAU
+		for k in TILE_LEAVES.size():
+			var angle := deg_to_rad(TILE_LEAVES[k].x + rng.randf_range(-4.0, 4.0))
+			_leaf(
+				tool,
+				root + Vector3(0.0, 0.0, k * TILE_LEAF_LAYER),
+				angle,
+				Vector2(TILE_LEAF_WIDTH * size, length * TILE_LEAVES[k].y),
+				Vector2(phase, length),
+				Vector2(x_low - TILE_SIDE_OVERHANG, x_high + TILE_SIDE_OVERHANG),
+			)
+
+
+## 一片葉子：平的、面向鏡頭，從根往上先變寬再收成尖。angle = 往旁邊撇多少（弧度，正的往右）；
+## leaf_size = (最寬處多寬, 多長)；sway = (搖擺相位, 這一叢最高的葉子多長)；x_range = 葉子左右不能超出的範圍（超出就收直）。
+func _leaf(tool: SurfaceTool, root: Vector3, angle: float, leaf_size: Vector2, sway: Vector2, x_range: Vector2) -> void:
+	var outline := _leaf_outline(angle, leaf_size)
+	for attempt in 8:
+		var fits := true
+		for point in outline:
+			if root.x + point.x < x_range.x or root.x + point.x > x_range.y:
+				fits = false
+		if fits:
+			break
+		angle *= 0.7
+		outline = _leaf_outline(angle, leaf_size)
+	var tilt := deg_to_rad(TILE_LEAF_TILT_DEG)
+	var points := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	for i in outline.size():
+		var point := outline[i]
+		points.append(root + Vector3(point.x, point.y * cos(tilt), -point.y * sin(tilt)))
+		uvs.append(Vector2(sway.x, clampf(point.y / sway.y, 0.0, 1.0)))
+		if i == outline.size() - 1:
+			colors.append(TILE_FACE_COLOR.lerp(TILE_TIP_COLOR, TILE_TIP_MIX))
+		else:
+			@warning_ignore("integer_division")
+			colors.append(TILE_ROOT_COLOR.lerp(TILE_FACE_COLOR, TILE_LEAF_PROFILE[i / 2].z))
+	# 輪廓的點：每一段左、右各一個，最後一個是葉尖。
+	var last := outline.size() - 1
+	var order := PackedInt32Array()
+	for segment in TILE_LEAF_PROFILE.size() - 1:
+		var a := segment * 2
+		order.append_array(PackedInt32Array([a, a + 1, a + 3, a, a + 3, a + 2]))
+	order.append_array(PackedInt32Array([last - 2, last - 1, last]))
+	for index in order:
+		tool.set_color(colors[index])
+		tool.set_uv(uvs[index])
+		tool.add_vertex(points[index])
+
+
+## 葉子輪廓上的點（葉子所在的平面上，x 往右、y 沿平面往上，根在原點）：照 TILE_LEAF_PROFILE 每一段左、右各一點，最後是葉尖。
+func _leaf_outline(angle: float, leaf_size: Vector2) -> PackedVector2Array:
+	var outline := PackedVector2Array()
+	for step in TILE_LEAF_PROFILE:
+		for side: float in [-1.0, 1.0]:
+			outline.append(Vector2(side * step.y * leaf_size.x, step.x * leaf_size.y).rotated(-angle))
+	outline.append(Vector2(0.0, leaf_size.y).rotated(-angle))
+	return outline
+
+
+static func _tile_shared_material() -> ShaderMaterial:
+	if _tile_material == null:
+		_tile_material = ShaderMaterial.new()
+		_tile_material.shader = TILE_SHADER
+		# 毒圈外的部分不畫（圈外要一片純深紅，草叢不能凸出來）。
+		_tile_material.set_shader_parameter(&"zone_clip_on", true)
+	return _tile_material
