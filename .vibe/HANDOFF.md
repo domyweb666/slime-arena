@@ -1,86 +1,75 @@
-# Handoff：多米九項回饋＋三輪追加都做完提交，等多米試玩
+# Handoff：草叢去綠墊、特效六項改手繪、掉洞即死都提交了，等多米試玩
 
-> 產出時間：2026-12-20 00:11
-> 2026-12-17 以前的完整紀錄（各功能的設計決定、多米原話、踩過的坑）在 `.vibe/handoff/archive/2026-12-20-0011-舊版完整紀錄.md`，要查舊事去那裡找。
+> 產出時間：2026-12-20 凌晨（接在 00:11 那份之後；那份備份在 `.vibe/handoff/archive/2026-12-20-0011.md`）
+> 2026-12-17 以前的完整紀錄在 `.vibe/handoff/archive/2026-12-20-0011-舊版完整紀錄.md`。
 
-## ✅ 這次完成了什麼（全部已提交，只改平塗畫風＋舊場景）
+## ✅ 這次完成了什麼（全部已提交，只改平塗畫風＋舊場景為主）
 
-提交：2315800 → be8adfe → b14462d → d3874d7。最後一次平塗全組試玩 386 項全過。
+提交：3dd06d0（草叢）→ 4110465（特效）→ 9ca897b（掉洞）。最後一次平塗全組試玩 398 項全過；時間到組 48 項全過（掉洞那包之前跑的）。
 
-- 色系換成 AAP-64（`scripts/art/flat_palette.gd`、`tools/art/flat_palette.py`，常數名沒變只換值；素材重產）
-- 技能與環境特效重做成手繪風（`tools/art/draw_flat_vfx.py` 整支重寫，Python 逐格畫硬邊序列圖）
-- 移動速度 6→7.5、砸擊半徑 2.3→1.8、跳斬時間 ×0.85（快 15%）、跳高 3.0→2.6
-- 瞄準弧線改對稱拋物線；搖桿與道具鈕照荒野亂鬥比例擺、平常半透明
-- 地板改成 MultiMesh 方磚（一磚＝一個邏輯格 1.23 公尺），平常看不出拼接；掉洞事件整格抽掉
-- 毒圈改不透明深紅，圈外的草與木箱沿圈線裁掉
-- 落點圈、炸彈預告圈、必殺球地上圈改手繪圈線（`GroundRing.use_sketch()`）
-- 草叢改佔整塊地板磚（`arena.GRASS_CELL_RECTS`，26 磚），躲藏與壓平判定照磚算
-- 草叢外觀照荒野亂鬥的做法重做（`shaders/grass_tile.gdshader`、`grass_patch._tile_leaves`）
+- 草叢（多米：草地下不要放綠地板、被毀滅後要像他給的荒野亂鬥圖）：綠底座拿掉，葉子直接長在地板、每列靠磚前緣；壓平後大葉藏起來、換成一排排貼地小葉子（`grass_patch.gd` 的 `_stub`、`TILE_STUB_*`，同一列撇同一邊、隔列換邊）
+- 特效六項改手繪風（多米點頭的表 1–6）：
+  - 毒圈紅線、下一圈白線（`zone_lines.gdshader` 的 sketch 分支，一秒重畫 8 次；紅線不斷口）
+  - 地板塌陷：警告兩色硬切、裂縫分階、磚分階掉落與升回（`stage_pit.gd`、`floor_tiles.gdshader`；疊圖版 `stage_pit.gdshader` 也改了）
+  - 三連斬震波分 5 階放大後直接消失；必殺球閃白改白／原色／白三格
+  - 木箱殘骸破洞分 5 階消失（`crate.gd` 內嵌 shader）
+  - 決勝一擊亮圈硬邊帶尖角、壓暗分 4 階（`finale_spotlight.gdshader`、`decisive_finale.gd`）
+- 掉進地洞直接死（多米：掉到地洞會變成死亡，要有掉到地洞裡的畫面）：`die_in_pit`，擊殺歸屬與圈外即死共用 `_begin_field_death`；史萊姆 0.45 秒滑到坑中心、縮小沉下去、坑口冒煙、不爆身體；HUD「掉進地洞／把 %s 打進地洞！／被 %s 打進地洞」；`pit_fall_damage`、`pit_eject_distance` 已拿掉
+- 查過「突然死亡最後一圈露格線」：不是 bug，是 b14462d 之前拍的舊截圖，已重拍
 
-## 🚧 還沒做完／還沒驗
+## 🚧 還沒驗（多米都還沒玩過）
 
-多米都還沒玩過，下面是我自己知道沒驗到的：
+- 靜態截圖看不出的動態：毒圈線重畫的跳動、塌陷警告快塌時一秒換色 14 次會不會太閃、木箱殘骸 0.4 秒破洞、決勝「決勝！」大字跟壓暗一起分階消失（同一層 modulate，沒拆開）、掉洞沉到底與被打進洞時慢動作疊下沉的觀感
+- 塌陷警告兩色是暗磚色 71413b 與警告紅 b4202a，暗色跟地板差不多；要更跳把 `TILE_WARN_DARK` 換成琥珀
+- 隱身：自己躲草時身體跟草幾乎同色（對比約 1.3:1），只靠細亮邊。可調 `game_config.gd` 的 `grass_ghost_opacity`（0.4）或 `slime_body.gdshaderinc` 的 `ghost_edge_width`（0.45）。這是有底座時量的，去底座後沒重量
+- 卡通畫風、F3 新場景沒跑（草不跟毒圈裁切的老問題仍在；掉洞的疊圖版沒截圖）
+- 模擬 20 場沒有任何一場觸發掉洞死亡（`sim.gd` 的 `pit_deaths`／`pit_kills` 沒被真的跑到）
+- 真手機沒測
 
-- 真手機沒測（搖桿位置、半透明觀感、效能）
-- 平塗畫風下，半透明隱身的人躲在新草裡清不清楚（葉子整片面向鏡頭，可能比舊版擋人）
-- 草叢起火、壓平後長回來、微風；壓平後是一塊素色綠墊，比較單調
-- 炸彈預告圈、必殺球地上圈的手繪版只在試玩截圖露出一小段
-- 突然死亡截圖（`.autotest/71_sudden_death_bomb_flat.png`）裡最後一圈的地板隱約看得到格線，原因沒查
-- 草叢改整格那包的子代理被會話重開打斷、沒回報；結果靠截圖與全組試玩確認，程式沒逐行審
-- 卡通畫風與 F3 新場景的草沒跟著毒圈裁切，會從紅色裡凸出來
-- 沒換成手繪的：瞄準射程圈（維持細線）、必殺球影子、三連斬震波仍是放大淡出、木箱殘骸淡出、必殺球被打閃白
-- HUD／搖桿裡寫死的顏色沒換到色盤；`docs/畫風規格-第三版.md` 色票表還是舊值
-- 卡通畫風全組試玩有一項老問題偶發失敗（「放開右搖桿施放跳斬」，視窗失焦）
+## ⚠️ 試玩的坑
+
+- `--sceneshot`、`--timeup`、`--showcase` 都要跟 `--autotest` 一起下，單獨下只會開著遊戲不動（這次有子代理因此佔鎖 16 分鐘）。跑試玩一律包 `timeout 480`
+- 「被打飛出圈」那組 3 項偶發失敗（擊殺數 4 → 6）：推斷是旁觀 AI 被擺在隨機的最後一圈圓心附近、離出手點近時一起被打出圈。沒修。「找得到一叢在圈外的草」也偶發（同樣跟隨機圓心有關）。「WASD 可以移動」是視窗沒焦點
+- 全組試玩有一次跑到結算畫面後卡住不結束（原因沒查，只發生一次）
+- 必殺球閃白檢查（`autotest.gd` 約 2877 行）餘裕變小，電腦卡到 35–50fps 以下可能偶發失敗
 
 ## 📌 關鍵決策（多米定的，別再問）
 
 - 色盤對應：地板 bb7547／亮 dba463／暗 71413b、牆 e4d2aa／a08662、水 143464／122020、描邊 221c1a、奶油白 fef3c0、特效紅 df3e23、琥珀 f9a31b
-- 史萊姆：玩家萊姆綠 9cdb43、粉紅 e86a73（原小紅）、藍 588dbe、黃 ffd541
-- 草叢主色 5daf8d、根部 328464
-- 特效用程式逐格畫，不用 AI 生圖
-- 跳躍快 15%（不是 25%）。模擬 20 場命中率：改之前 48.3%、快 25% 48.5%、快 15% 42.9%、跳躍不變 35.5%
-- 地板底下是磚、但平常要看不出拼接
-- `E:\多米遊戲素材大全\拼接場景地圖` 是五套 16 像素 2D 圖塊包，我建議不拿來鋪地板（像素風＋自帶明暗，跟平塗不合）。多米還沒回要不要用；他若指定某張地板的感覺，用平塗重畫
+- 史萊姆：玩家萊姆綠 9cdb43、粉紅 e86a73、藍 588dbe、黃 ffd541；草叢主色 5daf8d、根部 328464
+- 特效用程式逐格畫，不用 AI 生圖；特效類改手繪、物件類（史萊姆、地板、牆、木箱、草）維持乾淨平塗
+- 瞄準弧線、瞄準射程圈、必殺球影子不改手繪（我建議的，多米照推薦做）
+- 草地下不要綠地板；壓平後留小葉子
+- 掉進地洞會死；無敵擋不住；歸屬照打出圈
+- 跳躍快 15%；地板底下是磚但平常看不出拼接
+- `E:\多米遊戲素材大全\拼接場景地圖` 我建議不拿來鋪地板，多米還沒回
 
-## 📂 下個會話最重要的檔案
+## 📂 重要檔案
 
-- `resources/game_config.gd`：所有數值（.tres 沒有覆寫）
+- `resources/game_config.gd`：所有數值
 - `scripts/art/flat_palette.gd`：平塗色票
-- `scripts/arena/arena.gd`：地板磚、`set_tile_look`、`GRASS_CELL_RECTS`、木箱格
-- `scripts/arena/grass_patch.gd`＋`shaders/grass_tile.gdshader`：草叢
-- `shaders/floor_tiles.gdshader`、`zone.gdshader`、`zone_lines.gdshader`、`zone_clip.gdshaderinc`
-- `tools/art/draw_flat_vfx.py`＋`scripts/effects/sprite_vfx.gd`：手繪特效
-- `scripts/ui/game_hud.gd`、`virtual_joystick.gd`、`item_button.gd`：搖桿版面
+- `scripts/arena/arena.gd`、`grass_patch.gd`、`stage_pit.gd`、`crate.gd`
+- `scripts/game/stage_events.gd`（坑、起火、強風）、`safe_zone.gd`
+- `scripts/characters/slime_character.gd`（`die_in_zone`／`die_in_pit`）、`slime_animation.gd`（`play_pit_fall`）
+- `shaders/` 裡 `zone_lines`、`floor_tiles`、`stage_pit`、`finale_spotlight`、`ring`、`grass_tile`
+- `tools/art/draw_flat_vfx.py`＋`scripts/effects/sprite_vfx.gd`：手繪序列圖
 - `.vibe/規矩檔.md`：動工前必讀
 
-## ⏭️ 下一步從哪繼續
+## ⏭️ 下一步
 
-1. 等多米試玩回饋，照他講的改。沒有排好的待辦。
-2. 多米若沒有新指示而說「繼續」：先做上面「還沒驗」裡最可能被他撞到的兩件——
-   - 開 `--autotest --art=flat` 看 `.autotest/34_grass_*` 是不是平塗版的截圖（上次看到的是舊的卡通圖），確認躲在新草裡的半透明角色看得清楚
-   - 查突然死亡最後一圈地板露格線的原因（懷疑是磚被染色後沒還原，看 `stage_pit.gd`／`reset_tile_look`）
+等多米試玩回饋。沒有排好的待辦。候選（要做先問）：
 
-## 🧩 剩下的工作（工作包）
+- [ ] 草的搖擺改一秒 8 格跳著晃（我提過，多米沒明講要）
+- [ ] 卡通與新場景的草跟著毒圈裁切
+- [ ] HUD 與搖桿寫死色換到色盤、更新 `docs/畫風規格-第三版.md` 色票表
+- [ ] 修「被打飛出圈」測試的偶發失敗（把旁觀 AI 擺遠）
 
-目前沒有多米交辦而未做的事。以下是我列的候選，要做先問他：
+## 環境
 
-- [ ] A：卡通與新場景的草跟著毒圈裁切｜縮圈截圖沒有草凸出紅色｜`grass_clump.gdshader`、`grass_patch.gd`｜無
-- [ ] B：剩下的程式圓圈改手繪（射程圈細線版、三連斬震波、木箱殘骸）｜截圖對照｜`draw_flat_vfx.py`、`finisher_orb_director.gd`、`crate.gd`｜無
-- [ ] C：HUD 與搖桿的寫死色換到色盤、更新畫風規格文件｜截圖顏色都在 AAP-64 內｜`scripts/ui/*`、`docs/畫風規格-第三版.md`｜無
-
-## 環境（每次都用得到）
-
-- Godot：`E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64_console.exe`（工作列上很多 4.8 的是別的專案，不用管）
+- Godot：`E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64_console.exe`
 - 載入檢查 `--headless --path . --quit`；新增 class_name 或重畫 png 後 `--headless --path . --import`
-- 全組試玩 `--path . -- --autotest --art=flat`（約 6 分鐘，會開視窗）；`--timeup` 是時間到組；`--sceneshot --scene=old|new` 只截場景圖（含掉洞、縮圈），存 `.autotest/`
+- 全組試玩 `timeout 480 <godot> --path . -- --autotest --art=flat`（約 4 分鐘，會開視窗）；時間到組加 `--timeup`；場景截圖加 `--sceneshot --scene=old|new`（約 13 秒，含掉洞、縮圈），存 `.autotest/`
 - 模擬 `--headless --fixed-fps 60 --path . -- --sim --sim-matches=20`
-- 同時只跑一個 4.7.2；多個子代理要跑時用 mkdir 當鎖輪流
-- 只有本機 git、沒有遠端。提交要指定資料夾或檔名，不准 `commit -a`；`assets/tiles/dirt_block.png.import` 不是我們的，不要提交
-- python 用 `python`，別印 emoji；素材 png 的 `.import` 是手寫 Lossless、無 mipmap
-- 守門 hook 會攔 `rm -rf`、`git reset --hard`，子代理別用
-
-## 🗑️ 這次會話的雜訊（下次別重新討論）
-
-- 跳躍快 25% 那版已被多米否決，改成 15%
-- 地板磚一度畫了磚縫、亮邊、明暗差，多米說要看不出拼接，已拿掉
-- 草叢一度用半格小格排在圓範圍裡，已改成整塊磚
+- 同時只跑一個 4.7.2：`mkdir .autotest/.godot_lock` 當鎖，跑完 `rmdir`。多米自己也可能開著遊戲（沒帶測試參數的那個程序別砍）
+- 只有本機 git、沒有遠端。提交要指定檔名，不准 `commit -a`；`assets/tiles/dirt_block.png.import` 不是我們的，不要提交
+- python 用 `python`，別印 emoji；守門 hook 會攔 `rm -rf`、`git reset --hard`
