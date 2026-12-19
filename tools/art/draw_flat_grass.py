@@ -65,7 +65,8 @@ def save(rel, im):
     if a[0, 0] or a[0, -1]:
         raise ValueError(f"{rel} 上面兩個角應該透明")
     im = bleed(im)
-    for dest in (DEST_FLAT, DEST_CARTOON):
+    # 2026-12-19 換 AAP-64 色盤起只寫平塗那份：卡通畫風的同名圖留舊色（多米：卡通不要動）。
+    for dest in (DEST_FLAT,):
         path = os.path.join(dest, *rel.split("/"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         im.save(path)

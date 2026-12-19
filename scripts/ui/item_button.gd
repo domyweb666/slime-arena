@@ -1,6 +1,6 @@
 class_name ItemButton
 extends Control
-## 道具鈕：跳斬搖桿旁邊的圓形按鈕，點一下就用掉身上的道具（不用瞄準）。
+## 道具鈕：跳斬搖桿左下方的圓形按鈕，點一下就用掉身上的道具（不用瞄準）。
 ## 沒道具時畫一個灰色空框；有道具時畫那個道具的圓形圖示，下緣寫上道具短名。
 ## 跟搖桿一樣只認「在自己範圍內按下的那根手指」，所以可以一邊推搖桿一邊按（多點觸控）。
 ## 電腦上因為專案開了「滑鼠模擬觸控」，用滑鼠左鍵點也可以；鍵盤是 Q（在 PlayerController）。
@@ -29,6 +29,11 @@ const FLAT_EMPTY_SLOT_TINT := Color.WHITE
 const NAME_DROP_RATIO := 0.62
 const POP_SCALE := 1.35
 const POP_TIME := 0.25
+## 虛化（2026-12-19 多米：比照荒野亂鬥）：沒道具時很淡、有道具時亮起、按住時全實；漸變幾秒。
+const EMPTY_OPACITY := 0.4
+const HELD_OPACITY := 0.9
+const PRESSED_OPACITY := 1.0
+const FADE_TIME := 0.1
 
 @export var radius := 46.0
 ## 手指落在「半徑 × 這個倍數」以內都算按到。
@@ -47,7 +52,11 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var opacity := HELD_OPACITY if item_type != ItemSlot.NONE else EMPTY_OPACITY
+	if is_pressed:
+		opacity = PRESSED_OPACITY
+	modulate.a = move_toward(modulate.a, opacity, delta / FADE_TIME)
 	queue_redraw()
 
 

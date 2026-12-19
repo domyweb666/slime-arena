@@ -9,6 +9,8 @@ render_mode unshaded;
 
 // 平塗模式的明暗照共用的 flat_common（跟史萊姆、樹石同一顆光、同一階暗面）。
 #include "res://shaders/flat_common.gdshaderinc"
+// 毒圈裁切：材質把 zone_clip_on 打開，圈外的部分就不畫（見 zone_clip.gdshaderinc）。
+#include "res://shaders/zone_clip.gdshaderinc"
 
 uniform sampler2D side_texture : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D top_texture : source_color, filter_linear_mipmap, repeat_enable;
@@ -43,6 +45,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (zone_clipped((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz)) {
+		discard;
+	}
 	vec3 half_size = box_size * 0.5;
 	vec3 p = local_position;
 	vec3 n = local_normal;

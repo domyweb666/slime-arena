@@ -9,6 +9,8 @@ shader_type spatial;
 render_mode unshaded, cull_front, skip_vertex_transform;
 
 #include "res://shaders/flat_common.gdshaderinc"
+// 毒圈裁切：材質把 zone_clip_on 打開，圈外的部分就不畫（見 zone_clip.gdshaderinc）。
+#include "res://shaders/zone_clip.gdshaderinc"
 
 // 720p 畫面下外框幾個螢幕像素（預設＝FLAT_OUTLINE_PX_720；必殺球、道具等小東西會自己調細一點）。
 uniform float pixels_720 = 3.0;
@@ -29,5 +31,8 @@ void vertex() {
 }
 
 void fragment() {
+	if (zone_clipped((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz)) {
+		discard;
+	}
 	ALBEDO = flat_ink();
 }

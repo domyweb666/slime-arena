@@ -23,6 +23,10 @@ uniform float checker_size = 0.0;
 uniform vec2 checker_origin = vec2(0.0);
 uniform float checker_strength : hint_range(0.0, 0.5) = 0.04;
 
+// 中間挖掉一個正方形不畫（世界座標，以原點為中心，半邊長這麼多公尺；0 = 不挖）。
+// 平塗舊場景的場外地面用：場內是一塊塊地板磚，磚掉下去要看得到洞底，場外地面不能墊在下面。
+uniform float cutout_half = 0.0;
+
 varying vec3 world_position;
 
 void vertex() {
@@ -30,6 +34,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (cutout_half > 0.0 && abs(world_position.x) < cutout_half && abs(world_position.z) < cutout_half) {
+		discard;
+	}
 	vec2 uv = world_position.xz / texture_world_size;
 	vec3 color = texture(ground_texture, uv).rgb;
 	color = mix(average_color, color, contrast);

@@ -390,6 +390,11 @@ func preview_point(start: Vector3, target: Vector3, ratio: float) -> Vector3:
 	return point
 
 
+## 瞄準預覽用：照身上現在的書，跳 distance 公尺遠時最高跳多高（跟真的跳出去一樣）。
+func preview_peak_height(distance: float) -> float:
+	return _jump_height_for(distance, _has_instant_book())
+
+
 func _jump_height_for(distance: float, instant: bool) -> float:
 	if instant:
 		return _cfg.instant_jump_height

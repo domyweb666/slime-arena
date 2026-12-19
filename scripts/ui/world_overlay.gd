@@ -83,8 +83,11 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	var anchor := _camera.unproject_position(head)
 	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)
 	var border := Vector2.ONE * BAR_BORDER
-	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(0.05, 0.05, 0.08, 0.9))
+	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(FlatPalette.INK, 0.9) if Art.is_flat() else Color(0.05, 0.05, 0.08, 0.9))
 	var fill_color := PLAYER_BAR_COLOR if character.is_local_player else ENEMY_BAR_COLOR
+	if Art.is_flat():
+		# 平塗：自己用玩家綠本色、敵人用特效紅（AAP-64 色盤）。
+		fill_color = FlatPalette.FOOT_PLAYER_FILL if character.is_local_player else FlatPalette.FX_RED
 	var fill_size := Vector2(BAR_SIZE.x * character.health.ratio(), BAR_SIZE.y)
 	# 突然死亡（一擊就倒）：血條留一小段看得到，顏色閃奶油白。
 	if character.health.one_hit:
@@ -104,11 +107,13 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 		stun_lift = BOOK_DOT_LIFT + BOOK_DOT_RADIUS + 6.0
 	if character.stun_left() > STUN_TEXT_MIN_TIME:
 		_draw_outlined_text(
-			font, top_center - Vector2(0.0, stun_lift), STUN_TEXT, STUN_FONT_SIZE, STUN_COLOR
+			font, top_center - Vector2(0.0, stun_lift), STUN_TEXT, STUN_FONT_SIZE,
+			FlatPalette.AMBER_LIGHT if Art.is_flat() else STUN_COLOR
 		)
 	elif character == _player and _stealth.is_concealed(character):
 		_draw_outlined_text(
-			font, top_center - Vector2(0.0, stun_lift), STEALTH_TEXT, STUN_FONT_SIZE, STEALTH_COLOR
+			font, top_center - Vector2(0.0, stun_lift), STEALTH_TEXT, STUN_FONT_SIZE,
+			FlatPalette.FOOT_PLAYER_EDGE if Art.is_flat() else STEALTH_COLOR
 		)
 
 
@@ -117,7 +122,7 @@ func _draw_book_dots(center: Vector2, books: Array[SkillBook.Type]) -> void:
 	var start_x := center.x - BOOK_DOT_SPACING * (books.size() - 1) * 0.5
 	for i in books.size():
 		var dot := Vector2(start_x + BOOK_DOT_SPACING * i, center.y)
-		draw_circle(dot, BOOK_DOT_RADIUS + 2.0, BOOK_DOT_BORDER)
+		draw_circle(dot, BOOK_DOT_RADIUS + 2.0, FlatPalette.INK if Art.is_flat() else BOOK_DOT_BORDER)
 		draw_circle(dot, BOOK_DOT_RADIUS, SkillBook.color(books[i]))
 
 
@@ -147,7 +152,7 @@ func _draw_outlined_text(
 func _on_character_hit(
 	victim: SlimeCharacter, _attacker: SlimeCharacter, damage: int, _lethal: bool
 ) -> void:
-	_add_damage_text(victim, damage, DAMAGE_COLOR)
+	_add_damage_text(victim, damage, FlatPalette.AMBER_LIGHT if Art.is_flat() else DAMAGE_COLOR)
 
 
 func _add_damage_text(victim: SlimeCharacter, damage: int, color: Color) -> void:

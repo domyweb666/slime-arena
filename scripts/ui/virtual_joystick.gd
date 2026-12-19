@@ -19,7 +19,15 @@ const FLAT_BASE_ALPHA := 1.0
 ## 平塗模式跳斬搖桿的琥珀握把（樣板的跳斬鈕是琥珀色）。卡通版沒有這張，所以不走 Art.tex，直接 load。
 const FLAT_JUMP_KNOB_PATH := "res://assets/flat/ui/stick_knob_jump.png"
 const KNOB_ALPHA_PRESSED := 0.95
-const KNOB_ALPHA_IDLE := 0.7
+## 虛化（2026-12-19 多米：比照荒野亂鬥）：平常半透明、手指按住或拖動時變實，不擋場上的東西。
+const KNOB_ALPHA_IDLE := 0.45
+## 底盤平常淡到原本的幾成（按住時回到原本的透明度）。
+const BASE_IDLE_SCALE := 0.5
+## 虛、實之間漸變幾秒。
+const FADE_TIME := 0.1
+
+## 排除的按鈕範圍往外多留幾像素（要蓋得住道具鈕自己的觸控圓：半徑 × 1.2）。
+const EXCLUDED_GROW := 14.0
 
 @export var base_radius := 95.0
 @export var knob_radius := 42.0
@@ -54,6 +62,8 @@ var cooldown_seconds := 0.0
 var _touch_index := -1
 ## 浮動時底盤中心離原位多遠（螢幕像素）；放開歸零。
 var _float_offset := Vector2.ZERO
+## 虛化程度：0 = 平常（半透明），1 = 按住（實）。
+var _presence := 0.0
 ## 平塗跳斬搖桿的握把圖（_ready 時載好；其他情況是 null，用 Art.tex 的握把）。
 var _flat_jump_knob: Texture2D
 
@@ -68,7 +78,8 @@ func _ready() -> void:
 		assert(_flat_jump_knob != null, "平塗跳斬握把載入失敗：%s" % FLAT_JUMP_KNOB_PATH)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_presence = move_toward(_presence, 1.0 if is_pressed else 0.0, delta / FADE_TIME)
 	queue_redraw()
 
 
@@ -123,7 +134,7 @@ func _is_near_home(point: Vector2) -> bool:
 
 func _is_in_zone(point: Vector2) -> bool:
 	for control in excluded:
-		if control != null and control.is_visible_in_tree() and control.get_global_rect().grow(8.0).has_point(point):
+		if control != null and control.is_visible_in_tree() and control.get_global_rect().grow(EXCLUDED_GROW).has_point(point):
 			return false
 	if _is_near_home(point):
 		return true
@@ -163,11 +174,11 @@ func _draw() -> void:
 	var tint := Color.WHITE if flat else accent
 	if not flat:
 		# 底下先鋪一層淡淡的黑，環中間的洞在亮的地板上也看得出搖桿範圍。
-		draw_circle(center, base_radius, Color(0.0, 0.0, 0.0, 0.22))
-	var base_alpha := FLAT_BASE_ALPHA if flat else BASE_ALPHA
+		draw_circle(center, base_radius, Color(0.0, 0.0, 0.0, 0.22 * lerpf(BASE_IDLE_SCALE, 1.0, _presence)))
+	var base_alpha := (FLAT_BASE_ALPHA if flat else BASE_ALPHA) * lerpf(BASE_IDLE_SCALE, 1.0, _presence)
 	draw_texture_rect(Art.tex(BASE_TEXTURE_PATH), _square(center, base_radius), false, Color(tint, base_alpha))
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
-	var knob_alpha := KNOB_ALPHA_PRESSED if is_pressed else KNOB_ALPHA_IDLE
+	var knob_alpha := lerpf(KNOB_ALPHA_IDLE, KNOB_ALPHA_PRESSED, _presence)
 	var knob_texture := _flat_jump_knob if _flat_jump_knob != null else Art.tex(KNOB_TEXTURE_PATH)
 	draw_texture_rect(knob_texture, _square(knob, knob_radius), false, Color(tint, knob_alpha))
 
@@ -175,7 +186,7 @@ func _draw() -> void:
 	if cooldown_ratio > 0.0:
 		_draw_cooldown(knob, font)
 	elif caption != "":
-		_draw_centered_text(font, knob, caption, 24, Color(0.1, 0.1, 0.15))
+		_draw_centered_text(font, knob, caption, 24, Color(0.1, 0.1, 0.15, knob_alpha))
 
 
 ## 圓心 center、半徑 r 的圓的外接正方形（圓形圖填滿整張圖，直接畫進去）。

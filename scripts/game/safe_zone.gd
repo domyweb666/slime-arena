@@ -1,6 +1,6 @@
 class_name SafeZone
 extends Node3D
-## 安全區（縮圈，像 Apex）：照 GameConfig 的縮圈時刻表一圈一圈縮。每一圈先預告（地上畫出下一圈的白線），
+## 安全區（縮圈，像 Apex）：照 GameConfig 的縮圈時刻表一圈一圈縮。圈外是一片不透明的深紅（毒圈），圈邊一條亮紅線。每一圈先預告（地上畫出下一圈的白線），
 ## 時間到了，圈就從現在的位置與大小一路移動並縮成下一圈。下一圈的圓心每場隨機，
 ## 整圈落在上一圈裡、也整圈落在場地地板上。
 ## 圈外即死：落地時人在圈外（包含被縮進來的圈邊掃到）就立刻死一次，圈不認復活無敵；人在空中不判。
@@ -14,8 +14,17 @@ signal shrink_started
 signal next_zone_announced(seconds: float)
 
 const ZONE_SHADER := preload("res://shaders/zone.gdshader")
-## 外觀平面的高度：在地面之上、影子與其他地面標記之下。
-const PLANE_HEIGHT := 0.025
+const LINES_SHADER := preload("res://shaders/zone_lines.gdshader")
+## 毒圈（圈外那片不透明深紅）平面的高度：架在所有地面標記之上（腳下圈、落點圈、地雷、震波圈最高 0.08），
+## 圈外地上的東西全部蓋住；只高這麼一點，斜著看圈邊跟地面的圈線差不到 0.1 公尺，被圈邊的亮線蓋掉。
+const PLANE_HEIGHT := 0.1
+## 圈邊亮線與下一圈白線的平面，比毒圈再高一點點。
+const LINES_LIFT := 0.005
+## 毒圈的顏色（AAP-64，多米 2026-12-19：深紅、純色、不透明）與圈邊亮線的顏色。
+const OUTSIDE_COLOR := Color("73172d")
+const EDGE_COLOR := Color("df3e23")
+## 全域 shader 參數（project.godot 的 shader_globals）：立著的草叢與木箱照它裁掉圈外的部分（shaders/zone_clip.gdshaderinc）。
+const CLIP_GLOBAL := &"zone_clip"
 ## 開場的半徑要蓋住正方形場地的角落：半邊長 × 1.42 再多 0.5 公尺。
 const FULL_RADIUS_RATIO := 1.42
 const FULL_RADIUS_EXTRA := 0.5
@@ -39,6 +48,7 @@ var _cfg: GameConfig
 var _match: MatchManager
 var _plane: MeshInstance3D
 var _material: ShaderMaterial
+var _lines_material: ShaderMaterial
 ## 測試用：false 時圈外不判死。自動試玩的單項測試會把時間往後調、把人隨手擺在圈外，那段關掉；正式遊戲一直是 true。
 var lethal := true
 ## 每一圈縮完的圓心（相對於本節點，y = 0）。第 k 圈從第 k-1 圈縮過來；第 -1 圈是開場蓋住全場的圈。
@@ -231,8 +241,12 @@ func _update_circle(elapsed: float) -> void:
 	var local_next := next_center - global_position
 	_material.set_shader_parameter(&"zone_center", Vector2(local_center.x, local_center.z))
 	_material.set_shader_parameter(&"zone_radius", radius)
-	_material.set_shader_parameter(&"next_center", Vector2(local_next.x, local_next.z))
-	_material.set_shader_parameter(&"next_radius", next_radius if has_next else -1.0)
+	_lines_material.set_shader_parameter(&"zone_center", Vector2(local_center.x, local_center.z))
+	_lines_material.set_shader_parameter(&"zone_radius", radius)
+	_lines_material.set_shader_parameter(&"next_center", Vector2(local_next.x, local_next.z))
+	_lines_material.set_shader_parameter(&"next_radius", next_radius if has_next else -1.0)
+	# 立著的草叢與木箱：有在畫毒圈時，圈外的部分不畫。
+	RenderingServer.global_shader_parameter_set(CLIP_GLOBAL, Vector4(center.x, center.z, radius, 1.0 if _plane.visible else 0.0))
 
 
 ## 已經預告、還沒縮完的那一圈；沒有就回傳 -1。
@@ -311,12 +325,16 @@ func kill_outsiders() -> void:
 		character.die_in_zone()
 
 
+## 離開場景（重開一局、換場景）：把裁切關掉，不留到下一個場景。
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set(CLIP_GLOBAL, Vector4.ZERO)
+
+
 func _build_plane() -> void:
 	_material = ShaderMaterial.new()
 	_material.shader = ZONE_SHADER
-	# 比影子、瞄準圈、落點圈都先畫，那些標記才會蓋在染色上面。
-	_material.render_priority = -1
-	# 平面只蓋場地的地板：牆外的場外區域不染色，維持原本的深色。
+	_material.set_shader_parameter(&"outside_color", OUTSIDE_COLOR)
+	# 平面只蓋場地的地板：牆外的場外區域不蓋，維持原本的樣子。
 	var floor_size := _cfg.arena_half_size * 2.0
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(floor_size, floor_size)
@@ -328,3 +346,16 @@ func _build_plane() -> void:
 	_plane.position.y = PLANE_HEIGHT
 	_plane.visible = false
 	add_child(_plane)
+	# 圈邊亮線、下一圈白線：掛在毒圈平面底下（一起顯示、一起藏），半透明。
+	_lines_material = ShaderMaterial.new()
+	_lines_material.shader = LINES_SHADER
+	_lines_material.set_shader_parameter(&"edge_color", EDGE_COLOR)
+	# 比影子、瞄準圈、落點圈都先畫，圈內的那些標記才會蓋在線上面。
+	_lines_material.render_priority = -1
+	var lines := MeshInstance3D.new()
+	lines.name = "ZoneLines"
+	lines.mesh = mesh
+	lines.material_override = _lines_material
+	lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lines.position.y = LINES_LIFT
+	_plane.add_child(lines)

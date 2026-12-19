@@ -38,6 +38,13 @@ theme/custom_font="res://default_font.tres"
 
 pointing/emulate_touch_from_mouse=true
 
+[shader_globals]
+
+zone_clip={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+
 [rendering]
 
 renderer/rendering_method="mobile"

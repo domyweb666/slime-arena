@@ -10,16 +10,18 @@ render_mode unshaded, cull_disabled;
 
 // 光與明暗照平塗共用的 flat_common（兩階：亮面本色、背光面暗一階）。
 #include "res://shaders/flat_common.gdshaderinc"
+// 毒圈裁切：材質把 zone_clip_on 打開，圈外的部分就不畫（見 zone_clip.gdshaderinc）。
+#include "res://shaders/zone_clip.gdshaderinc"
 
 // 開著用色票圖、關著用 base_color 純色。
 uniform bool use_atlas = true;
 uniform sampler2D atlas : source_color, filter_linear_mipmap;
 uniform vec3 base_color : source_color = vec3(1.0);
 // 綠色部分要換成的顏色（亮度照原圖），以及換多少。
-uniform vec3 foliage_color : source_color = vec3(0.243, 0.604, 0.369);
+uniform vec3 foliage_color : source_color = vec3(0.1961, 0.5176, 0.3922);
 uniform float foliage_mix : hint_range(0.0, 1.0) = 0.0;
 // 灰色部分（石頭）要帶的顏色，以及帶多少。
-uniform vec3 stone_color : source_color = vec3(0.76, 0.655, 0.506);
+uniform vec3 stone_color : source_color = vec3(0.8941, 0.8235, 0.6667);
 uniform float stone_mix : hint_range(0.0, 1.0) = 0.0;
 // 整體亮度（遠處的樹可以壓暗一點，讓場內跳出來）。
 uniform float brightness = 1.0;
@@ -37,6 +39,9 @@ float luma(vec3 c) {
 }
 
 void fragment() {
+	if (zone_clipped((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz)) {
+		discard;
+	}
 	vec3 base = use_atlas ? texture(atlas, UV).rgb : base_color;
 	float l = luma(base);
 	// 綠的程度：G 比 R、B 都高越多越綠。

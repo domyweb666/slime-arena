@@ -123,7 +123,9 @@ func play_blast(center: Vector3, blast_radius: float) -> void:
 	inner.life = 0.26
 	inner.color = FlatPalette.CREAM
 	ImpactRing.spawn(self, ground, inner)
-	SpriteVfx.spawn(self, "crit-hit", ground + Vector3.UP * 0.6, SuddenDeathBomb.BLAST_FLASH_WIDTH)
+	# 平塗（手繪特效風）有專門畫的爆炸（火球被黑煙蓋過去）；卡通沒有這張，照舊用爆擊星。
+	var blast_vfx := "bomb-blast" if Art.is_flat() else "crit-hit"
+	SpriteVfx.spawn(self, blast_vfx, ground + Vector3.UP * 0.6, SuddenDeathBomb.BLAST_FLASH_WIDTH)
 	SpriteVfx.spawn(self, FIZZLE_VFX, ground + Vector3.UP * 0.3, SuddenDeathBomb.BLAST_SMOKE_WIDTH)
 	for color: Color in [FlatPalette.INK, FlatPalette.AMBER, FlatPalette.FX_RED]:
 		var chips := ParticleBurst.Spec.new()

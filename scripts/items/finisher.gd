@@ -51,6 +51,8 @@ var _cfg: GameConfig
 var _aura: Node3D
 var _ground_ring: GroundRing
 var _halo: MeshInstance3D
+## 光環是不是平塗的手繪序列圖（是的話不調 shader 的不透明度，快沒了改成硬的一亮一滅）。
+var _flat_halo := false
 var _halo_material: ShaderMaterial
 var _spark_pivot: Node3D
 var _sparks: Array[MeshInstance3D] = []
@@ -150,7 +152,10 @@ func _update_aura() -> void:
 	var body_center := _cfg.body_radius * grow + _character.visual_height
 	_halo.position.y = body_center
 	_halo.scale = Vector3.ONE * grow
-	_halo_material.set_shader_parameter(&"intensity", pulse)
+	if _flat_halo:
+		_halo.visible = pulse >= PULSE_MIN * 0.5
+	else:
+		_halo_material.set_shader_parameter(&"intensity", pulse)
 	_spark_pivot.position.y = body_center
 	_spark_pivot.scale = Vector3.ONE * grow
 	_spark_pivot.rotation.y = _clock * SPARK_TURN_SPEED
@@ -196,9 +201,17 @@ func _build_aura() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(HALO_SIZE, HALO_SIZE)
 	_halo = MeshInstance3D.new()
-	_halo.name = "Halo"
 	_halo.mesh = quad
 	_halo.material_override = _halo_material
+	if flat:
+		# 平塗（手繪特效風）：光環改播手繪序列圖（跟必殺球同一張，循環、每格重畫）；圖讀不到就先用 shader 那一圈頂著。
+		var flat_halo := SpriteVfx.make(FinisherOrb.FLAT_HALO_VFX, HALO_SIZE)
+		if flat_halo != null:
+			flat_halo.loops = true
+			flat_halo.lift_above_ground = false
+			_halo = flat_halo
+			_flat_halo = true
+	_halo.name = "Halo"
 	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_aura.add_child(_halo)
 

@@ -22,10 +22,10 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 
 @export_group("角色")
 @export var max_hp := 100
-## 地面移動速度（公尺／秒）。
-@export var move_speed := 6.0
-## 加減速快慢，越大越跟手。
-@export var move_accel := 45.0
+## 地面移動速度（公尺／秒）。2026-12-19 多米：要能靠走位躲開別人的攻擊，6.0 提高到 7.5。
+@export var move_speed := 7.5
+## 加減速快慢，越大越跟手。跟著移動速度等比調（45 → 56），從站著到全速一樣是 0.13 秒。
+@export var move_accel := 56.0
 ## 急轉（要走的方向跟現在速度夾角超過 90 度）或放開搖桿煞車時，加減速乘這個倍數，閃人更跟手。
 @export var move_turn_accel_scale := 2.0
 ## 身體半徑。
@@ -36,24 +36,26 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var slash_damage := 50
 ## 最遠能跳多遠。
 @export var slash_max_range := 7.0
-## 落地攻擊圈半徑（地上畫的圈就是這個大小）。
-@export var slash_radius := 2.3
+## 落地攻擊圈半徑（地上畫的圈就是這個大小）。2026-12-19 多米：場地縮小後太好命中，2.3 縮成 1.8。
+@export var slash_radius := 1.8
 ## 判定比畫出來的圈多寬容多少（身體有擦到就算中）。
 @export var slash_hit_leniency := 0.35
+## 2026-12-19 多米：彈跳快一點（二段跳斬也是）。蓄勢、滯空、硬直整組快 25%（原本 0.16／0.34／0.026／0.24），
+## 高度略降（原本 3.0／0.1），滯空變短後才不會太陡。二段跳斬的第二下走同一組數字，兩跳中間的停頓就是落地硬直。
 ## 蓄勢壓扁的時間。
-@export var slash_windup_time := 0.16
+@export var slash_windup_time := 0.12
 ## 滯空時間 = 基本值 + 距離 × 每公尺加多少。
-@export var slash_air_time_base := 0.34
-@export var slash_air_time_per_unit := 0.026
+@export var slash_air_time_base := 0.255
+@export var slash_air_time_per_unit := 0.0195
 ## 跳躍高度 = 基本值 + 距離 × 每公尺加多少。
-@export var slash_jump_height_base := 3.0
-@export var slash_jump_height_per_unit := 0.1
+@export var slash_jump_height_base := 2.6
+@export var slash_jump_height_per_unit := 0.09
 ## 爆發起跳占整段滯空的比例（越小起跳越猛）。
 @export_range(0.1, 0.5) var slash_rise_ratio := 0.28
 ## 頂端停頓在整段滯空的哪裡結束；之後是砸下（越大停越久、砸得越急）。
 @export_range(0.4, 0.9) var slash_hang_end_ratio := 0.76
 ## 落地後硬直多久才能再動。
-@export var slash_recovery_time := 0.24
+@export var slash_recovery_time := 0.18
 ## 空中前空翻幾圈（0 = 不翻）。
 @export var slash_flip_turns := 1.0
 
@@ -319,7 +321,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var finisher_orb_hits := 3
 ## 跳斬落點離球的正下方多近算打中一下（公尺）。球腳下地上畫的圈就是這個大小。
 @export var finisher_orb_hit_radius := 1.4
-## 球浮在離地多高（公尺）：約跳斬的頂點（近距離跳 3 公尺，跳最遠 3.7 公尺）。
+## 球浮在離地多高（公尺）：約跳斬的頂點（近距離跳 2.6 公尺，跳最遠 3.2 公尺）。
 @export var finisher_orb_float_height := 3.0
 ## 平常在安全區裡慢慢飄的速度；被縮圈留在圈外（或太靠近圈邊）時往圈內飄的速度（公尺／秒）。
 @export var finisher_orb_drift_speed := 0.8

@@ -44,16 +44,16 @@ const NO_OUTLINE_PREFIXES: Array[String] = ["Low_Poly_Grass_", "_grass_", "_flow
 const TOON_SHADER := preload("res://shaders/nature_toon.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/nature_outline.gdshader")
 
-## 場內草叢的草綠（色票 GRASS_BLOCK #3E9A5E，偏深；玩家史萊姆是亮綠，兩個分得開）。
+## 場內草叢的草綠（色票 GRASS_BLOCK #328464，偏深；玩家史萊姆是亮綠，兩個分得開）。
 const GRASS_COLOR := FlatPalette.GRASS_BLOCK
 ## 場外樹葉、灌木的綠（比場內草偏黃一點，再整體壓暗）。
-const LEAF_COLOR := Color("5A9A52")
+const LEAF_COLOR := Color("1a7a3e")
 ## 樹幹的棕。
-const TRUNK_COLOR := Color("7A5236")
+const TRUNK_COLOR := Color("71413b")
 ## EEE 原檔的材質：白的是葉子、灰的是樹幹；亮度比這個暗就當樹幹。
 const TRUNK_LUMA_BELOW := 0.6
 ## 石頭帶的暖色與帶多少（見 nature_toon.gdshader，跟地板、木箱同一個色系）。
-const STONE_TINT := Color("C9B597")
+const STONE_TINT := Color("c7b08b")
 const STONE_TINT_MIX := 0.45
 ## 場外的樹、灌木整體亮度（壓暗一點，場內才跳得出來）。
 const FOREST_BRIGHTNESS := 0.92

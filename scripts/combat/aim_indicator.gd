@@ -1,8 +1,9 @@
 class_name AimIndicator
 extends Node3D
 ## 玩家瞄準跳斬時的提示（荒野亂鬥式）：
-##   弧線：從角色身上拱起來、落到落點。形狀用 JumpSlash.preview_point 算，跟真的跳出去飛的路線一樣
-##         （吃了「瞬發」就是貼地的低弧線）。起點在腳底，被自己的身體擋住，所以看起來是從頭頂冒出來。
+##   弧線：從角色腳下拱起來、落到落點的對稱拋物線，最高點在正中間（2026-12-19 多米：照真實軌跡畫的曲線怪怪的）。
+##         高度是這一跳真的會跳到的最高點（吃了「瞬發」就是貼地的低弧線），近距離時壓低到跟長度成比例，才不會變成尖塔。
+##         真的飛的路線（陡升→頂端停→斜砸）沒有變，只有這條提示線改成拋物線。
 ##   落點圈：半透明填色圓＋邊，半徑就是這一下的攻擊圈（吃了「變大」跟著變大）。
 ##   射程圈：最遠跳得到多遠。平常很淡，落點被拉到最遠時才變明顯。
 ## 放不出來（冷卻中、復活無敵中）整組換成冷卻色。只讀角色的 JumpSlash 狀態來畫，不參與任何判定。
@@ -13,14 +14,13 @@ const RANGE_HEIGHT := 0.04
 const TARGET_HEIGHT := 0.06
 ## 弧線整條往上抬一點，落地那一端才不會跟地板搶深度。
 const ARC_LIFT := 0.08
-## 弧線取樣幾段。起跳那一下很陡，段數少會看得出折角。
-const ARC_SEGMENTS := 64
-## 真的軌跡在頂端停頓結束那一刻有個折角（水平突然加速、開始往下砸），畫的時候用 1-2-1 平均磨圓幾次。
-## 起點、終點不動，最高點那段本來就平，幾乎不變（自動試玩會比對最高點）。
-const ARC_SMOOTH_PASSES := 3
+## 弧線取樣幾段。
+const ARC_SEGMENTS := 32
+## 弧線最高點最多是水平長度的幾成（近距離時真的跳的高度比距離大很多，照畫會是一根尖塔）。
+const ARC_HEIGHT_PER_LENGTH := 0.55
 ## 落點離自己這麼近就不畫弧線（原地跳，弧線會變成一根直直往上的線，只留落點圈）。
 const ARC_MIN_LENGTH := 0.3
-## 卡通模式的顏色（平塗模式用 FlatPalette：CREAM、WALL_LIGHT、INK）。
+## 卡通模式的顏色（平塗模式用 FlatPalette：CREAM、WALL_MID、INK）。
 ## 奶油白：在卡通的土色地板、平塗的陶土地板上都最亮最清楚，也不會跟角色色、書、問號箱的圈撞色。
 const READY_COLOR := Color(1.0, 0.96, 0.86)
 const COOLDOWN_COLOR := Color(0.55, 0.58, 0.65)
@@ -54,7 +54,7 @@ static func ready_color() -> Color:
 
 ## 放不出來（冷卻中、復活無敵中）的顏色。
 static func cooldown_color() -> Color:
-	return FlatPalette.WALL_LIGHT if Art.is_flat() else COOLDOWN_COLOR
+	return FlatPalette.WALL_MID if Art.is_flat() else COOLDOWN_COLOR
 
 
 static func edge_color() -> Color:
@@ -137,6 +137,11 @@ func arc_peak_height() -> float:
 	return _arc_mesh.get_aabb().end.y - ARC_LIFT
 
 
+## 弧線畫多高：這一跳真的最高點 jump_peak，但不超過水平長度的 ARC_HEIGHT_PER_LENGTH。
+static func arc_height_for(jump_peak: float, flat_length: float) -> float:
+	return minf(jump_peak, flat_length * ARC_HEIGHT_PER_LENGTH)
+
+
 func _rebuild_arc(origin: Vector3, target: Vector3) -> void:
 	_arc_mesh.clear_surfaces()
 	var flat_length := Vector2(target.x - origin.x, target.z - origin.z).length()
@@ -145,16 +150,15 @@ func _rebuild_arc(origin: Vector3, target: Vector3) -> void:
 		return
 	var start := Vector3(origin.x, 0.0, origin.z)
 	var end := Vector3(target.x, 0.0, target.z)
+	var peak := arc_height_for(_character.slash.preview_peak_height(flat_length), flat_length)
 	var points: Array[Vector3] = []
 	for i in ARC_SEGMENTS + 1:
-		var point := _character.slash.preview_point(start, end, float(i) / ARC_SEGMENTS)
-		points.append(point + Vector3.UP * ARC_LIFT)
+		var t := float(i) / ARC_SEGMENTS
+		# 對稱拋物線：兩端 0、正中間 1。
+		var point := start.lerp(end, t)
+		point.y = peak * 4.0 * t * (1.0 - t) + ARC_LIFT
+		points.append(point)
 	var last := points.size() - 1
-	for _pass in ARC_SMOOTH_PASSES:
-		var smoothed := points.duplicate()
-		for i in range(1, last):
-			smoothed[i] = points[i - 1] * 0.25 + points[i] * 0.5 + points[i + 1] * 0.25
-		points = smoothed
 	_arc_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in points.size():
 		var along := (points[mini(i + 1, last)] - points[maxi(i - 1, 0)]).normalized()

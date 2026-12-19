@@ -269,7 +269,7 @@ func start_pits(cells: Array[Vector2i] = []) -> void:
 		)
 		var pit := StagePit.new()
 		pit.name = "StagePit"
-		pit.setup(_arena.cell_size(), _cfg.pit_crack_time, _cfg.pit_open_time)
+		pit.setup(_arena.cell_size(), _cfg.pit_crack_time, _cfg.pit_open_time, _arena, cell)
 		pit.position = _arena.cell_center(cell)
 		add_child(pit)
 		_pits.append(pit)

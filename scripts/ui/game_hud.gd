@@ -2,7 +2,7 @@ class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
 ## 上方：剩餘時間、勝利條件（11 殺或活到最後）、自己的擊殺與剩幾條命、血量、持有的技能書、所有人的排名（含命數與出局）。
-## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左上方的道具鈕、離開安全區的警告。
+## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左下方的道具鈕、離開安全區的警告。
 ## 中間：擊殺／被擊殺／出局／撿到書／撿到道具／縮圈／不再復活的提示、復活倒數或出局觀戰。對戰結束後換成結算畫面。
 ## 道具鈕只在撿取模式有道具時出現（GameConfig.pickup_mode）。
 
@@ -11,8 +11,16 @@ signal restart_requested
 const JOYSTICK_SCENE := preload("res://scenes/ui/VirtualJoystick.tscn")
 const RESULT_SCENE := preload("res://scenes/ui/GameResult.tscn")
 
-## 搖桿離畫面邊緣的距離。
-const STICK_MARGIN := Vector2(70.0, 56.0)
+## 兩支搖桿與道具鈕的位置比照荒野亂鬥（2026-12-19 多米）：中心在畫面寬、高的幾成；大小是畫面高的幾成。
+## 移動搖桿在左下；跳斬搖桿在右邊、比移動搖桿高（拇指自然放的位置）；道具鈕在跳斬搖桿的左下方。
+const MOVE_STICK_CENTER := Vector2(0.145, 0.77)
+const AIM_STICK_CENTER := Vector2(0.845, 0.635)
+const ITEM_BUTTON_CENTER := Vector2(0.72, 0.745)
+## 搖桿底盤（外圈）半徑、移動搖桿中心鈕半徑、跳斬鈕半徑、道具鈕半徑。
+const STICK_BASE_RADIUS_RATIO := 0.13
+const MOVE_KNOB_RADIUS_RATIO := 0.058
+const AIM_KNOB_RADIUS_RATIO := 0.07
+const ITEM_BUTTON_RADIUS_RATIO := 0.065
 const TOP_MARGIN := 18.0
 const SIDE_MARGIN := 28.0
 const BANNER_TIME := 1.4
@@ -39,10 +47,6 @@ const OUT_COLOR := Color(0.6, 0.62, 0.68)
 ## 圈外警告離畫面底部多高（在兩支搖桿中間偏上）。
 const ZONE_WARNING_BOTTOM := 150.0
 const ZONE_WARNING_HEIGHT := 44.0
-## 道具鈕的中心相對跳斬搖桿中心的位置（左上方）。距離要大於搖桿的觸控範圍加上道具鈕的觸控範圍，
-## 兩邊才不會搶同一根手指。
-const ITEM_BUTTON_OFFSET := Vector2(-200.0, -75.0)
-
 ## 文字左邊的小圖示。字照舊是 Label（自動測試靠名字和文字找它們），圖示是掛在 Label 底下的 TextureRect。
 const KILL_ICON_PATH := "ui/icon_kill.png"
 const CROWN_ICON_PATH := "ui/icon_crown.png"
@@ -474,15 +478,15 @@ func _build_center() -> void:
 
 
 func _build_sticks() -> void:
+	# 大小照畫面高度算（專案的縮放模式是 canvas_items＋expand，手機橫向時這個高度固定是 720）。
+	var screen_height := get_viewport().get_visible_rect().size.y
+	var base_radius := screen_height * STICK_BASE_RADIUS_RATIO
 	move_stick = JOYSTICK_SCENE.instantiate() as TouchStick
 	move_stick.name = "MoveStick"
+	move_stick.base_radius = base_radius
+	move_stick.knob_radius = screen_height * MOVE_KNOB_RADIUS_RATIO
 	_root.add_child(move_stick)
-	var stick_size := move_stick.custom_minimum_size
-	move_stick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	move_stick.offset_left = STICK_MARGIN.x
-	move_stick.offset_right = STICK_MARGIN.x + stick_size.x
-	move_stick.offset_top = -STICK_MARGIN.y - stick_size.y
-	move_stick.offset_bottom = -STICK_MARGIN.y
+	_place_centered(move_stick, MOVE_STICK_CENTER, base_radius)
 	# 浮動搖桿：左半邊螢幕按哪裡，移動搖桿就在哪裡；右半邊是跳斬。
 	move_stick.float_from = 0.0
 	move_stick.float_to = 0.5
@@ -493,28 +497,34 @@ func _build_sticks() -> void:
 	aim_stick.accent = Color(1.0, 0.8, 0.3)
 	aim_stick.caption = "跳斬"
 	aim_stick.jump_knob = true
+	aim_stick.base_radius = base_radius
+	aim_stick.knob_radius = screen_height * AIM_KNOB_RADIUS_RATIO
 	_root.add_child(aim_stick)
-	aim_stick.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	aim_stick.offset_left = -STICK_MARGIN.x - stick_size.x
-	aim_stick.offset_right = -STICK_MARGIN.x
-	aim_stick.offset_top = -STICK_MARGIN.y - stick_size.y
-	aim_stick.offset_bottom = -STICK_MARGIN.y
+	_place_centered(aim_stick, AIM_STICK_CENTER, base_radius)
 
+	# 道具鈕在跳斬搖桿的觸控範圍裡，靠 aim_stick.excluded 讓兩邊不會搶同一根手指。
 	item_button = ItemButton.new()
 	item_button.name = "ItemButton"
+	item_button.radius = screen_height * ITEM_BUTTON_RADIUS_RATIO
 	_root.add_child(item_button)
-	var button_size := item_button.custom_minimum_size
-	var aim_center := Vector2(-STICK_MARGIN.x - stick_size.x * 0.5, -STICK_MARGIN.y - stick_size.y * 0.5)
-	var button_center := aim_center + ITEM_BUTTON_OFFSET
-	item_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	item_button.offset_left = button_center.x - button_size.x * 0.5
-	item_button.offset_right = button_center.x + button_size.x * 0.5
-	item_button.offset_top = button_center.y - button_size.y * 0.5
-	item_button.offset_bottom = button_center.y + button_size.y * 0.5
+	_place_centered(item_button, ITEM_BUTTON_CENTER, item_button.radius)
 	item_button.visible = _cfg.items_enabled()
 	aim_stick.float_from = 0.5
 	aim_stick.float_to = 1.0
 	aim_stick.excluded = [item_button]
+
+
+## 把已經在樹裡的圓形控制項放到畫面的 center_ratio（寬、高的幾成）：錨點釘在那一點，四邊各往外 radius。
+## 用比例錨點，不同解析度、不同長寬比都在同一個相對位置。
+func _place_centered(control: Control, center_ratio: Vector2, radius: float) -> void:
+	control.anchor_left = center_ratio.x
+	control.anchor_right = center_ratio.x
+	control.anchor_top = center_ratio.y
+	control.anchor_bottom = center_ratio.y
+	control.offset_left = -radius
+	control.offset_right = radius
+	control.offset_top = -radius
+	control.offset_bottom = radius
 
 
 ## 在 label 底下掛一個上下置中的小圖示（還沒決定左右位置，先藏起來）。
@@ -623,8 +633,12 @@ func setup_finisher(director: FinisherOrbDirector) -> void:
 	_finisher_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_finisher_label.hide()
 	_root.add_child(_finisher_label)
-	_finisher_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	var stick_top := -STICK_MARGIN.y - aim_stick.custom_minimum_size.y
+	# 右緣貼畫面右邊、上下釘在跳斬搖桿中心那一條線，再往上移到搖桿上緣。
+	_finisher_label.anchor_left = 1.0
+	_finisher_label.anchor_right = 1.0
+	_finisher_label.anchor_top = AIM_STICK_CENTER.y
+	_finisher_label.anchor_bottom = AIM_STICK_CENTER.y
+	var stick_top := -aim_stick.custom_minimum_size.y * 0.5
 	_finisher_label.offset_right = -SIDE_MARGIN
 	_finisher_label.offset_left = -SIDE_MARGIN - aim_stick.custom_minimum_size.x * 2.0
 	_finisher_label.offset_bottom = stick_top - FINISHER_LABEL_GAP

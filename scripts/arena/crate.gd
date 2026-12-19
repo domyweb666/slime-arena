@@ -157,6 +157,9 @@ func _build_visual() -> void:
 	var outline_material := ShaderMaterial.new()
 	outline_material.shader = OUTLINE_SHADER
 	outline_material.set_shader_parameter(&"box_mode", true)
+	# 毒圈外的部分不畫（圈外要一片純深紅，木箱不能凸出來）：箱子本體與外框都裁。
+	material.set_shader_parameter(&"zone_clip_on", true)
+	outline_material.set_shader_parameter(&"zone_clip_on", true)
 	material.next_pass = outline_material
 	var mesh := BoxMesh.new()
 	mesh.size = SIZE

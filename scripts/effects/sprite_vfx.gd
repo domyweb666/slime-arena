@@ -31,6 +31,9 @@ class Sheet:
 	var cell_origins := PackedVector2Array()
 	## 每一格停留幾秒。
 	var durations := PackedFloat32Array()
+	## 貼地時縱向拉長幾倍（manifest 的 ground_stretch；0 = 沒寫，照呼叫的人給的）。
+	## 平塗的手繪貼地特效是從正上方畫的，寫 1；卡通版素材是斜看的橢圓，沒寫。
+	var ground_stretch := 0.0
 
 
 static var _sheets: Dictionary = {}
@@ -42,6 +45,15 @@ var _material: StandardMaterial3D
 var _below_pivot := 0.0
 var _frame := 0
 var _frame_left := 0.0
+## 以下三個只給 make() 生出來的用，加進場景前設定。
+## 播完從頭再播（火舌、光環這種一直在的），不會自己消失。
+var loops := false
+## 整段播幾秒（0 = 照 manifest 每格的時間）。
+var play_time := 0.0
+## 面向鏡頭的圖插進地板時要不要沿視線往鏡頭挪（墊在角色身後的光環不能挪，挪了會跑到角色前面）。
+var lift_above_ground := true
+## 每格時間的倍率（play_time 換算出來的）。
+var _time_scale := 1.0
 
 
 ## 在 parent 底下播一次特效。effect 是 assets/vfx 底下的資料夾名；at 是錨點位置（parent 的座標）；
@@ -61,12 +73,9 @@ static func spawn(
 	if width <= 0.0 or ground_stretch <= 0.0:
 		push_error("SpriteVfx：特效 %s 的大小不合法（width %.2f、ground_stretch %.2f）" % [effect, width, ground_stretch])
 		return null
-	var sheet := _get_sheet(effect)
-	if sheet == null:
+	var vfx := make(effect, width, facing, ground_stretch)
+	if vfx == null:
 		return null
-	var vfx := SpriteVfx.new()
-	vfx.name = "Vfx_" + effect.replace("-", "_")
-	vfx._setup(sheet, width, facing, ground_stretch)
 	vfx.position = at
 	if facing == Facing.GROUND:
 		vfx.position.y = GROUND_HEIGHT
@@ -74,13 +83,44 @@ static func spawn(
 	return vfx
 
 
+## 只生出來、不加進場景（要循環播、要指定整段播幾秒、要掛在別的節點底下時用）。
+## 呼叫的人設好 loops／play_time／lift_above_ground／position 再自己 add_child。素材讀不到時回傳 null（已經 push_error）。
+static func make(
+	effect: String, width: float, facing: Facing = Facing.BILLBOARD, ground_stretch := 1.0
+) -> SpriteVfx:
+	if width <= 0.0 or ground_stretch <= 0.0:
+		push_error("SpriteVfx：特效 %s 的大小不合法（width %.2f、ground_stretch %.2f）" % [effect, width, ground_stretch])
+		return null
+	var sheet := _get_sheet(effect)
+	if sheet == null:
+		return null
+	var vfx := SpriteVfx.new()
+	vfx.name = "Vfx_" + effect.replace("-", "_")
+	vfx._setup(sheet, width, facing, sheet.ground_stretch if sheet.ground_stretch > 0.0 else ground_stretch)
+	return vfx
+
+
+## 從第幾格開始播（循環的特效錯開用；加進場景前呼叫）。
+func start_at(frame: int) -> void:
+	_frame = posmod(frame, _sheet.durations.size())
+
+
+## 換畫在誰上面（貼地的圈要蓋過落點圈時用）。
+func set_render_priority(priority: int) -> void:
+	_material.render_priority = priority
+
+
 func _ready() -> void:
-	assert(_sheet != null, "SpriteVfx 要用 SpriteVfx.spawn() 生出來")
-	if _facing == Facing.BILLBOARD:
+	assert(_sheet != null, "SpriteVfx 要用 SpriteVfx.spawn() 或 make() 生出來")
+	if _facing == Facing.BILLBOARD and lift_above_ground:
 		_lift_above_ground()
-	_frame = 0
-	_frame_left = _sheet.durations[0]
-	_show_frame(0)
+	if play_time > 0.0:
+		var total := 0.0
+		for duration in _sheet.durations:
+			total += duration
+		_time_scale = play_time / total
+	_frame_left = _sheet.durations[_frame] * _time_scale
+	_show_frame(_frame)
 
 
 func _process(delta: float) -> void:
@@ -91,9 +131,11 @@ func _process(delta: float) -> void:
 	while _frame_left <= 0.0:
 		_frame += 1
 		if _frame >= _sheet.durations.size():
-			queue_free()
-			return
-		_frame_left += _sheet.durations[_frame]
+			if not loops:
+				queue_free()
+				return
+			_frame = 0
+		_frame_left += _sheet.durations[_frame] * _time_scale
 	_show_frame(_frame)
 
 
@@ -117,10 +159,12 @@ func _setup(sheet: Sheet, width: float, facing: Facing, ground_stretch: float) -
 	_material = StandardMaterial3D.new()
 	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if Art.is_flat():
-		# 平塗特效邊緣是平滑的、淡出靠整格降透明度、細描邊不到一個貼圖像素：
-		# 用真的半透明加線性取樣，剪裁＋最近鄰會鋸齒、淡出看不到、描邊被剪掉。
+		# 平塗的手繪特效是硬邊色塊（圖裡只有邊緣那一個像素是半透明的抗鋸齒，沒有淡出）：
+		# 用半透明混合加線性取樣，邊才是平滑的硬邊；剪裁＋最近鄰會鋸齒。
 		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		# 掛在有縮放的節點底下（吃了變大的角色身上的光環）時跟著放大。
+		_material.billboard_keep_scale = true
 	else:
 		# strict 版素材每個像素不是全透明就是全不透明，用剪裁就好，不用排序半透明。
 		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -245,6 +289,12 @@ static func _load_sheet(dir: String) -> Sheet:
 		return null
 
 	var sheet := Sheet.new()
+	if manifest.has("ground_stretch"):
+		var stretch := _read_number(manifest, "ground_stretch")
+		if stretch <= 0.0:
+			push_error("SpriteVfx：%s 的 ground_stretch 不合法" % manifest_path)
+			return null
+		sheet.ground_stretch = stretch
 	sheet.texture = texture
 	sheet.texture_size = texture_size
 	sheet.cell_size = cell_size

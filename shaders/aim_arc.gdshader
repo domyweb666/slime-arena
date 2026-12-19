@@ -7,8 +7,8 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 
-uniform vec4 core_color : source_color = vec4(1.0, 0.95, 0.86, 1.0);
-uniform vec4 edge_color : source_color = vec4(0.1765, 0.1216, 0.1451, 0.9);
+uniform vec4 core_color : source_color = vec4(0.9961, 0.9529, 0.7529, 1.0);
+uniform vec4 edge_color : source_color = vec4(0.1333, 0.1098, 0.1020, 0.9);
 // 720p 畫面下幾個螢幕像素（視窗變大照比例變粗，跟 outline_flat.gdshader 同一個算法）。
 uniform float core_pixels_720 = 3.0;
 uniform float edge_pixels_720 = 1.0;

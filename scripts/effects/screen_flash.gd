@@ -1,11 +1,17 @@
 class_name ScreenFlash
 extends CanvasLayer
 ## 玩家有參與的擊殺：整個 3D 畫面先反相一瞬間（衝擊幀），再蓋一層奶油白快速淡掉。HUD 不受影響（這層在 HUD 底下）。
+## 平塗畫風（手繪特效風）：奶油白不是整片淡掉，是從畫面四周蓋進來的一圈實心色塊，中間的洞（邊緣參差帶尖）
+## 一拍一拍變大，把奶油白撕到畫面外（見 shaders/screen_flash.gdshader 的 hard_edge）。
 ## 用真實時間算，擊殺慢動作時一樣快閃完。只有一個，ImpactFeedback 建。
 
 const SHADER := preload("res://shaders/screen_flash.gdshader")
 ## HUD 是 layer 1，決勝特寫是 2；這層在它們底下、3D 畫面上面。
 const LAYER := 0
+## 平塗：洞的半徑（畫面高 = 1）從多大開到多大；一共分幾拍（每拍重畫一次洞邊）。
+const HARD_HOLE_FROM := 0.9
+const HARD_HOLE_TO := 1.4
+const HARD_STEPS := 4.0
 
 var _cfg: GameConfig
 var _rect: ColorRect
@@ -19,6 +25,7 @@ func _ready() -> void:
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
 	_material.set_shader_parameter(&"flash_color", FlatPalette.CREAM)
+	_material.set_shader_parameter(&"hard_edge", Art.is_flat())
 	_rect = ColorRect.new()
 	_rect.name = "Flash"
 	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -66,5 +73,8 @@ func _apply() -> void:
 	if _age >= invert_time:
 		var t := (_age - invert_time) / maxf(flash_time, 0.001)
 		flash = _cfg.kill_flash_alpha * (1.0 - t) * (1.0 - t)
+		var beat := floorf(t * HARD_STEPS)
+		_material.set_shader_parameter(&"hole", lerpf(HARD_HOLE_FROM, HARD_HOLE_TO, beat / maxf(HARD_STEPS - 1.0, 1.0)))
+		_material.set_shader_parameter(&"redraw", beat)
 	_material.set_shader_parameter(&"invert", invert)
 	_material.set_shader_parameter(&"flash", flash)

@@ -7,9 +7,9 @@ extends RefCounted
 
 const SHADER := preload("res://shaders/grass_clump.gdshader")
 ## 根部、中段、葉尖的顏色（偏青的草綠，跟玩家亮黃綠的史萊姆分得開）。
-const ROOT_COLOR := Color("1B5E44")
-const MID_COLOR := Color("2F9663")
-const TIP_COLOR := Color("5ACB8D")
+const ROOT_COLOR := Color("24523b")
+const MID_COLOR := Color("328464")
+const TIP_COLOR := Color("5daf8d")
 const VARIANTS := 3
 ## 內圈幾片、外圈幾片。
 const INNER_BLADES := 4

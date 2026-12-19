@@ -16,6 +16,8 @@ const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 ## 球的半徑（公尺，史萊姆半徑 0.6）、光環邊長。
 const BALL_RADIUS := 0.55
 const HALO_SIZE := 2.6
+## 平塗（手繪特效風）的光環序列圖（assets/flat/vfx 底下的資料夾名）。
+const FLAT_HALO_VFX := "orb-halo"
 ## 卡通模式外框粗細（公尺）。平塗模式外框照規格 3 像素（outline_flat 的預設）。
 const OUTLINE_THICKNESS := 0.05
 ## 上下飄多少、多快；球自己轉多快（弧度／秒，繞直立軸加一點斜軸）。
@@ -273,10 +275,18 @@ func _build() -> void:
 	var quad := QuadMesh.new()
 	quad.size = Vector2(HALO_SIZE, HALO_SIZE)
 	var halo := MeshInstance3D.new()
-	halo.name = "Halo"
 	halo.mesh = quad
 	halo.material_override = halo_material
 	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if flat:
+		# 平塗（手繪特效風）：光環改播手繪序列圖（一圈長短不一的四色火焰尖刺，循環、每格重畫），不用 shader 畫的正圓環。
+		# 圖讀不到（SpriteVfx 已經大聲報錯）就先用 shader 那一圈頂著。
+		var flat_halo := SpriteVfx.make(FLAT_HALO_VFX, HALO_SIZE)
+		if flat_halo != null:
+			flat_halo.loops = true
+			flat_halo.lift_above_ground = false
+			halo = flat_halo
+	halo.name = "Halo"
 	_float.add_child(halo)
 
 	_satellite_pivot = Node3D.new()

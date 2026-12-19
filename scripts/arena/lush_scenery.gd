@@ -9,9 +9,9 @@ extends Node3D
 ## 素材：花草蘑菇包（CraftPix，_開頭的模型名）、EEE 葉子包的樹與草（見 NatureKit）。
 
 const MEADOW_SHADER := preload("res://shaders/meadow.gdshader")
-const MEADOW_BASE := Color("B3CF7C")
-const MEADOW_LIGHT := Color("A2CC72")
-const MEADOW_DARK := Color("6E9F4E")
+const MEADOW_BASE := Color("5daf8d")
+const MEADOW_LIGHT := Color("92dcba")
+const MEADOW_DARK := Color("328464")
 ## 草地從牆外面往外鋪多遠（公尺）。
 const MEADOW_REACH := 40.0
 const MEADOW_HEIGHT := -0.02
@@ -72,8 +72,8 @@ const PEBBLE_EDGE_BAND := [0.15, 1.0]
 const PEBBLE_EDGE_GAP := [0.9, 1.6]
 const PEBBLE_OPEN_CLUSTERS := 7
 const PEBBLE_SIZE := [0.16, 0.34]
-const PEBBLE_DARK := Color("9B5E44")
-const PEBBLE_LIGHT := Color("C28567")
+const PEBBLE_DARK := Color("71413b")
+const PEBBLE_LIGHT := Color("dba463")
 const PEBBLE_HEIGHT := 0.006
 const PEBBLE_GRASS_MARGIN := 0.25
 const PEBBLE_CRATE_MARGIN := 0.85

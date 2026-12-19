@@ -4,7 +4,11 @@ extends StaticBody3D
 ## 裂開（閃琥珀／紅警告、裂縫越長越長）→ 坑（深色的洞，擋路）→ 長回來（洞從四邊往中間收）→ 自己消失。
 ## 坑的碰撞層是 LAYER（不是牆的那層）：StageEvents 只讓走路、暈眩中的史萊姆撞得到它，
 ## 被擊飛、跳斬照樣會飛進坑裡，掉坑的判定與扣血在 StageEvents。
-## 外觀是 shaders/stage_pit.gdshader，顏色用 FlatPalette（兩種畫風同一組）。
+## 外觀有兩種：
+##  - 場地有地板磚（平塗舊場景，Arena.has_floor_tiles()）：直接動那一格的地板磚（多米 2026-12-19：整格抽掉）。
+##    裂開時磚本身搖晃、閃暗紅、長裂縫；變成坑時磚往下掉，露出洞壁與洞底；長回來時磚從下面升回來。
+##  - 其他畫風／場景：疊在地板上的一張圖（shaders/stage_pit.gdshader，顏色用 FlatPalette）。
+## 兩種只差在畫面：擋路、掉坑的範圍與時間都一樣。
 
 enum State { CRACKING, OPEN, CLOSING }
 
@@ -25,6 +29,15 @@ const HOLE_COLOR := Color("140D10")
 const WALL_COLOR := Color("4E3431")
 ## 塌下去那一下噴的地板碎塊。
 const CHUNK_COLOR := Color("4E3431")
+## 地板磚版：磚掉下去花多久（只是畫面；擋路與掉坑照舊在變成坑的那一刻就生效）。
+const TILE_DROP_TIME := 0.3
+## 地板磚版：裂開警告時磚面在這兩個顏色之間閃（偏暗的磚縫色 ↔ 警告紅），各染幾成；變成坑後掉下去的磚染暗。
+const TILE_WARN_DARK := Color("71413b")
+const TILE_WARN_RED := Color("b4202a")
+const TILE_WARN_DARK_MIX := 0.6
+const TILE_WARN_RED_MIX := 0.7
+## 地板磚版：剛裂開時搖幾成（之後越搖越兇，快塌時搖到十成）。
+const TILE_SHAKE_START := 0.35
 
 var state := State.CRACKING
 
@@ -35,15 +48,21 @@ var _time := 0.0
 var _flash_phase := 0.0
 var _material: ShaderMaterial
 var _collider: CollisionShape3D
+## 地板磚版：場地與這個坑在哪一格。沒給（或場地沒有地板磚）就用疊圖版。
+var _arena: Arena
+var _cell := Vector2i(-1, -1)
+var _uses_tile := false
 
 
-## 加進場景前呼叫：一格多寬、裂開幾秒、坑留幾秒。
-func setup(cell_size: float, crack_time: float, open_time: float) -> void:
+## 加進場景前呼叫：一格多寬、裂開幾秒、坑留幾秒；arena 與 cell 是這個坑在哪個場地的哪一格（有地板磚的場地用來動那塊磚）。
+func setup(cell_size: float, crack_time: float, open_time: float, arena: Arena = null, cell := Vector2i(-1, -1)) -> void:
 	assert(cell_size > 0.0, "坑的格寬要大於 0：%.2f" % cell_size)
 	assert(crack_time >= 0.0 and open_time > 0.0, "坑的時間不合法：裂開 %.2f、留 %.2f" % [crack_time, open_time])
 	_size = cell_size
 	_crack_time = crack_time
 	_open_time = open_time
+	_arena = arena
+	_cell = cell
 
 
 func _ready() -> void:
@@ -56,6 +75,10 @@ func _ready() -> void:
 	_collider.position.y = COLLIDER_HEIGHT * 0.5
 	add_child(_collider)
 
+	_uses_tile = _arena != null and _arena.has_floor_tiles()
+	if _uses_tile:
+		_apply_look()
+		return
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
 	_material.set_shader_parameter(&"warn_a", FlatPalette.AMBER)
@@ -148,7 +171,16 @@ func _close() -> void:
 	collision_layer = 0
 
 
+## 離開場景（走完自己消失、被清場收掉）：那塊地板磚變回原樣。
+func _exit_tree() -> void:
+	if _uses_tile and is_instance_valid(_arena):
+		_arena.reset_tile_look(_cell)
+
+
 func _apply_look() -> void:
+	if _uses_tile:
+		_apply_tile_look()
+		return
 	match state:
 		State.CRACKING:
 			_material.set_shader_parameter(&"phase", 0.0)
@@ -161,3 +193,23 @@ func _apply_look() -> void:
 			var ratio := clampf((_time - _crack_time - _open_time) / CLOSE_TIME, 0.0, 1.0)
 			_material.set_shader_parameter(&"phase", 1.0)
 			_material.set_shader_parameter(&"hole", 1.0 - ratio)
+
+
+## 地板磚版的外觀：照現在的階段去動那一格的地板磚。
+func _apply_tile_look() -> void:
+	match state:
+		State.CRACKING:
+			var ratio := clampf(_time / maxf(_crack_time, 0.001), 0.0, 1.0)
+			var flash := 0.5 + 0.5 * sin(_flash_phase)
+			var tint := TILE_WARN_DARK.lerp(TILE_WARN_RED, flash)
+			tint.a = lerpf(TILE_WARN_DARK_MIX, TILE_WARN_RED_MIX, flash)
+			_arena.set_tile_look(_cell, 0.0, lerpf(TILE_SHAKE_START, 1.0, ratio), 0.25 + 0.75 * ratio, tint)
+		State.OPEN:
+			var fall := clampf((_time - _crack_time) / TILE_DROP_TIME, 0.0, 1.0)
+			# 越掉越快。
+			_arena.set_tile_look(_cell, fall * fall, 0.0, 1.0, Color(TILE_WARN_DARK, TILE_WARN_DARK_MIX))
+		State.CLOSING:
+			var ratio := clampf((_time - _crack_time - _open_time) / CLOSE_TIME, 0.0, 1.0)
+			# 升回來：先快後慢，回到原位時是一塊完好的新磚。
+			var left := (1.0 - ratio) * (1.0 - ratio)
+			_arena.set_tile_look(_cell, left, 0.0, 0.0, Color(TILE_WARN_DARK, TILE_WARN_DARK_MIX * left))

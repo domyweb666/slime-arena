@@ -34,10 +34,10 @@ uniform bool flat_style = false;
 // 平塗的暗面範圍照共用的那顆光切（flat_common），跟木箱、樹石同一條明暗交界。
 #include "res://shaders/flat_common.gdshaderinc"
 // 三階顏色：SlimeVisual 依角色色設定（色票在 tools/art/flat_palette.py）。
-uniform vec3 flat_base : source_color = vec3(0.36, 0.86, 0.46);
-uniform vec3 flat_dark : source_color = vec3(0.18, 0.62, 0.36);
-uniform vec3 flat_light : source_color = vec3(0.71, 0.95, 0.69);
-uniform vec3 flat_spark_color : source_color = vec3(1.0, 0.949, 0.863);
+uniform vec3 flat_base : source_color = vec3(0.6118, 0.8588, 0.2627);
+uniform vec3 flat_dark : source_color = vec3(0.3490, 0.7569, 0.2078);
+uniform vec3 flat_light : source_color = vec3(0.8392, 0.9490, 0.3922);
+uniform vec3 flat_spark_color : source_color = vec3(0.9961, 0.9529, 0.7529);
 uniform vec2 flat_light_center = vec2(-0.42, 0.54);
 uniform vec2 flat_light_radius = vec2(0.3, 0.19);
 // 亮面橢圓長軸的角度（弧度，逆時針），讓它順著左上的圓弧斜放。

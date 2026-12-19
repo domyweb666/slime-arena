@@ -25,6 +25,9 @@ const BLAST_SMOKE_WIDTH := 4.0
 const BLAST_FLASH_WIDTH := 3.6
 const BLAST_SOUND := &"heavy_hit"
 const BLAST_BASS_SOUND := &"land"
+## 平塗（手繪特效風）：引信火花換成手繪序列圖（循環），一格畫布多寬（公尺）；預告圈一亮一暗用兩階，不漸變。
+const FLAT_SPARK_VFX := "fuse-spark"
+const FLAT_SPARK_WIDTH := 0.7
 
 var radius := 1.8
 var _cfg: GameConfig
@@ -79,6 +82,8 @@ func _process(delta: float) -> void:
 	var progress := clampf(_age / warning, 0.0, 1.0)
 	_ring.set_fill_ratio(progress)
 	var blink := 0.5 + 0.5 * sin(_age * TAU * WARNING_BLINK_SPEED)
+	if Art.is_flat():
+		blink = roundf(blink)
 	_ring.set_opacity(lerpf(0.65, 1.0, blink))
 	_ink.set_opacity(lerpf(0.65, 1.0, blink))
 
@@ -91,7 +96,8 @@ func _process(delta: float) -> void:
 		var fall := clampf((_age - fall_start) / _cfg.bomb_fall_time, 0.0, 1.0)
 		_bomb.visible = true
 		_bomb.position.y = BOMB_RADIUS + _cfg.bomb_drop_height * (1.0 - fall * fall)
-		_spark.visible = fmod(_age * 20.0, 1.0) < 0.6
+		# 平塗的火花是一直在換格的手繪圖，不用再閃。
+		_spark.visible = Art.is_flat() or fmod(_age * 20.0, 1.0) < 0.6
 	if _age >= warning:
 		_explode()
 
@@ -162,6 +168,12 @@ func _build() -> void:
 	fuse.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bomb.add_child(fuse)
 	_spark = _sphere(SPARK_RADIUS, FlatPalette.AMBER, Vector3(0.0, BOMB_RADIUS + FUSE_SIZE.y + 0.05, 0.0))
+	if Art.is_flat():
+		var flat_spark := SpriteVfx.make(FLAT_SPARK_VFX, FLAT_SPARK_WIDTH)
+		if flat_spark != null:
+			flat_spark.loops = true
+			flat_spark.position = _spark.position
+			_spark = flat_spark
 	_bomb.add_child(_spark)
 
 

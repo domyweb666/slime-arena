@@ -20,6 +20,21 @@ const AI_COLORS: Array[Color] = [
 	Color(0.96, 0.38, 0.4), Color(0.36, 0.62, 0.98), Color(0.98, 0.8, 0.28),
 ]
 
+
+## 這一局玩家的角色色：上面兩個常數是卡通畫風的；平塗畫風用 AAP-64 色盤的四個本色（FlatPalette.SLIME_TONES 第 0 組）。
+static func player_color() -> Color:
+	return FlatPalette.SLIME_TONES[0][0] if Art.is_flat() else PLAYER_COLOR
+
+
+## 這一局 AI 的角色色，順序跟 AI_COLORS 一樣（平塗：粉紅、藍、黃，FlatPalette.SLIME_TONES 第 1～3 組）。
+static func ai_colors() -> Array[Color]:
+	if not Art.is_flat():
+		return AI_COLORS
+	var colors: Array[Color] = []
+	for i in range(1, FlatPalette.SLIME_TONES.size()):
+		colors.append(FlatPalette.SLIME_TONES[i][0])
+	return colors
+
 var arena: Arena
 var camera_rig: CameraRig
 var player: SlimeCharacter
@@ -62,11 +77,12 @@ func _ready() -> void:
 	var player_name := names[cfg.ai_count] if sim != null else PlayerNames.player_name()
 	if sim == null:
 		names = PlayerNames.pick_ai_names(cfg.ai_count, player_name)
-	player = _spawn_character(player_scene, player_name, PLAYER_COLOR, spawn_points[0], sim == null)
+	player = _spawn_character(player_scene, player_name, player_color(), spawn_points[0], sim == null)
+	var ai_look_colors := ai_colors()
 	for i in cfg.ai_count:
-		var look := i % AI_COLORS.size()
+		var look := i % ai_look_colors.size()
 		var spawn_point := spawn_points[(i + 1) % spawn_points.size()]
-		_spawn_character(AI_SCENE, names[i], AI_COLORS[look], spawn_point, false)
+		_spawn_character(AI_SCENE, names[i], ai_look_colors[look], spawn_point, false)
 
 	camera_rig = CameraRig.new()
 	camera_rig.name = "CameraRig"

@@ -14,8 +14,8 @@ const vec3 FLAT_LIGHT_DIR = vec3(-0.45, 1.0, 0.55);
 const float FLAT_LIT_THRESHOLD = 0.12;
 // 背光面乘上的亮度（線性色彩）。
 const float FLAT_SHADOW = 0.66;
-// 描邊色 #2D1F25（sRGB，跟 FlatPalette.INK 一樣）。
-const vec3 FLAT_INK_SRGB = vec3(0.1765, 0.1216, 0.1451);
+// 描邊色 #221c1a（AAP-64，sRGB，跟 FlatPalette.INK 一樣）。
+const vec3 FLAT_INK_SRGB = vec3(0.1333, 0.1098, 0.1020);
 const float FLAT_OUTLINE_PX_720 = 3.0;
 
 // 面朝光的程度（-1 背光 ～ 1 正對光）。world_normal 是世界座標的法線。

@@ -147,10 +147,69 @@ func _scene_shots() -> void:
 	await _shot(prefix + "2_overview")
 	camera.fov = saved_fov
 	_gm.camera_rig.process_mode = Node.PROCESS_MODE_DISABLED
+	var saved_camera := camera.transform
 	camera.global_position = Vector3(-6, 7.5, 2.0)
 	camera.look_at(Vector3(-9.5, 0, -6.5))
 	await _frames(3)
 	await _shot(prefix + "3_corner")
+	camera.transform = saved_camera
+	_gm.camera_rig.process_mode = Node.PROCESS_MODE_INHERIT
+	await _scene_shots_pit_and_zone(prefix)
+
+
+## 場景截圖的後半：掉洞（預告、磚正在掉、洞打開、長回來）與縮圈（縮到一半、第一圈縮完的全場俯瞰、有人被打飛到圈外）。
+func _scene_shots_pit_and_zone(prefix: String) -> void:
+	_set_ai_enabled(false)
+	_park_enemies()
+	await _settle()
+	var events := _gm.stage_events
+	var saved_open := _cfg.pit_open_time
+	_cfg.pit_open_time = 1.5
+	var cells: Array[Vector2i] = [Vector2i(6, 8), Vector2i(6, 9), Vector2i(8, 7)]
+	var pit_center := _gm.arena.cell_center(Vector2i(6, 8))
+	_place(_player, pit_center + Vector3(0, 0, 3.5))
+	_gm.camera_rig.snap_to_target()
+	events.start_pits(cells)
+	await _wait(_cfg.pit_crack_time * 0.7)
+	await _shot(prefix + "4_pit_warn")
+	await _until(events.get_pits()[0].is_open, _cfg.pit_crack_time + 1.0)
+	await _wait(0.2)
+	await _shot(prefix + "5_pit_dropping")
+	await _wait(0.6)
+	await _shot(prefix + "6_pit_open")
+	await _until(func() -> bool: return events.get_pits()[0].state == StagePit.State.CLOSING, 3.0)
+	await _wait(0.25)
+	await _shot(prefix + "7_pit_closing")
+	events.clear_all()
+	_cfg.pit_open_time = saved_open
+
+	# 縮圈：第一圈縮到一半（玩家站在第一圈圓心附近）、縮完後拉遠看全場。
+	var zone := _gm.safe_zone
+	var first := zone.round_center(0)
+	_place(_player, first + Vector3(0, 0, 1.0))
+	_place(_dummy, first + Vector3(1.5, 0, -1.0))
+	_gm.camera_rig.snap_to_target()
+	await _set_match_elapsed((_cfg.zone_round_shrink_at[0] + _cfg.zone_round_shrink_end_at[0]) * 0.5)
+	await _wait(0.4)
+	await _shot(prefix + "8_zone_shrinking")
+	await _set_match_elapsed(_cfg.zone_round_announce_at[1] + 0.5)
+	# 假人從圈邊被打飛到圈外：還在空中，要看得到。
+	var edge := first + Vector3(-(_cfg.zone_round_radius[0] - 0.8), 0, 0)
+	_place(_player, first + Vector3(-1.5, 0, 1.0))
+	_place(_dummy, edge)
+	_gm.camera_rig.snap_to_target()
+	await _wait(0.4)
+	_dummy.push_away(Vector3.LEFT, 4.0)
+	await _wait(0.18)
+	await _shot(prefix + "9_zone_knocked_out")
+	await _settle()
+	var camera := _gm.camera_rig.camera
+	camera.far = 300.0
+	camera.fov = 62.0
+	_place(_player, Vector3.ZERO)
+	_gm.camera_rig.snap_to_target()
+	await _wait(0.8)
+	await _shot(prefix + "10_zone_overview")
 
 ## 戰鬥表現力的固定鏡頭：同一個擺位，截蓄勢、起跳、空中、命中、擊殺停頓、擊殺爆開六張。
 ## 改前改後各跑一次（--showcase），拿來拼對照圖。
@@ -638,8 +697,11 @@ func _test_crowded_landing() -> void:
 	_ready_fighter(second, spot)
 	_gm.camera_rig.snap_to_target()
 	_cast(first, spot)
+	# 晚一拍＝second 蓄力完起跳時 first 已經在往下砸（還在頂端停頓就會算空中互撞）：
+	# 剩下的滯空時間 < 蓄力時間＋八成的下砸時間。照設定值算，跳躍時間調整後不用改。
 	await _until(func() -> bool:
-		return first.state == SlimeCharacter.State.AIRBORNE and first.slash._air_time * (1.0 - first.slash.air_progress()) < 0.25, 2.0)
+		var late_jump_window := _cfg.slash_windup_time + first.slash._air_time * (1.0 - _cfg.slash_hang_end_ratio) * 0.8
+		return first.state == SlimeCharacter.State.AIRBORNE and first.slash._air_time * (1.0 - first.slash.air_progress()) < late_jump_window, 2.0)
 	_cast(second, spot)
 	await _until(func() -> bool: return second.state == SlimeCharacter.State.AIRBORNE, 1.0)
 	var second_jumped := second.state == SlimeCharacter.State.AIRBORNE
@@ -1819,7 +1881,7 @@ func _test_aim_color_invulnerable() -> void:
 	await _settle()
 
 
-## 瞄準的弧線（荒野亂鬥式）：形狀照真的跳斬軌跡算，最高點跟真的跳起來一樣高（吃了瞬發就是低弧線）；
+## 瞄準的弧線（荒野亂鬥式）：對稱拋物線，最高點跟真的跳起來一樣高（吃了瞬發就是低弧線）；
 ## 落點圈半徑等於攻擊圈；射程圈平常很淡，落點拉到最遠才變明顯。
 func _test_aim_arc() -> void:
 	_park_enemies()
@@ -1836,7 +1898,9 @@ func _test_aim_arc() -> void:
 	_mouse_button(true, _screen_of(target))
 	await _hold_mouse(target, 4)
 	var distance := _player.flat_distance_to(_player.slash.aim_target)
-	var expected_peak := _cfg.slash_jump_height_base + distance * _cfg.slash_jump_height_per_unit
+	# 弧線是對稱拋物線，最高點＝這一跳真的最高點（近距離時壓到長度的 ARC_HEIGHT_PER_LENGTH，這裡跳得夠遠不會壓）。
+	var jump_peak := _cfg.slash_jump_height_base + distance * _cfg.slash_jump_height_per_unit
+	var expected_peak := AimIndicator.arc_height_for(jump_peak, distance)
 	var arc_peak := indicator.arc_peak_height()
 	_check(
 		_player.slash.is_aiming and arc.is_visible_in_tree() and absf(arc_peak - expected_peak) < 0.05,

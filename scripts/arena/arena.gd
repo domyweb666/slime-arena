@@ -10,8 +10,22 @@ const GROUND_TEXTURE_PATH := "tiles/floor.png"
 const FLAT_GROUND_TEXTURE_WORLD_SIZE := 8.0
 ## 平塗模式地板往牆外多鋪幾公尺（剛好藏在石頭圍欄底下，最矮的下排石頭也蓋得住）。
 const FLAT_GROUND_UNDER_ROCKS := 0.45
-## 平塗舊場景地板棋盤格相鄰兩格亮暗差多少（淡淡的，看得出格子就好）。
-const FLAT_CHECKER_STRENGTH := 0.045
+## 平塗舊場景的地板磚（多米 2026-12-19：戰鬥地板也要一格一格方塊拼接，環境特效換格子就好）：
+## 一塊磚＝一個場地格子（GRID_CELLS，約 1.23 公尺，跟牆塊、木箱、掉洞的格子同一套），整片是一個 MultiMesh。
+## 外觀在 shaders/floor_tiles.gdshader；每塊磚可以單獨改外觀（set_tile_look）。
+const FLOOR_TILE_SHADER := preload("res://shaders/floor_tiles.gdshader")
+## 地板磚的顏色（AAP-64，多米定案）：磚面、左上內緣的亮邊、磚縫。
+const FLOOR_TILE_COLOR := Color("bb7547")
+const FLOOR_TILE_LIGHT_COLOR := Color("dba463")
+const FLOOR_TILE_SEAM_COLOR := Color("71413b")
+## 磚掉下去露出來的洞：朝前後的洞壁、朝左右的洞壁（暗一階）、洞底。
+const FLOOR_PIT_WALL_COLOR := Color("71413b")
+const FLOOR_PIT_WALL_SIDE_COLOR := Color("422433")
+const FLOOR_PIT_BOTTOM_COLOR := Color("221c1a")
+## 洞多深（公尺）＝一塊磚多厚：隔壁磚的側面剛好從地面一路到洞底，就是洞壁。
+const FLOOR_PIT_DEPTH := 0.8
+## 磚整塊掉下去要沉多深（公尺）：比洞深，歪著掉的磚角也藏得進洞底下面。
+const FLOOR_TILE_DROP_DISTANCE := 1.2
 ## 場外的地面：從上往下看的深藍水面（512x512，可無縫拼接）。
 const OUTER_TEXTURE_PATH := "tiles/floor_outside.png"
 ## 場外地面一張貼圖在世界裡蓋多大（公尺）。
@@ -97,6 +111,9 @@ const CRATE_GRASS_CLEARANCE := 2.45
 var _half := 11.0
 var _grass_patches: Array[GrassPatch] = []
 var _crates: Array[Crate] = []
+## 地板磚（平塗舊場景才有）：一格一個實例，第 cell.y * GRID_CELLS + cell.x 個；每塊磚自己的亂數（0～1）。
+var _floor_tiles: MultiMesh
+var _floor_tile_seeds := PackedFloat32Array()
 
 
 func _ready() -> void:
@@ -125,7 +142,7 @@ func cell_size() -> float:
 	return _half * 2.0 / GRID_CELLS
 
 
-## 地板棋盤格、方塊草叢的小格多寬（公尺）：場地格子的一半。
+## 方塊草叢的小格多寬（公尺）：場地格子（一塊地板磚）的一半，一塊磚上剛好 2x2 小格。
 func floor_tile_size() -> float:
 	return cell_size() * 0.5
 
@@ -139,6 +156,29 @@ func floor_tile_origin() -> Vector2:
 func cell_center(cell: Vector2i) -> Vector3:
 	var size := cell_size()
 	return Vector3(-_half + (cell.x + 0.5) * size, 0.0, -_half + (cell.y + 0.5) * size)
+
+
+## 場地的地板是不是一塊塊可以單獨控制的磚（平塗舊場景才是；其他畫風／場景是一整張地板）。
+func has_floor_tiles() -> bool:
+	return _floor_tiles != null
+
+
+## 改一塊地板磚的外觀（只管畫面，碰撞與判定不在這裡）。環境特效用「換格子」做的入口。
+## drop：掉下去幾成（0 在原位、1 整塊沉進洞裡看不到，露出洞壁與洞底）；shake：原地搖晃幾成；
+## crack：裂縫長到幾成；tint：磚面要染的顏色，alpha 是染幾成（0 = 不染）。
+func set_tile_look(cell: Vector2i, drop: float, shake: float, crack: float, tint: Color) -> void:
+	assert(has_floor_tiles(), "這個場地沒有地板磚，先問 has_floor_tiles()")
+	assert(cell.x >= 0 and cell.x < GRID_CELLS and cell.y >= 0 and cell.y < GRID_CELLS, "地板磚格子超出場地：%s" % cell)
+	var index := cell.y * GRID_CELLS + cell.x
+	_floor_tiles.set_instance_custom_data(
+		index, Color(clampf(drop, 0.0, 1.0), clampf(shake, 0.0, 1.0), clampf(crack, 0.0, 1.0), _floor_tile_seeds[index])
+	)
+	_floor_tiles.set_instance_color(index, tint)
+
+
+## 一塊地板磚變回原樣。
+func reset_tile_look(cell: Vector2i) -> void:
+	set_tile_look(cell, 0.0, 0.0, 0.0, Color(0.0, 0.0, 0.0, 0.0))
 
 
 func get_grass_patches() -> Array[GrassPatch]:
@@ -177,6 +217,9 @@ func _build_outer_ground() -> void:
 	outer_material.set_shader_parameter(&"brightness", 1.0)
 	outer_material.set_shader_parameter(&"contrast", 1.0)
 	outer_material.set_shader_parameter(&"desaturate", 0.0)
+	if _block_fence():
+		# 場內是地板磚：場外地面中間挖掉，磚掉下去才看得到洞底（不然這張地面會墊在洞裡）。
+		outer_material.set_shader_parameter(&"cutout_half", _half)
 	var outer_mesh := PlaneMesh.new()
 	outer_mesh.size = Vector2(OUTER_SIZE, OUTER_SIZE)
 	var outer := MeshInstance3D.new()
@@ -188,6 +231,9 @@ func _build_outer_ground() -> void:
 
 
 func _build_inner_ground() -> void:
+	if _block_fence():
+		_build_floor_tiles()
+		return
 	var ground_material := ShaderMaterial.new()
 	ground_material.shader = GROUND_SHADER
 	ground_material.set_shader_parameter(&"ground_texture", Art.tex(GROUND_TEXTURE_PATH))
@@ -198,11 +244,6 @@ func _build_inner_ground() -> void:
 		ground_material.set_shader_parameter(&"brightness", 1.0)
 		ground_material.set_shader_parameter(&"contrast", 1.0)
 		ground_material.set_shader_parameter(&"desaturate", 0.0)
-	if _block_fence():
-		# 平塗舊場景：地板畫淡淡的棋盤格，一格是場地格子的一半（跟方塊草叢的小格一樣大、對齊）。
-		ground_material.set_shader_parameter(&"checker_size", floor_tile_size())
-		ground_material.set_shader_parameter(&"checker_origin", Vector2(-_half, -_half))
-		ground_material.set_shader_parameter(&"checker_strength", FLAT_CHECKER_STRENGTH)
 	var ground_mesh := PlaneMesh.new()
 	# 平塗：地板一路鋪到牆外緣，石頭圍欄底下也是地板，石頭跟地板之間才不會露出外面的草地（多米：中間有接縫）。
 	# 方塊圍牆（舊場景）地板鋪到牆內面就好；石頭圍欄（新場景）地板鋪到石頭底下。
@@ -213,6 +254,67 @@ func _build_inner_ground() -> void:
 	ground.mesh = ground_mesh
 	ground.material_override = ground_material
 	add_child(ground)
+
+
+## 平塗舊場景的地板：GRID_CELLS x GRID_CELLS 塊方磚拼成，一個 MultiMesh 一次畫完（手機上也只多一次繪製）。
+## 每塊磚是一個方塊，頂面在地面高度、往下 FLOOR_PIT_DEPTH；最底下墊一張洞底色的平面，磚掉下去才看得到。
+func _build_floor_tiles() -> void:
+	var size := cell_size()
+	var material := ShaderMaterial.new()
+	material.shader = FLOOR_TILE_SHADER
+	material.set_shader_parameter(&"top_color", FLOOR_TILE_COLOR)
+	material.set_shader_parameter(&"light_color", FLOOR_TILE_LIGHT_COLOR)
+	material.set_shader_parameter(&"seam_color", FLOOR_TILE_SEAM_COLOR)
+	material.set_shader_parameter(&"wall_color", FLOOR_PIT_WALL_COLOR)
+	material.set_shader_parameter(&"wall_side_color", FLOOR_PIT_WALL_SIDE_COLOR)
+	material.set_shader_parameter(&"crack_color", FLOOR_PIT_WALL_SIDE_COLOR)
+	material.set_shader_parameter(&"tile_size", size)
+	material.set_shader_parameter(&"tile_depth", FLOOR_PIT_DEPTH)
+	material.set_shader_parameter(&"grid_origin", Vector2(-_half, -_half))
+	material.set_shader_parameter(&"drop_distance", FLOOR_TILE_DROP_DISTANCE)
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(size, FLOOR_PIT_DEPTH, size)
+	_floor_tiles = MultiMesh.new()
+	_floor_tiles.transform_format = MultiMesh.TRANSFORM_3D
+	_floor_tiles.use_colors = true
+	_floor_tiles.use_custom_data = true
+	_floor_tiles.mesh = mesh
+	_floor_tiles.instance_count = GRID_CELLS * GRID_CELLS
+	# 固定種子：每場每塊磚的裂縫方向、搖晃節奏都一樣。
+	var rng := RandomNumberGenerator.new()
+	rng.seed = FLOOR_DECO_SEED + 2
+	_floor_tile_seeds.resize(_floor_tiles.instance_count)
+	for y in GRID_CELLS:
+		for x in GRID_CELLS:
+			var cell := Vector2i(x, y)
+			var index := y * GRID_CELLS + x
+			_floor_tile_seeds[index] = rng.randf()
+			_floor_tiles.set_instance_transform(index, Transform3D(Basis.IDENTITY, cell_center(cell) - Vector3(0.0, FLOOR_PIT_DEPTH * 0.5, 0.0)))
+			reset_tile_look(cell)
+	var tiles := MultiMeshInstance3D.new()
+	tiles.name = "FloorTiles"
+	tiles.multimesh = _floor_tiles
+	tiles.material_override = material
+	tiles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 磚會往下沉、原地搖：可見範圍多留一點，不會被誤判成在畫面外。
+	tiles.custom_aabb = AABB(
+		Vector3(-_half - 1.0, -FLOOR_PIT_DEPTH - FLOOR_TILE_DROP_DISTANCE - 1.0, -_half - 1.0),
+		Vector3(_half * 2.0 + 2.0, FLOOR_PIT_DEPTH + FLOOR_TILE_DROP_DISTANCE + 2.0, _half * 2.0 + 2.0),
+	)
+	add_child(tiles)
+
+	var bottom_material := StandardMaterial3D.new()
+	bottom_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bottom_material.albedo_color = FLOOR_PIT_BOTTOM_COLOR
+	var bottom_mesh := PlaneMesh.new()
+	bottom_mesh.size = Vector2(_half * 2.0, _half * 2.0)
+	var bottom := MeshInstance3D.new()
+	bottom.name = "PitBottom"
+	bottom.mesh = bottom_mesh
+	bottom.material_override = bottom_material
+	bottom.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bottom.position.y = -FLOOR_PIT_DEPTH
+	add_child(bottom)
 
 
 ## 場內地上的小點綴（石子、裂縫、花、葉子、乾草）：平貼在地板上的貼圖，不擋路、不影響玩法。

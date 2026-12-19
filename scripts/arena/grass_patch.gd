@@ -57,8 +57,8 @@ const TILE_EDGE_MARGIN := 0.1
 const TILE_BODY_HEIGHT := 0.3
 ## 外圍描邊多寬（公尺，貼地那圈深色比格子多出來的寬度）。
 const TILE_BORDER := 0.07
-const TILE_BODY_COLOR := Color("1F6046")
-const TILE_LEAF_MID := Color("2C8A5C")
+const TILE_BODY_COLOR := Color("23674e")
+const TILE_LEAF_MID := Color("328464")
 const TILE_LEAF_CONTRAST := 0.45
 
 ## 新場景的堆疊草叢（GrassClump）：一叢多寬（公尺）、相鄰兩叢中心隔多遠（六角形排列，小於寬度才會疊在一起）、
@@ -375,6 +375,8 @@ func _tile_body(cells: Dictionary[Vector2i, bool]) -> MeshInstance3D:
 		_tile_body_material.shader = NatureKit.TOON_SHADER
 		_tile_body_material.set_shader_parameter(&"use_atlas", false)
 		_tile_body_material.set_shader_parameter(&"base_color", TILE_BODY_COLOR)
+		# 毒圈外的部分不畫（圈外要一片純深紅，草叢不能凸出來）。
+		_tile_body_material.set_shader_parameter(&"zone_clip_on", true)
 	var body := MeshInstance3D.new()
 	body.name = "Body"
 	body.mesh = tool.commit()
@@ -394,4 +396,5 @@ static func _tile_leaves_material() -> ShaderMaterial:
 		_tile_leaf_material = GrassClump.material().duplicate() as ShaderMaterial
 		_tile_leaf_material.set_shader_parameter(&"tone_contrast", TILE_LEAF_CONTRAST)
 		_tile_leaf_material.set_shader_parameter(&"tone_mid", TILE_LEAF_MID)
+		_tile_leaf_material.set_shader_parameter(&"zone_clip_on", true)
 	return _tile_leaf_material

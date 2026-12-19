@@ -508,7 +508,7 @@ func _build_shield() -> void:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = SHIELD_COLOR
+	material.albedo_color = Color(FlatPalette.TEAL, SHIELD_COLOR.a) if Art.is_flat() else SHIELD_COLOR
 	var sphere := SphereMesh.new()
 	sphere.radius = _radius * SHIELD_RADIUS_RATIO
 	sphere.height = _radius * SHIELD_RADIUS_RATIO * 2.0

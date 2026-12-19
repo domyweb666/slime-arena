@@ -1,7 +1,10 @@
 class_name CombatTrail
 extends Node3D
 ## 一隻角色的拖尾：跳斬滯空、被擊飛時，身後拉一條漸細的光帶，再每隔一小段留一個淡淡的殘影。
-## 兩種畫風共用（不靠貼圖）。每隻角色一個，ImpactFeedback 建；光帶點數與殘影數量都固定，不會每幀生新節點。
+## 卡通畫風：光帶越舊越細越透明、殘影慢慢淡掉。
+## 平塗畫風（手繪特效風）：光帶是不透明的硬邊色塊——外層琥珀／角色色、裡面一條奶油白芯，寬度一階一階變、
+## 邊緣每隔幾格重抽一次參差，尾巴斷成一截一截再變細消失；殘影不透明、一階一階縮小後消失。都不用淡出。
+## 兩種都不靠貼圖。每隻角色一個，ImpactFeedback 建；光帶點數與殘影數量都固定，不會每幀生新節點。
 ## 看不到的人（草叢裡）不畫；Hit Stop 中不長新的（定格時拖尾跟著停）。
 ## 時間跟一般 _process 的 delta 走：擊殺慢動作時拖尾一起變慢。
 
@@ -17,6 +20,18 @@ const GHOST_COUNT := 5
 const GHOST_SHRINK := 0.92
 ## 身體在 SlimeVisual 底下的路徑（殘影照它的位置、擠壓、翻滾擺）。
 const BODY_PATH := ^"HeightPivot/Yaw/Lean/Squash/Spin/Body"
+## 以下只給平塗（手繪特效風）用。
+## 光帶的參差每秒重抽幾次（15 = 60fps 的每 4 格一次，on fours；每幀重抽會閃）。
+const FLAT_REDRAW_RATE := 15.0
+## 寬度分幾階；尾巴（比這個比例舊的那段）會斷成一截一截，每一截有這麼高的機率不畫。
+const FLAT_WIDTH_STEPS := 4.0
+const FLAT_BREAK_FROM := 0.5
+const FLAT_BREAK_CHANCE := 0.4
+## 奶油白的芯只畫在比這個比例新的那段，寬度是外層的幾成。
+const FLAT_CORE_FROM := 0.45
+const FLAT_CORE_WIDTH := 0.42
+## 殘影一階一階縮小：活到幾成時是身體的幾倍大。
+const FLAT_GHOST_STEPS: Array[Vector2] = [Vector2(0.0, 0.8), Vector2(0.34, 0.55), Vector2(0.67, 0.3)]
 
 var _character: SlimeCharacter
 var _stealth: StealthSystem
@@ -26,6 +41,12 @@ var _body: MeshInstance3D
 ## 光帶的點：位置與年紀（秒）。
 var _points: Array[Vector3] = []
 var _ages: PackedFloat32Array = PackedFloat32Array()
+## 每個點的流水號（平塗用：參差照流水號算，點往後排的時候形狀不會跟著跳）。
+var _serials: PackedInt32Array = PackedInt32Array()
+var _next_serial := 0
+var _clock := 0.0
+## 殘影留下那一刻的位置與大小（平塗用：之後照這個一階一階縮）。
+var _ghost_bases: Array[Transform3D] = []
 var _mode := Mode.NONE
 ## 最近一次在跑的模式（拖尾在角色落地後還會收尾一下，顏色照這個）。
 var _last_mode := Mode.NONE
@@ -63,6 +84,10 @@ func _ready() -> void:
 	_ribbon_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_ribbon_material.vertex_color_use_as_albedo = true
 	_ribbon_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if Art.is_flat():
+		# 手繪特效風：不透明的硬邊色塊；色票是 sRGB 的顏色，照實畫出來。
+		_ribbon_material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		_ribbon_material.vertex_color_is_srgb = true
 	_ribbon = MeshInstance3D.new()
 	_ribbon.name = "Ribbon"
 	_ribbon.mesh = _ribbon_mesh
@@ -87,6 +112,7 @@ func _ready() -> void:
 		_ghosts.append(ghost)
 		_ghost_materials.append(material)
 		_ghost_ages.append(INF)
+		_ghost_bases.append(Transform3D.IDENTITY)
 
 
 func _process(delta: float) -> void:
@@ -106,6 +132,8 @@ func _process(delta: float) -> void:
 	if mode != Mode.NONE:
 		_last_mode = mode
 	var frozen := _character.hit_stop.is_active()
+	if not frozen:
+		_clock += delta
 	if mode != Mode.NONE and not frozen:
 		_add_point(_body.global_position)
 		_ghost_clock -= delta
@@ -154,9 +182,12 @@ func _add_point(at: Vector3) -> void:
 		return
 	_points.append(at)
 	_ages.append(0.0)
+	_serials.append(_next_serial)
+	_next_serial += 1
 	if _points.size() > MAX_POINTS:
 		_points.remove_at(0)
 		_ages.remove_at(0)
+		_serials.remove_at(0)
 
 
 func _age_points(delta: float) -> void:
@@ -166,6 +197,7 @@ func _age_points(delta: float) -> void:
 	while not _ages.is_empty() and _ages[0] >= life:
 		_points.remove_at(0)
 		_ages.remove_at(0)
+		_serials.remove_at(0)
 
 
 func _trail_life() -> float:
@@ -180,6 +212,9 @@ func _rebuild_ribbon() -> void:
 		return
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
+		return
+	if Art.is_flat():
+		_rebuild_flat_ribbon(camera)
 		return
 	var to_camera := camera.global_basis.z
 	var knock := _last_mode == Mode.KNOCKBACK
@@ -211,12 +246,71 @@ func _rebuild_ribbon() -> void:
 	_ribbon_mesh.surface_end()
 
 
+## 平塗（手繪特效風）的光帶：一截一截不透明的四邊形。外層先畫、奶油白的芯後畫（往鏡頭挪一點點蓋在上面）。
+func _rebuild_flat_ribbon(camera: Camera3D) -> void:
+	var to_camera := camera.global_basis.z
+	var knock := _last_mode == Mode.KNOCKBACK
+	var head_width := _cfg.trail_knockback_width if knock else _cfg.trail_slash_width
+	var life := _trail_life()
+	var count := _points.size()
+	var tick := int(_clock * FLAT_REDRAW_RATE)
+	# 每個點的兩側位置：寬度分階、再照流水號與這一拍抖一點。
+	var sides: Array[Vector3] = []
+	var widths := PackedFloat32Array()
+	for i in count:
+		var along := _points[mini(i + 1, count - 1)] - _points[maxi(i - 1, 0)]
+		var side := along.cross(to_camera)
+		if side.length() < 0.0001:
+			side = camera.global_basis.x
+		sides.append(side.normalized())
+		var head := float(i) / float(count - 1)
+		var fresh := 1.0 - clampf(_ages[i] / life, 0.0, 1.0)
+		var stepped := ceilf(head * fresh * FLAT_WIDTH_STEPS) / FLAT_WIDTH_STEPS
+		widths.append(head_width * stepped * lerpf(0.7, 1.1, _hash01(_serials[i], tick)))
+	# 最舊的那一點收成尖的。
+	widths[0] = 0.0
+	_ribbon_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var outer_color := _tail_color(knock)
+	for i in count - 1:
+		var head := float(i) / float(count - 1)
+		# 最新的那一截一定畫（整條都被斷掉的話 ImmediateMesh 不能收空的面）。
+		@warning_ignore("integer_division")
+		if i < count - 2 and head < FLAT_BREAK_FROM and _hash01(_serials[i] / 2, tick + 7) < FLAT_BREAK_CHANCE:
+			continue
+		_add_flat_piece(i, sides, widths, 1.0, outer_color, Vector3.ZERO)
+	var lift := to_camera * 0.02
+	for i in count - 1:
+		if float(i) / float(count - 1) < FLAT_CORE_FROM:
+			continue
+		_add_flat_piece(i, sides, widths, FLAT_CORE_WIDTH, _head_color(), lift)
+	_ribbon_mesh.surface_end()
+
+
+## 光帶的一截（第 i 點到第 i+1 點）。
+func _add_flat_piece(
+	i: int, sides: Array[Vector3], widths: PackedFloat32Array, width_scale: float, color: Color, lift: Vector3
+) -> void:
+	var a_left := _points[i] + sides[i] * widths[i] * width_scale * 0.5 + lift
+	var a_right := _points[i] - sides[i] * widths[i] * width_scale * 0.5 + lift
+	var b_left := _points[i + 1] + sides[i + 1] * widths[i + 1] * width_scale * 0.5 + lift
+	var b_right := _points[i + 1] - sides[i + 1] * widths[i + 1] * width_scale * 0.5 + lift
+	for vertex: Vector3 in [a_left, a_right, b_left, a_right, b_right, b_left]:
+		_ribbon_mesh.surface_set_color(color)
+		_ribbon_mesh.surface_add_vertex(vertex)
+
+
+## 0～1 的固定亂數（同一個 a、b 每次都一樣）。
+func _hash01(a: int, b: int) -> float:
+	return float(hash(Vector2i(a, b)) % 1000) / 1000.0
+
+
 func _spawn_ghost() -> void:
 	var index := _next_ghost
 	_next_ghost = (_next_ghost + 1) % GHOST_COUNT
 	var ghost := _ghosts[index]
 	# 比身體小一點點：剛留下時還跟身體疊在一起，一樣大會跟身體表面搶深度、閃一下。
 	ghost.global_transform = _body.global_transform.scaled_local(Vector3.ONE * GHOST_SHRINK)
+	_ghost_bases[index] = _body.global_transform
 	ghost.visible = true
 	_ghost_ages[index] = 0.0
 	ghosts_spawned += 1
@@ -232,6 +326,14 @@ func _age_ghosts(delta: float) -> void:
 		if t >= 1.0:
 			_ghosts[i].visible = false
 			continue
+		if Art.is_flat():
+			# 手繪特效風：不淡出，一階一階縮小。
+			var size := FLAT_GHOST_STEPS[0].y
+			for step in FLAT_GHOST_STEPS:
+				if t >= step.x:
+					size = step.y
+			_ghosts[i].global_transform = _ghost_bases[i].scaled_local(Vector3.ONE * size)
+			continue
 		var color := _ghost_materials[i].albedo_color
 		color.a = _cfg.trail_ghost_alpha * (1.0 - t)
 		_ghost_materials[i].albedo_color = color
@@ -241,6 +343,7 @@ func _clear() -> void:
 	_mode = Mode.NONE
 	_points.clear()
 	_ages.clear()
+	_serials.clear()
 	_ribbon_mesh.clear_surfaces()
 	for ghost in _ghosts:
 		ghost.visible = false
@@ -259,4 +362,4 @@ func _ghost_color() -> Color:
 	var base := _character.body_color
 	if _last_mode == Mode.SLASH:
 		base = base.lerp(FlatPalette.CREAM, 0.45)
-	return Color(base, _cfg.trail_ghost_alpha)
+	return Color(base, 1.0 if Art.is_flat() else _cfg.trail_ghost_alpha)

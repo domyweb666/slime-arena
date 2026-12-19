@@ -7,12 +7,12 @@ shader_type spatial;
 render_mode unshaded;
 
 uniform bool flat_style = false;
-uniform vec3 color_0 : source_color = vec3(0.961, 0.631, 0.231);
-uniform vec3 color_1 : source_color = vec3(0.890, 0.416, 0.682);
-uniform vec3 color_2 : source_color = vec3(0.612, 0.420, 0.878);
-uniform vec3 color_3 : source_color = vec3(0.243, 0.608, 0.761);
-uniform vec3 ink_color : source_color = vec3(0.1765, 0.1216, 0.1451);
-uniform vec3 highlight_color : source_color = vec3(1.0, 0.949, 0.863);
+uniform vec3 color_0 : source_color = vec3(0.9765, 0.6392, 0.1059);
+uniform vec3 color_1 : source_color = vec3(0.7373, 0.2902, 0.6078);
+uniform vec3 color_2 : source_color = vec3(0.4745, 0.2275, 0.5020);
+uniform vec3 color_3 : source_color = vec3(0.1255, 0.8392, 0.7804);
+uniform vec3 ink_color : source_color = vec3(0.1333, 0.1098, 0.1020);
+uniform vec3 highlight_color : source_color = vec3(0.9961, 0.9529, 0.7529);
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
 // 條紋幾圈（經度方向分幾組四色）。
 uniform float stripe_sets = 2.0;

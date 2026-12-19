@@ -49,8 +49,8 @@ const PODIUM_NUMBER_SIZE := 40
 const PODIUM_AVATAR_SIZES: Array[float] = [110.0, 92.0, 92.0]
 const CROWN_SIZE := 40.0
 ## 台子顏色（本色、台面亮色）：第一名琥珀、第二名淺木色、第三名木色（金銀銅的意思，照平塗色票）。
-const PODIUM_COLORS: Array[Color] = [FlatPalette.AMBER, FlatPalette.WALL_LIGHT, FlatPalette.WALL]
-const PODIUM_TOP_COLORS: Array[Color] = [FlatPalette.CREAM, FlatPalette.CREAM, FlatPalette.WALL_LIGHT]
+const PODIUM_COLORS: Array[Color] = [FlatPalette.AMBER, FlatPalette.WALL, FlatPalette.WALL_MID]
+const PODIUM_TOP_COLORS: Array[Color] = [FlatPalette.CREAM, FlatPalette.WALL_LIGHT, FlatPalette.WALL]
 ## 左右兩大塊（頒獎台、趣味獎）之間的空隙。
 const BODY_GAP := 40.0
 ## 台子從底下長出來、頭像彈出來花幾秒；第一名、第二名、第三名依序晚多少出來（真實時間）。
@@ -82,9 +82,9 @@ var name_edit: LineEdit
 
 ## 這個角色的頭像；對不到就回 null（呼叫的地方要把頭像藏起來）。HUD 排名欄也用這個。
 static func avatar_of(character: SlimeCharacter) -> Texture2D:
-	if character.is_local_player or character.body_color == GameManager.PLAYER_COLOR:
+	if character.is_local_player or character.body_color == GameManager.player_color():
 		return Art.tex(PLAYER_AVATAR_PATH)
-	var look := GameManager.AI_COLORS.find(character.body_color)
+	var look := GameManager.ai_colors().find(character.body_color)
 	if look < 0 or look >= AI_AVATAR_PATHS.size():
 		return null
 	return Art.tex(AI_AVATAR_PATHS[look])
