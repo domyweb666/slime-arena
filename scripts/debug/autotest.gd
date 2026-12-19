@@ -1438,6 +1438,16 @@ func _test_safe_zone() -> void:
 	await _settle()
 
 	# 4. 被打飛出圈：落地死在圈外，算打飛他的人的擊殺（擊殺數 +1、HUD 寫打出圈）。
+	# 旁觀的兩隻擺到圈的另一頭（圈內、離出手點最遠）：圈外即死開著時他們會隨機復活在圈裡，
+	# 剛好復活在出手點旁邊就會被同一下跳斬一起打出圈，擊殺數多算一個。
+	var across := Vector3(-out_dir.z, 0.0, out_dir.x)
+	var bystander_index := 0
+	for character in _gm.characters:
+		if character == _player or character == _dummy:
+			continue
+		var sideways := 1.2 if bystander_index == 0 else -1.2
+		_place(character, zone.center - out_dir * (zone.radius - 1.5) + across * sideways)
+		bystander_index += 1
 	_ready_fighter(_dummy, rim)
 	_ready_fighter(_player, rim - out_dir * 3.0)
 	_gm.camera_rig.snap_to_target()
