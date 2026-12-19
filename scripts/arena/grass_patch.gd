@@ -65,8 +65,9 @@ const TILE_ROOT_COLOR := Color("328464")
 const TILE_FACE_COLOR := Color("5daf8d")
 const TILE_TIP_COLOR := Color("92dcba")
 ## 描邊色與粗細（公尺；畫面上跟牆塊的描邊差不多粗）。
-const TILE_OUTLINE_COLOR := FlatPalette.INK
-const TILE_OUTLINE_WIDTH := 0.055
+## 多米 2026-12-20 看了描邊色 221c1a 的版本：草也要像新地板那樣的畫風，不要粗描邊 → 改成深一階的綠、線變細。
+const TILE_OUTLINE_COLOR := Color("23674e")
+const TILE_OUTLINE_WIDTH := 0.03
 ## 相鄰兩叢中心隔多遠（公尺；一塊 1.23 公尺的磚剛好 2 叢，前後也是這個距離一列）。下面的葉子尺寸都是這個叢距時的大小，叢距不同就照比例縮放。
 const TILE_TUFT_SPACING := 0.6
 ## 一叢的葉子（從後排到前）：x = 往旁邊撇幾度、y = 長度是大葉的幾成、z = 寬度是大葉的幾成。最後一片是正中間的大葉。

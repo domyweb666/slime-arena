@@ -15,6 +15,9 @@ render_mode unshaded, cull_front, skip_vertex_transform;
 // 720p 畫面下外框幾個螢幕像素（預設＝FLAT_OUTLINE_PX_720；必殺球、道具等小東西會自己調細一點）。
 uniform float pixels_720 = 3.0;
 uniform bool box_mode = false;
+// 外框不用描邊色、改用指定的顏色（多米 2026-12-20：圍牆不要粗黑描邊，改成牆的暗面細線，跟石板地板的石縫同一種畫法）。
+uniform bool use_line_color = false;
+uniform vec3 line_color : source_color = vec3(0.0);
 
 void vertex() {
 	vec3 view_position = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -34,5 +37,5 @@ void fragment() {
 	if (zone_clipped((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz)) {
 		discard;
 	}
-	ALBEDO = flat_ink();
+	ALBEDO = use_line_color ? line_color : flat_ink();
 }

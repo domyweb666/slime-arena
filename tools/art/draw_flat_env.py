@@ -254,7 +254,7 @@ def floor_outside():
 # 第四版（多米 2026-12-17：圍牆要一塊一塊正方形拼成、每塊紋路很簡單）：圍牆在平塗模式是一塊一塊的方塊
 # （arena.gd 的 FLAT_WALL_BLOCK_*），每塊自己一個 BoxMesh、自己一圈程式外框（outline_flat 3 像素），塊跟塊之間留縫。
 # 這三張只給平塗模式用，每個面剛好貼一張：
-#   wall_side.png  牆塊的側面（1.222 x 0.9 公尺）：整片本色，上緣 2 像素暗面（跟頂面的交界），貼地 3 像素描邊色
+#   wall_side.png  牆塊的側面（1.222 x 0.9 公尺）：整片本色，上緣 2 像素暗面（跟頂面的交界），貼地 2 像素暗面（2026-12-20 前是 3 像素描邊色）
 #                  （外框撐出去的那圈在地板底下被蓋掉，貼地這條要自己畫）。朝右的面 shader 會自己壓成暗面。
 #   wall_top.png   牆塊與角柱的頂面（1.222 x 1.0 公尺）：整片亮面，中間一個凹框（2 像素本色線）。
 #   post.png       角柱的側面（1.0 x 1.4 公尺，比牆塊高一截）：本色，正中一顆琥珀菱形。
@@ -270,7 +270,8 @@ def wall_side():
     hs = round(WALL_BLOCK_M[1] * PX_PER_M * COS_PITCH * k)   # 畫面比例的畫布高
     cv = Canvas(w, hs, bg=WALL[0])
     cv.paint(rrect(-10, -10, w + 20, 2 * k + 10, 0), WALL[1])
-    cv.paint(rrect(-10, hs - 3 * k, w + 20, 3 * k + 10, 0), INK)
+    # 貼地那條：多米 2026-12-20 要牆跟新地板同一種畫法、不要粗描邊，從描邊色 3 像素改成牆的暗面 2 像素。
+    cv.paint(rrect(-10, hs - 2 * k, w + 20, 2 * k + 10, 0), WALL[1])
     save("tiles/wall_side.png", finish(cv, w, h))
 
 
@@ -293,12 +294,13 @@ def post():
     cx, cy = w / 2, (2 * k + hs - 3 * k) / 2
     dw, dh = 9 * k, 11 * k
     gem = poly([(cx, cy - dh), (cx + dw, cy), (cx, cy + dh), (cx - dw, cy)]).rounded(1.5 * k)
-    cv.paint(gem.grow(2 * k), INK)
+    # 菱形的邊：不要粗描邊（多米 2026-12-20），改成牆的暗面細線。
+    cv.paint(gem.grow(1.2 * k), WALL[1])
     cv.paint(gem, AMBER[0])
     right = rrect(cx, cy - dh - 10, dw + 10, 2 * dh + 20, 0)
     cv.paint(gem & right, AMBER[1])
     cv.paint(rrect(-10, -10, w + 20, 2 * k + 10, 0), WALL[1])
-    cv.paint(rrect(-10, hs - 3 * k, w + 20, 3 * k + 10, 0), INK)
+    cv.paint(rrect(-10, hs - 2 * k, w + 20, 2 * k + 10, 0), WALL[1])
     save("tiles/post.png", finish(cv, w, h))
 
 

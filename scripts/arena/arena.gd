@@ -42,6 +42,9 @@ const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 const FLAT_WALL_BLOCK_GAP := 0.06
 ## 方塊圍牆的角柱：跟牆一樣厚的方塊，比牆塊高一截（公尺）。
 const FLAT_POST_HEIGHT := 1.4
+## 方塊圍牆與角柱的外框（多米 2026-12-20：牆也要像新地板那樣的畫風，不要粗描邊）：牆的暗面色、畫面上這麼多像素（原本是描邊色 3 像素）。
+const FLAT_WALL_LINE_COLOR := Color("a08662")
+const FLAT_WALL_LINE_PIXELS := 2.0
 ## 圍牆側面（正面看過去的紫色石磚牆，左右可接）；上緣是牆頂。
 const WALL_SIDE_TEXTURE_PATH := "tiles/wall_side.png"
 ## 圍牆頂面（從上往下看的牆帽，左右可接）。
@@ -632,5 +635,8 @@ func _box_material(
 		var outline_material := ShaderMaterial.new()
 		outline_material.shader = FLAT_OUTLINE_SHADER
 		outline_material.set_shader_parameter(&"box_mode", true)
+		outline_material.set_shader_parameter(&"use_line_color", true)
+		outline_material.set_shader_parameter(&"line_color", FLAT_WALL_LINE_COLOR)
+		outline_material.set_shader_parameter(&"pixels_720", FLAT_WALL_LINE_PIXELS)
 		material.next_pass = outline_material
 	return material
