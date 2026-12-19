@@ -47,12 +47,16 @@ const GRASS_RINGS: Array[Dictionary] = [
 
 ## 平塗舊場景的方塊草叢：Arena 給 floor_cells 時，草叢佔的是那幾塊完整的地板磚，能躲的範圍、壓平的範圍也照那幾塊磚算
 ## （contains／distance_to_point）；沒給才是圓（圓範圍切成 TILE_SIZE 的小方格，格子中心在圓裡、往內縮 TILE_EDGE_MARGIN 的才算）。
-## 外觀（多米 2026-12-19：照荒野亂鬥的做法重做，原本「看起來髒髒的」）：
-## - 一塊磚排 3x3 叢（叢距 TILE_TUFT_SPACING），整齊成列、前後列錯開半格；每叢三片寬而尖的大葉排成扇形，全部面向鏡頭（+Z）、葉尖微微往後仰。
-## - 顏色只有兩個綠：一片葉子從根部 TILE_ROOT_COLOR 平順漸到葉面 TILE_FACE_COLOR，葉尖帶一點 TILE_TIP_COLOR；不照法線分明暗。
-## - 底下不鋪綠色（多米 2026-12-20：草地下不要放綠地板），葉子直接長在地板上；沒有描邊。每一列靠磚的前緣排，葉子往後長、蓋住整塊磚。
-## - 左右兩側收齊：葉子最多超出磚邊 TILE_SIDE_OVERHANG，會超出的葉子收直。
-## - 被壓平時（多米 2026-12-20）：大葉藏起來，地上每叢留一片貼地的小葉子（殘株），一排排錯開、隔一排換邊撇，底下一樣是地板。
+## 外觀（多米 2026-12-20：「目前的草叢我看起來還是很怪，格格不入」——原本一列列沒描邊的尖葉子，跟場上圓潤方正、有深色描邊的牆塊與史萊姆不像同一款遊戲，
+## 所以改成一團團胖胖的圓頭葉子、整叢外圍一圈深色邊；做法仍照荒野亂鬥那種草叢，自己畫）：
+## - 一塊磚排 2x2 叢（叢距 TILE_TUFT_SPACING），每列靠磚的前緣排、葉子往後長蓋住整塊磚；前後列錯開半格。一叢是一片圓頭的大葉（在最前面）加兩片往兩旁撇的暗色葉子（墊在後面），
+##   全部面向鏡頭（+Z）、葉尖微微往後仰。相鄰的叢疊在一起，一列看起來是一排圓頭的起伏。
+## - 描邊：每片葉子後面墊一片大一圈的深色葉子（TILE_OUTLINE_COLOR），沿視線往後推到同一列所有葉面的後面，所以同一列裡的葉子彼此不描，
+##   只有整列的外輪廓有一圈邊；前一列的邊壓在後一列的葉面上，一列列分得開。
+## - 顏色只有三個綠、平塗：大葉是葉面色 TILE_FACE_COLOR（根部一小段漸到根部色）、旁邊兩片是根部色 TILE_ROOT_COLOR、大葉上偶爾一小塊亮部 TILE_TIP_COLOR；不照法線分明暗。
+## - 底下不鋪綠色（多米 2026-12-20：草地下不要放綠地板），葉子直接長在地板上；每列根部貼地一條深色的邊，草才像長在地上而不是浮著。
+## - 左右兩側收齊：葉面最多超出磚邊 TILE_SIDE_OVERHANG，會超出的葉子收直。
+## - 被壓平時（多米 2026-12-20）：大葉藏起來，地上每叢留一片貼地的圓頭小葉子（殘株，一樣有描邊），一排排錯開、隔一排換邊撇，底下一樣是地板。
 ## 整叢的葉子合成一個網格、殘株一個網格，共用一個材質（shaders/grass_tile.gdshader）。
 const TILE_SHADER := preload("res://shaders/grass_tile.gdshader")
 const TILE_SIZE := 0.6
@@ -60,35 +64,52 @@ const TILE_EDGE_MARGIN := 0.1
 const TILE_ROOT_COLOR := Color("328464")
 const TILE_FACE_COLOR := Color("5daf8d")
 const TILE_TIP_COLOR := Color("92dcba")
-## 葉尖往葉尖亮色靠幾成（少量）。
-const TILE_TIP_MIX := 0.3
-## 相鄰兩叢中心隔多遠（公尺；一塊 1.23 公尺的磚剛好 3 叢）。下面的葉子尺寸都是這個叢距時的大小，叢距不同就照比例縮放。
-const TILE_TUFT_SPACING := 0.41
-## 一叢的葉子（從後排到前）：x = 往旁邊撇幾度、y = 長度是中間那片的幾成。中間最高，越外側越矮越斜。
-const TILE_LEAVES: Array[Vector2] = [
-	Vector2(0.0, 1.0),
-	Vector2(-26.0, 0.8),
-	Vector2(26.0, 0.8),
+## 描邊色與粗細（公尺；畫面上跟牆塊的描邊差不多粗）。
+const TILE_OUTLINE_COLOR := FlatPalette.INK
+const TILE_OUTLINE_WIDTH := 0.055
+## 相鄰兩叢中心隔多遠（公尺；一塊 1.23 公尺的磚剛好 2 叢，前後也是這個距離一列）。下面的葉子尺寸都是這個叢距時的大小，叢距不同就照比例縮放。
+const TILE_TUFT_SPACING := 0.6
+## 一叢的葉子（從後排到前）：x = 往旁邊撇幾度、y = 長度是大葉的幾成、z = 寬度是大葉的幾成。最後一片是正中間的大葉。
+const TILE_LEAVES: Array[Vector3] = [
+	Vector3(-40.0, 0.74, 0.78),
+	Vector3(40.0, 0.74, 0.78),
+	Vector3(0.0, 1.0, 1.0),
 ]
-## 中間那片葉子多長、葉子最寬處多寬（公尺）。
-const TILE_LEAF_LENGTH := 0.66
-const TILE_LEAF_WIDTH := 0.26
-## 葉子的輪廓（從根到尖）：x = 在葉子上多高（占長度幾成）、y = 那裡的半寬（占葉寬幾成）、z = 顏色從根部色到葉面色走了幾成。最上面收成一個尖。
-const TILE_LEAF_PROFILE: Array[Vector3] = [
-	Vector3(0.0, 0.3, 0.0),
-	Vector3(0.25, 0.5, 0.2),
-	Vector3(0.55, 0.4, 0.75),
+## 大葉多長、最寬處多寬（公尺）。
+const TILE_LEAF_LENGTH := 0.8
+const TILE_LEAF_WIDTH := 0.54
+## 葉子的輪廓（從根到頂）：x = 在葉子上多高（占長度幾成）、y = 那裡的半寬（占葉寬幾成）。上面收成圓頭，不收成尖。
+const TILE_LEAF_PROFILE: Array[Vector2] = [
+	Vector2(0.0, 0.3),
+	Vector2(0.14, 0.43),
+	Vector2(0.36, 0.5),
+	Vector2(0.6, 0.48),
+	Vector2(0.79, 0.39),
+	Vector2(0.92, 0.26),
+	Vector2(1.0, 0.1),
 ]
+## 大葉從根部色漸到葉面色的那一段占葉長幾成（上面整片平塗葉面色）。
+const TILE_ROOT_BAND := 0.3
+## 大葉上的亮部：一片縮小的葉子，長寬是大葉的幾成（x 寬、y 長）、中心在大葉上的位置（x 占葉寬幾成，負的在左；y 占葉長幾成）、幾成的叢有。
+const TILE_SHINE_SIZE := Vector2(0.3, 0.3)
+const TILE_SHINE_AT := Vector2(-0.16, 0.52)
+const TILE_SHINE_CHANCE := 0.6
 ## 葉尖往後（-Z，離鏡頭）仰幾度：俯視鏡頭看到的葉面比較大。
 const TILE_LEAF_TILT_DEG := 25.0
-## 每一列的根離這一列後緣多遠是 1/per_cell 塊磚再往回收這麼多（公尺）：最前面那列貼著磚的前緣、不超出去。
-const TILE_ROW_FRONT_INSET := 0.03
-## 同一列的葉子都在同一個斜面上，疊在一起的每片往前錯開這麼多（公尺），不然會閃爍。
-const TILE_LEAF_LAYER := 0.008
+## 每一列的根離這一列後緣多遠是 1/per_cell 塊磚再往回收這麼多（公尺）：最前面那列連根部的深色邊都留在磚的前緣裡、不超出去。
+const TILE_ROW_FRONT_INSET := 0.07
+## 同一列的葉子都在同一個斜面上，疊在一起的每片沿視線往後推開這麼多（公尺，shader 推），不然會閃爍；描邊推到最後面（TILE_OUTLINE_PUSH）。
+## 沿視線推不會改變畫面上的位置，描邊才不會跟葉子錯開。
+const TILE_LEAF_LAYER := 0.01
+const TILE_OUTLINE_PUSH := 0.07
 const TILE_SIDE_OVERHANG := 0.04
-## 壓平後的殘株：一片貼地的小葉子最寬處多寬、多長（公尺，叢距 TILE_TUFT_SPACING 時）、往旁邊撇幾度（同一列同一邊、隔一列換邊，再亂一點）、離地多高。
-const TILE_STUB_WIDTH := 0.22
-const TILE_STUB_LENGTH := 0.36
+## 每列根部貼地的深色邊：從根往前（+Z）、往後各伸多少公尺、離地多高。
+const TILE_FOOT_FRONT := 0.045
+const TILE_FOOT_BACK := 0.03
+const TILE_FOOT_HEIGHT := 0.012
+## 壓平後的殘株：一片貼地的圓頭小葉子最寬處多寬、多長（公尺，叢距 TILE_TUFT_SPACING 時）、往旁邊撇幾度（同一列同一邊、隔一列換邊，再亂一點）、離地多高。
+const TILE_STUB_WIDTH := 0.24
+const TILE_STUB_LENGTH := 0.3
 const TILE_STUB_ANGLE_DEG := 35.0
 const TILE_STUB_HEIGHT := 0.02
 
@@ -425,6 +446,8 @@ func _tile_rows(
 func _tile_mesh(node_name: String, tool: SurfaceTool) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.name = node_name
+	# 一片葉子是一圈三角形共用中心與邊上的點，合併重複的點，網格小一半以上。
+	tool.index()
 	node.mesh = tool.commit()
 	node.material_override = _tile_shared_material()
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -457,31 +480,67 @@ func _tuft_row(
 	var count := roundi((x_high - x_low) / spacing)
 	var shifted := posmod(row_index, 2) == 1 and count > 1
 	var size := spacing / TILE_TUFT_SPACING
-	var inset := TILE_LEAF_WIDTH * size * 0.35
+	var x_range := Vector2(x_low - TILE_SIDE_OVERHANG, x_high + TILE_SIDE_OVERHANG)
+	# 大葉整片要留在左右範圍裡。
+	var inset := TILE_LEAF_WIDTH * size * 0.5 - TILE_SIDE_OVERHANG
+	_foot(tool, Vector2(x_low, x_high), z)
+	var tilt := deg_to_rad(TILE_LEAF_TILT_DEG)
 	for i in count + 1 if shifted else count:
 		var x := x_low + (i + (0.0 if shifted else 0.5)) * spacing + rng.randf_range(-0.025, 0.025) * size
 		x = clampf(x, x_low + inset, x_high - inset)
-		# 相鄰兩叢的葉子會疊到，隔一叢往前錯開半層。
-		var root := Vector3(x, 0.0, z + (i % 2) * TILE_LEAF_LAYER * 0.5)
-		_stub(stub_tool, rng, Vector3(x, 0.0, z), size, row_index % 2 == 0)
-		var length := TILE_LEAF_LENGTH * size * rng.randf_range(0.93, 1.07)
-		var phase := rng.randf() * TAU
+		var root := Vector3(x, 0.0, z)
+		_stub(stub_tool, rng, root, size, row_index % 2 == 0)
+		var length := TILE_LEAF_LENGTH * size * rng.randf_range(0.86, 1.08)
+		var sway := Vector2(rng.randf() * TAU, length)
+		# 相鄰兩叢的葉子會疊到，隔一叢多推半層。
+		var push := (i % 2) * TILE_LEAF_LAYER * 0.5
 		for k in TILE_LEAVES.size():
-			var angle := deg_to_rad(TILE_LEAVES[k].x + rng.randf_range(-4.0, 4.0))
+			var leaf := TILE_LEAVES[k]
+			var is_main := k == TILE_LEAVES.size() - 1
 			_leaf(
 				tool,
-				root + Vector3(0.0, 0.0, k * TILE_LEAF_LAYER),
-				angle,
-				Vector2(TILE_LEAF_WIDTH * size, length * TILE_LEAVES[k].y),
-				Vector2(phase, length),
-				Vector2(x_low - TILE_SIDE_OVERHANG, x_high + TILE_SIDE_OVERHANG),
+				root,
+				deg_to_rad(leaf.x + rng.randf_range(-5.0, 5.0)),
+				Vector2(TILE_LEAF_WIDTH * size * leaf.z, length * leaf.y),
+				sway,
+				x_range,
+				TILE_FACE_COLOR if is_main else TILE_ROOT_COLOR,
+				push + (TILE_LEAVES.size() - 1 - k) * TILE_LEAF_LAYER,
 			)
+		if rng.randf() < TILE_SHINE_CHANCE:
+			var shine := _leaf_outline(0.0, Vector2(TILE_LEAF_WIDTH * size, length) * TILE_SHINE_SIZE, 0.0)
+			var at := Vector2(TILE_LEAF_WIDTH * size, length) * TILE_SHINE_AT - Vector2(0.0, length * TILE_SHINE_SIZE.y * 0.5)
+			for j in shine.size():
+				shine[j] += at
+			_leaf_triangles(tool, root, shine, TILE_TIP_COLOR, TILE_TIP_COLOR, 1.0, sway, push - TILE_LEAF_LAYER * 0.4, tilt)
 
 
-## 一片葉子：平的、面向鏡頭，從根往上先變寬再收成尖。angle = 往旁邊撇多少（弧度，正的往右）；
-## leaf_size = (最寬處多寬, 多長)；sway = (搖擺相位, 這一叢最高的葉子多長)；x_range = 葉子左右不能超出的範圍（超出就收直）。
-func _leaf(tool: SurfaceTool, root: Vector3, angle: float, leaf_size: Vector2, sway: Vector2, x_range: Vector2) -> void:
-	var outline := _leaf_outline(angle, leaf_size)
+## 一列根部貼地的深色邊：一條平躺在地上的長條，從這一列的左邊排到右邊。不搖。
+func _foot(tool: SurfaceTool, x_range: Vector2, z: float) -> void:
+	var low := Vector3(x_range.x, TILE_FOOT_HEIGHT, z - TILE_FOOT_BACK)
+	var high := Vector3(x_range.y, TILE_FOOT_HEIGHT, z + TILE_FOOT_FRONT)
+	var corners: Array[Vector3] = [low, Vector3(high.x, low.y, low.z), high, Vector3(low.x, low.y, high.z)]
+	for index: int in [0, 1, 2, 0, 2, 3]:
+		tool.set_color(TILE_OUTLINE_COLOR)
+		tool.set_uv(Vector2.ZERO)
+		tool.set_uv2(Vector2.ZERO)
+		tool.add_vertex(corners[index])
+
+
+## 一片葉子：平的、面向鏡頭、圓頭，後面墊一片大一圈的描邊。angle = 往旁邊撇多少（弧度，正的往右）；
+## leaf_size = (最寬處多寬, 多長)；sway = (搖擺相位, 這一叢最高的葉子多長)；x_range = 葉面左右不能超出的範圍（超出就收直）；
+## color = 葉面的顏色（根部一小段從根部色漸上來）；push = 沿視線往後推多少（公尺，疊在一起的葉子靠這個分前後）。
+func _leaf(
+	tool: SurfaceTool,
+	root: Vector3,
+	angle: float,
+	leaf_size: Vector2,
+	sway: Vector2,
+	x_range: Vector2,
+	color: Color,
+	push: float,
+) -> void:
+	var outline := _leaf_outline(angle, leaf_size, 0.0)
 	for attempt in 8:
 		var fits := true
 		for point in outline:
@@ -490,64 +549,73 @@ func _leaf(tool: SurfaceTool, root: Vector3, angle: float, leaf_size: Vector2, s
 		if fits:
 			break
 		angle *= 0.7
-		outline = _leaf_outline(angle, leaf_size)
+		outline = _leaf_outline(angle, leaf_size, 0.0)
 	var tilt := deg_to_rad(TILE_LEAF_TILT_DEG)
-	var points := PackedVector3Array()
-	var colors := PackedColorArray()
-	var uvs := PackedVector2Array()
-	for i in outline.size():
-		var point := outline[i]
-		points.append(root + Vector3(point.x, point.y * cos(tilt), -point.y * sin(tilt)))
-		uvs.append(Vector2(sway.x, clampf(point.y / sway.y, 0.0, 1.0)))
-		if i == outline.size() - 1:
-			colors.append(TILE_FACE_COLOR.lerp(TILE_TIP_COLOR, TILE_TIP_MIX))
-		else:
-			@warning_ignore("integer_division")
-			colors.append(TILE_ROOT_COLOR.lerp(TILE_FACE_COLOR, TILE_LEAF_PROFILE[i / 2].z))
-	_leaf_triangles(tool, points, colors, uvs)
+	var rim := _leaf_outline(angle, leaf_size, TILE_OUTLINE_WIDTH)
+	_leaf_triangles(tool, root, rim, TILE_OUTLINE_COLOR, TILE_OUTLINE_COLOR, 1.0, sway, TILE_OUTLINE_PUSH, tilt)
+	_leaf_triangles(tool, root, outline, TILE_ROOT_COLOR, color, leaf_size.y * TILE_ROOT_BAND, sway, push, tilt)
 
 
-## 壓平後的殘株：一片貼地的小葉子，根在 at、葉尖往後（-Z）再往左或右撇。不搖（UV.y = 0）。
-## 殘株掛在 _blades 底下，壓平時 _blades 的高度縮成 FLAT_HEIGHT_SCALE，所以這裡的高度先除回去，壓完剛好離地 TILE_STUB_HEIGHT。
+## 壓平後的殘株：一片貼地的圓頭小葉子（底下墊一片描邊），根在 at、葉尖往後（-Z）再往左或右撇。不搖。
+## 殘株掛在 _blades 底下，壓平時 _blades 的高度縮成 FLAT_HEIGHT_SCALE，所以這裡的高度先除回去，壓完剛好離地 TILE_STUB_HEIGHT（描邊在一半高）。
 func _stub(tool: SurfaceTool, rng: RandomNumberGenerator, at: Vector3, size: float, to_right: bool) -> void:
 	var angle := deg_to_rad(TILE_STUB_ANGLE_DEG * (1.0 if to_right else -1.0) + rng.randf_range(-12.0, 12.0))
-	var outline := _leaf_outline(angle, Vector2(TILE_STUB_WIDTH, TILE_STUB_LENGTH) * size * rng.randf_range(0.85, 1.1))
-	var points := PackedVector3Array()
-	var colors := PackedColorArray()
-	var uvs := PackedVector2Array()
+	var stub_size := Vector2(TILE_STUB_WIDTH, TILE_STUB_LENGTH) * size * rng.randf_range(0.85, 1.1)
+	var height := TILE_STUB_HEIGHT / FLAT_HEIGHT_SCALE
+	var rim := _leaf_outline(angle, stub_size, TILE_OUTLINE_WIDTH)
+	_leaf_triangles(tool, Vector3(at.x, height * 0.5, at.z), rim, TILE_OUTLINE_COLOR, TILE_OUTLINE_COLOR, 1.0, Vector2.ZERO, 0.0, PI * 0.5)
+	var outline := _leaf_outline(angle, stub_size, 0.0)
+	_leaf_triangles(tool, Vector3(at.x, height, at.z), outline, TILE_ROOT_COLOR, TILE_FACE_COLOR, stub_size.y * 0.5, Vector2.ZERO, 0.0, PI * 0.5)
+
+
+## 把一圈輪廓（_leaf_outline 的點）接成一片面：從輪廓的中心往每一段邊拉一個三角形。
+## root = 輪廓原點在哪；tilt = 這片面從直立往後（-Z）倒幾度（弧度；PI/2 = 平躺在地上）；
+## 顏色照點在面上多高：從 low 漸到 high，band 公尺以上都是 high（low、high 一樣就是平塗）；
+## sway = (搖擺相位, 多高算搖最大；0 = 不搖)；push = 沿視線往後推多少（公尺，交給 shader）。
+func _leaf_triangles(
+	tool: SurfaceTool,
+	root: Vector3,
+	outline: PackedVector2Array,
+	low: Color,
+	high: Color,
+	band: float,
+	sway: Vector2,
+	push: float,
+	tilt: float,
+) -> void:
+	var middle := Vector2.ZERO
+	for point in outline:
+		middle += point
+	middle /= outline.size()
 	for i in outline.size():
-		points.append(at + Vector3(outline[i].x, TILE_STUB_HEIGHT / FLAT_HEIGHT_SCALE, -outline[i].y))
-		uvs.append(Vector2.ZERO)
-		if i == outline.size() - 1:
-			colors.append(TILE_FACE_COLOR)
-		else:
-			@warning_ignore("integer_division")
-			colors.append(TILE_ROOT_COLOR.lerp(TILE_FACE_COLOR, TILE_LEAF_PROFILE[i / 2].z))
-	_leaf_triangles(tool, points, colors, uvs)
+		for point: Vector2 in [middle, outline[i], outline[(i + 1) % outline.size()]]:
+			tool.set_color(low.lerp(high, clampf(point.y / band, 0.0, 1.0)))
+			tool.set_uv(Vector2(sway.x, clampf(point.y / sway.y, 0.0, 1.0) if sway.y > 0.0 else 0.0))
+			tool.set_uv2(Vector2(push, 0.0))
+			tool.add_vertex(root + Vector3(point.x, point.y * cos(tilt), -point.y * sin(tilt)))
 
 
-## 把一片葉子輪廓上的點（照 _leaf_outline 的順序）接成三角形。
-func _leaf_triangles(tool: SurfaceTool, points: PackedVector3Array, colors: PackedColorArray, uvs: PackedVector2Array) -> void:
-	# 輪廓的點：每一段左、右各一個，最後一個是葉尖。
-	var last := points.size() - 1
-	var order := PackedInt32Array()
-	for segment in TILE_LEAF_PROFILE.size() - 1:
-		var a := segment * 2
-		order.append_array(PackedInt32Array([a, a + 1, a + 3, a, a + 3, a + 2]))
-	order.append_array(PackedInt32Array([last - 2, last - 1, last]))
-	for index in order:
-		tool.set_color(colors[index])
-		tool.set_uv(uvs[index])
-		tool.add_vertex(points[index])
-
-
-## 葉子輪廓上的點（葉子所在的平面上，x 往右、y 沿平面往上，根在原點）：照 TILE_LEAF_PROFILE 每一段左、右各一點，最後是葉尖。
-func _leaf_outline(angle: float, leaf_size: Vector2) -> PackedVector2Array:
+## 葉子輪廓上的一圈點（葉子所在的平面上，x 往右、y 沿平面往上，根在原點）：照 TILE_LEAF_PROFILE 左邊從根排到頂、右邊再從頂排回根。
+## grow = 整圈往外長多少公尺（描邊用）。
+func _leaf_outline(angle: float, leaf_size: Vector2, grow: float) -> PackedVector2Array:
 	var outline := PackedVector2Array()
 	for step in TILE_LEAF_PROFILE:
-		for side: float in [-1.0, 1.0]:
-			outline.append(Vector2(side * step.y * leaf_size.x, step.x * leaf_size.y).rotated(-angle))
-	outline.append(Vector2(0.0, leaf_size.y).rotated(-angle))
+		outline.append(Vector2(-step.y * leaf_size.x, step.x * leaf_size.y))
+	for i in range(TILE_LEAF_PROFILE.size() - 1, -1, -1):
+		outline.append(Vector2(TILE_LEAF_PROFILE[i].y * leaf_size.x, TILE_LEAF_PROFILE[i].x * leaf_size.y))
+	if grow > 0.0:
+		var grown := PackedVector2Array()
+		var count := outline.size()
+		for i in count:
+			var before := (outline[i] - outline[(i + count - 1) % count]).normalized()
+			var after := (outline[(i + 1) % count] - outline[i]).normalized()
+			# 這一圈是順時針排的，邊往左轉 90 度就是朝外；轉角沿兩邊朝外方向的中間推，推到兩邊都剛好離 grow（太尖的角不推超過兩倍）。
+			var out_after := Vector2(-after.y, after.x)
+			var out := (Vector2(-before.y, before.x) + out_after).normalized()
+			grown.append(outline[i] + out * grow / maxf(out.dot(out_after), 0.5))
+		outline = grown
+	for i in outline.size():
+		outline[i] = outline[i].rotated(-angle)
 	return outline
 
 

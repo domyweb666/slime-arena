@@ -1,6 +1,6 @@
 class_name Arena
 extends Node3D
-## 正方形競技場：地面與地上的小點綴、四面牆、五叢草、可破壞木箱、場外幾個裝飾，以及出生點。
+## 正方形競技場：地面與地上的小點綴、四面牆、五叢草、可破壞木箱（CRATE_CELLS，現在是空的、場上沒有）、場外幾個裝飾，以及出生點。
 ## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size；地面、牆、角落柱子貼卡通貼圖。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
@@ -16,6 +16,9 @@ const FLAT_GROUND_UNDER_ROCKS := 0.45
 const FLOOR_TILE_SHADER := preload("res://shaders/floor_tiles.gdshader")
 ## 地板磚的顏色（AAP-64，多米定案）。整片同一個素色，不畫磚縫（多米 2026-12-19：平常要看不出拼接）。
 const FLOOR_TILE_COLOR := Color("bb7547")
+## 地板的石板紋路（多米 2026-12-20：地板有點太素，想要有點紋路）：整個場地一張圖、剛好蓋滿場地，
+## tools/art/draw_flat_floor_cobble.py 畫的（圖照 16 公尺的場地畫，改場地大小要重畫）。只有平塗舊場景用，所以不走 Art.tex。
+const FLOOR_PATTERN_TEXTURE := preload("res://assets/flat/tiles/floor_cobble.png")
 ## 每塊磚比格子多寬這麼多（公尺）：相鄰兩塊稍微疊一點，同色疊在一起看不出來，磚跟磚之間才不會因為小數誤差露出細縫。
 const FLOOR_TILE_OVERLAP := 0.004
 ## 磚掉下去露出來的洞：朝前後的洞壁、朝左右的洞壁（暗一階）、洞底。
@@ -110,15 +113,17 @@ const GRASS_CELL_RECTS: Array[Rect2i] = [
 ## 木箱格跟草叢格至少隔幾格（Chebyshev 距離，2 = 中間空一格），木箱才不會貼著草叢。
 const GRASS_CRATE_GAP_CELLS := 2
 
-## 可破壞木箱（第四版，多米 2026-12-17 點頭的樣板）擺在哪些場地格子（13x13 格）：貼在圓草叢旁邊當掩體（不壓到草皮），
-## 單個、兩個並排，一共 7 個（場地縮到 16 公尺後從 9 個減到 7 個，不然太擠）。不擋出生點、不放在場地中間
-## （縮圈的圓心常在中間附近，中間要留空地打架）。第一個（左邊中段那個單獨的）右邊要留空地，自動試玩拿它測擋路。
-const CRATE_CELLS: Array[Vector2i] = [
-	Vector2i(3, 7),                   # 左邊中段、左下草叢上面一個（右邊是空地）
-	Vector2i(4, 1), Vector2i(4, 2),   # 左上草叢上面、靠上牆兩個直排
-	Vector2i(10, 4), Vector2i(11, 4), # 右側中段、右邊草叢上面兩個並排
-	Vector2i(8, 11), Vector2i(9, 11), # 右下、下牆前面兩個並排
-]
+## 可破壞木箱（第四版，多米 2026-12-17 點頭的樣板）擺在哪些場地格子（13x13 格）。
+## 現在是空的，場上沒有木箱（多米 2026-12-20：箱子想移除；要放回來把格子填回去即可，Crate、AI 繞箱、挑點避箱、
+## 自動試玩的木箱那組都還留著，有木箱就會作用）。問號箱照舊由 ItemBoxSpawner 定時出。
+## 原本的擺法：貼在圓草叢旁邊當掩體（不壓到草皮），單個、兩個並排，一共 7 個（場地縮到 16 公尺後從 9 個減到 7 個，
+## 不然太擠）。不擋出生點、不放在場地中間（縮圈的圓心常在中間附近，中間要留空地打架）。
+## 第一個（左邊中段那個單獨的）右邊要留空地，自動試玩拿它測擋路。
+##	Vector2i(3, 7),                   # 左邊中段、左下草叢上面一個（右邊是空地）
+##	Vector2i(4, 1), Vector2i(4, 2),   # 左上草叢上面、靠上牆兩個直排
+##	Vector2i(10, 4), Vector2i(11, 4), # 右側中段、右邊草叢上面兩個並排
+##	Vector2i(8, 11), Vector2i(9, 11), # 右下、下牆前面兩個並排
+const CRATE_CELLS: Array[Vector2i] = []
 ## 木箱離草叢圓心至少多遠（公尺）：草皮半徑（含外緣葉尖）＋木箱半個對角線，箱子才不會壓到草皮。
 const CRATE_GRASS_CLEARANCE := 2.45
 
@@ -284,6 +289,9 @@ func _build_floor_tiles() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = FLOOR_TILE_SHADER
 	material.set_shader_parameter(&"top_color", FLOOR_TILE_COLOR)
+	material.set_shader_parameter(&"use_floor_pattern", true)
+	material.set_shader_parameter(&"floor_pattern", FLOOR_PATTERN_TEXTURE)
+	material.set_shader_parameter(&"arena_half", _half)
 	material.set_shader_parameter(&"wall_color", FLOOR_PIT_WALL_COLOR)
 	material.set_shader_parameter(&"wall_side_color", FLOOR_PIT_WALL_SIDE_COLOR)
 	material.set_shader_parameter(&"crack_color", FLOOR_PIT_WALL_SIDE_COLOR)

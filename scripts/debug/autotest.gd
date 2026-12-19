@@ -1780,6 +1780,13 @@ func _test_crates() -> void:
 	_park_enemies()
 	await _settle()
 	var crates := _gm.arena.get_crates()
+	# 場上沒有木箱（Arena.CRATE_CELLS 是空的）：這組測不了，只確認真的一個都沒有。把格子填回去，下面的測試就自動恢復。
+	if Arena.CRATE_CELLS.is_empty():
+		_check(
+			crates.is_empty() and get_tree().get_nodes_in_group(Crate.GROUP).is_empty(),
+			"場上沒有木箱（多米 2026-12-20 拿掉）",
+		)
+		return
 	_check(crates.size() >= 6 and crates.size() <= 10, "場上有 6～10 個木箱（實際 %d 個）" % crates.size())
 	var spawn_clear := true
 	for point in _gm.arena.get_spawn_points():

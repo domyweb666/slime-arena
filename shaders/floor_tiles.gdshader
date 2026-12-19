@@ -1,7 +1,10 @@
 // 戰鬥地板的方磚（平塗舊場景，多米 2026-12-19：地板也要一格一格拼接，環境特效換格子就好）。
 // 整片地板是一個 MultiMesh，一塊磚一個實例（Arena._build_floor_tiles），一次畫完。
-// 每塊磚是一個方塊（BoxMesh，頂面在 y = 0、往下 tile_depth 公尺）：頂面是一個素色的地板色，
+// 每塊磚是一個方塊（BoxMesh，頂面在 y = 0、往下 tile_depth 公尺）：
 // 不畫磚縫、亮邊、明暗差（多米 2026-12-19 看實機：平常要看不出拼接，跟一整片地板一樣；磚被動到才看得出一塊一塊）。
+// 頂面的紋路（多米 2026-12-20：地板有點太素，想要有點紋路）：整個場地一張石板地的圖（floor_pattern，
+// tools/art/draw_flat_floor_cobble.py 畫的），每塊磚照自己在場地裡的位置去讀，紋路跨過磚邊、照樣看不出拼接；
+// 磚搖晃、掉下去時紋路跟著那塊磚走。沒給圖（use_floor_pattern 關著）就是素色的 top_color。
 // 側面平常被隔壁的磚擋住，隔壁的磚掉下去才露出來，就是洞壁。
 // 每塊磚可以單獨控制（Arena.set_tile_look 寫進實例資料）：
 //   INSTANCE_CUSTOM.x = 掉下去幾成（0 在原位，1 整塊沉到洞底以下看不到；邊沉邊縮邊歪）
@@ -13,6 +16,10 @@ shader_type spatial;
 render_mode unshaded;
 
 uniform vec3 top_color : source_color = vec3(0.733, 0.459, 0.278);
+// 整個場地的地板紋路：圖剛好蓋滿場地（中心在世界原點、邊長 arena_half * 2 公尺）。
+uniform bool use_floor_pattern = false;
+uniform sampler2D floor_pattern : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform float arena_half = 8.0;
 // 洞壁：朝前後（±Z）的面、朝左右（±X）的面（暗一階，看得出洞有深度）。
 uniform vec3 wall_color : source_color = vec3(0.443, 0.255, 0.231);
 uniform vec3 wall_side_color : source_color = vec3(0.259, 0.141, 0.2);
@@ -34,6 +41,7 @@ uniform float crack_width = 0.022;
 
 varying vec3 face;
 varying vec2 top_uv;
+varying vec2 pattern_uv;
 varying vec4 tile_data;
 varying vec4 tint;
 
@@ -53,6 +61,8 @@ float segment_distance(vec2 p, vec2 a, vec2 b) {
 void vertex() {
 	face = NORMAL;
 	top_uv = VERTEX.xz / tile_size;
+	// 這個點在場地的哪裡（磚還沒搖、沒掉之前的位置）。
+	pattern_uv = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz / (arena_half * 2.0) + 0.5;
 	tile_data = INSTANCE_CUSTOM;
 	tint = COLOR;
 
@@ -82,7 +92,7 @@ void fragment() {
 	vec3 color;
 	if (face.y > 0.5) {
 		vec2 p = top_uv;
-		color = top_color;
+		color = use_floor_pattern ? texture(floor_pattern, pattern_uv).rgb : top_color;
 		// 染色（實例顏色是 sRGB，換成線性再混）。
 		color = mix(color, pow(tint.rgb, vec3(2.2)), tint.a);
 		// 裂縫：從中心往外五條折線，長度跟著 tile_data.z 長。
