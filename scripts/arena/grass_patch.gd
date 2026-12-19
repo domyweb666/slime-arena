@@ -47,7 +47,9 @@ const GRASS_RINGS: Array[Dictionary] = [
 
 ## 平塗舊場景的方塊草叢（多米 2026-12-17 深夜：參考 arcade_grass，變成正方形組塊）：草叢的圓範圍切成小方格，
 ## 一格一叢 GrassClump（粗草葉、根深尖亮），格子中心在圓裡（往內縮 TILE_EDGE_MARGIN）的才放，外輪廓是一階一階的方塊。
-## 一叢比一格寬一點，相鄰的疊在一起變成實心的方塊；草要小小的，所以整片一樣矮。只改外觀，能躲的範圍照舊是圓。
+## 一叢比一格寬一點，相鄰的疊在一起變成實心的方塊；草要小小的，所以整片一樣矮。
+## 2026-12-19（多米：草叢也放在拼接的格子內）：Arena 有給 floor_cells 時，草叢佔的是那幾塊完整的地板磚
+## （一塊磚上 2x2 小格），能躲的範圍、壓平的範圍也照那幾塊磚算（contains／distance_to_point）；沒給才是圓。
 const TILE_SIZE := 0.6
 const TILE_CLUMP_WIDTH := 1.15
 const TILE_HEIGHT := 0.62
@@ -74,6 +76,11 @@ const CLUMP_BASE_SCALE := 0.82
 ## 方塊草叢的小格對齊地板棋盤格（Arena 建草叢時設）：一格多寬、格子原點（世界 XZ）。沒設就用 TILE_SIZE、以草叢中心對齊。
 var tile_size := 0.0
 var tile_origin := Vector2.ZERO
+## 這叢草佔哪幾塊地板磚（場地格子，Arena 建草叢時設；空的 = 圓形草叢，範圍是半徑 grass_radius 的圓）、
+## 一塊磚多寬（公尺）、格子原點（世界 XZ）。
+var floor_cells: Array[Vector2i] = []
+var floor_cell_size := 0.0
+var floor_origin := Vector2.ZERO
 var _cfg: GameConfig
 var _base_material: StandardMaterial3D
 var _base: MeshInstance3D
@@ -107,11 +114,41 @@ func _process(delta: float) -> void:
 		_regrow()
 
 
-## 這個點（只看 XZ）在不在這叢草的範圍內。
+## 這個點（只看 XZ）在不在這叢草的範圍內：佔地板磚的草叢看站在哪塊磚上，圓形草叢看離中心多遠。
 func contains(point: Vector3) -> bool:
+	if not floor_cells.is_empty():
+		var cell := Vector2i(((Vector2(point.x, point.z) - floor_origin) / floor_cell_size).floor())
+		return floor_cells.has(cell)
 	var offset := point - global_position
 	offset.y = 0.0
 	return offset.length() <= _cfg.grass_radius
+
+
+## 這個點（只看 XZ）離這叢草的邊多遠；在草裡是 0。
+func distance_to_point(point: Vector3) -> float:
+	if floor_cells.is_empty():
+		var offset := point - global_position
+		offset.y = 0.0
+		return maxf(offset.length() - _cfg.grass_radius, 0.0)
+	var flat := Vector2(point.x, point.z)
+	var nearest := INF
+	for cell in floor_cells:
+		var low := floor_origin + Vector2(cell) * floor_cell_size
+		var high := low + Vector2.ONE * floor_cell_size
+		nearest = minf(nearest, flat.distance_to(flat.clamp(low, high)))
+	return nearest
+
+
+## 這叢草最遠伸到離中心多遠（公尺）：圓形是半徑，佔地板磚的是最遠那個磚角。
+func reach() -> float:
+	if floor_cells.is_empty():
+		return _cfg.grass_radius
+	var center := Vector2(global_position.x, global_position.z)
+	var farthest := 0.0
+	for cell in floor_cells:
+		for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]:
+			farthest = maxf(farthest, center.distance_to(floor_origin + (Vector2(cell) + corner) * floor_cell_size))
+	return farthest
 
 
 ## 現在藏不藏得了人（被壓平的期間藏不了）。
@@ -287,22 +324,31 @@ func _build_clumps(rng: RandomNumberGenerator) -> void:
 		_blades.add_child(clump)
 
 
-## 平塗舊場景：圓範圍裡排滿方格（見 TILE_SIZE 那段）。格子對齊草叢中心，左右、前後對稱。
+## 平塗舊場景：草叢佔的地板磚（floor_cells）每塊鋪 2x2 小格；沒給 floor_cells 就在圓範圍裡排滿小格（見 TILE_SIZE 那段）。
 ## 底下一整塊實心深綠底座（外圍才有側面），上面一格一叢低對比的 GrassClump。
 func _build_tiles(rng: RandomNumberGenerator) -> void:
 	if tile_size <= 0.0:
 		tile_size = TILE_SIZE
 		tile_origin = Vector2(position.x, position.z)
-	var reach := _cfg.grass_radius - TILE_EDGE_MARGIN
-	# 草叢中心落在哪一格，往四周找格子中心在圓裡的格（格子照地板棋盤格對齊，草叢跟地板是同一套格子）。
-	var center_cell := Vector2i(((Vector2(position.x, position.z) - tile_origin) / tile_size).floor())
-	var span := int(ceil(reach / tile_size)) + 1
 	var cells: Dictionary[Vector2i, bool] = {}
-	for row in range(-span, span + 1):
-		for column in range(-span, span + 1):
-			var cell := center_cell + Vector2i(column, row)
-			if _tile_center(cell).length() <= reach:
-				cells[cell] = true
+	if not floor_cells.is_empty():
+		assert(
+			is_equal_approx(tile_size * 2.0, floor_cell_size) and tile_origin.is_equal_approx(floor_origin),
+			"方塊草叢的小格要是地板磚的一半、同一個原點",
+		)
+		for floor_cell in floor_cells:
+			for sub: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+				cells[floor_cell * 2 + sub] = true
+	else:
+		var tile_reach := _cfg.grass_radius - TILE_EDGE_MARGIN
+		# 草叢中心落在哪一格，往四周找格子中心在圓裡的格。
+		var center_cell := Vector2i(((Vector2(position.x, position.z) - tile_origin) / tile_size).floor())
+		var span := int(ceil(tile_reach / tile_size)) + 1
+		for row in range(-span, span + 1):
+			for column in range(-span, span + 1):
+				var cell := center_cell + Vector2i(column, row)
+				if _tile_center(cell).length() <= tile_reach:
+					cells[cell] = true
 	_blades.add_child(_tile_body(cells))
 	_leaves = Node3D.new()
 	_leaves.name = "Leaves"

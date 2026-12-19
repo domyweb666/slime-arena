@@ -235,6 +235,8 @@ func _build() -> void:
 	ring.set_ring_width(RING_WIDTH)
 	var ring_color: Color = FlatPalette.PINK if flat else CARTOON_RING_COLOR
 	ring.set_colors(Color(ring_color, 0.95), Color(ring_color, 0.16))
+	# 平塗：手繪圈線。
+	ring.use_sketch()
 	add_child(ring)
 
 	_float = Node3D.new()

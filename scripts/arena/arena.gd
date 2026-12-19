@@ -14,10 +14,10 @@ const FLAT_GROUND_UNDER_ROCKS := 0.45
 ## 一塊磚＝一個場地格子（GRID_CELLS，約 1.23 公尺，跟牆塊、木箱、掉洞的格子同一套），整片是一個 MultiMesh。
 ## 外觀在 shaders/floor_tiles.gdshader；每塊磚可以單獨改外觀（set_tile_look）。
 const FLOOR_TILE_SHADER := preload("res://shaders/floor_tiles.gdshader")
-## 地板磚的顏色（AAP-64，多米定案）：磚面、左上內緣的亮邊、磚縫。
+## 地板磚的顏色（AAP-64，多米定案）。整片同一個素色，不畫磚縫（多米 2026-12-19：平常要看不出拼接）。
 const FLOOR_TILE_COLOR := Color("bb7547")
-const FLOOR_TILE_LIGHT_COLOR := Color("dba463")
-const FLOOR_TILE_SEAM_COLOR := Color("71413b")
+## 每塊磚比格子多寬這麼多（公尺）：相鄰兩塊稍微疊一點，同色疊在一起看不出來，磚跟磚之間才不會因為小數誤差露出細縫。
+const FLOOR_TILE_OVERLAP := 0.004
 ## 磚掉下去露出來的洞：朝前後的洞壁、朝左右的洞壁（暗一階）、洞底。
 const FLOOR_PIT_WALL_COLOR := Color("71413b")
 const FLOOR_PIT_WALL_SIDE_COLOR := Color("422433")
@@ -95,6 +95,20 @@ const SPAWN_RATIO := 0.68
 const GRASS_SPOTS: Array[Vector2] = [
 	Vector2(-4.4, -2.9), Vector2(4.4, 2.9), Vector2(-2.9, 4.7), Vector2(2.9, -4.7), Vector2(1.8, -1.8),
 ]
+
+## 平塗舊場景的草叢（多米 2026-12-19：草叢放進拼接的格子內）：每叢佔幾塊完整的地板磚（欄, 列, 幾欄, 幾列），
+## 邊界剛好落在磚的邊上，站在這些磚上就算在草裡（GrassPatch.floor_cells）。位置照 GRASS_SPOTS 就近對齊到格子，
+## 順序也一樣（左上、右下、左下、右上、中間偏右上）；一共 26 塊磚（約 39 平方公尺，跟原本五個圓差不多）。
+## 草叢彼此、草叢跟木箱之間至少空一格（GRASS_CRATE_GAP_CELLS）。其他畫風／新場景照舊用 GRASS_SPOTS 的圓。
+const GRASS_CELL_RECTS: Array[Rect2i] = [
+	Rect2i(1, 4, 3, 2),  # 左上：橫的 3x2
+	Rect2i(9, 8, 3, 2),  # 右下：橫的 3x2
+	Rect2i(3, 9, 2, 3),  # 左下：直的 2x3
+	Rect2i(8, 1, 2, 2),  # 右上：2x2
+	Rect2i(7, 4, 2, 2),  # 中間偏右上：2x2
+]
+## 木箱格跟草叢格至少隔幾格（Chebyshev 距離，2 = 中間空一格），木箱才不會貼著草叢。
+const GRASS_CRATE_GAP_CELLS := 2
 
 ## 可破壞木箱（第四版，多米 2026-12-17 點頭的樣板）擺在哪些場地格子（13x13 格）：貼在圓草叢旁邊當掩體（不壓到草皮），
 ## 單個、兩個並排，一共 7 個（場地縮到 16 公尺後從 9 個減到 7 個，不然太擠）。不擋出生點、不放在場地中間
@@ -192,9 +206,16 @@ func get_crates() -> Array[Crate]:
 func _build_crates() -> void:
 	for cell in CRATE_CELLS:
 		assert(cell.x >= 0 and cell.x < GRID_CELLS and cell.y >= 0 and cell.y < GRID_CELLS, "木箱格子超出場地：%s" % cell)
-		for spot in GRASS_SPOTS:
-			var at := cell_center(cell)
-			assert(Vector2(at.x, at.z).distance_to(spot) >= CRATE_GRASS_CLEARANCE, "木箱 %s 壓到草叢 %s" % [cell, spot])
+		if _block_fence():
+			for rect in GRASS_CELL_RECTS:
+				var gap := maxi(
+					maxi(rect.position.x - cell.x, cell.x - (rect.end.x - 1)), maxi(rect.position.y - cell.y, cell.y - (rect.end.y - 1))
+				)
+				assert(gap >= GRASS_CRATE_GAP_CELLS, "木箱 %s 貼到草叢格 %s" % [cell, rect])
+		else:
+			for spot in GRASS_SPOTS:
+				var at := cell_center(cell)
+				assert(Vector2(at.x, at.z).distance_to(spot) >= CRATE_GRASS_CLEARANCE, "木箱 %s 壓到草叢 %s" % [cell, spot])
 		var crate := Crate.new()
 		crate.name = "Crate"
 		crate.position = cell_center(cell)
@@ -263,17 +284,14 @@ func _build_floor_tiles() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = FLOOR_TILE_SHADER
 	material.set_shader_parameter(&"top_color", FLOOR_TILE_COLOR)
-	material.set_shader_parameter(&"light_color", FLOOR_TILE_LIGHT_COLOR)
-	material.set_shader_parameter(&"seam_color", FLOOR_TILE_SEAM_COLOR)
 	material.set_shader_parameter(&"wall_color", FLOOR_PIT_WALL_COLOR)
 	material.set_shader_parameter(&"wall_side_color", FLOOR_PIT_WALL_SIDE_COLOR)
 	material.set_shader_parameter(&"crack_color", FLOOR_PIT_WALL_SIDE_COLOR)
 	material.set_shader_parameter(&"tile_size", size)
 	material.set_shader_parameter(&"tile_depth", FLOOR_PIT_DEPTH)
-	material.set_shader_parameter(&"grid_origin", Vector2(-_half, -_half))
 	material.set_shader_parameter(&"drop_distance", FLOOR_TILE_DROP_DISTANCE)
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(size, FLOOR_PIT_DEPTH, size)
+	mesh.size = Vector3(size + FLOOR_TILE_OVERLAP, FLOOR_PIT_DEPTH, size + FLOOR_TILE_OVERLAP)
 	_floor_tiles = MultiMesh.new()
 	_floor_tiles.transform_format = MultiMesh.TRANSFORM_3D
 	_floor_tiles.use_colors = true
@@ -479,6 +497,28 @@ func _add_flat_post(ground_point: Vector3) -> void:
 
 
 func _build_grass() -> void:
+	if _block_fence():
+		# 平塗舊場景：每叢佔幾塊完整的地板磚，草叢中心是那幾塊磚的正中間。
+		var size := cell_size()
+		for rect in GRASS_CELL_RECTS:
+			assert(
+				rect.position.x >= 0 and rect.position.y >= 0 and rect.end.x <= GRID_CELLS and rect.end.y <= GRID_CELLS,
+				"草叢格子超出場地：%s" % rect,
+			)
+			var patch := GrassPatch.new()
+			patch.name = "GrassPatch"
+			patch.tile_size = floor_tile_size()
+			patch.tile_origin = floor_tile_origin()
+			patch.floor_cell_size = size
+			patch.floor_origin = floor_tile_origin()
+			for y in range(rect.position.y, rect.end.y):
+				for x in range(rect.position.x, rect.end.x):
+					patch.floor_cells.append(Vector2i(x, y))
+			var middle := Vector2(rect.position) + Vector2(rect.size) * 0.5
+			patch.position = Vector3(-_half + middle.x * size, 0.0, -_half + middle.y * size)
+			add_child(patch)
+			_grass_patches.append(patch)
+		return
 	for spot in GRASS_SPOTS:
 		var patch := GrassPatch.new()
 		patch.name = "GrassPatch"

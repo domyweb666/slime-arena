@@ -5,14 +5,22 @@
 只改平塗畫風＋舊場景（預設）。試玩：平塗 381 全過、時間到組 48 全過、卡通 385 過 1 失敗（「放開右搖桿施放跳斬」，視窗失焦老問題）。
 1. **色系換 AAP-64**（多米給色盤與對應圖）：`flat_palette.gd`／`.py` 常數名不變只換值；地板 bb7547／dba463／71413b、牆 e4d2aa／a08662、水 143464／122020、草 328464／5daf8d、描邊 221c1a、奶油白 fef3c0；史萊姆：玩家萊姆綠 9cdb43（多米選）、粉紅 e86a73（原小紅）、藍 588dbe、黃 ffd541。角色色改成照畫風取（`game_manager.player_color()`／`ai_colors()`）。沒換到：HUD／搖桿裡寫死的顏色、`docs/畫風規格-第三版.md` 色票表、乘出來的中間色不在色盤上。
 2. **手繪風特效**（多米選「程式逐格畫」，參考 yoruskills 的 stylized-niagara-vfx 做法）：`tools/art/draw_flat_vfx.py` 整支重寫，原九種重畫＋新增 ring-*／halo-*／bomb-blast／fire-flame／fire-smoke／fuse-spark／orb-halo／wind-streak-*／chips；硬邊、不描邊、逐格重抽輪廓、靠破洞消失。總表 `素材原圖/手繪特效對照_2026-12-19.png`。沒做：落點圈、炸彈預告圈、必殺球地上圈、三連斬落地震波、木箱殘骸淡出、必殺球被打閃白。草叢失火／炸彈／強風／必殺球／復活／撿東西只在總表看過，遊戲裡沒看。
-3. **數值**（`game_config.gd`，.tres 沒有覆寫）：move_speed 6→7.5、move_accel 45→56、slash_radius 2.3→1.8、跳斬時間全部 ×0.75（windup 0.12、air base 0.255、per unit 0.0195、recovery 0.18）、跳高 3.0→2.6。二段跳斬沒有獨立時間，一起快。
-   - **待多米決定**：模擬 20 場命中率 舊 48.3%／現在（跳快 25%）48.5%／跳快 15% 42.9%／跳快 10% 44.0%／跳躍不變 35.5%。跳快把「走快＋圈小」吃掉了。結果 json 在 scratchpad（會被清）。
+3. **數值**（`game_config.gd`，.tres 沒有覆寫）：move_speed 6→7.5、move_accel 45→56、slash_radius 2.3→1.8、跳斬時間全部 ×0.85（windup 0.136、air base 0.289、per unit 0.0221、recovery 0.204；先做 ×0.75，多米看模擬後選快 15%）、跳高 3.0→2.6。二段跳斬沒有獨立時間，一起快。
+   - 模擬 20 場命中率 舊 48.3%／跳快 25% 48.5%／跳快 15%（多米選這個）42.9%／跳快 10% 44.0%／跳躍不變 35.5%。跳快把「走快＋圈小」吃掉了。結果 json 在 scratchpad（會被清）。
 4. **瞄準弧線**改對稱拋物線（`aim_indicator.gd`，高度上限＝長度 0.55 倍）；真實軌跡沒動。
 5. **搖桿版面照荒野亂鬥**：移動搖桿中心 14.5%／77%、跳斬 84.5%／63.5%、道具鈕搬到跳斬左下 72%／74.5%；平常半透明、按住變實。真手機沒測。
 6. **地板磚**：一磚＝一個邏輯格 1.23 公尺，MultiMesh＋`shaders/floor_tiles.gdshader`；`Arena.set_tile_look(cell, drop, shake, crack, tint)`／`reset_tile_look`。棋盤格拿掉了。
 7. **掉洞整格抽掉**：`StagePit.setup()` 多收 arena 與 cell，磚搖晃閃紅 → 掉下去露洞壁 → 升回來；判定沒變。
 8. **毒圈不透明深紅 73172d**：`zone.gdshader`（面）＋`zone_lines.gdshader`（圈線與白線）；草叢與木箱用 `zone_clip.gdshaderinc` 沿圈線裁掉（全域 shader 參數 `zone_clip`，宣告在 project.godot）。卡通與新場景的草沒裁。
 - autotest「原地跳躲不掉」的晚一拍時間改成照設定值算（原本寫死 0.25 秒，跳躍變快後會落在空中互撞的判定裡）。
+
+## 第二輪（2026-12-19 晚，已提交；平塗全組 381 全過）
+
+- 跳躍改成快 15%（多米選）。
+- 多米：「這幾個也畫成手繪：落點圈、炸彈預告圈、必殺球的地上」→ `GroundRing.use_sketch()`＋`ring.gdshader` 的 sketch 開關，圈線取 `assets/flat/vfx/ground-sketch`（白色 4 格，125 ms 一格）再乘顏色；瞄準落點圈、放開後落點圈、炸彈預告圈、必殺球腳下圈與預告圈、三連斬震波都換了。射程圈維持細線、必殺球影子沒動。炸彈圈與必殺球圈只在 autotest 截圖裡露出一小段，沒仔細看。
+- 多米：「地板我說用拼接的，但是其實還是保有原樣，要看不出拼接。然後草叢也改為放在拼接的格子內」→ `floor_tiles.gdshader` 拿掉磚縫、亮邊、明暗差（結構照舊、掉洞照舊整格抽）；草叢改佔整塊磚：`arena.GRASS_CELL_RECTS`（3x2、3x2、2x3、2x2、2x2 共 26 磚），`GrassPatch.floor_cells`、`distance_to_point`，躲藏與壓平判定照磚算（stealth_system）。做這包的子代理被會話重開打斷、沒回報，改動是我看截圖與全組試玩確認的；細節沒逐行審。突然死亡截圖裡最後一圈的地板隱約看得到格線，原因沒查。
+- 多米給 `E:\多米遊戲素材大全\拼接場景地圖`：全是 16 像素的 2D 像素圖塊包（Adventure Begins、Royal Keep、Lost Jungle Temple、Viking Fjord、Winlu），可商用（不可轉售素材本身），但像素風＋自帶明暗，跟平塗畫風與 AAP-64 色盤不合；我的建議是不拿來鋪地板，等多米回。
+- **下一步（多米問為什麼草比荒野亂鬥髒，還沒改）**：葉子放大、一格 3x3 叢、同方向成列；明暗改葉尖到根的漸變、只用兩個綠；拿掉描邊與露出的深色底座；顏色換亮換飽和（5daf8d 當主色，或 59c135／14a02e，要多米點頭）。檔：`grass_patch._build_tiles`、`grass_clump.gd`、`grass_clump.gdshader`。
 
 # 以下是 2026-12-17 的紀錄
 

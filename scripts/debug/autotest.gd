@@ -165,7 +165,7 @@ func _scene_shots_pit_and_zone(prefix: String) -> void:
 	var events := _gm.stage_events
 	var saved_open := _cfg.pit_open_time
 	_cfg.pit_open_time = 1.5
-	var cells: Array[Vector2i] = [Vector2i(6, 8), Vector2i(6, 9), Vector2i(8, 7)]
+	var cells: Array[Vector2i] = [Vector2i(6, 8), Vector2i(6, 9), Vector2i(8, 6)]
 	var pit_center := _gm.arena.cell_center(Vector2i(6, 8))
 	_place(_player, pit_center + Vector3(0, 0, 3.5))
 	_gm.camera_rig.snap_to_target()
@@ -1590,13 +1590,14 @@ func _test_grass_stealth() -> void:
 	_check(watcher_ai._target == _dummy, "AI 把草叢外最近的人當目標")
 	await _shot("32_grass_overview")
 
-	# 草叢是圓形：半徑以內算在草裡，圓外一點點就不算。
+	# 草叢的範圍：裡面算在草裡，邊界外一點點就不算。圓形草叢半徑 grass_radius；
+	# 平塗舊場景這叢佔 3x2 塊地板磚（左右各 1.85、前後各 1.23 公尺），下面這兩點一樣一個在裡面、一個在外面。
 	var radius := _cfg.grass_radius
 	var rim_inside := center + Vector3(-radius * 0.9, 0, 0)
 	var rim_outside := center + Vector3(0, 0, radius + 0.3)
 	_check(
 		patch.contains(rim_inside) and not patch.contains(rim_outside),
-		"圓形草叢：離中心 %.2f 公尺算在草裡、%.2f 公尺不算（半徑 %.1f）" % [radius * 0.9, radius + 0.3, radius],
+		"草叢範圍：往左 %.2f 公尺算在草裡、往前 %.2f 公尺不算" % [radius * 0.9, radius + 0.3],
 	)
 	_place(_dummy, rim_outside)
 	await _frames(3)
@@ -2747,7 +2748,7 @@ func _patch_outside_zone() -> GrassPatch:
 	var zone := _gm.safe_zone
 	for patch in _gm.arena.get_grass_patches():
 		var at := Vector3(patch.global_position.x, 0.0, patch.global_position.z)
-		if zone.center.distance_to(at) > zone.radius + _cfg.grass_radius + 0.3:
+		if zone.center.distance_to(at) > zone.radius + patch.reach() + 0.3:
 			return patch
 	return null
 

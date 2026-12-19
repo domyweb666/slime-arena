@@ -1,7 +1,8 @@
 // 戰鬥地板的方磚（平塗舊場景，多米 2026-12-19：地板也要一格一格拼接，環境特效換格子就好）。
 // 整片地板是一個 MultiMesh，一塊磚一個實例（Arena._build_floor_tiles），一次畫完。
-// 每塊磚是一個方塊（BoxMesh，頂面在 y = 0、往下 tile_depth 公尺）：頂面是地板色、四邊一條深一階的磚縫、
-// 左上內緣一條淡淡的亮邊；側面平常被隔壁的磚擋住，隔壁的磚掉下去才露出來，就是洞壁。
+// 每塊磚是一個方塊（BoxMesh，頂面在 y = 0、往下 tile_depth 公尺）：頂面是一個素色的地板色，
+// 不畫磚縫、亮邊、明暗差（多米 2026-12-19 看實機：平常要看不出拼接，跟一整片地板一樣；磚被動到才看得出一塊一塊）。
+// 側面平常被隔壁的磚擋住，隔壁的磚掉下去才露出來，就是洞壁。
 // 每塊磚可以單獨控制（Arena.set_tile_look 寫進實例資料）：
 //   INSTANCE_CUSTOM.x = 掉下去幾成（0 在原位，1 整塊沉到洞底以下看不到；邊沉邊縮邊歪）
 //   INSTANCE_CUSTOM.y = 搖晃幾成（原地小角度晃）
@@ -12,23 +13,15 @@ shader_type spatial;
 render_mode unshaded;
 
 uniform vec3 top_color : source_color = vec3(0.733, 0.459, 0.278);
-uniform vec3 light_color : source_color = vec3(0.859, 0.643, 0.388);
-uniform vec3 seam_color : source_color = vec3(0.443, 0.255, 0.231);
 // 洞壁：朝前後（±Z）的面、朝左右（±X）的面（暗一階，看得出洞有深度）。
 uniform vec3 wall_color : source_color = vec3(0.443, 0.255, 0.231);
 uniform vec3 wall_side_color : source_color = vec3(0.259, 0.141, 0.2);
 uniform vec3 crack_color : source_color = vec3(0.259, 0.141, 0.2);
-// 一塊磚多寬、多厚（公尺）；格子原點（場地左上角，世界 XZ）。
+// 一塊磚多寬、多厚（公尺）。
 uniform float tile_size = 1.23;
 uniform float tile_depth = 0.8;
-uniform vec2 grid_origin = vec2(0.0);
-// 磚縫：每塊磚邊緣往內這麼寬畫磚縫色（相鄰兩塊合起來是兩倍寬）。
-uniform float seam_width = 0.025;
-// 亮邊：磚縫內側、上緣與左緣這麼寬，往亮面色靠幾成。
-uniform float bevel_width = 0.035;
-uniform float bevel_strength : hint_range(0.0, 1.0) = 0.3;
-// 相鄰兩塊磚的明暗差（棋盤格交錯，亮的乘 1 + 這個數、暗的乘 1 − 這個數）。
-uniform float checker_strength : hint_range(0.0, 0.2) = 0.02;
+// 側面上緣比頂面低多少（公尺）。
+uniform float side_top_inset = 0.006;
 // 掉下去：沉多深（公尺，要比洞深，整塊才會藏到洞底下面）、縮掉幾成、最多歪幾弧度。
 uniform float drop_distance = 1.2;
 uniform float drop_shrink = 0.25;
@@ -43,7 +36,6 @@ varying vec3 face;
 varying vec2 top_uv;
 varying vec4 tile_data;
 varying vec4 tint;
-varying float parity;
 
 mat2 rotation(float angle) {
 	float c = cos(angle);
@@ -63,8 +55,6 @@ void vertex() {
 	top_uv = VERTEX.xz / tile_size;
 	tile_data = INSTANCE_CUSTOM;
 	tint = COLOR;
-	vec2 cell = floor((MODEL_MATRIX[3].xz - grid_origin) / tile_size);
-	parity = mod(cell.x + cell.y, 2.0);
 
 	float drop = tile_data.x;
 	float shake = tile_data.y;
@@ -72,6 +62,10 @@ void vertex() {
 	// 以頂面中心為軸：縮、歪、往下沉。
 	float pivot = tile_depth * 0.5;
 	vec3 v = VERTEX;
+	// 側面的上緣壓低一點點：不然隔壁磚的側面上緣剛好跟這塊磚的頂面同高，會搶著畫，地板上冒出一顆顆洞壁色的小點。
+	if (abs(NORMAL.y) < 0.5 && v.y > 0.0) {
+		v.y -= side_top_inset;
+	}
 	v.y -= pivot;
 	v.xz *= 1.0 - drop_shrink * drop;
 	float angle_x = shake * shake_angle * sin(TIME * shake_speed + seed * 40.0)
@@ -88,13 +82,7 @@ void fragment() {
 	vec3 color;
 	if (face.y > 0.5) {
 		vec2 p = top_uv;
-		// 離磚的邊多遠（公尺）；離上緣／左緣多遠（公尺）。
-		float edge = (0.5 - max(abs(p.x), abs(p.y))) * tile_size;
-		float lit_edge = (min(p.x, p.y) + 0.5) * tile_size;
-		float soft = fwidth(edge) * 1.2;
-		color = top_color * (parity < 0.5 ? 1.0 + checker_strength : 1.0 - checker_strength);
-		float lit = 1.0 - smoothstep(seam_width + bevel_width - soft, seam_width + bevel_width + soft, lit_edge);
-		color = mix(color, light_color, lit * bevel_strength);
+		color = top_color;
 		// 染色（實例顏色是 sRGB，換成線性再混）。
 		color = mix(color, pow(tint.rgb, vec3(2.2)), tint.a);
 		// 裂縫：從中心往外五條折線，長度跟著 tile_data.z 長。
@@ -114,8 +102,6 @@ void fragment() {
 			float line = 1.0 - smoothstep(crack_width * 0.5, crack_width * 0.5 + crack_soft, d);
 			color = mix(color, crack_color, line);
 		}
-		float seam = 1.0 - smoothstep(seam_width - soft, seam_width + soft, edge);
-		color = mix(color, seam_color, seam);
 	} else {
 		color = abs(face.z) > 0.5 ? wall_color : wall_side_color;
 	}

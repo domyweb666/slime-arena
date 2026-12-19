@@ -22,6 +22,8 @@ func _ready() -> void:
 	_ring = GroundRing.new()
 	_ring.set_radius(_character.slash.cast_radius())
 	_ring.set_ring_width(0.08)
+	# 平塗：手繪圈線，跟瞄準時的落點圈（AimIndicator）同一張圖。
+	_ring.use_sketch()
 	_ring.set_colors(Color(color, 0.95), Color(color, 0.35))
 	_ring.set_fill_ratio(0.0)
 	_ring.material.render_priority = 2

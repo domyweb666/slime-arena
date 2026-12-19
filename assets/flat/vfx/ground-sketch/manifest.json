@@ -1,0 +1,77 @@
+{
+  "schema": "pvfx.fx.export-manifest/1",
+  "program": "tools/art/draw_flat_vfx.py:ground-sketch",
+  "tier": "strict",
+  "loop_mode": "none",
+  "source_size": [
+    256,
+    256
+  ],
+  "pivot": [
+    128,
+    128
+  ],
+  "frames": [
+    {
+      "frame": 0,
+      "duration": {
+        "numerator_ms": 120,
+        "denominator": 1
+      },
+      "sheet": {
+        "image": "sprite-sheet.png",
+        "x": 0,
+        "y": 0,
+        "width": 256,
+        "height": 256,
+        "scale": 1
+      }
+    },
+    {
+      "frame": 1,
+      "duration": {
+        "numerator_ms": 120,
+        "denominator": 1
+      },
+      "sheet": {
+        "image": "sprite-sheet.png",
+        "x": 256,
+        "y": 0,
+        "width": 256,
+        "height": 256,
+        "scale": 1
+      }
+    },
+    {
+      "frame": 2,
+      "duration": {
+        "numerator_ms": 120,
+        "denominator": 1
+      },
+      "sheet": {
+        "image": "sprite-sheet.png",
+        "x": 512,
+        "y": 0,
+        "width": 256,
+        "height": 256,
+        "scale": 1
+      }
+    },
+    {
+      "frame": 3,
+      "duration": {
+        "numerator_ms": 120,
+        "denominator": 1
+      },
+      "sheet": {
+        "image": "sprite-sheet.png",
+        "x": 768,
+        "y": 0,
+        "width": 256,
+        "height": 256,
+        "scale": 1
+      }
+    }
+  ],
+  "ground_stretch": 1.0
+}

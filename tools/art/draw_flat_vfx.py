@@ -885,6 +885,25 @@ def wind_streak(seed, layout):
     return draw
 
 
+def ground_sketch(n):
+    """一直顯示在地上的圈（落點圈、瞄準圈、炸彈預告圈、必殺球腳下的圈）用的手繪線（貼地、會循環）：
+    白色，遊戲裡乘上呼叫的人給的顏色。幾段粗細不均的弧接成一圈、留四五個斷口，每格重畫、斷口挪位置；
+    裡面再補兩小段重複描的線。圈線外緣在 47 單位（＝判定半徑，shaders/ring.gdshader 的 sketch 照這個對）。"""
+    spans = [(-84, 96), (18, 62), (86, 84), (176, 58), (240, 34)]
+    frames = []
+    for f in range(n):
+        c = Cel(256, 256, 2.56, 128, 128)
+        rng = random.Random(16000 + f)
+        for a0, span in spans:
+            a0 += 23 * f + rng.uniform(-4, 4)
+            c.paint(c.poly(arc(0, 0, 47, a0, a0 + span * rng.uniform(0.92, 1.02), rng.uniform(3.2, 5.2), rng,
+                               ends=0.35, rag=0.35)), WHITE)
+        for a0, span in [(40 + 31 * f, 30), (205 + 31 * f, 22)]:
+            c.paint(c.poly(arc(0, 0, 41.5, a0, a0 + span, 1.7, rng, ends=0.5, rag=0.2)), WHITE)
+        frames.append(c)
+    return frames
+
+
 # ── 規格表 ──────────────────────────────────────
 # 名稱: (畫的函式, 格數, 每格毫秒, 錨點像素, 貼地)
 EFFECTS = {
@@ -908,6 +927,7 @@ EFFECTS = {
     "fire-smoke": (fire_smoke, 9, 100, (48, 150), False),
     "fuse-spark": (fuse_spark, 4, 60, (24, 24), False),
     "orb-halo": (orb_halo, 6, 110, (96, 96), False),
+    "ground-sketch": (ground_sketch, 4, 120, (128, 128), True),
     "wind-streak-a": (wind_streak(31, [(-46, -3, 92, 5.0, 0.05), (-30, 6, 48, 3.0, -0.04)]), 3, 110, (128, 32), False),
     "wind-streak-b": (wind_streak(32, [(-40, 3, 78, 4.2, -0.06), (-10, -6, 40, 2.6, 0.05)]), 3, 110, (128, 32), False),
     "wind-streak-c": (wind_streak(33, [(-44, 0, 60, 3.6, 0.08), (-20, 7, 62, 2.4, 0.03)]), 3, 110, (128, 32), False),

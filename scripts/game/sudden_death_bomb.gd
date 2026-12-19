@@ -151,6 +151,10 @@ func _build() -> void:
 	_ring.set_ring_width(WARNING_RING_WIDTH)
 	_ring.set_fill_ratio(0.0)
 	add_child(_ring)
+	if Art.is_flat():
+		# 平塗：預告圈換成手繪圈線；手繪風全套不描邊，底下那圈深色描邊藏起來。
+		_ring.use_sketch()
+		_ink.visible = false
 
 	# 炸彈：深色圓球＋左上一顆奶油白亮點＋頂上的引信與琥珀色火花。掉下來之前藏著。
 	_bomb = Node3D.new()

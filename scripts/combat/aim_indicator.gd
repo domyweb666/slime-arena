@@ -79,6 +79,8 @@ func _ready() -> void:
 	_target_ring.name = "TargetRing"
 	_target_ring.set_radius(_cfg.slash_radius)
 	_target_ring.set_ring_width(TARGET_RING_WIDTH)
+	# 平塗：落點圈換成手繪圈線（放開後的 LandingMarker 用同一張圖，接得上）。射程圈半徑大，維持細線。
+	_target_ring.use_sketch()
 	_target_ring.material.render_priority = 1
 	add_child(_target_ring)
 

@@ -43,10 +43,10 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 2026-12-19 多米：彈跳快一點（二段跳斬也是）。蓄勢、滯空、硬直整組快 25%（原本 0.16／0.34／0.026／0.24），
 ## 高度略降（原本 3.0／0.1），滯空變短後才不會太陡。二段跳斬的第二下走同一組數字，兩跳中間的停頓就是落地硬直。
 ## 蓄勢壓扁的時間。
-@export var slash_windup_time := 0.12
+@export var slash_windup_time := 0.136
 ## 滯空時間 = 基本值 + 距離 × 每公尺加多少。
-@export var slash_air_time_base := 0.255
-@export var slash_air_time_per_unit := 0.0195
+@export var slash_air_time_base := 0.289
+@export var slash_air_time_per_unit := 0.0221
 ## 跳躍高度 = 基本值 + 距離 × 每公尺加多少。
 @export var slash_jump_height_base := 2.6
 @export var slash_jump_height_per_unit := 0.09
@@ -55,7 +55,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 頂端停頓在整段滯空的哪裡結束；之後是砸下（越大停越久、砸得越急）。
 @export_range(0.4, 0.9) var slash_hang_end_ratio := 0.76
 ## 落地後硬直多久才能再動。
-@export var slash_recovery_time := 0.18
+@export var slash_recovery_time := 0.204
 ## 空中前空翻幾圈（0 = 不翻）。
 @export var slash_flip_turns := 1.0
 
