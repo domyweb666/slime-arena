@@ -1,41 +1,48 @@
-# Handoff：單機版（電腦對手、開始畫面）＋ TestFlight 打包，進行中
+# Handoff：單機版做完、iOS 編譯過，等多米試玩與 Apple 後台三件事
 
-> 產出時間：2026-12-20 09:45（上一份備份在 `.vibe/handoff/archive/2026-12-20-上午.md`，地板草叢特效的決定與試玩的坑都在那份，動畫面或 autotest 前先讀）
-> 分支：`work/single-player-1220`（已推到私人倉庫 domyweb666/slime-arena）。main 還是這一輪之前的版本。
+> 產出時間：2026-12-20 中午（上一份備份在 `.vibe/handoff/archive/2026-12-20-上午.md`；地板、草叢、特效的決定與試玩的坑都在那份，動畫面前先讀）
+> 分支 `work/single-player-1220`，已推到私人倉庫 domyweb666/slime-arena（現在也是預設分支）。main 還停在這一輪之前。
 
-## 多米要的（原話）
+## 多米要的
 
-「1.這版本先幫我弄一版單機的，訓練一批電腦，讓我能單機玩 2.電腦弄好後，幫我弄成testflight」。計畫已點頭（「照計畫開工」），含建私人倉庫並推程式。
-順序：單機版做好先給多米試玩，同時備好打包；他說可以了才上傳 TestFlight（推 `tf-*` 標籤＝上傳，現在不要推）。
+「1.這版本先幫我弄一版單機的，訓練一批電腦，讓我能單機玩 2.電腦弄好後，幫我弄成testflight」，計畫已點頭（含建私人倉庫並推程式）。
+講好的順序：先給他試玩，他說可以了才上傳 TestFlight。**推 `tf-*` 標籤就是上傳，他沒說之前不要推。**
 
-## 已完成（都已提交）
+## 已完成
 
-- 接口 c94008d：`resources/ai_profile.gd`（四種打法參數）、`scripts/game/match_setup.gd`（難度存檔）、`AIController.setup(zone, stealth, profile)`
-- iOS 打包 0b98869、c7a62c8：`.github/workflows/ios.yml`、`tools/ios/`、`export_presets.cfg`、內嵌 Noto Sans TC Bold、沒存檔時預設平塗。編號 org.domyweb.slimearena、Godot 4.7.2、A12 以上機型。`.pck` 約 13 MB，全新存檔打完一場沒缺檔（那時還沒有開始畫面）
-- 開始畫面、暫停、授權頁、瀏海避讓 d708df6；改名框讓開鍵盤 226d02c。`--menutest` 瀏海與 16:9 各 99 項過，截圖看過
+- 電腦對手：獵人、埋伏、搶寶、穩健四種打法，每場抽三種；簡單、普通、困難。參數在 `resources/ai/*.tres`，難度表在 `resources/ai_profile.gd` 的 `DIFFICULTY_TUNING`。數字與重練方法在 `docs/電腦對手訓練報告-2026-12-20.md`
+- 開始畫面選難度、暫停、回主畫面、授權頁、瀏海避讓、改名框讓開鍵盤
+- iOS 打包：`.github/workflows/ios.yml`、`tools/ios/`、`export_presets.cfg`。編號 org.domyweb.slimearena、0.1.0、Godot 4.7.2、A12 以上機型（iPhone XS、XR 之後）。內嵌 Noto 字型，沒存檔時預設平塗
+- 驗證：平塗全組 404 項全過、時間到 48、選單兩種比例各 99、電腦對手 10；`.pck` 13.0 MB，從開始畫面與對戰場景各開一次沒有缺檔；CI 只編譯成功（run 50576579053）。簽章與上傳沒跑過
 
-## 進行中
+## 等多米
 
-- 電腦對手：子代理在暫存資料夾的快照上訓練，專案裡還沒有它的改動。第 1～10 代分數進步不明顯，打法不平均（第 10 代埋伏 0.69、穩健 0.19），要看它的驗收數字再決定要不要調打法
-- CI「只編譯」：第一次（run 50566469832）Linux 過、Mac 匯入失敗。原因是 `default_font.tres` 的備用系統字型列了蘋方，Mac 上的 Godot 4.7.2 讀不了、一直報錯；8e7e41f 已拿掉，只用內嵌 Noto（字寬行高量過一樣）。不要再把系統字型加回備用清單。第二次是 run 50569303877（`gh run view 50569303877 -R domyweb666/slime-arena`）
+1. 試玩：三個難度好不好玩、打法看不看得出差別
+2. 困難要不要放水：假新手在困難只贏 0.5%（我訂的目標 5～15%；簡單 36.5%、普通 27.5% 都達標）。照計畫「困難＝最強版」所以沒調。要調只改 `DIFFICULTY_TUNING` 的 HARD，報告裡有沒跑過的建議起點
+3. 照 `tools/ios/README.md` 登記 App ID、在 App Store Connect 建 app、把六個 secrets 放進倉庫（AI 不能代填）
+4. 說可以上傳
 
-## 接下來
+## 下一步從哪繼續
 
-1. 收電腦對手：看勝率、打法差異、假新手三個難度的勝率（起始目標約 35～50%／20～30%／5～15%）
-2. 電腦空下來再跑全組試玩、`--timeup`、`--menutest`（訓練或別的專案在跑模擬時會有假失敗）
-3. 用合完的版本重新匯出 `.pck`、不帶 `--path` 開一次，確認開始畫面與 `resources/ai/` 有進包
-4. 併回 main、推上去，預設分支改成 main（現在是 work/single-player-1220）
-5. 請多米試玩；同時請他照 `tools/ios/README.md` 登記 App ID、建 app、放六個 secrets（AI 不能代填）
-6. 多米說可以了才推 `tf-1`
+- 多米有試玩回饋 → 先改。動到難度就用 `tools/ai_train/` 的驗收重跑假新手
+- 多米說可以上傳，而且六個 secrets 都在（`gh secret list -R domyweb666/slime-arena`）→ 併回 main、推上去、預設分支改 main → 寫 `tools/ios/testflight_notes.txt` → 推 `tf-1` → 看簽章與上傳
+
+## 還沒查清楚的
+
+- 全組試玩 2026-12-20 有一次停在「撿取模式」截圖附近不動，跑滿 480 秒。原因沒查到。試過中途把視窗縮到最小，不會重現，不是那個原因。截圖現在最多等 10 秒，再發生會報失敗並寫出是哪張
+- 草叢選目標那兩項失敗過一次：推論是測試時電腦停住、時鐘不走，「剛被打過」的紀錄不過期，分散目標就改挑別人。沒有直接抓到那一次，但把同樣的紀錄放進去會重現同樣的選擇；遊戲裡電腦不會追看不到的人，測試已改成固定驗這件事
+- 簡單難度的電腦自己出圈或掉洞每場約 1 次，比改之前多；穩健型偏弱（19%）
 
 ## 真機才驗得到
 
-瀏海實際數值、切背景自動暫停、授權連結、改名時鍵盤會不會自己跳出來與蓋到多少、效能、打法好不好玩。
+瀏海實際數值、切背景自動暫停、授權連結、點改名鍵盤會不會跳出來與蓋到多少、效能。很罕見的字或表情符號在 iPhone 上可能顯示不出來。
 
 ## 規矩與環境
 
 - 提交要指定檔名，不准 `commit -a`；`assets/tiles/dirt_block.png.import` 不是我們的，不提交
-- Godot：`E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64_console.exe`；專案資料夾裡同時只開一個，用 `mkdir .autotest/.godot_lock` 當鎖
-- 主場景改成 Start.tscn，檢查對戰載入要在 `--headless --path . --quit` 後面加 `res://scenes/main/Main.tscn`
+- Godot：`E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64_console.exe`；專案裡同時只開一個，用 `mkdir .autotest/.godot_lock` 當鎖、跑完 `rmdir`。別的專案常有 Godot 在跑，只能停自己開的
+- 全組 `timeout 480 <godot> --path . -- --autotest --art=flat --scene=old`（約 225 秒，會開視窗，電腦要空）；`--timeup`、`--aitest`（可 headless）、`--sceneshot` 都要跟 `--autotest` 一起下；選單 `--menutest`
+- 主場景是 Start.tscn，檢查對戰載入要在指令後面加 `res://scenes/main/Main.tscn`
+- 備用字型不要放系統字型，Mac 上的 Godot 讀不了蘋方
 - 倉庫要維持私人：素材授權不准再散布，清單在 `docs/素材授權清單.md`
-- 電腦上常有別的專案的 Godot 在跑，只能停自己開的
+- 只試編譯：`gh workflow run ios.yml -R domyweb666/slime-arena --ref <分支> -f compile_only=true`
