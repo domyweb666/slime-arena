@@ -7,7 +7,8 @@
 #   - Big5 的一萬三千多個漢字，玩家自己取名字幾乎都在這裡
 #   - 專案裡所有 .gd、.tscn、.tres 出現過的字（別人新加的介面文字也會進來）
 #   - 英數、注音、假名、全形標點、箭頭、幾何圖形
-# 不在裡面的字，default_font.tres 會退回系統字型。
+# 不在裡面的字，引擎會自己向系統要字型（匯入設定 allow_system_fallback），iPhone 上很可能顯示不出來。
+# 不要把系統字型加進 default_font.tres 的備用清單：Mac 上光是算行高就會去讀蘋方，一直報錯（2026-12-20 CI 踩過）。
 #
 # 原檔不放進專案（5.8 MB），要重做時自己抓：
 #   https://github.com/notofonts/noto-cjk/raw/Sans2.004/Sans/SubsetOTF/TC/NotoSansTC-Bold.otf
