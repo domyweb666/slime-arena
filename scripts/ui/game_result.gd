@@ -25,6 +25,9 @@ const SCREEN_MARGIN := 12.0
 const COLUMN_GAP := 10.0
 const BUTTON_GAP := 20.0
 const BUTTON_HEIGHT := 76.0
+## 改名時虛擬鍵盤跳出來：按鈕那一排離鍵盤上緣多遠、面板往上讓開的速度（畫布座標／秒）。
+const KEYBOARD_GAP := 12.0
+const KEYBOARD_LIFT_SPEED := 2400.0
 
 ## 頭像：綠色（自己那一格）用綠色那張；AI 照身體顏色對（GameManager.AI_COLORS 的順序：紅、藍、黃）。
 ## 名字是隨機暱稱，所以照顏色對，不照名字。顏色對不到就不顯示頭像，不拿別人的頂替。
@@ -86,6 +89,11 @@ var _award_list: VBoxContainer
 ## 改名鈕與輸入框（自動試玩要點）。
 var rename_button: TouchButton
 var name_edit: LineEdit
+var rename_confirm: TouchButton
+
+var _buttons: HBoxContainer
+## 面板現在為了讓開鍵盤往上移了多少。
+var _keyboard_lift := 0.0
 
 
 ## 這個角色的頭像；對不到就回 null（呼叫的地方要把頭像藏起來）。HUD 排名欄也用這個。
@@ -163,6 +171,7 @@ func _ready() -> void:
 
 	var buttons := HBoxContainer.new()
 	buttons.name = "Buttons"
+	_buttons = buttons
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override(&"separation", int(BUTTON_GAP))
 	column.add_child(buttons)
@@ -202,13 +211,16 @@ func _build_rename(buttons: HBoxContainer) -> void:
 	confirm.name = "RenameConfirm"
 	confirm.hide()
 	buttons.add_child(confirm)
+	rename_confirm = confirm
 
 	rename_button.pressed.connect(func() -> void:
 		rename_button.hide()
 		name_edit.text = PlayerNames.player_name()
 		name_edit.show()
 		confirm.show()
+		# 只拿焦點不會進入輸入狀態（手機鍵盤不會跳出來），要再叫 edit()。
 		name_edit.grab_focus()
+		name_edit.edit()
 		name_edit.select_all()
 	)
 	var submit := func(_text: String = "") -> void:
@@ -255,7 +267,29 @@ func _fit_panel() -> void:
 	_panel.size = panel_size
 	_panel.pivot_offset = panel_size * 0.5
 	_panel.scale = Vector2.ONE * minf(1.0, minf(area.size.x / panel_size.x, area.size.y / panel_size.y))
-	_panel.position = area.get_center() - panel_size * 0.5
+	_panel.position = area.get_center() - panel_size * 0.5 - Vector2(0.0, _keyboard_lift)
+
+
+func _process(delta: float) -> void:
+	if visible:
+		_update_keyboard_lift(delta)
+
+
+## 正在改名而且虛擬鍵盤跳出來：整塊面板往上移，輸入框和「確定」露在鍵盤上面；
+## 按確定、按 Return、或自己把鍵盤收起來，就回到原位。
+func _update_keyboard_lift(delta: float) -> void:
+	# 手指還按在「確定」上就先不動，不然按鈕跑掉，放開時會變成沒按到。
+	if rename_confirm.is_held():
+		return
+	var wanted := 0.0
+	var keyboard := SafeArea.keyboard_height()
+	if name_edit.visible and keyboard > 0.0:
+		var row_bottom := (_buttons.get_global_transform() * Vector2(0.0, _buttons.size.y)).y + _keyboard_lift
+		wanted = maxf(row_bottom + KEYBOARD_GAP - (SafeArea.canvas_size.y - keyboard), 0.0)
+	if is_equal_approx(wanted, _keyboard_lift):
+		return
+	_keyboard_lift = move_toward(_keyboard_lift, wanted, KEYBOARD_LIFT_SPEED * delta)
+	_fit_panel()
 
 
 ## 一座台子：最上面名字、擊殺與命數，中間頭像（冠軍頭上戴皇冠），底下台子（名次數字），由下往上長出來。

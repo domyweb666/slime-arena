@@ -81,6 +81,11 @@ func touch_rect() -> Rect2:
 	return area.grow_individual(grow.x, grow.y, grow.x, grow.y)
 
 
+## 手指正按在上面（還沒放開）。
+func is_held() -> bool:
+	return _touch_index != -1
+
+
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:

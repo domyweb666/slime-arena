@@ -25,6 +25,8 @@ var canvas_size := Vector2.ZERO
 
 ## 模擬的四邊（左、上、右、下）；沒在模擬是 null。
 var _simulated: Variant = null
+## 模擬的虛擬鍵盤高度（畫布座標）；負的是沒在模擬。
+var _simulated_keyboard := -1.0
 var _next_poll_msec := 0
 
 
@@ -83,6 +85,21 @@ func keep_circle_inside(center: Vector2, radius: float) -> Vector2:
 func simulate(margins: Vector4) -> void:
 	_simulated = margins
 	refresh()
+
+
+## 虛擬鍵盤現在蓋住畫面底部多高（畫布座標），沒跳出來是 0。電腦上沒有虛擬鍵盤，一律 0。
+func keyboard_height() -> float:
+	if _simulated_keyboard >= 0.0:
+		return _simulated_keyboard
+	var window_height := float(DisplayServer.window_get_size().y)
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD) or window_height <= 0.0:
+		return 0.0
+	return maxf(DisplayServer.virtual_keyboard_get_height(), 0.0) * canvas_size.y / window_height
+
+
+## 假裝鍵盤跳出來這麼高（測試用，畫布座標）；給負的就不模擬。
+func simulate_keyboard(height: float) -> void:
+	_simulated_keyboard = height
 
 
 ## 重量一次，有變才發 changed。

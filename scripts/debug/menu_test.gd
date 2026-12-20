@@ -3,17 +3,21 @@ extends Node
 ## 用法：godot --path . --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
 ##       godot --path . --resolution 1280x720 -- --menutest --art=flat
 ## 全程送真的觸控事件（跟手指走同一條路），逐項檢查並截圖到 .autotest/menu_<notch|16x9>_*.png。
-## 掛在整棵樹最上層，換場景不會跟著不見。難度存檔測完會還原成原本的樣子。
+## 掛在整棵樹最上層，換場景不會跟著不見。難度與名字的存檔測完會還原成原本的樣子。
 
 const SHOT_DIR := "res://.autotest/"
 const STICK_FINGER := 0
 const TAP_FINGER := 1
+## 會動到的存檔，測完還原。
+const SAVE_PATHS: Array[String] = [MatchSetup.SAVE_PATH, PlayerNames.SAVE_PATH]
+## 模擬的鍵盤高度（畫布座標）：iPhone 橫拿的中文鍵盤連選字列大約佔畫面六成。
+const KEYBOARD_HEIGHT := 430.0
 
 var _passes := 0
 var _failures: Array[String] = []
 var _tag := ""
-var _saved_setup := PackedByteArray()
-var _had_setup := false
+## 原本的存檔內容；本來沒有的檔不在裡面。
+var _saved_files: Dictionary[String, PackedByteArray] = {}
 ## 每根手指上一次的位置（拖曳事件要帶移動量）。
 var _last_points: Dictionary[int, Vector2] = {}
 
@@ -22,9 +26,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHOT_DIR))
 	_tag = "notch" if SafeArea.left > 0.0 else "16x9"
-	_had_setup = FileAccess.file_exists(MatchSetup.SAVE_PATH)
-	if _had_setup:
-		_saved_setup = FileAccess.get_file_as_bytes(MatchSetup.SAVE_PATH)
+	for path in SAVE_PATHS:
+		if FileAccess.file_exists(path):
+			_saved_files[path] = FileAccess.get_file_as_bytes(path)
 	_run.call_deferred()
 
 
@@ -282,12 +286,81 @@ func _test_result_to_home() -> void:
 	await _tap(gm.hud._result.rename_button)
 	await _frames(3)
 	_check(gm.hud._result.name_edit.visible, "壓著搖桿時點得到結算的按鈕（改名）")
+	_check(gm.hud._result.name_edit.is_editing(), "點「改名」直接進入輸入狀態（手機鍵盤才會跳出來）")
 	_check_layout("結算改名中")
 	await _shot("6_result_rename")
+	await _test_rename_keyboard(result)
 	await _tap(gm.hud._result.find_child("HomeButton", true, false) as TouchButton)
 	_touch(STICK_FINGER, home, false)
 	await _wait_start()
 	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, 1.0), "結算回主畫面：沒暫停、速度 1")
+
+
+## 改名時鍵盤跳出來：輸入框和「確定」要露在鍵盤上面；收鍵盤、按 Return、按確定都要回到原位。
+func _test_rename_keyboard(result: GameResult) -> void:
+	var home_position := result._panel.position
+	SafeArea.simulate_keyboard(KEYBOARD_HEIGHT)
+	await _wait(0.5)
+	_check_above_keyboard(result, "鍵盤跳出來")
+	var keyboard := _add_fake_keyboard()
+	await _shot("7_rename_keyboard")
+	keyboard.free()
+
+	SafeArea.simulate_keyboard(0.0)
+	await _wait(0.5)
+	_check(result.name_edit.visible and result._panel.position.is_equal_approx(home_position), "自己收鍵盤：面板回原位，還能繼續改")
+	SafeArea.simulate_keyboard(KEYBOARD_HEIGHT)
+	await _wait(0.5)
+	_check_above_keyboard(result, "鍵盤又跳出來")
+
+	# 按在「確定」上的那一刻鍵盤先收起來：按鈕不能跑掉，放開還是要算按到。
+	var at := _center(result.rename_confirm)
+	_touch(TAP_FINGER, at, true)
+	await _frames(2)
+	SafeArea.simulate_keyboard(0.0)
+	await _wait(0.3)
+	_touch(TAP_FINGER, at, false)
+	await _wait(0.5)
+	_check(not result.name_edit.visible and result.rename_button.visible, "按「確定」的同時鍵盤收起來，照樣算按到")
+	var moved := absf(result._panel.position.y - home_position.y)
+	_check(moved < 0.5, "按「確定」之後面板回原位")
+
+	# 按 Return：鍵盤還沒收完也要回原位。
+	await _tap(result.rename_button)
+	SafeArea.simulate_keyboard(KEYBOARD_HEIGHT)
+	await _wait(0.5)
+	_check_above_keyboard(result, "第二次改名")
+	for is_down: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = KEY_ENTER
+		event.physical_keycode = KEY_ENTER
+		event.pressed = is_down
+		Input.parse_input_event(event)
+	await _wait(0.5)
+	_check(not result.name_edit.visible and absf(result._panel.position.y - home_position.y) < 0.5, "按 Return：改完名字、面板回原位")
+	SafeArea.simulate_keyboard(-1.0)
+
+
+func _check_above_keyboard(result: GameResult, label: String) -> void:
+	var limit := SafeArea.canvas_size.y - KEYBOARD_HEIGHT
+	for control: Control in [result.name_edit, result.rename_confirm]:
+		var box := control.get_global_rect()
+		_check(box.position.y >= 0.0 and box.end.y <= limit, "%s：%s 完整露在鍵盤上面（%.0f～%.0f，鍵盤從 %.0f 開始）" % [
+			label, control.name, box.position.y, box.end.y, limit,
+		])
+
+
+## 截圖用：畫一塊灰色假鍵盤蓋在最上層。
+func _add_fake_keyboard() -> CanvasLayer:
+	var layer := CanvasLayer.new()
+	layer.layer = 100
+	var block := ColorRect.new()
+	block.color = Color(0.82, 0.83, 0.86)
+	block.position = Vector2(0.0, SafeArea.canvas_size.y - KEYBOARD_HEIGHT)
+	block.size = Vector2(SafeArea.canvas_size.x, KEYBOARD_HEIGHT)
+	layer.add_child(block)
+	add_child(layer)
+	return layer
 
 
 # ---------- 工具 ----------
@@ -429,19 +502,21 @@ func _check(condition: bool, label: String) -> void:
 
 
 func _report() -> void:
-	_restore_setup()
+	_restore_saves()
 	print("[menutest] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures.size()])
 	for failure in _failures:
 		print("[menutest] FAIL: %s" % failure)
 	get_tree().quit(1 if not _failures.is_empty() else 0)
 
 
-func _restore_setup() -> void:
-	if not _had_setup:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(MatchSetup.SAVE_PATH))
-		return
-	var file := FileAccess.open(MatchSetup.SAVE_PATH, FileAccess.WRITE)
-	if file == null:
-		push_error("[menutest] 難度存檔還原失敗：%s" % error_string(FileAccess.get_open_error()))
-		return
-	file.store_buffer(_saved_setup)
+func _restore_saves() -> void:
+	for path in SAVE_PATHS:
+		if not _saved_files.has(path):
+			if FileAccess.file_exists(path):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+			continue
+		var file := FileAccess.open(path, FileAccess.WRITE)
+		if file == null:
+			push_error("[menutest] 存檔還原失敗：%s（%s）" % [path, error_string(FileAccess.get_open_error())])
+			continue
+		file.store_buffer(_saved_files[path])
