@@ -1,0 +1,213 @@
+class_name StartScreen
+extends Node3D
+## 開始畫面（App 一打開就是這裡）：遊戲名、選難度、開始，就這三樣，
+## 右下角另有一顆小小的「授權」（LicensePage），打開時選單整個收起來。
+## 背景是真的場地（跟對戰同一個 Arena，改了場地這裡也跟著變），上面壓暗一層。
+## 遊戲名四個字後面各探出一隻史萊姆，用結算畫面同一套頭像圖；字的畫法跟「決勝！」一樣。
+## 命令列有 --autotest 或 --sim 開頭的參數（自動試玩、模擬）就直接進對戰，不停在這裡。
+
+const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
+const ARENA_SCENE := preload("res://scenes/arena/Arena.tscn")
+const SKIP_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim"]
+## 選單流程測試（scripts/debug/menu_test.gd）。
+const MENU_TEST_FLAG := "--menutest"
+const MENU_TEST_SCRIPT := "res://scripts/debug/menu_test.gd"
+
+const TITLE_TEXT := "跳斬大戰"
+const TITLE_FONT_SIZE := 150
+const TITLE_OUTLINE := 26
+const TITLE_SHADOW_OFFSET := Vector2i(6, 10)
+## 字跟字中心隔多遠、字後面的史萊姆多大、中心比字的中心高多少（下半截被字擋住）。
+const TITLE_SPACING := 176.0
+const SLIME_SIZE := 168.0
+const SLIME_LIFT := 92.0
+const SLIME_TEXTURES: Array[String] = [
+	"ui/avatar_player.png", "ui/avatar_red.png", "ui/avatar_blue.png", "ui/avatar_yellow.png",
+]
+## 一個字的框：比字本身的行高大，字在框裡上下左右置中。
+const TITLE_LETTER_BOX := Vector2(TITLE_SPACING, 260.0)
+## 標題那一塊多高（含探出來的史萊姆）。
+const TITLE_HEIGHT := 280.0
+const DIM_COLOR := Color(FlatPalette.INK, 0.55)
+const DIFFICULTY_SIZE := Vector2(180.0, 84.0)
+const DIFFICULTY_FONT_SIZE := 32
+const DIFFICULTY_GAP := 12.0
+const START_SIZE := Vector2(564.0, 104.0)
+const START_FONT_SIZE := 44
+const SECTION_GAP := 20.0
+const TITLE_GAP := 44.0
+## 角落的授權鈕：大小、字多大、離畫面邊多遠（左右、上下，跟對戰畫面的 HUD 一樣）。
+const LICENSE_SIZE := Vector2(96.0, 52.0)
+const LICENSE_FONT_SIZE := 22
+const CORNER_MARGIN := Vector2(28.0, 18.0)
+
+var start_button: TouchButton
+var license_button: TouchButton
+var license_page: LicensePage
+## 難度 → 那顆按鈕。
+var difficulty_buttons: Dictionary[MatchSetup.Difficulty, TouchButton] = {}
+
+var _menu: Control
+var _safe: CenterContainer
+var _corner: Control
+var _difficulty := MatchSetup.Difficulty.NORMAL
+
+
+func _ready() -> void:
+	var arguments := OS.get_cmdline_user_args()
+	for argument in arguments:
+		for prefix in SKIP_FLAG_PREFIXES:
+			if argument.begins_with(prefix):
+				_enter_match.call_deferred()
+				return
+	_build_background()
+	_build_menu()
+	_select(MatchSetup.load_difficulty())
+	if MENU_TEST_FLAG in arguments:
+		_start_menu_test()
+
+
+func _build_background() -> void:
+	add_child(ARENA_SCENE.instantiate())
+	var camera_rig := CameraRig.new()
+	camera_rig.name = "CameraRig"
+	add_child(camera_rig)
+
+
+func _build_menu() -> void:
+	var canvas := CanvasLayer.new()
+	canvas.name = "Menu"
+	add_child(canvas)
+	var dim := ColorRect.new()
+	dim.color = DIM_COLOR
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas.add_child(dim)
+	_menu = Control.new()
+	_menu.name = "Root"
+	_menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas.add_child(_menu)
+	_safe = CenterContainer.new()
+	_menu.add_child(_safe)
+	_build_license()
+	SafeArea.changed.connect(_apply_safe_area)
+	_apply_safe_area()
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override(&"separation", int(TITLE_GAP))
+	_safe.add_child(column)
+	column.add_child(_make_title())
+
+	var actions := VBoxContainer.new()
+	actions.add_theme_constant_override(&"separation", int(SECTION_GAP))
+	column.add_child(actions)
+	var row := HBoxContainer.new()
+	row.name = "Difficulty"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override(&"separation", int(DIFFICULTY_GAP))
+	actions.add_child(row)
+	for value: MatchSetup.Difficulty in MatchSetup.DIFFICULTY_NAMES:
+		var button := TouchButton.create(
+			MatchSetup.DIFFICULTY_NAMES[value], TouchButton.Look.OPTION, DIFFICULTY_SIZE, DIFFICULTY_FONT_SIZE
+		)
+		button.pressed.connect(_on_difficulty_pressed.bind(value))
+		row.add_child(button)
+		difficulty_buttons[value] = button
+
+	start_button = TouchButton.create("開始", TouchButton.Look.PRIMARY, START_SIZE, START_FONT_SIZE)
+	start_button.name = "StartButton"
+	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	start_button.pressed.connect(_enter_match)
+	actions.add_child(start_button)
+
+
+func _build_license() -> void:
+	_corner = Control.new()
+	_corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.add_child(_corner)
+	license_button = TouchButton.create("授權", TouchButton.Look.OPTION, LICENSE_SIZE, LICENSE_FONT_SIZE)
+	license_button.name = "LicenseButton"
+	_corner.add_child(license_button)
+	license_button.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	license_button.offset_left = -LICENSE_SIZE.x
+	license_button.offset_top = -LICENSE_SIZE.y
+	license_button.offset_right = 0.0
+	license_button.offset_bottom = 0.0
+
+	license_page = LicensePage.new()
+	license_page.name = "LicensePage"
+	add_child(license_page)
+	license_button.pressed.connect(func() -> void:
+		_menu.hide()
+		license_page.open()
+	)
+	license_page.closed.connect(_menu.show)
+
+
+## 遊戲名：一個字一個字擺，每個字後面一隻史萊姆。先畫全部史萊姆再畫字，字才不會被隔壁的蓋到。
+func _make_title() -> Control:
+	var holder := Control.new()
+	holder.name = "Title"
+	holder.custom_minimum_size = Vector2(TITLE_SPACING * TITLE_TEXT.length(), TITLE_HEIGHT)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var text_y := TITLE_HEIGHT - TITLE_FONT_SIZE * 0.5
+	for i in TITLE_TEXT.length():
+		var slime := TextureRect.new()
+		slime.texture = Art.tex(SLIME_TEXTURES[i])
+		slime.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		slime.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		slime.size = Vector2.ONE * SLIME_SIZE
+		slime.position = Vector2(TITLE_SPACING * (i + 0.5), text_y - SLIME_LIFT) - slime.size * 0.5
+		holder.add_child(slime)
+	for i in TITLE_TEXT.length():
+		var letter := Label.new()
+		letter.text = TITLE_TEXT[i]
+		letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		letter.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
+		letter.add_theme_color_override(&"font_color", FlatPalette.AMBER)
+		letter.add_theme_constant_override(&"outline_size", TITLE_OUTLINE)
+		letter.add_theme_color_override(&"font_outline_color", FlatPalette.INK)
+		letter.add_theme_color_override(&"font_shadow_color", FlatPalette.INK)
+		letter.add_theme_constant_override(&"shadow_offset_x", TITLE_SHADOW_OFFSET.x)
+		letter.add_theme_constant_override(&"shadow_offset_y", TITLE_SHADOW_OFFSET.y)
+		letter.add_theme_constant_override(&"shadow_outline_size", TITLE_OUTLINE)
+		holder.add_child(letter)
+		letter.size = TITLE_LETTER_BOX
+		letter.position = Vector2(TITLE_SPACING * (i + 0.5), text_y) - letter.size * 0.5
+	return holder
+
+
+func _apply_safe_area() -> void:
+	SafeArea.inset(_safe, Vector2.ZERO)
+	SafeArea.inset(_corner, CORNER_MARGIN)
+
+
+func _select(value: MatchSetup.Difficulty) -> void:
+	_difficulty = value
+	for key in difficulty_buttons:
+		difficulty_buttons[key].set_look(
+			TouchButton.Look.OPTION_SELECTED if key == value else TouchButton.Look.OPTION
+		)
+
+
+## 選了就存，下次打開還是這個。
+func _on_difficulty_pressed(value: MatchSetup.Difficulty) -> void:
+	_select(value)
+	MatchSetup.save_difficulty(value)
+
+
+func _enter_match() -> void:
+	var error := get_tree().change_scene_to_file(MATCH_SCENE_PATH)
+	if error != OK:
+		push_error("[StartScreen] 進不了對戰：%s" % error_string(error))
+
+
+## 測試掛在整棵樹的最上層，換場景時才不會跟著不見；回到開始畫面時它已經在了，不重複掛。
+func _start_menu_test() -> void:
+	if get_tree().root.has_node(^"MenuTest"):
+		return
+	var test := Node.new()
+	test.name = "MenuTest"
+	test.set_script(load(MENU_TEST_SCRIPT))
+	get_tree().root.add_child.call_deferred(test)

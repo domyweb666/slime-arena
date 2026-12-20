@@ -1,0 +1,447 @@
+extends Node
+## 選單流程測試（正常遊玩不會載入）：開始畫面、暫停、結算、瀏海避讓、手指壓著搖桿時暫停。
+## 用法：godot --path . --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
+##       godot --path . --resolution 1280x720 -- --menutest --art=flat
+## 全程送真的觸控事件（跟手指走同一條路），逐項檢查並截圖到 .autotest/menu_<notch|16x9>_*.png。
+## 掛在整棵樹最上層，換場景不會跟著不見。難度存檔測完會還原成原本的樣子。
+
+const SHOT_DIR := "res://.autotest/"
+const STICK_FINGER := 0
+const TAP_FINGER := 1
+
+var _passes := 0
+var _failures: Array[String] = []
+var _tag := ""
+var _saved_setup := PackedByteArray()
+var _had_setup := false
+## 每根手指上一次的位置（拖曳事件要帶移動量）。
+var _last_points: Dictionary[int, Vector2] = {}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHOT_DIR))
+	_tag = "notch" if SafeArea.left > 0.0 else "16x9"
+	_had_setup = FileAccess.file_exists(MatchSetup.SAVE_PATH)
+	if _had_setup:
+		_saved_setup = FileAccess.get_file_as_bytes(MatchSetup.SAVE_PATH)
+	_run.call_deferred()
+
+
+func _run() -> void:
+	await _test_license_page()
+	await _test_start_screen()
+	await _test_pause_and_resume()
+	await _test_slowmo_pause()
+	await _test_restart()
+	await _test_auto_pause()
+	await _test_pause_to_home()
+	await _test_leave_mid_finale()
+	await _test_leave_before_result()
+	await _test_result_to_home()
+	_report()
+
+
+# ---------- 各項測試 ----------
+
+func _test_license_page() -> void:
+	var start := await _wait_start()
+	var page := start.license_page
+	var opened_at := Time.get_ticks_msec()
+	await _tap(start.license_button)
+	print("[menutest] 授權頁打開花了 %d 毫秒" % (Time.get_ticks_msec() - opened_at))
+	_check(page.visible and not start.start_button.is_visible_in_tree(), "點「授權」打開授權頁，選單收起來")
+	_check_layout("授權頁")
+	var text := ""
+	for node in page.scroll.find_children("*", "", true, false):
+		if node is Label or node is LinkButton:
+			text += node.text + "\n"
+	for needed: String in [
+		"Helton Yan", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "Emerald Eel Entertainment",
+		"Noto Sans TC", "SIL OPEN FONT LICENSE", Engine.get_license_text(), "FreeType",
+	]:
+		_check(text.contains(needed), "授權頁寫了「%s」" % needed.get_slice("\n", 0))
+	_check(GameResult.CREDIT_TEXT.contains("Emerald Eel") and GameResult.CREDIT_TEXT.contains("Helton Yan"), "結算的致謝兩位作者都在")
+	await _shot("0_license")
+	# 手指往上滑，清單要跟著捲，滑過網址不會把它點開。
+	var from := page.scroll.get_global_rect().get_center()
+	_touch(TAP_FINGER, from, true)
+	for i in 10:
+		await _frames(1)
+		_drag(TAP_FINGER, from + Vector2(0.0, -20.0 * (i + 1)))
+	await _frames(1)
+	_touch(TAP_FINGER, from + Vector2(0.0, -200.0), false)
+	await _wait(0.5)
+	_check(page.scroll.scroll_vertical > 100, "授權頁用手指捲得動（捲了 %d）" % page.scroll.scroll_vertical)
+	await _shot("0b_license_scrolled")
+	await _tap(page.back_button)
+	_check(not page.visible and start.start_button.is_visible_in_tree(), "授權頁點「返回」回到開始畫面")
+
+
+func _test_start_screen() -> void:
+	var start := await _wait_start()
+	# 先選簡單，等一下改成困難，才看得出真的有存。
+	await _tap(start.difficulty_buttons[MatchSetup.Difficulty.EASY])
+	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.EASY, "開始畫面：點「簡單」有存")
+	await _tap(start.difficulty_buttons[MatchSetup.Difficulty.HARD])
+	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "開始畫面：改選「困難」有存")
+	_check_layout("開始畫面")
+	await _shot("1_start")
+	# 按下去之後滑出按鈕才放開＝取消。
+	var from := _center(start.start_button)
+	_touch(TAP_FINGER, from, true)
+	await _frames(2)
+	_drag(TAP_FINGER, from + Vector2(0.0, -260.0))
+	_touch(TAP_FINGER, from + Vector2(0.0, -260.0), false)
+	await _frames(5)
+	_check(get_tree().current_scene is StartScreen, "開始畫面：按住「開始」滑出去放開不會開始")
+	await _tap(start.start_button)
+
+
+## 左手壓著搖桿往右推、右手也壓著跳斬搖桿，用另一根手指點暫停。
+func _test_pause_and_resume() -> void:
+	var gm := await _wait_match()
+	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "進對戰：難度存檔還是困難")
+	await _wait(1.0)
+	_check_layout("對戰中")
+	await _shot("2_battle")
+
+	var stick := gm.hud.move_stick
+	var home := _center(stick)
+	_touch(STICK_FINGER, home, true)
+	_drag(STICK_FINGER, home + Vector2(60.0, 0.0))
+	var aim_home := _center(gm.hud.aim_stick)
+	_touch(2, aim_home, true)
+	_drag(2, aim_home + Vector2(-50.0, 0.0))
+	await _frames(3)
+	_check(stick.value.x > 0.0 and gm.hud.aim_stick.is_pressed, "暫停前：兩支搖桿都壓著")
+	await _tap(gm.hud.pause_button)
+	_check(get_tree().paused and gm.pause_menu.visible, "壓著搖桿時用另一根手指點得到暫停")
+	_check(
+		stick.value == Vector2.ZERO and not stick.is_pressed and not gm.hud.aim_stick.is_pressed and not gm.player.slash.is_aiming,
+		"暫停：搖桿歸零、瞄準取消",
+	)
+	var time_left := gm.match_manager.time_left
+	await _wait(0.5)
+	_check(is_equal_approx(gm.match_manager.time_left, time_left), "暫停：對戰時間不走")
+	_check_layout("暫停")
+	await _shot("3_pause")
+
+	# 右手在暫停中放開（遊戲收不到），左手一直壓著，用另一根手指點繼續。
+	_touch(2, aim_home, false)
+	await _tap(gm.pause_menu.resume_button)
+	_check(not get_tree().paused and not gm.pause_menu.visible, "壓著搖桿時點得到「繼續」")
+	_check(is_equal_approx(Engine.time_scale, 1.0), "繼續：時間速度 1")
+	_drag(STICK_FINGER, home + Vector2(70.0, 0.0))
+	await _frames(5)
+	_check(
+		stick.value == Vector2.ZERO and gm.player.move_input == Vector2.ZERO and not gm.player.slash.is_aiming,
+		"繼續：沒重新按之前搖桿是 0，不會自己走、不會自己瞄",
+	)
+	_touch(STICK_FINGER, home, false)
+	await _frames(2)
+	_touch(STICK_FINGER, home, true)
+	_drag(STICK_FINGER, home + Vector2(0.0, -60.0))
+	await _frames(3)
+	_check(stick.value.y < 0.0, "繼續：重新按搖桿馬上能用")
+	_touch(STICK_FINGER, home, false)
+	await _frames(2)
+	_check(stick.value == Vector2.ZERO, "放開搖桿歸零")
+
+	# 翻面：瀏海只剩一邊時，貼邊的東西要跟著換位置。
+	var margins := Vector4(SafeArea.left, SafeArea.top, SafeArea.right, SafeArea.bottom)
+	SafeArea.simulate(Vector4(140.0, 0.0, 0.0, 38.0))
+	await _frames(3)
+	var pause_right := gm.hud.pause_button.get_global_rect().end.x
+	_check(
+		is_equal_approx(pause_right, SafeArea.canvas_size.x - GameHUD.SIDE_MARGIN),
+		"翻面：瀏海在左邊時，右上角的暫停鈕貼回右邊",
+	)
+	_check_layout("翻面（瀏海在左）")
+	SafeArea.simulate(Vector4(0.0, 0.0, 140.0, 38.0))
+	await _frames(3)
+	_check(gm.hud.pause_button.get_global_rect().end.x < SafeArea.canvas_size.x - 140.0, "翻面：瀏海在右邊時暫停鈕讓開")
+	_check_layout("翻面（瀏海在右）")
+	SafeArea.simulate(margins)
+	await _frames(2)
+
+
+## 擊殺慢動作播到一半暫停，繼續之後速度要回到 1。
+func _test_slowmo_pause() -> void:
+	var gm := _gm()
+	gm.feedback._start_slowmo()
+	_check(Engine.time_scale < 1.0, "擊殺慢動作中（%.2f）" % Engine.time_scale)
+	gm.hud.pause_button.pressed.emit()
+	await _wait(0.6)
+	_check(get_tree().paused, "慢動作播到一半暫停得了")
+	await _tap(gm.pause_menu.resume_button)
+	await _until(func() -> bool: return is_equal_approx(Engine.time_scale, 1.0), 5.0)
+	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, 1.0), "繼續後慢動作播完，速度回到 1")
+
+
+func _test_restart() -> void:
+	var gm := _gm()
+	var old_id := gm.get_instance_id()
+	await _tap(gm.hud.pause_button)
+	await _tap(gm.pause_menu.restart_button)
+	gm = await _wait_match(old_id)
+	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, 1.0), "重新開始：沒暫停、速度 1")
+	_check(
+		gm.match_manager.is_running() and gm.match_manager.time_left > Cfg.data.match_duration - 3.0 and gm.player.kills == 0,
+		"重新開始：是一場新的（剩 %.0f 秒）" % gm.match_manager.time_left,
+	)
+	_check(gm.hud.move_stick.value == Vector2.ZERO, "重新開始：搖桿是 0")
+
+
+## App 切到背景時引擎會對整棵樹發這個通知。
+func _test_auto_pause() -> void:
+	var gm := _gm()
+	get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	await _frames(2)
+	_check(get_tree().paused and gm.pause_menu.visible, "切到背景：自動暫停")
+	get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	await _tap(gm.pause_menu.resume_button)
+	_check(not get_tree().paused and not gm.pause_menu.visible, "自動暫停後點「繼續」回得來")
+
+
+func _test_pause_to_home() -> void:
+	var gm := _gm()
+	await _tap(gm.hud.pause_button)
+	await _tap(gm.pause_menu.home_button)
+	var start := await _wait_start()
+	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, 1.0), "回主畫面：沒暫停、速度 1")
+	_check(
+		MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD and start._difficulty == MatchSetup.Difficulty.HARD,
+		"回主畫面：難度還是選在困難",
+	)
+	await _tap(start.start_button)
+
+
+## 決勝特寫播到一半：不能暫停；這時離開場景不能卡在慢動作。
+func _test_leave_mid_finale() -> void:
+	var gm := await _wait_match()
+	gm.player.kills = Cfg.data.kill_target - 1
+	_kill(gm, gm.characters[1])
+	await _until(func() -> bool: return gm.finale.is_playing() and Engine.time_scale < 1.0, 2.0)
+	_check(gm.finale.is_playing(), "決勝特寫播放中")
+	await _frames(2)
+	_check(not gm.hud.pause_button.visible, "決勝特寫：暫停鈕收起來")
+	get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	await _frames(2)
+	_check(not get_tree().paused, "決勝特寫：切到背景不會暫停")
+	var old_id := gm.get_instance_id()
+	gm.hud.restart_requested.emit()
+	gm = await _wait_match(old_id)
+	await _wait(2.5)
+	_check(is_equal_approx(Engine.time_scale, 1.0) and gm.match_manager.is_running(), "特寫播到一半離開：新的一場速度正常")
+
+
+## 不是被打死分出勝負的：結算前會等一下，這段時間離開不能報錯。
+func _test_leave_before_result() -> void:
+	var gm := _gm()
+	gm.match_manager.match_ended.emit(gm.player)
+	await _frames(2)
+	_check(not gm.hud._result.visible, "結算還在等")
+	gm.hud.home_requested.emit()
+	var start := await _wait_start()
+	await _wait(GameHUD.RESULT_DELAY + 0.5)
+	_check(get_tree().current_scene == start, "結算跳出來之前離開：停在開始畫面、沒有報錯")
+	await _tap(start.start_button)
+
+
+func _test_result_to_home() -> void:
+	var gm := await _wait_match()
+	# 名字取最長、最寬的，看面板放不放得下。
+	for character in gm.characters:
+		character.display_name = "阿嬤的拖鞋最厲害"
+	# 左手一直壓著搖桿到結算，另一根手指也要點得到按鈕。
+	var home := _center(gm.hud.move_stick)
+	_touch(STICK_FINGER, home, true)
+	_drag(STICK_FINGER, home + Vector2(60.0, 0.0))
+	await _frames(3)
+	_check_layout("對戰中（最長的名字）")
+	await _shot("4_battle_long_names")
+	gm.player.kills = Cfg.data.kill_target - 1
+	_kill(gm, gm.characters[1])
+	await _until(func() -> bool: return gm.hud._result.visible, 15.0)
+	_check(gm.hud._result.visible, "特寫放完跳結算")
+	_check(gm.hud.move_stick.value == Vector2.ZERO and not gm.hud.pause_button.visible, "結算：搖桿歸零、沒有暫停鈕")
+	await _wait(2.0)
+	_check(is_equal_approx(Engine.time_scale, 1.0), "結算：速度 1")
+	_check_layout("結算")
+	await _shot("5_result")
+	# 最擠的情況：三個趣味獎、名字都最長。面板放不下時要整塊縮小，不能被切到。
+	var result := gm.hud._result
+	for award_title: String in ["神射手", "飛最遠", "空中霸主"]:
+		result._award_list.add_child(result._make_award_row({
+			"id": "test", "title": award_title, "winner": gm.characters[1], "detail": "跳斬命中 15 / 20（75%）",
+		}))
+	await _frames(3)
+	_check_layout("結算（最擠，縮成 %.2f 倍）" % result._panel.scale.x)
+	await _shot("5b_result_crowded")
+	await _tap(gm.hud._result.rename_button)
+	await _frames(3)
+	_check(gm.hud._result.name_edit.visible, "壓著搖桿時點得到結算的按鈕（改名）")
+	_check_layout("結算改名中")
+	await _shot("6_result_rename")
+	await _tap(gm.hud._result.find_child("HomeButton", true, false) as TouchButton)
+	_touch(STICK_FINGER, home, false)
+	await _wait_start()
+	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, 1.0), "結算回主畫面：沒暫停、速度 1")
+
+
+# ---------- 工具 ----------
+
+## 現在畫面上看得到的字、按鈕、搖桿都要在安全區裡，按鈕的點擊範圍至少 88、彼此的本體不重疊。
+func _check_layout(where: String) -> void:
+	var area := SafeArea.rect().grow(0.5)
+	var outside := PackedStringArray()
+	var small := PackedStringArray()
+	var overlapped := PackedStringArray()
+	var buttons: Array[Control] = []
+	var covered := get_tree().paused
+	for node in get_tree().current_scene.find_children("*", "Control", true, false):
+		var control := node as Control
+		if not control.is_visible_in_tree():
+			continue
+		if not (
+			control is Label or control is TouchButton or control is TouchStick or control is ItemButton
+			or control is ScrollContainer
+		):
+			continue
+		# 捲動清單裡的東西會被裁在清單裡，看清單本身就好。
+		if control.find_parent("Scroll") != null:
+			continue
+		# 選單蓋住時只看選單；結算時只看結算。
+		var scope: Node = null
+		var scene := get_tree().current_scene
+		if scene is GameManager:
+			if covered:
+				scope = scene.pause_menu
+			elif scene.hud._result.visible:
+				scope = scene.hud._result
+		if scope != null and not scope.is_ancestor_of(control):
+			continue
+		var box := control.get_global_rect()
+		if not area.encloses(box):
+			outside.append("%s %s" % [control.name, box])
+		if control is TouchButton:
+			var touch: Rect2 = control.touch_rect()
+			if minf(touch.size.x, touch.size.y) < TouchButton.MIN_TOUCH_SIZE - 0.5:
+				small.append("%s %s" % [control.name, touch.size])
+		if not control is Label:
+			for other in buttons:
+				if other.get_global_rect().intersects(box):
+					overlapped.append("%s 與 %s" % [control.name, other.name])
+			buttons.append(control)
+	_check(outside.is_empty(), "%s：都在安全區裡 %s" % [where, "；".join(outside)])
+	_check(small.is_empty(), "%s：按鈕點擊範圍夠大 %s" % [where, "；".join(small)])
+	_check(overlapped.is_empty(), "%s：按鈕、搖桿沒有互相重疊 %s" % [where, "；".join(overlapped)])
+
+
+func _gm() -> GameManager:
+	return get_tree().current_scene as GameManager
+
+
+## 玩家一擊打死 victim。
+func _kill(gm: GameManager, victim: SlimeCharacter) -> void:
+	victim.invuln_left = 0.0
+	victim.receive_hit(gm.player, Cfg.data.max_hp, Vector3.RIGHT)
+
+
+func _wait_start() -> StartScreen:
+	await _until(func() -> bool: return get_tree().current_scene is StartScreen, 20.0)
+	await _frames(5)
+	var start := get_tree().current_scene as StartScreen
+	_check(start != null, "到了開始畫面")
+	return start
+
+
+## 等到新的一場開始（old_id 是上一場，重新開始時要等它真的換掉）。
+func _wait_match(old_id := 0) -> GameManager:
+	await _until(func() -> bool: return _gm() != null and _gm().get_instance_id() != old_id, 20.0)
+	await _frames(5)
+	var gm := _gm()
+	_check(gm != null and gm.match_manager.is_running(), "進了對戰")
+	return gm
+
+
+func _tap(control: Control) -> void:
+	var at := _center(control)
+	_touch(TAP_FINGER, at, true)
+	await _frames(2)
+	_touch(TAP_FINGER, at, false)
+	await _frames(3)
+
+
+func _center(control: Control) -> Vector2:
+	return control.get_global_rect().get_center()
+
+
+func _touch(index: int, point: Vector2, is_down: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = get_viewport().get_final_transform() * point
+	event.pressed = is_down
+	_last_points[index] = point
+	Input.parse_input_event(event)
+
+
+func _drag(index: int, point: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = get_viewport().get_final_transform() * point
+	event.relative = point - _last_points.get(index, point)
+	_last_points[index] = point
+	Input.parse_input_event(event)
+
+
+func _frames(count: int) -> void:
+	for i in count:
+		await get_tree().process_frame
+
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true, false, true).timeout
+
+
+func _until(condition: Callable, timeout: float) -> void:
+	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+
+
+func _shot(shot_name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	var path := ProjectSettings.globalize_path("%smenu_%s_%s.png" % [SHOT_DIR, _tag, shot_name])
+	if image.save_png(path) != OK:
+		push_error("截圖失敗：%s" % path)
+
+
+func _check(condition: bool, label: String) -> void:
+	if condition:
+		_passes += 1
+		print("[menutest] PASS: %s" % label)
+	else:
+		_failures.append(label)
+		print("[menutest] FAIL: %s" % label)
+
+
+func _report() -> void:
+	_restore_setup()
+	print("[menutest] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures.size()])
+	for failure in _failures:
+		print("[menutest] FAIL: %s" % failure)
+	get_tree().quit(1 if not _failures.is_empty() else 0)
+
+
+func _restore_setup() -> void:
+	if not _had_setup:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(MatchSetup.SAVE_PATH))
+		return
+	var file := FileAccess.open(MatchSetup.SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_error("[menutest] 難度存檔還原失敗：%s" % error_string(FileAccess.get_open_error()))
+		return
+	file.store_buffer(_saved_setup)

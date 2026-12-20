@@ -1,12 +1,13 @@
 class_name GameManager
 extends Node3D
 ## 主場景的組裝者：把場地、鏡頭、角色、規則、特效、HUD 建起來並互相介紹。
-## 這裡只接線，不寫任何遊戲規則。
+## 這裡只接線，不寫任何遊戲規則。暫停、重新開始、回主畫面也從這裡進出。
 
 const ARENA_SCENE := preload("res://scenes/arena/Arena.tscn")
 const PLAYER_SCENE := preload("res://scenes/characters/Player.tscn")
 const AI_SCENE := preload("res://scenes/characters/AIPlayer.tscn")
 const HUD_SCENE := preload("res://scenes/ui/GameHUD.tscn")
+const START_SCENE_PATH := "res://scenes/main/Start.tscn"
 const AUTOTEST_SCRIPT := "res://scripts/debug/autotest.gd"
 const AUTOTEST_FLAG := "--autotest"
 const SIM_SCRIPT := "res://scripts/debug/sim.gd"
@@ -58,6 +59,7 @@ var haptics: Haptics
 ## 決勝一擊特寫（模擬模式不建，決勝那一殺直接結算）。
 var finale: DecisiveFinale
 var hud: GameHUD
+var pause_menu: PauseMenu
 
 
 func _ready() -> void:
@@ -167,6 +169,14 @@ func _ready() -> void:
 	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone, stealth)
 	hud.setup_finisher(finisher_director)
 	hud.restart_requested.connect(_restart)
+	hud.home_requested.connect(_go_home)
+	hud.pause_requested.connect(pause_match)
+	pause_menu = PauseMenu.new()
+	pause_menu.name = "PauseMenu"
+	pause_menu.resume_requested.connect(resume_match)
+	pause_menu.restart_requested.connect(_restart)
+	pause_menu.home_requested.connect(_go_home)
+	add_child(pause_menu)
 	# 場地事件的提示掛在 HUD 底下（預告、進行中、風向箭頭）。
 	var stage_event_hud := StageEventHud.new()
 	stage_event_hud.name = "StageEventHud"
@@ -224,8 +234,61 @@ func _find_ai_controller(character: SlimeCharacter) -> AIController:
 	return null
 
 
+func _notification(what: int) -> void:
+	# App 被切到背景，或來電、下拉通知中心蓋住：手機才會收到，電腦切視窗不算。
+	var covered := what == NOTIFICATION_APPLICATION_FOCUS_OUT and OS.has_feature("mobile")
+	if what == NOTIFICATION_APPLICATION_PAUSED or covered:
+		pause_match()
+
+
+func _exit_tree() -> void:
+	# 不管怎麼離開這個場景（重新開始、回主畫面、F2／F3 重載），下一個場景都從正常速度、沒暫停開始。
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+
+
+## 暫停對戰。只有對戰進行中才停；分出勝負之後（決勝特寫、結算）不停。
+func pause_match() -> void:
+	if not is_node_ready() or match_manager == null or not match_manager.is_running() or get_tree().paused:
+		return
+	# 停住的期間收不到手指、滑鼠放開：先全部放掉、取消瞄準，恢復後才不會卡著一直走或一直瞄。
+	hud.release_touches()
+	player.slash.cancel_aim()
+	_release_held_mouse()
+	get_tree().paused = true
+	pause_menu.open()
+
+
+func resume_match() -> void:
+	pause_menu.close()
+	get_tree().paused = false
+
+
+## 電腦上按著右鍵瞄準時暫停：補送一個放開給 PlayerController（瞄準已經取消，不會真的跳出去）。
+func _release_held_mouse() -> void:
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		return
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = false
+	event.position = get_viewport().get_mouse_position()
+	get_viewport().push_input(event, true)
+
+
 func _restart() -> void:
-	get_tree().reload_current_scene()
+	_leave(get_tree().reload_current_scene)
+
+
+func _go_home() -> void:
+	_leave(get_tree().change_scene_to_file.bind(START_SCENE_PATH))
+
+
+func _leave(change_scene: Callable) -> void:
+	get_tree().paused = false
+	Engine.time_scale = 1.0
+	var error: Error = change_scene.call()
+	if error != OK:
+		push_error("[GameManager] 換場景失敗：%s" % error_string(error))
 
 
 ## 全 AI 模擬（量節奏用）：godot --headless --fixed-fps 60 --path . -- --sim --sim-matches=30

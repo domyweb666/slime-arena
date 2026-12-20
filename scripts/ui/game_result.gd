@@ -2,11 +2,12 @@ class_name GameResult
 extends Control
 ## 對戰結束畫面（頒獎台）：上面寫誰贏；左邊是前三名站在一、二、三名的台子上（第一名最高、站中間），
 ## 每個人頭上是名字、擊殺數與剩幾條命（出局寫出局），第四名以後排在台子下面；
-## 右邊是趣味獎（MatchStats 挑的，一個獎一行：獎名＋得主＋一句數字說明）；最下面「再來一局」。
+## 右邊是趣味獎（MatchStats 挑的，一個獎一行：獎名＋得主＋一句數字說明）；最下面「再來一局」「回主畫面」「改名」。
 ## 台子用平塗色票畫（兩種畫風共用），角色用各自的 2D 頭像圖（就是整隻史萊姆的樣子），不是 3D 模型。
 ## 內容放在一塊紫色面板上（九宮格撐開）。
 
 signal restart_requested
+signal home_requested
 
 const WIN_COLOR := Color(1.0, 0.86, 0.3)
 const LOSE_COLOR := Color(0.85, 0.88, 0.95)
@@ -17,7 +18,13 @@ const PANEL_TEXTURE_PATH := "ui/result_panel.png"
 const PANEL_SLICE := 48.0
 ## 字離面板外緣多遠（左右、上下），要大於外框加金邊的寬度，字才不會壓到框。
 const PANEL_PAD_X := 60.0
-const PANEL_PAD_Y := 44.0
+const PANEL_PAD_Y := 36.0
+## 整塊面板離畫面邊緣（或安全區）至少多遠；字太長放不下時整塊等比例縮小。
+const SCREEN_MARGIN := 12.0
+## 標題、頒獎台、按鈕、致謝之間的空隙，按鈕之間的空隙。
+const COLUMN_GAP := 10.0
+const BUTTON_GAP := 20.0
+const BUTTON_HEIGHT := 76.0
 
 ## 頭像：綠色（自己那一格）用綠色那張；AI 照身體顏色對（GameManager.AI_COLORS 的順序：紅、藍、黃）。
 ## 名字是隨機暱稱，所以照顏色對，不照名字。顏色對不到就不顯示頭像，不拿別人的頂替。
@@ -59,8 +66,8 @@ const RISE_STAGGER := [0.3, 0.15, 0.0]
 ## 趣味獎的標題。
 const AWARDS_HEADER := "趣味獎"
 const AWARDS_NONE := "這場沒有人拿到趣味獎"
-## 面板最底下的素材致謝（EEE 葉子包可商用，但授權要求標作者）：字多大、多淡。
-const CREDIT_TEXT := "場景素材：Emerald Eel Entertainment"
+## 面板最底下的素材致謝（葉子包與音效的授權都要求標作者；連結與全文在開始畫面的授權頁）：字多大、多淡。
+const CREDIT_TEXT := "場景素材：Emerald Eel Entertainment　　音效：Helton Yan（CC BY 4.0，有修改）"
 const CREDIT_FONT_SIZE := 16
 const CREDIT_ALPHA := 0.6
 
@@ -71,12 +78,13 @@ var awards: Array[Dictionary] = []
 
 var _match: MatchManager
 var _stats: MatchStats
+var _panel: PanelContainer
 var _title: Label
 var _podium_row: HBoxContainer
 var _others: VBoxContainer
 var _award_list: VBoxContainer
 ## 改名鈕與輸入框（自動試玩要點）。
-var rename_button: Button
+var rename_button: TouchButton
 var name_edit: LineEdit
 
 
@@ -103,21 +111,20 @@ func _ready() -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
-	var panel := PanelContainer.new()
-	panel.name = "ResultPanel"
-	panel.add_theme_stylebox_override(&"panel", _make_panel_style())
-	center.add_child(panel)
+	_panel = PanelContainer.new()
+	_panel.name = "ResultPanel"
+	_panel.add_theme_stylebox_override(&"panel", make_panel_style())
+	add_child(_panel)
+	_panel.minimum_size_changed.connect(_fit_panel)
+	SafeArea.changed.connect(_fit_panel)
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override(&"separation", 14)
-	panel.add_child(column)
+	column.add_theme_constant_override(&"separation", int(COLUMN_GAP))
+	_panel.add_child(column)
 
 	_title = Label.new()
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.add_theme_font_size_override(&"font_size", 56)
+	_title.add_theme_font_size_override(&"font_size", 50)
 	_title.add_theme_constant_override(&"outline_size", 10)
 	_title.add_theme_color_override(&"font_outline_color", Color.BLACK)
 	column.add_child(_title)
@@ -157,16 +164,18 @@ func _ready() -> void:
 	var buttons := HBoxContainer.new()
 	buttons.name = "Buttons"
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override(&"separation", 20)
+	buttons.add_theme_constant_override(&"separation", int(BUTTON_GAP))
 	column.add_child(buttons)
-	var again := Button.new()
-	again.text = "再來一局"
-	again.custom_minimum_size = Vector2(280.0, 72.0)
-	again.add_theme_font_size_override(&"font_size", 32)
+	var again := TouchButton.create("再來一局", TouchButton.Look.PRIMARY, Vector2(260.0, BUTTON_HEIGHT), 32)
+	again.name = "AgainButton"
 	again.pressed.connect(func() -> void: restart_requested.emit())
 	buttons.add_child(again)
+	var home := TouchButton.create("回主畫面", TouchButton.Look.NORMAL, Vector2(200.0, BUTTON_HEIGHT), 28)
+	home.name = "HomeButton"
+	home.pressed.connect(func() -> void: home_requested.emit())
+	buttons.add_child(home)
 	_build_rename(buttons)
-	# 場景素材致謝（EEE 葉子包授權要求標作者）：面板最底下一行小字，淡一點不搶畫面。
+	# 素材致謝：面板最底下一行小字，淡一點不搶畫面。
 	var credit := _make_label(CREDIT_TEXT, CREDIT_FONT_SIZE, FlatPalette.CREAM)
 	credit.name = "Credit"
 	credit.modulate.a = CREDIT_ALPHA
@@ -176,27 +185,21 @@ func _ready() -> void:
 
 ## 改名：按「改名」換成輸入框＋「確定」，存起來下一局生效。
 func _build_rename(buttons: HBoxContainer) -> void:
-	rename_button = Button.new()
+	rename_button = TouchButton.create(RENAME_TEXT, TouchButton.Look.NORMAL, Vector2(140.0, BUTTON_HEIGHT), 28)
 	rename_button.name = "RenameButton"
-	rename_button.text = RENAME_TEXT
-	rename_button.custom_minimum_size = Vector2(160.0, 72.0)
-	rename_button.add_theme_font_size_override(&"font_size", 28)
 	buttons.add_child(rename_button)
 
 	name_edit = LineEdit.new()
 	name_edit.name = "NameEdit"
 	name_edit.max_length = PlayerNames.MAX_LENGTH
-	name_edit.custom_minimum_size = Vector2(260.0, 72.0)
+	name_edit.custom_minimum_size = Vector2(260.0, BUTTON_HEIGHT)
 	name_edit.add_theme_font_size_override(&"font_size", 28)
 	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_edit.hide()
 	buttons.add_child(name_edit)
 
-	var confirm := Button.new()
+	var confirm := TouchButton.create(RENAME_CONFIRM_TEXT, TouchButton.Look.PRIMARY, Vector2(120.0, BUTTON_HEIGHT), 28)
 	confirm.name = "RenameConfirm"
-	confirm.text = RENAME_CONFIRM_TEXT
-	confirm.custom_minimum_size = Vector2(120.0, 72.0)
-	confirm.add_theme_font_size_override(&"font_size", 28)
 	confirm.hide()
 	buttons.add_child(confirm)
 
@@ -241,7 +244,18 @@ func show_result(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void
 		_award_list.add_child(_make_award_row(award))
 	if awards.is_empty():
 		_award_list.add_child(_make_label(AWARDS_NONE, 22, FlatPalette.CREAM))
+	_fit_panel()
 	show()
+
+
+## 面板擺在安全區正中間；名字太長、面板比安全區大時整塊等比例縮小，字才不會被切到。
+func _fit_panel() -> void:
+	var panel_size := _panel.get_combined_minimum_size()
+	var area := SafeArea.rect().grow(-SCREEN_MARGIN)
+	_panel.size = panel_size
+	_panel.pivot_offset = panel_size * 0.5
+	_panel.scale = Vector2.ONE * minf(1.0, minf(area.size.x / panel_size.x, area.size.y / panel_size.y))
+	_panel.position = area.get_center() - panel_size * 0.5
 
 
 ## 一座台子：最上面名字、擊殺與命數，中間頭像（冠軍頭上戴皇冠），底下台子（名次數字），由下往上長出來。
@@ -382,7 +396,8 @@ func _strip_style(color: Color) -> StyleBoxFlat:
 	return style
 
 
-func _make_panel_style() -> StyleBoxTexture:
+## 深色面板底（暫停選單也用這塊）。
+static func make_panel_style() -> StyleBoxTexture:
 	var style := StyleBoxTexture.new()
 	style.texture = Art.tex(PANEL_TEXTURE_PATH)
 	style.set_texture_margin_all(PANEL_SLICE)

@@ -5,8 +5,12 @@ extends CanvasLayer
 ## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左下方的道具鈕、離開安全區的警告。
 ## 中間：擊殺／被擊殺／出局／撿到書／撿到道具／縮圈／不再復活的提示、復活倒數或出局觀戰。對戰結束後換成結算畫面。
 ## 道具鈕只在撿取模式有道具時出現（GameConfig.pickup_mode）。
+## 右上角是暫停鈕（對戰進行中才有），排名欄排在它左邊。
+## 有瀏海的手機照 SafeArea 往內讓，轉向後重擺一次（_apply_safe_area）。
 
 signal restart_requested
+signal home_requested
+signal pause_requested
 
 const JOYSTICK_SCENE := preload("res://scenes/ui/VirtualJoystick.tscn")
 const RESULT_SCENE := preload("res://scenes/ui/GameResult.tscn")
@@ -23,6 +27,12 @@ const AIM_KNOB_RADIUS_RATIO := 0.07
 const ITEM_BUTTON_RADIUS_RATIO := 0.065
 const TOP_MARGIN := 18.0
 const SIDE_MARGIN := 28.0
+## 暫停鈕（圓的）多大、跟排名欄隔多遠。
+const PAUSE_BUTTON_SIZE := 64.0
+const PAUSE_BUTTON_GAP := 20.0
+## 暫停圖示：兩條直線的寬、高、中間空多少。
+const PAUSE_BAR_SIZE := Vector2(8.0, 26.0)
+const PAUSE_BAR_GAP := 9.0
 const BANNER_TIME := 1.4
 const RESULT_DELAY := 1.2
 const KILL_COLOR := Color(1.0, 0.86, 0.3)
@@ -85,6 +95,7 @@ const BANNER_MIN_FONT_SIZE := 32
 var move_stick: TouchStick
 var aim_stick: TouchStick
 var item_button: ItemButton
+var pause_button: TouchButton
 
 var _cfg: GameConfig
 var _match: MatchManager
@@ -92,6 +103,9 @@ var _respawn: RespawnManager
 var _player: SlimeCharacter
 var _zone: SafeZone
 var _root: Control
+## 上方資訊的外框：四邊已經讓開瀏海。
+var _safe: Control
+var _top_center: Control
 var _overlay: WorldOverlay
 var _timer_label: Label
 var _kills_label: Label
@@ -121,14 +135,23 @@ func _ready() -> void:
 	_overlay.name = "WorldOverlay"
 	_root.add_child(_overlay)
 
+	_safe = Control.new()
+	_safe.name = "Safe"
+	_safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_safe)
+
 	_build_top_center()
 	_build_top_left()
 	_build_top_right()
 	_build_center()
 	_build_sticks()
+	_build_pause_button()
+	_apply_safe_area()
+	SafeArea.changed.connect(_apply_safe_area)
 
 	_result = RESULT_SCENE.instantiate() as GameResult
 	_result.restart_requested.connect(func() -> void: restart_requested.emit())
+	_result.home_requested.connect(func() -> void: home_requested.emit())
 	_root.add_child(_result)
 
 
@@ -160,6 +183,7 @@ func setup(
 func _process(_delta: float) -> void:
 	if _match == null:
 		return
+	pause_button.visible = _match.is_running()
 	_update_timer()
 	_update_player_info()
 	_update_ranking()
@@ -345,14 +369,29 @@ func _on_respawn_closed() -> void:
 	_show_banner(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
 
 
-func _on_match_ended(winner: SlimeCharacter) -> void:
+## 放掉手上壓著的搖桿與道具鈕（暫停、對戰結束時）：停住的期間收不到「手指放開」，不放掉會卡在那個方向。
+## 不算放開搖桿，所以不會跳出去。恢復後要重新按一次才會動。
+func release_touches() -> void:
 	move_stick.release_touch()
 	aim_stick.release_touch()
+	item_button.release_touch()
+
+
+func _on_match_ended(winner: SlimeCharacter) -> void:
+	release_touches()
 	move_stick.hide()
 	aim_stick.hide()
 	# 用真實時間等一下再跳結算，讓最後一擊的演出播完。決勝特寫已經播完了，就直接跳。
-	if not _match.ended_by_finale:
-		await get_tree().create_timer(RESULT_DELAY, true, false, true).timeout
+	# 用掛在自己身上的 tween 等，不用 await：這段時間場景被換掉的話它跟著消失，不會醒來報錯。
+	if _match.ended_by_finale:
+		_show_result(winner)
+		return
+	var wait := create_tween().set_ignore_time_scale(true)
+	wait.tween_interval(RESULT_DELAY)
+	wait.tween_callback(_show_result.bind(winner))
+
+
+func _show_result(winner: SlimeCharacter) -> void:
 	_result.show_result(winner, _match.get_ranking())
 
 
@@ -377,7 +416,7 @@ func _show_banner(text: String, color: Color) -> void:
 func _fit_banner() -> void:
 	var font := _banner.get_theme_font(&"font")
 	var pad := BANNER_PAD_X * 2.0
-	var room := _root.size.x - SIDE_MARGIN * 2.0 - pad
+	var room := _safe.size.x - pad
 	var text_width := font.get_string_size(_banner.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, BANNER_FONT_SIZE).x
 	var font_size := BANNER_FONT_SIZE
 	if text_width > room:
@@ -387,8 +426,8 @@ func _fit_banner() -> void:
 	var banner_size := _banner.get_combined_minimum_size()
 	_banner.offset_left = -banner_size.x * 0.5
 	_banner.offset_right = banner_size.x * 0.5
-	_banner.offset_top = BANNER_TOP
-	_banner.offset_bottom = BANNER_TOP + banner_size.y
+	_banner.offset_top = SafeArea.top + BANNER_TOP
+	_banner.offset_bottom = SafeArea.top + BANNER_TOP + banner_size.y
 	_banner.pivot_offset = banner_size * 0.5
 
 
@@ -396,10 +435,10 @@ func _build_top_center() -> void:
 	var column := VBoxContainer.new()
 	column.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	column.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	column.position.y = TOP_MARGIN
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override(&"separation", -4)
 	_root.add_child(column)
+	_top_center = column
 	_timer_label = _make_label(52, Color.WHITE)
 	_timer_label.text = "3:00"
 	column.add_child(_timer_label)
@@ -411,10 +450,9 @@ func _build_top_center() -> void:
 func _build_top_left() -> void:
 	var column := VBoxContainer.new()
 	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	column.position = Vector2(SIDE_MARGIN, TOP_MARGIN)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override(&"separation", 6)
-	_root.add_child(column)
+	_safe.add_child(column)
 	_kills_label = _make_label(34, KILL_COLOR)
 	_kills_label.name = "KillsLabel"
 	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -449,10 +487,11 @@ func _build_top_right() -> void:
 	var column := VBoxContainer.new()
 	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	column.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	column.position = Vector2(-SIDE_MARGIN, TOP_MARGIN)
+	# 最右邊讓給暫停鈕。
+	column.position.x = -PAUSE_BUTTON_SIZE - PAUSE_BUTTON_GAP
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override(&"separation", 0)
-	_root.add_child(column)
+	_safe.add_child(column)
 	for i in _cfg.ai_count + 1:
 		var label := _make_label(24, Color.WHITE)
 		label.name = "Rank%d" % (i + 1)
@@ -506,7 +545,6 @@ func _build_sticks() -> void:
 	move_stick.base_radius = base_radius
 	move_stick.knob_radius = screen_height * MOVE_KNOB_RADIUS_RATIO
 	_root.add_child(move_stick)
-	_place_centered(move_stick, MOVE_STICK_CENTER, base_radius)
 	# 浮動搖桿：左半邊螢幕按哪裡，移動搖桿就在哪裡；右半邊是跳斬。
 	move_stick.float_from = 0.0
 	move_stick.float_to = 0.5
@@ -520,31 +558,69 @@ func _build_sticks() -> void:
 	aim_stick.base_radius = base_radius
 	aim_stick.knob_radius = screen_height * AIM_KNOB_RADIUS_RATIO
 	_root.add_child(aim_stick)
-	_place_centered(aim_stick, AIM_STICK_CENTER, base_radius)
 
 	# 道具鈕在跳斬搖桿的觸控範圍裡，靠 aim_stick.excluded 讓兩邊不會搶同一根手指。
 	item_button = ItemButton.new()
 	item_button.name = "ItemButton"
 	item_button.radius = screen_height * ITEM_BUTTON_RADIUS_RATIO
 	_root.add_child(item_button)
-	_place_centered(item_button, ITEM_BUTTON_CENTER, item_button.radius)
 	item_button.visible = _cfg.items_enabled()
 	aim_stick.float_from = 0.5
 	aim_stick.float_to = 1.0
 	aim_stick.excluded = [item_button]
 
 
+## 右上角的暫停鈕：深色圓底、兩條直線，長相跟道具空框同一套。
+func _build_pause_button() -> void:
+	pause_button = TouchButton.create("", TouchButton.Look.BARE, Vector2.ONE * PAUSE_BUTTON_SIZE, 24)
+	pause_button.name = "PauseButton"
+	pause_button.draw.connect(_draw_pause_button)
+	pause_button.pressed.connect(func() -> void: pause_requested.emit())
+	_safe.add_child(pause_button)
+	pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	pause_button.offset_left = -PAUSE_BUTTON_SIZE
+	pause_button.offset_right = 0.0
+	pause_button.offset_top = 0.0
+	pause_button.offset_bottom = PAUSE_BUTTON_SIZE
+
+
+func _draw_pause_button() -> void:
+	var center := pause_button.size * 0.5
+	var radius := PAUSE_BUTTON_SIZE * 0.5
+	pause_button.draw_circle(center, radius, FlatPalette.INK, true, -1.0, true)
+	pause_button.draw_circle(center, radius - 3.0, FlatPalette.WALL, true, -1.0, true)
+	for side: float in [-1.0, 1.0]:
+		var bar_center := center + Vector2(side * (PAUSE_BAR_GAP + PAUSE_BAR_SIZE.x) * 0.5, 0.0)
+		pause_button.draw_rect(Rect2(bar_center - PAUSE_BAR_SIZE * 0.5, PAUSE_BAR_SIZE), FlatPalette.INK)
+
+
+## 照現在的安全區把貼邊的東西重擺一次（開場、視窗大小變、手機轉向）。
+func _apply_safe_area() -> void:
+	SafeArea.inset(_safe, Vector2(SIDE_MARGIN, TOP_MARGIN))
+	_top_center.offset_top = SafeArea.margin_top(TOP_MARGIN)
+	_place_centered(move_stick, MOVE_STICK_CENTER, move_stick.base_radius)
+	# 跳斬搖桿被推開多少，道具鈕就跟著挪多少，兩顆的相對位置不變、不會疊在一起。
+	var aim_push := _place_centered(aim_stick, AIM_STICK_CENTER, aim_stick.base_radius)
+	_place_centered(item_button, ITEM_BUTTON_CENTER, item_button.radius, aim_push)
+	if _finisher_label != null:
+		_place_finisher_label()
+
+
 ## 把已經在樹裡的圓形控制項放到畫面的 center_ratio（寬、高的幾成）：錨點釘在那一點，四邊各往外 radius。
-## 用比例錨點，不同解析度、不同長寬比都在同一個相對位置。
-func _place_centered(control: Control, center_ratio: Vector2, radius: float) -> void:
+## 用比例錨點，不同解析度、不同長寬比都在同一個相對位置；會被瀏海或 Home 橫條擋到才往內推。
+## shift 是先挪多少再看擋不擋得到；回傳最後總共挪了多少。
+func _place_centered(control: Control, center_ratio: Vector2, radius: float, shift := Vector2.ZERO) -> Vector2:
 	control.anchor_left = center_ratio.x
 	control.anchor_right = center_ratio.x
 	control.anchor_top = center_ratio.y
 	control.anchor_bottom = center_ratio.y
-	control.offset_left = -radius
-	control.offset_right = radius
-	control.offset_top = -radius
-	control.offset_bottom = radius
+	var wanted := SafeArea.canvas_size * center_ratio
+	var push := SafeArea.keep_circle_inside(wanted + shift, radius) - wanted
+	control.offset_left = push.x - radius
+	control.offset_right = push.x + radius
+	control.offset_top = push.y - radius
+	control.offset_bottom = push.y + radius
+	return push
 
 
 ## 在 label 底下掛一個上下置中的小圖示（還沒決定左右位置，先藏起來）。
@@ -653,14 +729,19 @@ func setup_finisher(director: FinisherOrbDirector) -> void:
 	_finisher_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_finisher_label.hide()
 	_root.add_child(_finisher_label)
+	_place_finisher_label()
+
+
+func _place_finisher_label() -> void:
 	# 右緣貼畫面右邊、上下釘在跳斬搖桿中心那一條線，再往上移到搖桿上緣。
 	_finisher_label.anchor_left = 1.0
 	_finisher_label.anchor_right = 1.0
 	_finisher_label.anchor_top = AIM_STICK_CENTER.y
 	_finisher_label.anchor_bottom = AIM_STICK_CENTER.y
 	var stick_top := -aim_stick.custom_minimum_size.y * 0.5
-	_finisher_label.offset_right = -SIDE_MARGIN
-	_finisher_label.offset_left = -SIDE_MARGIN - aim_stick.custom_minimum_size.x * 2.0
+	var side := SafeArea.margin_right(SIDE_MARGIN)
+	_finisher_label.offset_right = -side
+	_finisher_label.offset_left = -side - aim_stick.custom_minimum_size.x * 2.0
 	_finisher_label.offset_bottom = stick_top - FINISHER_LABEL_GAP
 	_finisher_label.offset_top = stick_top - FINISHER_LABEL_GAP - FINISHER_LABEL_HEIGHT
 

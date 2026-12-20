@@ -113,6 +113,8 @@ func release_touch() -> void:
 	value = Vector2.ZERO
 	raw_value = Vector2.ZERO
 	_float_offset = Vector2.ZERO
+	# 暫停時 _process 不跑，這裡自己重畫一次，搖桿頭才會回到中間。
+	queue_redraw()
 
 
 ## 現在的底盤中心（螢幕座標）：原位加浮動位移。
@@ -147,13 +149,9 @@ func _is_in_zone(point: Vector2) -> bool:
 	)
 
 
-## 浮動的底盤整個留在螢幕裡。
+## 浮動的底盤整個留在螢幕裡，有瀏海、Home 橫條的話也不跑到底下。
 func _clamp_center(point: Vector2) -> Vector2:
-	var screen := get_viewport_rect().size
-	return Vector2(
-		clampf(point.x, base_radius, screen.x - base_radius),
-		clampf(point.y, base_radius, screen.y - base_radius),
-	)
+	return SafeArea.keep_circle_inside(point, base_radius)
 
 
 func _update_value(point: Vector2) -> void:
