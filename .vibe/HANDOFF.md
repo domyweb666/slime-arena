@@ -19,7 +19,8 @@
 
 1. 試玩：三個難度好不好玩、打法看不看得出差別
 2. 困難要不要放水：假新手在困難只贏 0.5%（我訂的目標 5～15%；簡單 36.5%、普通 27.5% 都達標）。照計畫「困難＝最強版」所以沒調。要調只改 `DIFFICULTY_TUNING` 的 HARD，報告裡有沒跑過的建議起點
-3. 照 `tools/ios/README.md` 登記 App ID、在 App Store Connect 建 app、把六個 secrets 放進倉庫（AI 不能代填）
+3. 金鑰（2026-12-20 23:00 查）：TEAM_ID、ISSUER_ID、KEY_ID、ASC_PRIVATE_KEY 都放了（流程已改成 ASC_PRIVATE_KEY 也認）。還缺 APPLE_DIST_P12_BASE64、APPLE_DIST_P12_PASSWORD，AI 不能代填，指令已給多米。檔案在 `C:\Users\fcharlie\voicetype-signing\`：`apple-distribution-2026-11.p12`（2027-10-31 到期）與 `p12-password-2026-11.txt`，不要讀密碼檔
+   App ID 與 App Store Connect 的 app 記錄建了沒，多米沒說，要問
 4. 說可以上傳
 
 ## 下一步從哪繼續
