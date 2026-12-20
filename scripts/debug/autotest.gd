@@ -7,6 +7,8 @@ extends Node
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
 
 const SHOT_DIR := "res://.autotest/"
+## 截圖最多等畫面多久（毫秒）。
+const SHOT_TIMEOUT_MSEC := 10000
 const TIMEUP_FLAG := "--timeup"
 const AITEST_FLAG := "--aitest"
 ## 只跑「戰鬥表現力」的固定鏡頭截圖（做改前改後對照圖用），存成 .autotest/showcase_*.png。
@@ -1662,8 +1664,21 @@ func _test_grass_stealth() -> void:
 		not _dummy.visual.foot_ring().is_visible_in_tree() and watcher.visual.foot_ring().is_visible_in_tree(),
 		"躲在草裡看不到的敵人：腳下的紅圈跟著藏起來（草叢外的敵人照樣有圈）",
 	)
+	# 電腦關著的時候牠的時鐘不走，前面測試「玩家剛被別人打過」的紀錄不會過期，分散目標會讓牠改挑別人，所以先清掉。
+	watcher_ai._attacked_by.clear()
+	watcher_ai._last_slash_at.clear()
 	watcher_ai._update_target(0.0)
 	_check(watcher_ai._target == _player, "AI 的目標躲進草叢就放掉，改追看得到的人")
+	# 玩家剛被兩個人打過：可以改挑別人（分散目標），但不准挑躲著的那個。
+	var bystander := _gm.characters[3]
+	watcher_ai._attacked_by[_player] = {_dummy: watcher_ai._clock, bystander: watcher_ai._clock}
+	watcher_ai._target = _dummy
+	watcher_ai._update_target(0.0)
+	_check(
+		watcher_ai._target == bystander,
+		"AI 的目標躲進草叢、玩家又剛被兩個人打過：改挑旁邊那個，還是不追躲著的",
+	)
+	watcher_ai._attacked_by.clear()
 	watcher_ai._update_target(10.0)
 	_check(watcher_ai._target == _player, "AI 重新挑目標時跳過躲在草叢裡的人")
 	await _wait(0.2)
@@ -4272,8 +4287,18 @@ func _until(condition: Callable, timeout: float) -> void:
 		await get_tree().process_frame
 
 
+## 等畫面畫完一格再截。等太久就大聲失敗，不要整組卡住（2026-12-20 有一次全組停在截圖附近不動，原因沒查到）。
 func _shot(shot_name: String) -> void:
-	await RenderingServer.frame_post_draw
+	var drawn := [false]
+	var on_drawn := func() -> void: drawn[0] = true
+	RenderingServer.frame_post_draw.connect(on_drawn, CONNECT_ONE_SHOT)
+	var deadline := Time.get_ticks_msec() + SHOT_TIMEOUT_MSEC
+	while not drawn[0] and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	if not drawn[0]:
+		RenderingServer.frame_post_draw.disconnect(on_drawn)
+		_check(false, "截圖等不到畫面（視窗沒有在畫）：%s" % shot_name)
+		return
 	var image := get_viewport().get_texture().get_image()
 	var path := ProjectSettings.globalize_path(SHOT_DIR + shot_name + ".png")
 	var error := image.save_png(path)
