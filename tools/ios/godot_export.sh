@@ -28,4 +28,9 @@ if [ "$MODE" = xcode ]; then
   # 出口合規：沒有這行的話，每次上傳後都要到後台回答一次加密問題
   [ "$(plutil -extract ITSAppUsesNonExemptEncryption raw build/slimearena/slimearena-Info.plist)" = false ] \
     || { echo "::error::Info.plist 沒有 ITSAppUsesNonExemptEncryption=false"; exit 1; }
+  # Godot 的範本一定會帶這三個用途說明，留空的話上傳可能被 Apple 擋（遊戲其實不會用到）
+  for KEY in NSCameraUsageDescription NSMicrophoneUsageDescription NSPhotoLibraryUsageDescription; do
+    [ -n "$(plutil -extract "$KEY" raw build/slimearena/slimearena-Info.plist)" ] \
+      || { echo "::error::Info.plist 的 $KEY 是空的"; exit 1; }
+  done
 fi
