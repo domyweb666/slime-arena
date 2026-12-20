@@ -1,5 +1,6 @@
 extends Node
-## 美術風格（autoload 名稱：Art）：卡通（預設）或平塗（第三版向量平塗畫風，規格 docs/畫風規格-第三版.md），用來比較兩種畫風。
+## 美術風格（autoload 名稱：Art）：平塗（預設，第三版向量平塗畫風，規格 docs/畫風規格-第三版.md）或卡通，用來比較兩種畫風。
+## 手機版只用平塗＋舊場景；新場景的模型（assets/nature/rocks、craftpix）不進 iPhone 包，見 export_presets.cfg 與 docs/素材授權清單.md。
 ## 貼圖一律用 Art.tex("tiles/floor.png") 拿：卡通讀 res://assets/，平塗讀 res://assets/flat/ 底下同樣的相對路徑。
 ## 平塗圖還沒畫的話大聲報錯、先用卡通圖頂著跑（log 看得到缺哪張）；卡通圖不在就直接停下。
 ## 平塗是平順的向量圖：不加後製、貼圖濾鏡照專案預設，兩種風格只差在讀哪一套圖與各自的 shader 開關。
@@ -31,7 +32,7 @@ const SCENE_KEY := "scene"
 const SCENE_FLAG := "--scene"
 const SCENE_NAMES: Array[String] = ["old", "new"]
 
-var style := Style.CARTOON
+var style := Style.FLAT
 ## 平塗畫風用新場景（石頭圍欄＋堆疊草叢＋牆外花草）還是舊場景（方塊圍牆＋樹林，極簡）。
 var new_scene := false
 ## 拿過的貼圖（相對路徑 → 貼圖），換風格時清掉。缺平塗圖的報錯也因此每張只報一次。
@@ -114,15 +115,15 @@ func toggle_style() -> void:
 		push_error("[Art] 重新載入場景失敗：%s" % error_string(error))
 
 
-## 讀存檔的風格。沒有存檔就是卡通；存檔壞掉或值不認得就大聲報錯、用卡通。
+## 讀存檔的風格。沒有存檔就是平塗；存檔壞掉或值不認得就大聲報錯、用平塗。
 func _load_saved_style() -> Style:
 	if not FileAccess.file_exists(SAVE_PATH):
-		return Style.CARTOON
+		return Style.FLAT
 	var file := ConfigFile.new()
 	var error := file.load(SAVE_PATH)
 	if error != OK:
-		push_error("[Art] 風格存檔讀不到：%s（%s），先用卡通" % [SAVE_PATH, error_string(error)])
-		return Style.CARTOON
+		push_error("[Art] 風格存檔讀不到：%s（%s），先用平塗" % [SAVE_PATH, error_string(error)])
+		return Style.FLAT
 	var value: Variant = file.get_value(SAVE_SECTION, SAVE_KEY, "")
 	if value is String and LEGACY_NAMES.has(value):
 		print("[Art] 風格存檔是已拿掉的舊風格（%s），改成平塗並重新存檔" % value)
@@ -130,8 +131,8 @@ func _load_saved_style() -> Style:
 		_save_style()
 		return Style.FLAT
 	if not value is String or not STYLE_NAMES.has(value):
-		push_error("[Art] 風格存檔的值不認得：%s（%s），先用卡通" % [str(value), SAVE_PATH])
-		return Style.CARTOON
+		push_error("[Art] 風格存檔的值不認得：%s（%s），先用平塗" % [str(value), SAVE_PATH])
+		return Style.FLAT
 	return STYLE_NAMES[value]
 
 

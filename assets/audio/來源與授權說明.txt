@@ -1,0 +1,5 @@
+來源：Helton Yan「FREE Pixel Combat SFX」 https://heltonyan.itch.io/pixelcombat
+授權：Creative Commons Attribution 4.0 International（CC BY 4.0） https://creativecommons.org/licenses/by/4.0/
+可以商用，條件是標作者、附授權連結、註明有改過。
+改了什麼：挑 11 個音效，剪短、轉單聲道 16-bit 44.1k、調整音量。
+（授權是 2026-12-20 到作者的 itch.io 頁面查的，下載包裡沒有授權檔。）
