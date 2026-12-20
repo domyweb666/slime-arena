@@ -181,10 +181,11 @@ func _ready() -> void:
 	if sim == null:
 		var controller := _find_player_controller(player)
 		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button)
-	for character in characters:
-		var ai_controller := _find_ai_controller(character)
+	var profiles := AIProfile.pick_for_match(characters.size(), MatchSetup.load_difficulty())
+	for i in characters.size():
+		var ai_controller := _find_ai_controller(characters[i])
 		if ai_controller != null:
-			ai_controller.setup(safe_zone, stealth)
+			ai_controller.setup(safe_zone, stealth, profiles[i])
 
 	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
 		_start_autotest()

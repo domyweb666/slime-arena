@@ -50,6 +50,7 @@ const UNSTICK_TIME := 0.5
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
+var _profile: AIProfile
 var _zone: SafeZone
 var _stealth: StealthSystem
 var _target: SlimeCharacter
@@ -82,18 +83,19 @@ func _ready() -> void:
 	_cfg = Cfg.data
 	process_priority = -10
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
-	_retarget_left = randf() * _cfg.ai_retarget_interval
 	_pick_wander_point()
 
 
 ## 由 GameManager 把安全區與草叢隱身的規則交進來。
-func setup(safe_zone: SafeZone, stealth: StealthSystem) -> void:
+func setup(safe_zone: SafeZone, stealth: StealthSystem, profile: AIProfile) -> void:
 	_zone = safe_zone
 	_stealth = stealth
+	_profile = profile
+	_retarget_left = randf() * _profile.retarget_interval
 
 
 func _process(delta: float) -> void:
-	assert(_zone != null and _stealth != null, "AIController 要先呼叫 setup()")
+	assert(_zone != null and _stealth != null and _profile != null, "AIController 要先呼叫 setup()")
 	_character.move_input = Vector2.ZERO
 	if not _character.can_act():
 		_stuck_timer = 0.0
@@ -168,8 +170,8 @@ func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Ve
 		if distance > attack_range:
 			return toward
 		slash.begin_aim()
-		_aim_left = randf_range(_cfg.ai_aim_time_min, _cfg.ai_aim_time_max) * _aim_time_scale()
-		_aim_error = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * _cfg.ai_aim_error
+		_aim_left = randf_range(_profile.aim_time_min, _profile.aim_time_max) * _aim_time_scale()
+		_aim_error = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * _profile.aim_error
 
 	slash.update_aim(_landing_inside_zone(_predicted_position(distance) + _aim_error))
 	_aim_left -= delta
@@ -182,7 +184,7 @@ func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Ve
 func _predicted_position(distance: float) -> Vector3:
 	var lead_time := _character.slash.lead_time_for(distance)
 	var target_velocity := _target.velocity if _target.state == SlimeCharacter.State.FREE else Vector3.ZERO
-	return _target.global_position + target_velocity * lead_time * _cfg.ai_lead_factor
+	return _target.global_position + target_velocity * lead_time * _profile.lead_factor
 
 
 func _update_target(delta: float) -> void:
@@ -194,7 +196,7 @@ func _update_target(delta: float) -> void:
 	)
 	if not target_lost and _retarget_left > 0.0:
 		return
-	_retarget_left = _cfg.ai_retarget_interval
+	_retarget_left = _profile.retarget_interval
 	_target = null
 	var nearest := INF
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
@@ -226,8 +228,8 @@ func _dodge_direction(delta: float) -> Vector3:
 		return Vector3.ZERO
 	if threat != _threat:
 		_threat = threat
-		_will_dodge = randf() < _cfg.ai_dodge_chance
-		_dodge_delay = _cfg.ai_dodge_reaction
+		_will_dodge = randf() < _profile.dodge_chance
+		_dodge_delay = _profile.dodge_reaction
 	if not _will_dodge:
 		return Vector3.ZERO
 	_dodge_delay -= delta
@@ -354,7 +356,7 @@ func _use_item_if_useful() -> void:
 			# 要出手前變大：冷卻好了、目標在出手距離內。
 			should_use = (
 				_target != null and _character.can_slash()
-				and _character.flat_distance_to(_target.global_position) <= _cfg.slash_max_range * _cfg.ai_attack_range_ratio
+				and _character.flat_distance_to(_target.global_position) <= _cfg.slash_max_range * _profile.attack_range_ratio
 			)
 	if should_use:
 		items.use()
@@ -432,7 +434,7 @@ func _pick_wander_point() -> void:
 func _crate_to_smash() -> Crate:
 	if not _cfg.items_enabled() or _character.items.has_item() or not _character.can_slash():
 		return null
-	var reach := _cfg.slash_max_range * _cfg.ai_attack_range_ratio
+	var reach := _cfg.slash_max_range * _profile.attack_range_ratio
 	var best: Crate = null
 	for node in get_tree().get_nodes_in_group(Crate.GROUP):
 		var crate := node as Crate
@@ -450,7 +452,7 @@ func _aim_at_crate(delta: float, crate: Crate) -> void:
 	var slash := _character.slash
 	if not slash.is_aiming:
 		slash.begin_aim()
-		_aim_left = randf_range(_cfg.ai_aim_time_min, _cfg.ai_aim_time_max)
+		_aim_left = randf_range(_profile.aim_time_min, _profile.aim_time_max)
 	slash.update_aim(_landing_inside_zone(crate.global_position))
 	_aim_left -= delta
 	if _aim_left <= 0.0:
@@ -581,7 +583,7 @@ func _aim_at_orb(delta: float, orb: FinisherOrb, distance: float) -> void:
 	var slash := _character.slash
 	if not slash.is_aiming:
 		slash.begin_aim()
-		_aim_left = randf_range(_cfg.ai_aim_time_min, _cfg.ai_aim_time_max)
+		_aim_left = randf_range(_profile.aim_time_min, _profile.aim_time_max)
 	slash.update_aim(orb.ground_position() + orb.drift_velocity() * slash.lead_time_for(distance))
 	_aim_left -= delta
 	if _aim_left <= 0.0:
@@ -592,7 +594,7 @@ func _aim_at_orb(delta: float, orb: FinisherOrb, distance: float) -> void:
 func _attack_range_ratio() -> float:
 	if _character.slash.finisher.is_active():
 		return FINISHER_ATTACK_RANGE_RATIO
-	return _cfg.ai_attack_range_ratio
+	return _profile.attack_range_ratio
 
 
 ## 瞄準時間的倍數：有三連斬時縮短。
@@ -673,7 +675,7 @@ func _avoid_bombs(direction: Vector3) -> Vector3:
 		return _steer_around_bombs(here, direction, margin)
 	if bomb != _bomb_threat:
 		_bomb_threat = bomb
-		_bomb_react_left = _cfg.ai_bomb_dodge_reaction
+		_bomb_react_left = _profile.bomb_dodge_reaction
 	_bomb_react_left -= get_process_delta_time()
 	if _bomb_react_left > 0.0:
 		return direction
