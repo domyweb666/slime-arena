@@ -2,7 +2,7 @@
 # 什麼時候跑：推 tf- 開頭的標籤（例如 tf-1），或到 GitHub 的 Actions 頁手動按。平常推程式不會跑。
 # 私人倉庫的 Mac 分鐘數比 Linux 貴很多，所以先在便宜的 Linux 上把能查的查完（secrets 在不在、匯出有沒有錯），過了才開 Mac。
 # 第一次要做的事在 tools/ios/README.md。測試說明寫在 tools/ios/testflight_notes.txt。
-# 手動按時勾「只編譯」：不用任何 secrets，確認編得過。
+# 手動按時勾「只編譯」：不用任何 secrets，確認編得過。要這個檔已經在預設分支上才按得到。
 name: iOS TestFlight
 
 on:
