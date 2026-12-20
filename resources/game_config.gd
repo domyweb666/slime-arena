@@ -376,22 +376,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 鏡頭最多可以看到場外幾公尺。
 @export var camera_margin := 1.5
 
-@export_group("AI")
-## AI 瞄準多久才出手（秒，隨機落在這個區間）。
-@export var ai_aim_time_min := 0.25
-@export var ai_aim_time_max := 0.65
-## AI 落點的隨機偏差（公尺）。越大越不準。
-@export var ai_aim_error := 1.4
-## AI 預判對手走位的程度（0 = 只瞄現在位置，1 = 完全預判）。
-@export_range(0.0, 1.0) var ai_lead_factor := 0.55
-## AI 進到「最遠射程 × 這個比例」以內才出手。
-@export_range(0.3, 1.0) var ai_attack_range_ratio := 0.85
-## AI 看到落點圈後會閃的機率，以及反應時間。
-@export_range(0.0, 1.0) var ai_dodge_chance := 0.45
-@export var ai_dodge_reaction := 0.18
-## AI 多久重新挑一次目標。
-@export var ai_retarget_interval := 1.2
-
 @export_group("突然死亡")
 ## 時間到，活著的人裡擊殺數最高的有好幾個人同分：這幾個人進突然死亡，其他活著的人出局。
 ## 順序：大字「突然死亡！」預告幾秒（這段大家停手）→ 留下的人血都變成 sudden_death_hp（被打一下就倒）→ 天上開始掉炸彈。
@@ -416,8 +400,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var bomb_target_spread := 1.5
 ## 爆炸時鏡頭震多大（0～1）。
 @export_range(0.0, 1.0) var bomb_shake := 0.45
-## AI 看到預告圈罩到自己，過幾秒開始往圈外跑（一定會跑，不擲骰子）。
-@export var ai_bomb_dodge_reaction := 0.15
 
 @export_group("頒獎")
 ## 賽後頒獎台下面發幾個趣味獎：從有明確得主的獎裡隨機挑（同分的獎不發）。

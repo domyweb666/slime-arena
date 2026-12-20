@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="AIProfile" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/ai_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+style = 2
+aim_time_min = 0.2829
+aim_error = 0.6805
+lead_factor = 0.5039
+attack_range_ratio = 0.8912
+dodge_chance = 0.9
+dodge_reaction = 0.2011
+retarget_interval = 0.9304
+keep_distance_ratio = 0.8316
+strafe_time = 1.3484
+punish_weight = 1.3383
+low_hp_weight = 0.6929
+pickup_seek = 19.4052
+engage_patience = 0.2288
+loot_fight_range = 3.4674
+aim_time_max = 0.3769

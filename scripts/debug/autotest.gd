@@ -2,11 +2,13 @@ extends Node
 ## 自動試玩（開發驗證用，正常遊玩不會載入）。
 ## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、
 ##                                                 撿取模式、問號箱與五個道具、打到 11 殺結束（這場用「書和道具都有」）
+##       godot --path . -- --autotest --aitest   → 只跑電腦對手那幾項（打法、難度、四種打法的行為），不截圖，可以加 --headless
 ##       godot --path . -- --autotest --timeup   → 跑滿 180 秒、時間到同分進突然死亡、打到分出勝負
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
 
 const SHOT_DIR := "res://.autotest/"
 const TIMEUP_FLAG := "--timeup"
+const AITEST_FLAG := "--aitest"
 ## 只跑「戰鬥表現力」的固定鏡頭截圖（做改前改後對照圖用），存成 .autotest/showcase_*.png。
 const SHOWCASE_FLAG := "--showcase"
 ## 只截場景對照圖（舊／新場景各跑一次，配 --scene=old|new）：對戰中一張、拉遠俯瞰一張，存成 .autotest/scene_<名>_*.png。
@@ -57,7 +59,14 @@ func _run() -> void:
 		_set_ai_enabled(false)
 		_set_match_clock_enabled(false)
 		await _showcase_combat("showcase_")
+	elif AITEST_FLAG in OS.get_cmdline_user_args():
+		_set_ai_enabled(false)
+		_set_match_clock_enabled(false)
+		_gm.safe_zone.lethal = false
+		_test_ai_profiles()
+		await _test_ai_styles()
 	elif TIMEUP_FLAG in OS.get_cmdline_user_args():
+		_use_plain_ai()
 		# 這組靠「休戰＝全員無敵」撐到時間到，圈外即死不認無敵，所以整組關掉圈外判死（圈外即死在主組測）。
 		_gm.safe_zone.lethal = false
 		await _test_time_up()
@@ -69,6 +78,8 @@ func _run() -> void:
 		_set_ai_enabled(false)
 		# 單項測試期間對戰時間不走（不縮圈）、不自動出書，才不會互相干擾。
 		_set_match_clock_enabled(false)
+		# 電腦每場隨機抽打法、難度照玩家存檔：單項測試一律換成沒有特色的普通電腦，結果才固定；完整對戰前再換回來。
+		_use_plain_ai()
 		# 單項測試會把時間往後調、把人隨手擺在圈外：圈外判死先關掉，縮圈測試與完整對戰自己打開。
 		_gm.safe_zone.lethal = false
 		# 單項測試會讓假人死很多次、玩家殺很多次，先把命數與目標殺數調到用不完；
@@ -113,6 +124,8 @@ func _run() -> void:
 		await _test_item_grow()
 		await _test_item_button()
 		await _test_ai_items()
+		_test_ai_profiles()
+		await _test_ai_styles()
 		await _test_item_death_clear()
 		await _test_crates()
 		await _test_stage_events()
@@ -2509,7 +2522,7 @@ func _test_item_button() -> void:
 	await _settle()
 
 
-## AI 會走去撿問號箱，有道具會照規則用（震地、被瞄準開護盾、出手前變大）。
+## AI 會走去撿問號箱，有道具會照規則用（震地、落點圈罩到開護盾、出手前變大）。
 func _test_ai_items() -> void:
 	_park_enemies()
 	await _settle()
@@ -2547,18 +2560,23 @@ func _test_ai_items() -> void:
 	await _shot("54_ai_quake")
 	await _settle()
 
-	# 果凍護盾：玩家正在瞄準他。玩家站的地方不能在草叢裡（16 公尺場地 (-3, -3) 在左上草叢裡，AI 看不到就不算被瞄準）。
+	# 果凍護盾：玩家只是瞄準（畫面上看不到別人在瞄哪裡）不會開，真的跳過來、地上出現落點圈才開。
+	# 玩家站的地方不能在草叢裡（16 公尺場地 (-3, -3) 在左上草叢裡）。
 	ai.items.give(PowerItem.Type.SHIELD)
 	_ready_fighter(ai, Vector3(-3, 0, 2))
 	_ready_fighter(_player, Vector3(-1.5, 0, -3))
 	ai.slash.cooldown_left = _cfg.slash_cooldown
+	ai.move_input = Vector2.ZERO
 	_player.slash.begin_aim()
 	_player.slash.update_aim(ai.global_position)
 	_set_ai_enabled_for(ai, true)
-	await _until(func() -> bool: return not ai.items.has_item(), 2.0)
+	await _wait(0.25)
+	_check(ai.items.has_item(), "AI 不知道別人正在瞄他：只是瞄準不會開果凍護盾")
+	_player.slash.update_aim(ai.global_position)
+	_player.slash.release()
+	await _until(func() -> bool: return not ai.items.has_item(), 1.0)
 	_set_ai_enabled_for(ai, false)
-	_player.slash.cancel_aim()
-	_check(_ai_used(ai, PowerItem.Type.SHIELD) and ai.items.has_shield(), "AI 被瞄準時開果凍護盾")
+	_check(_ai_used(ai, PowerItem.Type.SHIELD), "AI 看到落點圈罩到自己會開果凍護盾")
 	ai.items.clear()
 	await _settle()
 
@@ -2577,6 +2595,176 @@ func _test_ai_items() -> void:
 		character.health.reset()
 	await _settle()
 	await _clear_pickups()
+
+
+## 電腦的打法與難度：參數檔都合法、每場抽到的打法不重複、簡單到困難一級比一級強、反應快不過下限。
+func _test_ai_profiles() -> void:
+	var problems: Array[String] = []
+	for style: AIProfile.Style in AIProfile.Style.values():
+		var base := AIProfile.load_style(style)
+		var previous: AIProfile = null
+		for difficulty: MatchSetup.Difficulty in [MatchSetup.Difficulty.EASY, MatchSetup.Difficulty.NORMAL, MatchSetup.Difficulty.HARD]:
+			var tuned := base.tuned(AIProfile.DIFFICULTY_TUNING[difficulty])
+			var title := "%s（%s）" % [AIProfile.STYLE_NAMES[style], MatchSetup.DIFFICULTY_NAMES[difficulty]]
+			if tuned.find_problem() != "":
+				problems.append(title + tuned.find_problem())
+			if tuned.dodge_reaction < 0.18 or tuned.bomb_dodge_reaction < 0.18 or tuned.aim_time_min < 0.2:
+				problems.append(title + "反應快過下限")
+			if previous != null and not (
+				tuned.aim_time_max < previous.aim_time_max and tuned.aim_error < previous.aim_error
+				and tuned.dodge_chance > previous.dodge_chance and tuned.dodge_reaction < previous.dodge_reaction
+			):
+				problems.append(title + "沒有比前一級強")
+			previous = tuned
+	_check(problems.is_empty(), "電腦難度：四種打法從簡單到困難都更準更快更會閃，反應不低於下限%s" % _joined(problems))
+	var seen := {}
+	var repeated := false
+	for i in 40:
+		var picked := {}
+		for profile in AIProfile.pick_for_match(_cfg.ai_count, MatchSetup.Difficulty.NORMAL):
+			picked[profile.style] = true
+			seen[profile.style] = true
+		repeated = repeated or picked.size() != _cfg.ai_count
+	_check(not repeated and seen.size() == AIProfile.Style.size(), "電腦打法：每場 %d 隻不重複，抽 40 場四種都出現過" % _cfg.ai_count)
+
+
+func _joined(problems: Array[String]) -> String:
+	return "" if problems.is_empty() else "：" + "；".join(problems)
+
+
+## 四種打法各看一個招牌動作：獵人挑殘血、埋伏躲進草叢而且有人靠近才出手、搶寶先去拿書、穩健守圈心不先動手；
+## 再看分散目標：已經有別人在打的人不優先。
+func _test_ai_styles() -> void:
+	await _settle()
+	await _clear_pickups()
+	var ai := _dummy
+	var controller := _gm._find_ai_controller(ai)
+	var near := _gm.characters[2]
+	var far := _gm.characters[3]
+	var casts := [0]
+	var count_cast := func(character: SlimeCharacter, _at: Vector3) -> void:
+		if character == ai:
+			casts[0] += 1
+	GameEvents.slash_started.connect(count_cast)
+	for character in _gm.characters:
+		character.items.clear()
+		character.inventory.clear()
+		character.health.reset()
+
+	# 獵人：近的滿血、遠的殘血 → 挑殘血；普通電腦挑近的。
+	_ready_fighter(ai, Vector3(0, 0, 1))
+	_ready_fighter(near, Vector3(2.5, 0, 1))
+	_ready_fighter(far, Vector3(-6, 0, 1))
+	_ready_fighter(_player, Vector3(7, 0, -7))
+	far.health.take_damage(_cfg.slash_damage)
+	await _frames(3)
+	controller._attacked_by.clear()
+	controller._last_slash_at.clear()
+	_use_style(ai, AIProfile.Style.HUNTER)
+	controller._target = null
+	controller._update_target(0.0)
+	_check(controller._target == far, "獵人：不打近的滿血，去追遠的殘血")
+	controller._profile = AIProfile.new()
+	controller._target = null
+	controller._update_target(0.0)
+	_check(controller._target == near, "普通電腦：一樣的場面挑最近的人")
+	# 分散目標：兩個別人剛朝近的那個出手，就換別人。
+	controller._attacked_by[near] = {_player: controller._clock, far: controller._clock}
+	controller._target = null
+	controller._update_target(0.0)
+	_check(controller._target != near, "分散目標：已經有兩個人在打的人不優先挑")
+	controller._attacked_by.clear()
+
+	# 埋伏：會走進草叢躲好；沒人靠近不出手，有人走進射程才跳出來。
+	for character in _gm.characters:
+		character.health.reset()
+	var patch := _gm.arena.get_grass_patches()[0]
+	await _until(patch.conceals, _cfg.grass_regrow_time + 2.0)
+	var grass := patch.global_position
+	_ready_fighter(ai, grass + Vector3(0, 0, 3.2))
+	for character in [_player, near, far]:
+		_ready_fighter(character, Vector3(7, 0, 7))
+	_use_style(ai, AIProfile.Style.AMBUSHER)
+	controller._ambush_rest_left = 0.0
+	casts[0] = 0
+	_set_ai_enabled_for(ai, true)
+	await _until(func() -> bool: return _gm.stealth.is_concealed(ai), 4.0)
+	await _wait(0.5)
+	_check(_gm.stealth.is_concealed(ai) and casts[0] == 0, "埋伏：躲進草叢，遠處有人也先不出手")
+	_ready_fighter(near, ai.global_position + Vector3(3.5, 0, 0.8))
+	await _until(func() -> bool: return casts[0] > 0, 3.0)
+	_check(casts[0] > 0, "埋伏：有人走近就從草裡跳出來打")
+	_set_ai_enabled_for(ai, false)
+	await _settle()
+
+	# 搶寶：放得出跳斬、也看得到人，還是先去拿書。
+	_ready_fighter(ai, Vector3(0, 0, 3))
+	for character in [_player, near, far]:
+		_ready_fighter(character, Vector3(7, 0, 7))
+	var book := _gm.book_spawner.spawn_at(SkillBook.Type.CHAIN, Vector3(-6, 0, 3))
+	_use_style(ai, AIProfile.Style.COLLECTOR)
+	casts[0] = 0
+	_set_ai_enabled_for(ai, true)
+	await _until(func() -> bool: return ai.inventory.has_book(SkillBook.Type.CHAIN), 4.0)
+	_check(
+		ai.inventory.has_book(SkillBook.Type.CHAIN) and not is_instance_valid(book) and casts[0] == 0,
+		"搶寶：場上有書就先去拿，路上不出手（出手 %d 次）" % casts[0],
+	)
+	_set_ai_enabled_for(ai, false)
+	ai.inventory.clear()
+	await _settle()
+
+	# 穩健：離圈心遠會走回來；對手沒破綻時先不動手，對手剛跳完（冷卻中）才反擊。
+	for character in _gm.characters:
+		character.health.reset()
+	_ready_fighter(ai, Vector3(0, 0, 6))
+	_ready_fighter(near, Vector3(6, 0, 0))
+	_ready_fighter(far, Vector3(7, 0, 7))
+	_ready_fighter(_player, Vector3(7, 0, -7))
+	await _until(func() -> bool: return controller._clock - float(controller._last_slash_at.get(near, -INF)) > _cfg.slash_cooldown, 0.1)
+	controller._last_slash_at.clear()
+	_use_style(ai, AIProfile.Style.STEADY)
+	# 等多久才主動出手先調到很久，只看「等破綻」這件事。
+	controller._profile.engage_patience = 6.0
+	controller._ready_time = 0.0
+	casts[0] = 0
+	_set_ai_enabled_for(ai, true)
+	await _wait(2.0)
+	var home_gap := ai.flat_distance_to(controller._safe_center)
+	_check(
+		casts[0] == 0 and home_gap < controller._profile.home_radius + 1.0,
+		"穩健：對手沒破綻就守在圈心附近不出手（離圈心 %.1f 公尺，出手 %d 次）" % [home_gap, casts[0]],
+	)
+	_cast(near, near.global_position + Vector3(0, 0, 1.5))
+	await _until(func() -> bool: return casts[0] > 0, 2.5)
+	_check(casts[0] > 0, "穩健：對手跳斬落空、還在冷卻就反擊")
+	_set_ai_enabled_for(ai, false)
+	GameEvents.slash_started.disconnect(count_cast)
+	_use_plain_ai()
+	for character in _gm.characters:
+		character.health.reset()
+	await _settle()
+	await _clear_pickups()
+
+
+## 這隻電腦換成某種打法（練出來的原版，也就是困難）。
+func _use_style(character: SlimeCharacter, style: AIProfile.Style) -> void:
+	_gm._find_ai_controller(character)._profile = AIProfile.load_style(style)
+
+
+## 所有電腦換成沒有特色的普通電腦（AIProfile 的預設值）。
+func _use_plain_ai() -> void:
+	var profiles: Array[AIProfile] = []
+	for character in _gm.characters:
+		profiles.append(AIProfile.new())
+	_give_profiles(profiles)
+
+
+func _give_profiles(profiles: Array[AIProfile]) -> void:
+	for i in _gm.characters.size():
+		var controller := _gm._find_ai_controller(_gm.characters[i])
+		if controller != null:
+			controller._profile = profiles[i]
 
 
 ## 死亡清空：身上的道具、還在生效的護盾與變大都沒了，道具鈕變回灰的。
@@ -3108,6 +3296,9 @@ func _test_finisher_orb() -> void:
 	var deadline := Time.get_ticks_msec() + 20000
 	while is_instance_valid(ai_orb) and not ai_orb.is_broken() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+		# 有人躲進草叢時，別人只記得最後看到他的位置，可能暫時多一隻去搶：那幾格不算。
+		if _gm.characters.any(func(c: SlimeCharacter) -> bool: return _gm.stealth.is_concealed(c)):
+			continue
 		var chasing := 0
 		for controller in ai_controllers:
 			if controller._orb_to_chase() != null:
@@ -3203,6 +3394,8 @@ func _test_full_match() -> void:
 		if eliminated:
 			eliminations[0] += 1
 	mm.death_resolved.connect(on_death)
+	# 單項測試用的普通電腦換回正式的打法（普通難度，不看玩家的存檔，結果才可比）。
+	_give_profiles(AIProfile.pick_for_match(_gm.characters.size(), MatchSetup.Difficulty.NORMAL))
 	_set_ai_enabled(true)
 	_gm.feedback.base_time_scale = FAST_FORWARD
 	var hits := [0]

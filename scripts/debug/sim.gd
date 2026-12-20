@@ -2,7 +2,13 @@ extends Node
 ## 全 AI 對戰模擬（量節奏用，正常遊玩不會載入）。
 ## 用法：godot --headless --fixed-fps 60 --path . -- --sim --sim-matches=30 --pickup-mode=books
 ## 四隻都由 AIController 控制（玩家那一格也換成 AI，由 GameManager 處理），一場接一場自動重開，
-## 第 i 場的全域亂數種子固定是 i（三種模式用同一串種子）。
+## 第 i 場的全域亂數種子固定是 i（三種模式用同一串種子）；--sim-seed=N 從 N 起算（平行跑、每批換種子用）。
+## 電腦的打法：預設每場抽四種、普通難度（不看玩家存檔的難度）；--sim-difficulty=easy|normal|hard 換難度；
+## --sim-profiles=檔案路徑 每一格自己指定（JSON：{"matches": [[四格], …]}，第 i 場用第 i 組、用完從頭輪）。
+## 一格寫 {"style": "hunter", "difficulty": "hard", "params": {"aim_error": 0.5}, "tuning": {"dodge_scale": 0.5}, "label": "隨便取"}：
+## 從 resources/ai/ 那種打法的參數開始，params 蓋掉個別參數，再照 difficulty 調（tuning 可以蓋掉難度表的個別數字）。
+## "style": "plain" 是沒有特色的普通電腦（AIProfile 的預設值）。除了 style 都可以不寫，difficulty 不寫就是 hard。
+## --sim-out=名字 結果改寫到 .autotest/sim_<名字>.json（平行跑才不會互相蓋掉）。任何參數不合法都報錯結束。
 ## 加 --sim-cooldown=秒數 可以只在這次模擬改跳斬冷卻（比較不同冷卻用，不動設定檔）。跑完把每場明細與彙總寫到
 ## .autotest/sim_<模式>.json 後結束程式。
 ## 不加 --headless（有畫面）時，另外每 15 秒遊戲時間截一張圖到 .autotest/sim_<模式>_<秒>.png，
@@ -14,7 +20,20 @@ const SIM_FLAG := "--sim"
 const MATCHES_FLAG := "--sim-matches"
 ## 比較冷卻用：--sim-cooldown=秒數 只在這次模擬改跳斬冷卻，結果檔名多帶 _cd秒數。
 const COOLDOWN_FLAG := "--sim-cooldown"
+const SEED_FLAG := "--sim-seed"
+const DIFFICULTY_FLAG := "--sim-difficulty"
+const PROFILES_FLAG := "--sim-profiles"
+const OUT_FLAG := "--sim-out"
+const VALUE_FLAGS: Array[String] = [MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG]
 const AUTOTEST_FLAG := "--autotest"
+const PLAIN_STYLE := "plain"
+const SEAT_KEYS: Array[String] = ["style", "difficulty", "params", "tuning", "label"]
+## 「想走卻走不動」：搖桿推超過這麼多、速度卻低於 STUCK_SPEED。跟埋伏時故意站著不動分開算。
+const BLOCKED_INPUT := 0.5
+## 血剩這個比例以下算殘血（跟 AIController.LOW_HP_RATIO 一樣，再挨一下就倒）。
+const LOW_HP_RATIO := 0.5
+## 「被圍毆」：活著、而且其他活著的人（至少兩個）全部以他為目標。
+const GANG_MIN := 2
 const MAX_MATCHES := 10000
 const BAD_ARGUMENT_EXIT_CODE := 2
 const FAILED_EXIT_CODE := 1
@@ -53,6 +72,13 @@ static var _results: Array[Dictionary] = []
 static var _run_started_ms := 0
 ## 有給 --sim-cooldown 時是「_cd秒數」，加在結果檔名上。
 static var _cooldown_tag := ""
+## 第一場的種子、--sim-out 給的名字（空的就照模式取名）、沒給名單時的難度。
+static var _first_seed := 1
+static var _out_name := ""
+static var _difficulty := MatchSetup.Difficulty.NORMAL
+## --sim-profiles 讀進來、驗過的名單：每筆是四個 AIProfile；同一個位置的名稱在 _lineup_labels。
+static var _lineups: Array = []
+static var _lineup_labels: Array = []
 
 var _gm: GameManager
 var _cfg: GameConfig
@@ -137,6 +163,28 @@ var _stuck_longest: Array[float] = []
 var _stuck_long_total: Array[float] = []
 var _stuck_long_count: Array[int] = []
 var _deaths: Array[int] = []
+## 打法驗收用，一隻一格：自己弄死自己（出圈、掉洞，不算誰的擊殺）、躲在草裡幾秒、撿了幾個、出手幾下、
+## 出手時目標是殘血的幾下、打中幾個人、其中殘血幾個、離圈心距離 × 秒數、被幾下出手瞄準、被圍毆幾秒與最長一次、
+## 想走卻走不動最長幾秒、看得到的殘血敵人在場時出手幾下。
+var _ais: Array[AIController] = []
+var _self_deaths: Array[int] = []
+var _grass_time: Array[float] = []
+var _pickups: Array[int] = []
+var _cast_count: Array[int] = []
+var _casts_low_available: Array[int] = []
+var _casts_at_low: Array[int] = []
+var _victim_count: Array[int] = []
+var _victims_low: Array[int] = []
+var _center_time: Array[float] = []
+var _aimed_by: Array[int] = []
+var _others_casts_alive: Array[int] = []
+var _gang_time: Array[float] = []
+var _gang_run: Array[float] = []
+var _gang_longest: Array[float] = []
+var _gang_possible_time: Array[float] = []
+var _blocked_run: Array[float] = []
+var _blocked_longest: Array[float] = []
+var _prev_hp: Array[float] = []
 
 # 地上的書與箱子：instance id → { kind, t }
 var _pickups_on_field := {}
@@ -153,8 +201,18 @@ func prepare_match() -> bool:
 		_parsed = true
 		_run_started_ms = Time.get_ticks_msec()
 	_index += 1
-	seed(_index)
+	seed(_match_seed())
+	if _lineups.is_empty():
+		AIProfile.sim_lineup = []
+		AIProfile.sim_lineup = AIProfile.pick_for_match(Cfg.data.ai_count + 1, _difficulty)
+	else:
+		AIProfile.sim_lineup.assign(_lineups[(_index - 1) % _lineups.size()])
 	return true
+
+
+## 這一場的亂數種子。
+func _match_seed() -> int:
+	return _first_seed + _index - 1
 
 
 func _parse_arguments() -> bool:
@@ -163,37 +221,120 @@ func _parse_arguments() -> bool:
 		return _reject("有 --sim 開頭的參數但沒有 --sim 本身：%s" % [arguments])
 	if AUTOTEST_FLAG in arguments:
 		return _reject("--sim 不能跟 --autotest 一起用")
-	var count_text := ""
-	var cooldown_text := ""
+	var values := {}
 	for argument in arguments:
-		if argument == SIM_FLAG:
+		if argument == SIM_FLAG or not argument.begins_with(SIM_FLAG):
 			continue
-		if not argument.begins_with(SIM_FLAG):
-			continue
-		if argument.begins_with(COOLDOWN_FLAG + "="):
-			if cooldown_text != "":
-				return _reject("--sim-cooldown 給了不只一次")
-			cooldown_text = argument.trim_prefix(COOLDOWN_FLAG + "=")
-			continue
-		if not argument.begins_with(MATCHES_FLAG + "="):
-			return _reject("不認得的模擬參數：%s（只有 --sim、--sim-matches=N、--sim-cooldown=秒數）" % argument)
-		if count_text != "":
-			return _reject("--sim-matches 給了不只一次")
-		count_text = argument.trim_prefix(MATCHES_FLAG + "=")
-	if count_text == "":
+		var flag := argument.get_slice("=", 0)
+		if not flag in VALUE_FLAGS or not argument.contains("="):
+			return _reject("不認得的模擬參數：%s（只有 --sim 與 %s，後面都要接 =值）" % [argument, "、".join(VALUE_FLAGS)])
+		if values.has(flag):
+			return _reject("%s 給了不只一次" % flag)
+		values[flag] = argument.trim_prefix(flag + "=")
+	if not values.has(MATCHES_FLAG):
 		return _reject("模擬要指定場數：--sim-matches=N")
+	var count_text: String = values[MATCHES_FLAG]
 	if not count_text.is_valid_int() or count_text.to_int() < 1 or count_text.to_int() > MAX_MATCHES:
 		return _reject("--sim-matches 要是 1～%d 的整數，收到：%s" % [MAX_MATCHES, count_text])
 	_total = count_text.to_int()
-	if cooldown_text != "":
+	if values.has(COOLDOWN_FLAG):
+		var cooldown_text: String = values[COOLDOWN_FLAG]
 		if not cooldown_text.is_valid_float() or cooldown_text.to_float() < 0.5 or cooldown_text.to_float() > 10.0:
 			return _reject("--sim-cooldown 要是 0.5～10 的秒數，收到：%s" % cooldown_text)
 		Cfg.data.slash_cooldown = cooldown_text.to_float()
 		_cooldown_tag = "_cd" + cooldown_text
+	if values.has(SEED_FLAG):
+		var seed_text: String = values[SEED_FLAG]
+		if not seed_text.is_valid_int() or seed_text.to_int() < 1:
+			return _reject("--sim-seed 要是 1 以上的整數，收到：%s" % seed_text)
+		_first_seed = seed_text.to_int()
+	if values.has(OUT_FLAG):
+		_out_name = values[OUT_FLAG]
+		if RegEx.create_from_string("^[A-Za-z0-9_-]+$").search(_out_name) == null:
+			return _reject("--sim-out 只能用英文、數字、底線、減號，收到：%s" % _out_name)
+	if values.has(DIFFICULTY_FLAG):
+		if values.has(PROFILES_FLAG):
+			return _reject("--sim-difficulty 跟 --sim-profiles 不能一起用（難度寫在名單裡）")
+		var found: Variant = MatchSetup.DIFFICULTY_IDS.find_key(values[DIFFICULTY_FLAG])
+		if found == null:
+			return _reject("--sim-difficulty 要是 easy、normal 或 hard，收到：%s" % values[DIFFICULTY_FLAG])
+		_difficulty = found
+	if values.has(PROFILES_FLAG):
+		var problem := _load_lineups(values[PROFILES_FLAG])
+		if problem != "":
+			return _reject("--sim-profiles：" + problem)
 	# 有畫面的那一場是拿來截圖的，截圖檔名只帶秒數，多場會互相蓋掉。
 	if DisplayServer.get_name() != "headless" and _total != 1:
 		return _reject("有畫面（沒加 --headless）時只能跑一場：--sim-matches=1")
 	return true
+
+
+## 讀 --sim-profiles 的名單，整份驗過才用。沒問題回傳空字串，有問題回傳說明。
+func _load_lineups(path: String) -> String:
+	if not FileAccess.file_exists(path):
+		return "找不到檔案：%s" % path
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(path)) != OK:
+		return "%s 第 %d 行不是合法的 JSON：%s" % [path, json.get_error_line(), json.get_error_message()]
+	var root: Variant = json.data
+	if not root is Dictionary or not root.get("matches") is Array or root["matches"].is_empty():
+		return "最外層要是 {\"matches\": [[四格], …]}，而且至少一組"
+	var seats := Cfg.data.ai_count + 1
+	for m: int in root["matches"].size():
+		var lineup: Variant = root["matches"][m]
+		if not lineup is Array or lineup.size() != seats:
+			return "第 %d 組要剛好 %d 格" % [m + 1, seats]
+		var profiles: Array[AIProfile] = []
+		var labels: Array[String] = []
+		for i: int in seats:
+			var seat: Variant = lineup[i]
+			var where := "第 %d 組第 %d 格" % [m + 1, i + 1]
+			if not seat is Dictionary:
+				return where + "要是物件"
+			var problem := _read_seat(seat, profiles)
+			if problem != "":
+				return where + problem
+			labels.append(str(seat.get("label", seat["style"])))
+		_lineups.append(profiles)
+		_lineup_labels.append(labels)
+	return ""
+
+
+## 讀一格，合法就把調好的 AIProfile 加進 into。沒問題回傳空字串，有問題回傳說明。
+func _read_seat(seat: Dictionary, into: Array[AIProfile]) -> String:
+	for key: Variant in seat:
+		if not key in SEAT_KEYS:
+			return "不認得的欄位：%s" % key
+	var profile: AIProfile
+	if seat.get("style") == PLAIN_STYLE:
+		profile = AIProfile.new()
+	else:
+		var style: Variant = AIProfile.STYLE_IDS.find_key(seat.get("style"))
+		if style == null:
+			return "的 style 不認得：%s" % seat.get("style")
+		profile = AIProfile.load_style(style)
+	var difficulty: Variant = MatchSetup.DIFFICULTY_IDS.find_key(seat.get("difficulty", "hard"))
+	if difficulty == null:
+		return "的 difficulty 不認得：%s" % seat["difficulty"]
+	var tuning: Dictionary = AIProfile.DIFFICULTY_TUNING[difficulty].duplicate()
+	for part: String in ["params", "tuning"]:
+		var overrides: Variant = seat.get(part, {})
+		if not overrides is Dictionary:
+			return "的 %s 要是物件" % part
+		for key: Variant in overrides:
+			if not (AIProfile.LIMITS if part == "params" else tuning).has(key):
+				return "的 %s 沒有這個參數：%s" % [part, key]
+			if not overrides[key] is float:
+				return "的 %s.%s 要是數字" % [part, key]
+			if part == "params":
+				profile.set(key, overrides[key])
+			else:
+				tuning[key] = overrides[key]
+	var problem := profile.find_problem()
+	if problem != "":
+		return "參數不合法：" + problem
+	into.append(profile.tuned(tuning))
+	return ""
 
 
 func _reject(message: String) -> bool:
@@ -217,7 +358,14 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))
 	for character in _chars:
 		assert(not character.is_local_player, "模擬時不該有本機玩家")
-		assert(_find_ai(character), "模擬時每一隻都要有 AIController：%s" % character.display_name)
+		var ai := _find_ai(character)
+		assert(ai != null, "模擬時每一隻都要有 AIController：%s" % character.display_name)
+		_ais.append(ai)
+		for table: Array in [_self_deaths, _pickups, _cast_count, _casts_low_available, _casts_at_low, _victim_count, _victims_low, _aimed_by, _others_casts_alive]:
+			table.append(0)
+		for table: Array in [_grass_time, _center_time, _gang_time, _gang_run, _gang_longest, _gang_possible_time, _blocked_run, _blocked_longest]:
+			table.append(0.0)
+		_prev_hp.append(character.health.ratio())
 		_kills.append(0)
 		_deaths.append(0)
 		_anchor.append(0.0)
@@ -258,14 +406,14 @@ func _ready() -> void:
 	director.finisher_gained.connect(_on_finisher_gained)
 	director.finisher_ended.connect(_on_finisher_ended)
 	GameEvents.slash_landed.connect(_on_finisher_landed)
-	print("[sim] 第 %d/%d 場開始（模式 %s，種子 %d）" % [_index, _total, _mode_name(), _index])
+	print("[sim] 第 %d/%d 場開始（模式 %s，種子 %d）" % [_index, _total, _mode_name(), _match_seed()])
 
 
-func _find_ai(character: SlimeCharacter) -> bool:
+func _find_ai(character: SlimeCharacter) -> AIController:
 	for child in character.get_children():
 		if child is AIController:
-			return true
-	return false
+			return child
+	return null
 
 
 func _process(delta: float) -> void:
@@ -286,6 +434,8 @@ func _process(delta: float) -> void:
 		_track_stuck(i, character, delta)
 		_prev_state[i] = character.state
 		_prev_pos[i] = character.global_position
+		_track_style(i, character, delta)
+		_prev_hp[i] = character.health.ratio()
 	_track_pickups_on_field()
 	if _windowed and _clock >= _next_shot:
 		_shoot(int(round(_next_shot)))
@@ -303,6 +453,7 @@ func _on_slash_started(character: SlimeCharacter, _target: Vector3) -> void:
 		return
 	_slashes += 1
 	_action(character)
+	_count_aim(_chars.find(character))
 
 
 func _on_slash_landed(attacker: SlimeCharacter, _center: Vector3, victims: Array, _kills_count: int) -> void:
@@ -322,6 +473,12 @@ func _on_slash_landed(attacker: SlimeCharacter, _center: Vector3, victims: Array
 		return
 	_hit_landings += 1
 	_victims_total += victims.size()
+	var hitter := _chars.find(attacker)
+	for victim: SlimeCharacter in victims:
+		_victim_count[hitter] += 1
+		# 這一幀開始時的血（被打之前）。
+		if _prev_hp[_chars.find(victim)] <= LOW_HP_RATIO:
+			_victims_low[hitter] += 1
 	_hit_times.append(_clock)
 	if grown:
 		_grown_hit_landings += 1
@@ -356,6 +513,7 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	_deaths[v] += 1
 	if killer == null:
 		_zone_deaths += 1
+		_self_deaths[v] += 1
 	else:
 		var k := _chars.find(killer)
 		assert(k >= 0, "擊殺者不在名單裡")
@@ -382,6 +540,7 @@ func _on_book_acquired(character: SlimeCharacter, _book_type: int) -> void:
 	if _ignored():
 		return
 	_books += 1
+	_pickups[_chars.find(character)] += 1
 	_action(character)
 
 
@@ -390,6 +549,7 @@ func _on_item_acquired(character: SlimeCharacter, item_type: int) -> void:
 		return
 	_boxes += 1
 	var i := _chars.find(character)
+	_pickups[i] += 1
 	_held_type[i] = item_type
 	_held_since[i] = _clock
 	_action(character)
@@ -537,6 +697,57 @@ func _count_quake_pushes(user: int) -> void:
 			_quake_pushed += 1
 
 
+## 這一下瞄的是誰：殘血的人在場時有沒有挑他、每個人被幾下出手瞄準。
+func _count_aim(caster: int) -> void:
+	_cast_count[caster] += 1
+	var target := _ais[caster]._target
+	var low_seen := false
+	for i in _chars.size():
+		if i == caster or not _chars[i].is_alive():
+			continue
+		_others_casts_alive[i] += 1
+		if _chars[i] == target:
+			_aimed_by[i] += 1
+		if _chars[i].health.ratio() <= LOW_HP_RATIO and _ais[caster]._is_valid_enemy(_chars[i]):
+			low_seen = true
+	if low_seen and target != null:
+		_casts_low_available[caster] += 1
+		if target.health.ratio() <= LOW_HP_RATIO:
+			_casts_at_low[caster] += 1
+
+
+## 每幀累計：躲草、離圈心、被圍毆、想走卻走不動。
+func _track_style(i: int, character: SlimeCharacter, delta: float) -> void:
+	var blocked := character.state == SlimeCharacter.State.FREE and character.move_input.length() > BLOCKED_INPUT
+	if blocked and _stuck_run[i] > 0.0:
+		_blocked_run[i] += delta
+		_blocked_longest[i] = maxf(_blocked_longest[i], _blocked_run[i])
+	else:
+		_blocked_run[i] = 0.0
+	if not character.is_alive():
+		_gang_run[i] = 0.0
+		return
+	if _gm.stealth.is_concealed(character):
+		_grass_time[i] += delta
+	_center_time[i] += character.flat_distance_to(_gm.safe_zone.center) * delta
+	var others := 0
+	var on_me := 0
+	for j in _chars.size():
+		if j == i or not _chars[j].is_alive():
+			continue
+		others += 1
+		if _ais[j]._target == character:
+			on_me += 1
+	if others >= GANG_MIN:
+		_gang_possible_time[i] += delta
+	if others >= GANG_MIN and on_me == others:
+		_gang_time[i] += delta
+		_gang_run[i] += delta
+		_gang_longest[i] = maxf(_gang_longest[i], _gang_run[i])
+	else:
+		_gang_run[i] = 0.0
+
+
 func _track_stuck(i: int, character: SlimeCharacter, delta: float) -> void:
 	var moved := character.global_position - _prev_pos[i]
 	moved.y = 0.0
@@ -652,6 +863,11 @@ func _build_record() -> Dictionary:
 
 	# 每隻角色
 	var per_character: Array = []
+	# 名次：冠軍第 1，其他照排名欄（1 起算）。
+	var order := _match.get_ranking()
+	if _match.winner != null:
+		order.erase(_match.winner)
+		order.push_front(_match.winner)
 	var all_idle: Array[float] = []
 	for i in _chars.size():
 		var intervals: Array = _idle_intervals[i]
@@ -671,6 +887,24 @@ func _build_record() -> Dictionary:
 			"stuck_longest": _stuck_longest[i],
 			"stuck_over_2s_count": _stuck_long_count[i],
 			"stuck_over_2s_time": _stuck_long_total[i],
+			"label": _label_of(i),
+			"style": AIProfile.STYLE_IDS[_ais[i]._profile.style],
+			"place": order.find(_chars[i]) + 1,
+			"self_deaths": _self_deaths[i],
+			"grass_time": _grass_time[i],
+			"pickups": _pickups[i],
+			"casts": _cast_count[i],
+			"casts_low_available": _casts_low_available[i],
+			"casts_at_low": _casts_at_low[i],
+			"victims": _victim_count[i],
+			"victims_low": _victims_low[i],
+			"center_distance": _center_time[i] / maxf(_alive_time[i], 0.001),
+			"aimed_by": _aimed_by[i],
+			"others_casts": _others_casts_alive[i],
+			"gang_time": _gang_time[i],
+			"gang_longest": _gang_longest[i],
+			"gang_possible_time": _gang_possible_time[i],
+			"blocked_longest": _blocked_longest[i],
 		})
 	var alive_total := 0.0
 	var idle_long_total := 0.0
@@ -702,7 +936,7 @@ func _build_record() -> Dictionary:
 
 	return {
 		"index": _index,
-		"seed": _index,
+		"seed": _match_seed(),
 		"duration": _duration,
 		"frames": _frames,
 		"delta_min": _delta_min,
@@ -786,7 +1020,8 @@ func _write_results() -> void:
 		"matches": _results,
 	}
 	var suffix := "_windowed" if _windowed else ""
-	var path := ProjectSettings.globalize_path(OUT_DIR + "sim_%s%s%s.json" % [_mode_name(), _cooldown_tag, suffix])
+	var base_name := _out_name if _out_name != "" else _mode_name() + _cooldown_tag
+	var path := ProjectSettings.globalize_path(OUT_DIR + "sim_%s%s.json" % [base_name, suffix])
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		push_error("[sim] 寫不出結果檔 %s：%s" % [path, error_string(FileAccess.get_open_error())])
@@ -886,6 +1121,13 @@ func _summarize() -> Dictionary:
 
 func _mode_name() -> String:
 	return MODE_NAMES[_cfg.pickup_mode]
+
+
+## 這一格在名單裡叫什麼；沒給名單就是打法代號。
+func _label_of(i: int) -> String:
+	if _lineups.is_empty():
+		return AIProfile.STYLE_IDS[_ais[i]._profile.style]
+	return _lineup_labels[(_index - 1) % _lineup_labels.size()][i]
 
 
 func _item_key(type: int) -> String:
