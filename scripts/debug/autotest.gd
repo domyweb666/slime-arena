@@ -17,7 +17,7 @@ const SHOWCASE_FLAG := "--showcase"
 const SCENESHOT_FLAG := "--sceneshot"
 const FAST_FORWARD := 6.0
 ## 史萊姆身體（翻滾、無敵閃爍都作用在這個節點）在 SlimeVisual 底下的路徑。
-const SPIN_PATH := ^"HeightPivot/Yaw/Lean/Squash/Spin"
+const SPIN_PATH := ^"HeightPivot/Pull/Yaw/Lean/Squash/Spin"
 
 ## 「再來一局」會重新載入場景，這個腳本也會跟著重生，所以結果要用 static 帶過去。
 static var _restarted := false
@@ -111,7 +111,7 @@ func _run() -> void:
 		await _test_grass_stealth()
 		await _test_aim_color_invulnerable()
 		await _test_foot_rings()
-		await _test_aim_arc()
+		await _test_aim_slingshot()
 		await _test_knockback_toward_edge()
 		await _test_knockback_hurt_scaling()
 		await _test_pickup_modes()
@@ -944,7 +944,7 @@ func _test_touch_response() -> void:
 	_park_enemies()
 
 
-## 畫面中間（左右各讓三成、上面讓 22%：右上排名欄四行到 21%）沒有任何 HUD 的字擋著（2026-12-22 多米：不要出現干擾對戰的畫面提示）。
+## 畫面中間（左右各讓三成、上面讓 22%：左上排名板到 22%）沒有任何 HUD 的字擋著（2026-12-22 多米：不要出現干擾對戰的畫面提示）。
 func _check_middle_clear(when: String) -> void:
 	var screen := _gm.hud.move_stick.get_viewport_rect().size
 	var middle := Rect2(screen * Vector2(0.3, 0.22), screen * Vector2(0.4, 0.78))
@@ -2039,78 +2039,89 @@ func _test_aim_color_invulnerable() -> void:
 	await _settle()
 
 
-## 瞄準的弧線（荒野亂鬥式）：對稱拋物線，最高點跟真的跳起來一樣高（吃了瞬發就是低弧線）；
-## 落點圈半徑等於攻擊圈；射程圈平常很淡，落點拉到最遠才變明顯。
-func _test_aim_arc() -> void:
+## 瞄準（拉彈弓）：自己的史萊姆往跳的反方向拉長，拉越遠越長；地上只有落點圈，半徑等於攻擊圈；
+## 冷卻中不拉、圈變虛線；放開彈回去。敵人砸過來：地上整片紅、中間影子越來越大，敵人自己不拉長。
+func _test_aim_slingshot() -> void:
 	_park_enemies()
 	await _settle()
 	# 等上一項的落地震波散掉，截圖才乾淨。
 	await _wait(0.6)
-	_ready_fighter(_player, Vector3(-4, 0, 2))
+	_ready_fighter(_player, Vector3(-3, 0, 1.5))
 	_gm.camera_rig.snap_to_target()
 	await _frames(3)
 	var indicator := _gm.get_node(^"AimIndicator") as AimIndicator
-	var arc := indicator.get_node(^"AimArc") as MeshInstance3D
 	var ring := indicator.get_node(^"TargetRing") as GroundRing
-	var target := Vector3(1, 0, -1)
-	_mouse_button(true, _screen_of(target))
-	await _hold_mouse(target, 4)
-	var distance := _player.flat_distance_to(_player.slash.aim_target)
-	# 弧線是對稱拋物線，最高點＝這一跳真的最高點（近距離時壓到長度的 ARC_HEIGHT_PER_LENGTH，這裡跳得夠遠不會壓）。
-	var jump_peak := _cfg.slash_jump_height_base + distance * _cfg.slash_jump_height_per_unit
-	var expected_peak := AimIndicator.arc_height_for(jump_peak, distance)
-	var arc_peak := indicator.arc_peak_height()
+	var body := _player.visual.get_node(NodePath("%s/Body" % SPIN_PATH)) as Node3D
+	var start := _player.global_position
+
+	_mouse_button(true, _screen_of(start + Vector3(2.5, 0, 0)))
+	await _hold_mouse(start + Vector3(2.5, 0, 0), 2)
+	await _until(func() -> bool: return false, 0.25)
+	var near_pull := _player.visual.pull_amount()
+	await _shot("60_aim_near")
+	await _hold_mouse(start + Vector3(12, 0, 0), 2)
+	await _until(func() -> bool: return false, 0.3)
+	var far_pull := _player.visual.pull_amount()
 	_check(
-		_player.slash.is_aiming and arc.is_visible_in_tree() and absf(arc_peak - expected_peak) < 0.05,
-		"瞄準弧線：有畫出來，最高點 %.2f 公尺（跳斬跳 %.1f 公尺遠的高度 %.2f）" % [arc_peak, distance, expected_peak],
+		_player.slash.is_aiming and near_pull > 0.2 and near_pull < 0.6 and far_pull > 0.95,
+		"拉彈弓：拉越遠越長（近 %.2f、拉到底 %.2f）" % [near_pull, far_pull],
 	)
+	_check(body.global_position.x < start.x - 0.3, "往跳的反方向拉（身體往後 %.2f 公尺）" % (start.x - body.global_position.x))
 	_check(
-		is_equal_approx(ring.scale.x, _player.slash_radius()),
+		ring.is_visible_in_tree() and is_equal_approx(ring.scale.x, _player.slash_radius()),
 		"落點圈半徑 %.2f 等於攻擊圈 %.2f" % [ring.scale.x, _player.slash_radius()],
 	)
-	_check(
-		is_equal_approx(indicator.range_ring_alpha(), AimIndicator.RANGE_FAINT_ALPHA),
-		"射程圈：還沒拉到最遠時很淡（透明度 %.2f）" % indicator.range_ring_alpha(),
-	)
-	await _shot("60_aim_arc")
+	await _shot("61_aim_far")
 
-	var far := _player.global_position + Vector3(12, 0, -2)
-	await _hold_mouse(far, 3)
-	_check(
-		is_equal_approx(indicator.range_ring_alpha(), AimIndicator.RANGE_AT_LIMIT_ALPHA),
-		"射程圈：落點拉到最遠時變明顯（透明度 %.2f）" % indicator.range_ring_alpha(),
-	)
-	await _shot("61_aim_arc_max_range")
+	# 頭上的名字：每一隻都在畫面裡（假人有停在場地最上緣的）。
+	var overlay := _gm.hud.find_child("WorldOverlay", true, false) as WorldOverlay
+	var name_top := INF
+	for character in _gm.characters:
+		name_top = minf(name_top, overlay.bar_anchor(character).y - WorldOverlay.BAR_SIZE.y - 6.0 - WorldOverlay.NAME_FONT_SIZE)
+	_check(name_top >= 0.0, "頭上的名字都沒被畫面上緣切掉（最高的離上緣 %.0f 像素）" % name_top)
 
-	# 原地瞄（落點就在腳下）：不畫弧線，只留落點圈。
-	await _hold_mouse(_player.global_position, 3)
-	_check(not arc.visible and ring.is_visible_in_tree(), "原地瞄準：不畫弧線，只有落點圈")
+	# 冷卻中：不拉、圈變虛線。
+	_player.slash.cooldown_left = 2.0
+	await _until(func() -> bool: return _player.visual.pull_amount() < 0.05, 0.5)
+	var dashes: float = ring.material.get_shader_parameter(&"dash_count")
+	_check(_player.visual.pull_amount() < 0.05 and dashes > 0.0, "冷卻中：史萊姆不拉長，落點圈變虛線")
+	await _shot("61b_aim_cooldown")
+	_player.slash.cooldown_left = 0.0
 
-	# 瞬發：弧線變成貼地的低弧線。
-	_player.inventory.add(SkillBook.Type.INSTANT)
-	await _hold_mouse(target, 3)
-	var instant_peak := indicator.arc_peak_height()
-	_check(
-		absf(instant_peak - _cfg.instant_jump_height) < 0.05,
-		"有瞬發書：弧線變低（最高 %.2f，瞬發跳斬高度 %.2f）" % [instant_peak, _cfg.instant_jump_height],
-	)
-	_player.inventory.clear()
-
-	# 放開：真的飛的最高點跟弧線畫的一樣。
-	await _hold_mouse(target, 3)
-	var locked_peak := indicator.arc_peak_height()
-	_mouse_button(false, _screen_of(target))
+	# 放開：彈回去跳出去，地上只留自己的落點圈。
+	await _hold_mouse(start + Vector3(5, 0, 0), 2)
+	await _until(func() -> bool: return _player.visual.pull_amount() > 0.6, 0.5)
+	_mouse_button(false, _screen_of(start + Vector3(5, 0, 0)))
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.AIRBORNE, 1.0)
-	var flown_peak := 0.0
-	while _player.state == SlimeCharacter.State.AIRBORNE:
-		flown_peak = maxf(flown_peak, _player.visual_height)
-		await get_tree().process_frame
-	_check(
-		flown_peak > 1.0 and absf(flown_peak - locked_peak) < 0.1,
-		"放開後真的飛的最高點 %.2f 公尺，跟弧線畫的 %.2f 一樣" % [flown_peak, locked_peak],
-	)
 	_check(not indicator.visible, "放開後瞄準提示收掉")
+	await _until(func() -> bool: return _player.visual.pull_amount() < 0.1, 0.3)
+	_check(_player.visual.pull_amount() < 0.1, "放開後身體彈回原狀")
 	await _settle()
+
+	# 敵人砸過來：影子先到。
+	_ready_fighter(_player, Vector3(-3, 0, 1.5))
+	_ready_fighter(_dummy, Vector3(1.5, 0, 0))
+	_player.invuln_left = 100.0
+	_gm.camera_rig.snap_to_target()
+	await _frames(2)
+	_cast(_dummy, Vector3(-3, 0, 0.5))
+	await _frames(2)
+	var marker: LandingMarker = null
+	for node in _gm.find_children("*", "LandingMarker", true, false):
+		marker = node as LandingMarker
+	_check(marker != null and _dummy.visual.pull_amount() == 0.0, "敵人出招：地上有落點警告，敵人自己不拉長")
+	if marker != null:
+		var shadow := marker.get_node(^"Shadow") as GroundRing
+		var area := marker.get_node(^"Area") as GroundRing
+		var small := shadow.scale.x
+		await _until(func() -> bool: return not is_instance_valid(marker) or _dummy.slash.cast_progress() > 0.6, 1.0)
+		_check(
+			is_instance_valid(marker) and is_equal_approx(area.scale.x, _dummy.slash.cast_radius()) and shadow.scale.x > small * 1.5,
+			"敵人的影子越來越大（%.2f → %.2f），紅色範圍等於攻擊圈" % [small, shadow.scale.x if is_instance_valid(marker) else 0.0],
+		)
+		await _shot("62a_enemy_shadow")
+	await _settle()
+	_player.invuln_left = 0.0
 
 
 ## 腳下的圈（荒野亂鬥式）：自己綠圈、每個敵人紅圈，貼在地上、比身體大一圈；跳起來時圈留在地上跟著走。
@@ -2902,7 +2913,7 @@ func _test_lives_and_elimination() -> void:
 	var mm := _gm.match_manager
 	var saved_lives := _cfg.lives
 	var notice := _hud_label("Notice")
-	var kills_label := _hud_label("KillsLabel")
+	var lives_label := _hud_label("LivesLabel")
 	var respawn_label := _hud_label("RespawnLabel")
 	var home := Vector3(0, 0, 1.5)
 	_ready_fighter(_player, home)
@@ -2916,7 +2927,7 @@ func _test_lives_and_elimination() -> void:
 	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
 	_check(_dummy.is_alive(), "還有命就會復活")
 	var dummy_rank := _rank_label_of(_dummy)
-	_check(dummy_rank != null and dummy_rank.text.ends_with("♥1"), "排名欄顯示剩幾條命（%s）" % (dummy_rank.text if dummy_rank else "找不到"))
+	_check(dummy_rank != null and dummy_rank.text == "1", "排名欄顯示剩幾條命（%s）" % (dummy_rank.text if dummy_rank else "找不到"))
 	_ready_fighter(_dummy, Vector3(-3, 0, -2))
 	_kill_by_zone(_dummy)
 	_check(mm.is_eliminated(_dummy), "命用完就出局")
@@ -2926,7 +2937,7 @@ func _test_lives_and_elimination() -> void:
 	var ranking := mm.get_ranking()
 	_check(ranking[ranking.size() - 1] == _dummy, "出局的人排名掉到最後")
 	dummy_rank = _rank_label_of(_dummy)
-	_check(dummy_rank != null and dummy_rank.text.ends_with("出局"), "排名欄標出局（%s）" % (dummy_rank.text if dummy_rank else "找不到"))
+	_check(dummy_rank != null and dummy_rank.text == "出局", "排名欄標出局（%s）" % (dummy_rank.text if dummy_rank else "找不到"))
 	_check(mm.is_running(), "還有好幾個人沒出局，比賽繼續")
 	_revive(_dummy, Vector3(-3, 0, -2))
 
@@ -2946,7 +2957,7 @@ func _test_lives_and_elimination() -> void:
 		not _player.is_alive() and respawn_label.visible and respawn_label.text == GameHUD.SPECTATE_TEXT,
 		"玩家出局後不復活，畫面寫「%s」" % respawn_label.text,
 	)
-	_check(kills_label.text.ends_with("出局"), "左上角寫出局（%s）" % kills_label.text)
+	_check(lives_label.text == "0", "右上角命數寫 0（%s）" % lives_label.text)
 	_revive(_player, home)
 
 	# 最後一圈開始縮的那一刻起，命再多死了也直接出局。
@@ -2966,14 +2977,14 @@ func _test_lives_and_elimination() -> void:
 	# 後面 14 項連鎖失敗（2026-12-20 偶發失敗的原因）。預告一出來就取消；排程已經用掉，不會再發。
 	_gm.stage_events.clear_all()
 	_check(mm.respawn_open() and closed[0] == 0, "第 %d 圈開始縮之前還能復活" % _cfg.no_respawn_from_round)
-	_check(kills_label.text.ends_with("條命"), "左上角寫剩幾條命（%s）" % kills_label.text)
+	_check(lives_label.text == str(mm.lives_left(_player)), "右上角寫剩幾條命（%s）" % lives_label.text)
 	await _set_match_elapsed(cutoff + 0.5)
 	_check(not mm.respawn_open() and closed[0] == 1, "第 %d 圈開始縮之後不能復活" % _cfg.no_respawn_from_round)
 	_check(
 		notice.visible and notice.text == GameHUD.RESPAWN_CLOSED_TEXT,
 		"不再復活時小字寫「%s」" % notice.text,
 	)
-	_check(kills_label.text.ends_with("不能再復活"), "左上角改寫不能再復活（%s）" % kills_label.text)
+	_check(lives_label.text == "1", "不能再復活：右上角只剩 1 條命（%s）" % lives_label.text)
 	var late := _gm.characters[2]
 	late.deaths = 0
 	_ready_fighter(late, _gm.safe_zone.center + Vector3(2, 0, 0))
@@ -3100,12 +3111,13 @@ func _revive(character: SlimeCharacter, point: Vector3) -> void:
 	_ready_fighter(character, point)
 
 
-## HUD 右上角排名欄裡寫著這個角色的那一行。
+## HUD 左上角排名板裡，這個角色那一行寫剩幾條命（或「出局」）的字。
 func _rank_label_of(character: SlimeCharacter) -> Label:
 	for i in _gm.characters.size():
-		var label := _hud_label("Rank%d" % (i + 1))
-		if label.visible and label.text.contains(character.display_name):
-			return label
+		var row := _gm.hud.find_child("Rank%d" % (i + 1), true, false) as GameHUD.RankRow
+		assert(row != null, "HUD 裡找不到第 %d 行排名" % (i + 1))
+		if row.visible and row.name_label.text == character.display_name:
+			return row.lives_label
 	return null
 
 
@@ -3709,12 +3721,8 @@ func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 		one_hit = one_hit and character.health.hp == _cfg.sudden_death_hp and character.health.one_hit and not character.controls_locked
 	_check(one_hit, "預告完：留下的人血都變成 %d（一擊就倒），可以動了" % _cfg.sudden_death_hp)
 	await _frames(2)
-	var one_hit_label := _gm.hud.find_child("OneHitLabel", true, false) as Label
-	_check(
-		one_hit_label != null and one_hit_label.visible
-		and _gm.hud._hp_fill.size.x >= GameHUD.HP_BAR_SIZE.x * HealthComponent.ONE_HIT_BAR_RATIO - 0.5,
-		"HUD 血條看得出只剩一點（留 %.0f 像素、旁邊寫「一擊就倒」）" % _gm.hud._hp_fill.size.x,
-	)
+	var notice := _hud_label("Notice")
+	_check(notice.visible and notice.text == GameHUD.ONE_HIT_TEXT, "時間下面的小字寫「%s」" % notice.text)
 
 	# 天上自己會掉炸彈：三個人都還無敵，看炸彈掉幾顆、間隔有沒有越來越短。
 	var drops_before := sd.bombs_dropped
@@ -4557,15 +4565,18 @@ func _hud_label(node_name: String) -> Label:
 	return label
 
 
-## HUD 血條下方目前列出的技能書名稱。
+## HUD 跳斬搖桿上方目前列出的技能書名稱（用圖示認是哪一本）。
 func _hud_book_names() -> Array[String]:
 	var names: Array[String] = []
 	var book_list := _gm.hud.find_child("BookList", true, false)
 	assert(book_list != null, "HUD 裡找不到 BookList")
 	for child in book_list.get_children():
-		var label := child as Label
-		if label.visible:
-			names.append(label.text)
+		var icon := child as TextureRect
+		if not icon.visible:
+			continue
+		for type in SkillBook.all_types():
+			if icon.texture == SkillBook.icon(type):
+				names.append(SkillBook.display_name(type))
 	return names
 
 

@@ -8,7 +8,10 @@ const BAR_SIZE := Vector2(70.0, 10.0)
 const BAR_BORDER := 2.0
 ## 血條在頭頂上方幾公尺。
 const BAR_LIFT := 0.6
-const NAME_FONT_SIZE := 18
+## 名字：手機上 22 大約是 12 點字，看得清楚。
+const NAME_FONT_SIZE := 22
+## 站在場地最上緣時，血條往下讓到離畫面上緣至少這麼遠，上面的名字才不會被切掉。
+const BAR_MIN_BOTTOM := 44.0
 const DAMAGE_FONT_SIZE := 40
 const DAMAGE_LIFETIME := 0.8
 const DAMAGE_RISE := 70.0
@@ -18,7 +21,7 @@ const DAMAGE_COLOR := Color(1.0, 0.92, 0.3)
 ## 技能書色點：一本書一顆，排在名字上方。
 const BOOK_DOT_RADIUS := 6.0
 const BOOK_DOT_SPACING := 17.0
-const BOOK_DOT_LIFT := 36.0
+const BOOK_DOT_LIFT := 40.0
 const BOOK_DOT_BORDER := Color(0.05, 0.05, 0.08)
 ## 眩暈剩超過這麼久才在頭上寫「暈」（一般被打落地那一下很短，不寫）。
 const STUN_TEXT_MIN_TIME := 0.3
@@ -76,11 +79,18 @@ func _draw() -> void:
 		_draw_damage_text(font, entry)
 
 
-func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
+## 血條底邊的中點在畫面上的位置（名字畫在血條上方）。
+func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
 	head.y = character.visual_height + _cfg.body_radius * 2.0 * character.visual.grow_scale() + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
+	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM)
+	return anchor
+
+
+func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
+	var anchor := bar_anchor(character)
 	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)
 	var border := Vector2.ONE * BAR_BORDER
 	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(FlatPalette.INK, 0.9) if Art.is_flat() else Color(0.05, 0.05, 0.08, 0.9))

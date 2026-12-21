@@ -7,7 +7,7 @@ extends Control
 ## 顏色用 FlatPalette（兩種畫風一樣）。對戰結束就藏起來，不蓋到結算畫面。
 
 ## 小字在畫面頂端往下多少（時間、勝利條件那一行的下面）、字多大。
-const TOP := 106.0
+const TOP := 94.0
 const FONT_SIZE := 20
 ## 風向箭頭的大小（像素）。
 const ARROW_SIZE := 26.0

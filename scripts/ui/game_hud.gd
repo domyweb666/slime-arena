@@ -1,13 +1,15 @@
 class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
-## 上方：剩餘時間、時間下面一行小字、自己的擊殺與剩幾條命、血量、持有的技能書、所有人的排名（含命數與出局）。
-## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左下方的道具鈕。對戰結束後換成結算畫面。
+## 版面是 2026-12-22 多米選的「乙：保留名字」：左上四行排名（名次、頭像、名字、擊殺、命，自己那行綠底），
+## 中上剩餘時間與下面一行小字，右上自己的擊殺與命、暫停鈕。血量只看頭上的血條。
+## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD，再上面一排是持有的技能書）、跳斬搖桿左下方的道具鈕。
+## 對戰結束後換成結算畫面。
 ## 畫面中間不放任何字（2026-12-22 多米：不要出現干擾對戰的畫面提示）：以前的緞帶大橫幅與圈外警告都拿掉了。
-## 擊殺看左上的數字與特效；開場的勝利條件、縮圈、不再復活、必殺球、撿到的東西有什麼用，
+## 擊殺看右上的數字與特效；開場的勝利條件、縮圈、不再復活、必殺球、撿到的東西有什麼用，
 ## 寫在時間下面那一行小字，死掉等復活時也寫在那裡。
 ## 道具鈕只在撿取模式有道具時出現（GameConfig.pickup_mode）。
-## 右上角是暫停鈕（對戰進行中才有），排名欄排在它左邊。
+## 右上角是暫停鈕（對戰進行中才有），自己的成績排在它左邊。
 ## 有瀏海的手機照 SafeArea 往內讓，轉向後重擺一次（_apply_safe_area）。
 
 signal restart_requested
@@ -30,22 +32,20 @@ const ITEM_BUTTON_RADIUS_RATIO := 0.065
 ## 手指推多遠算推到底（畫面高的幾成）：移動小、換方向快；瞄準大、落點抓得準（原本兩支都是 0.13）。
 const MOVE_TRAVEL_RATIO := 0.085
 const AIM_TRAVEL_RATIO := 0.18
-const TOP_MARGIN := 18.0
+const TOP_MARGIN := 12.0
 const SIDE_MARGIN := 28.0
-## 暫停鈕（圓的）多大、跟排名欄隔多遠。
+## 暫停鈕（圓的）多大、跟自己的成績隔多遠。
 const PAUSE_BUTTON_SIZE := 64.0
-const PAUSE_BUTTON_GAP := 20.0
+const PAUSE_BUTTON_GAP := 28.0
 ## 暫停圖示：兩條直線的寬、高、中間空多少。
 const PAUSE_BAR_SIZE := Vector2(8.0, 26.0)
 const PAUSE_BAR_GAP := 9.0
 ## 時間下面那一行小字：字多大、停幾秒、開場的勝利條件停幾秒。
-const NOTICE_FONT_SIZE := 20
+const NOTICE_FONT_SIZE := 22
 const NOTICE_TIME := 2.5
 const GOAL_TIME := 6.0
 const RESULT_DELAY := 1.2
-const KILL_COLOR := Color(1.0, 0.86, 0.3)
 const DEATH_COLOR := Color(1.0, 0.4, 0.35)
-const HP_BAR_SIZE := Vector2(220.0, 16.0)
 const ZONE_COLOR := Color(1.0, 0.55, 0.85)
 const ZONE_SHRINK_TEXT := "安全區開始縮小"
 ## 預告下一圈時的提示，%d 是幾秒後開始縮。
@@ -63,19 +63,30 @@ const GOAL_TEXT := "先拿 %d 殺，或活到最後"
 ## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
 const RESPAWN_CLOSED_TEXT := "安全區開始縮小，死了不再復活"
 const SPECTATE_TEXT := "你出局了，觀戰中"
-const OUT_COLOR := Color(0.6, 0.62, 0.68)
-## 文字左邊的小圖示。字照舊是 Label（自動測試靠名字和文字找它們），圖示是掛在 Label 底下的 TextureRect。
 const KILL_ICON_PATH := "ui/icon_kill.png"
-const CROWN_ICON_PATH := "ui/icon_crown.png"
-const OUT_ICON_PATH := "ui/icon_out.png"
-## 圖示邊長，大約跟那一行的字一樣高。
-const KILLS_ICON_SIZE := 36.0
-const BOOK_ICON_SIZE := 26.0
-const RANK_ICON_SIZE := 26.0
-## 圖示跟字之間留的空隙（字有 8 的描邊，往外吃 4，所以要比 4 大）。
-const ICON_GAP := 6.0
-## 排名欄每一行字左邊的頭像（圖由 GameResult.avatar_of 挑），比 24 的字略大。
-const RANK_AVATAR_SIZE := 28.0
+const LIFE_ICON_PATH := "ui/icon_heart.png"
+## 右上自己的成績：圖示多大、字多大。
+const SCORE_ICON_SIZE := 42.0
+const SCORE_FONT_SIZE := 34
+## 左上排名板：一行多寬多高、板子四邊留多少、字與頭像多大、名字最多佔多寬（太長就縮小字）。
+const RANK_ROW_SIZE := Vector2(316.0, 35.0)
+const RANK_PADDING := 6.0
+const RANK_FONT_SIZE := 22
+const RANK_NAME_MIN_FONT_SIZE := 16
+const RANK_AVATAR_SIZE := 30.0
+const RANK_HEART_SIZE := 20.0
+const RANK_NAME_WIDTH := 146.0
+const RANK_PANEL_ALPHA := 0.82
+## 排名板裡自己那行的底色（AAP-64 的深綠）。
+const RANK_OWN_COLOR := Color("57802b")
+const RANK_OUT_ALPHA := 0.45
+## 時間的底板多大、字多大。
+const TIMER_SIZE := Vector2(130.0, 46.0)
+const TIMER_FONT_SIZE := 34
+const PANEL_CORNER := 12
+## 技能書圖示：多大、離跳斬搖桿上緣多遠。
+const BOOK_ICON_SIZE := 52.0
+const BOOK_ICON_GAP := 12.0
 
 var move_stick: TouchStick
 var aim_stick: TouchStick
@@ -94,12 +105,10 @@ var _top_center: Control
 var _overlay: WorldOverlay
 var _timer_label: Label
 var _kills_label: Label
-var _hp_fill: ColorRect
-var _book_labels: Array[Label] = []
+var _lives_label: Label
+var _book_row: HBoxContainer
 var _book_icons: Array[TextureRect] = []
-var _rank_labels: Array[Label] = []
-var _rank_icons: Array[TextureRect] = []
-var _rank_avatars: Array[TextureRect] = []
+var _rank_rows: Array[RankRow] = []
 var _notice: Label
 ## 小字還要停幾秒。
 var _notice_left := 0.0
@@ -131,9 +140,10 @@ func _ready() -> void:
 	_root.add_child(_safe)
 
 	_build_top_center()
-	_build_top_left()
-	_build_top_right()
+	_build_ranking()
+	_build_score()
 	_build_sticks()
+	_build_books()
 	_build_pause_button()
 	_apply_safe_area()
 	SafeArea.changed.connect(_apply_safe_area)
@@ -181,7 +191,7 @@ func _process(delta: float) -> void:
 	_update_respawn()
 	_update_notice(delta)
 	_update_finisher()
-	_update_one_hit_bar()
+	_update_one_hit()
 
 
 func _update_timer() -> void:
@@ -194,68 +204,47 @@ func _update_timer() -> void:
 
 
 func _update_player_info() -> void:
-	var life_text := "剩 %d 條命" % _match.lives_left(_player)
-	if _match.is_eliminated(_player):
-		life_text = "出局"
-	elif not _match.respawn_open():
-		life_text = "不能再復活"
-	_kills_label.text = "擊殺 %d / %d｜%s" % [_player.kills, _cfg.kill_target, life_text]
-	_hp_fill.size.x = HP_BAR_SIZE.x * _player.health.ratio()
+	_kills_label.text = "%d／%d" % [_player.kills, _cfg.kill_target]
+	var lives := _lives_shown(_player)
+	_lives_label.text = str(lives)
+	# 剩最後一條命變紅。
+	_lives_label.add_theme_color_override(&"font_color", FlatPalette.CREAM if lives > 1 else DEATH_COLOR)
 	_update_books()
 
 
-## 持有的書有變才重寫（每幀重設顏色會讓整欄字每幀重排一次）。
+## 畫面上寫還剩幾條命：出局是 0；到了不再復活的那一圈，命再多也只剩這一條。
+func _lives_shown(character: SlimeCharacter) -> int:
+	if _match.is_eliminated(character):
+		return 0
+	return _match.lives_left(character) if _match.respawn_open() else 1
+
+
+## 持有的書有變才換圖。
 func _update_books() -> void:
 	var books := _player.inventory.list()
 	if books == _shown_books:
 		return
 	_shown_books = books.duplicate()
-	for i in _book_labels.size():
-		var label := _book_labels[i]
-		label.visible = i < books.size()
-		if not label.visible:
-			continue
-		label.text = SkillBook.display_name(books[i])
-		label.add_theme_color_override(&"font_color", SkillBook.color(books[i]))
-		_book_icons[i].texture = SkillBook.icon(books[i])
+	for i in _book_icons.size():
+		_book_icons[i].visible = i < books.size()
+		if _book_icons[i].visible:
+			_book_icons[i].texture = SkillBook.icon(books[i])
 
 
 func _update_ranking() -> void:
 	var ranking := _match.get_ranking()
-	for i in _rank_labels.size():
-		var label := _rank_labels[i]
-		label.visible = i < ranking.size()
-		if not label.visible:
+	for i in _rank_rows.size():
+		var row := _rank_rows[i]
+		row.visible = i < ranking.size()
+		if not row.visible:
 			continue
 		var character := ranking[i]
-		var icon := _rank_icons[i]
-		var out := _match.is_eliminated(character)
-		var stamp := "%s|%d|%d|%s|%s" % [character.display_name, character.kills, _match.lives_left(character), out, label.size]
+		var lives := _lives_shown(character)
+		var stamp := "%s|%d|%d" % [character.display_name, character.kills, lives]
 		if _shown_ranks[i] == stamp:
 			continue
 		_shown_ranks[i] = stamp
-		if out:
-			label.text = "%d. %s　%d　出局" % [i + 1, character.display_name, character.kills]
-			label.add_theme_color_override(&"font_color", OUT_COLOR)
-		else:
-			label.text = "%d. %s　%d　♥%d" % [i + 1, character.display_name, character.kills, _match.lives_left(character)]
-			label.add_theme_color_override(&"font_color", character.body_color.lerp(Color.WHITE, 0.35))
-		# 由右往左排：字、頭像（緊貼字）、皇冠或骷髏（在頭像左邊）。對不到頭像的就不畫，圖示直接貼字。
-		var icon_right := _text_left(label) - ICON_GAP
-		var avatar := _rank_avatars[i]
-		var face := GameResult.avatar_of(character)
-		if face != null:
-			_place_icon(avatar, icon_right, face)
-			icon_right -= RANK_AVATAR_SIZE + ICON_GAP
-		else:
-			avatar.hide()
-		# 出局的人掛骷髏；第一名頭上戴皇冠，大家都還沒殺人時不算誰領先，不戴。
-		if out:
-			_place_icon(icon, icon_right, Art.tex(OUT_ICON_PATH))
-		elif i == 0 and character.kills > 0:
-			_place_icon(icon, icon_right, Art.tex(CROWN_ICON_PATH))
-		else:
-			icon.hide()
+		row.show_character(character, lives)
 
 
 func _update_cooldown() -> void:
@@ -390,11 +379,19 @@ func _build_top_center() -> void:
 	column.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	column.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override(&"separation", -4)
+	column.add_theme_constant_override(&"separation", 2)
 	_root.add_child(column)
 	_top_center = column
-	_timer_label = _make_label(52, Color.WHITE)
+	_timer_label = _make_label(TIMER_FONT_SIZE, FlatPalette.CREAM)
 	_timer_label.text = "3:00"
+	_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_timer_label.custom_minimum_size = TIMER_SIZE
+	_timer_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_timer_label.add_theme_constant_override(&"outline_size", 0)
+	var chip := _panel_style(1.0)
+	chip.content_margin_left = 14.0
+	chip.content_margin_right = 14.0
+	_timer_label.add_theme_stylebox_override(&"normal", chip)
 	column.add_child(_timer_label)
 	# 這一格固定佔一行高，字收掉時下面的場地事件小字才不會跳上來。
 	var line := Control.new()
@@ -413,61 +410,77 @@ func _build_top_center() -> void:
 	_show_notice(GOAL_TEXT % _cfg.kill_target, FlatPalette.CREAM, GOAL_TIME)
 
 
-func _build_top_left() -> void:
+## 左上排名板：深色底，一人一行。
+func _build_ranking() -> void:
+	var panel := PanelContainer.new()
+	panel.name = "Ranking"
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := _panel_style(RANK_PANEL_ALPHA)
+	style.set_content_margin_all(RANK_PADDING)
+	panel.add_theme_stylebox_override(&"panel", style)
+	_safe.add_child(panel)
 	var column := VBoxContainer.new()
-	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override(&"separation", 6)
-	_safe.add_child(column)
-	_kills_label = _make_label(34, KILL_COLOR)
-	_kills_label.name = "KillsLabel"
-	_kills_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	column.add_child(_kills_label)
-	_add_left_icon(_kills_label, Art.tex(KILL_ICON_PATH), KILLS_ICON_SIZE)
-
-	var hp_back := ColorRect.new()
-	hp_back.color = Color(0.05, 0.05, 0.08, 0.85)
-	hp_back.custom_minimum_size = HP_BAR_SIZE
-	column.add_child(hp_back)
-	_hp_fill = ColorRect.new()
-	_hp_fill.color = WorldOverlay.PLAYER_BAR_COLOR
-	_hp_fill.size = HP_BAR_SIZE
-	hp_back.add_child(_hp_fill)
-
-	# 血條下方：自己持有的技能書，一本一行，用書的顏色，左邊是那本書的小圖示。
-	var book_list := VBoxContainer.new()
-	book_list.name = "BookList"
-	book_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	book_list.add_theme_constant_override(&"separation", -2)
-	column.add_child(book_list)
-	for i in SkillBook.all_types().size():
-		var label := _make_label(22, Color.WHITE)
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		label.hide()
-		book_list.add_child(label)
-		_book_labels.append(label)
-		_book_icons.append(_add_left_icon(label, null, BOOK_ICON_SIZE))
-
-
-func _build_top_right() -> void:
-	var column := VBoxContainer.new()
-	column.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	column.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	# 最右邊讓給暫停鈕。
-	column.position.x = -PAUSE_BUTTON_SIZE - PAUSE_BUTTON_GAP
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override(&"separation", 0)
-	_safe.add_child(column)
+	panel.add_child(column)
 	for i in _cfg.ai_count + 1:
-		var label := _make_label(24, Color.WHITE)
-		label.name = "Rank%d" % (i + 1)
-		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		column.add_child(label)
-		_rank_labels.append(label)
+		var row := RankRow.new()
+		row.name = "Rank%d" % (i + 1)
+		column.add_child(row)
+		row.build(self, i + 1)
+		_rank_rows.append(row)
 		_shown_ranks.append("")
-		# 頭像緊貼在字的左邊，第一名的皇冠、出局的骷髏再畫在頭像左邊（字靠右、長度會變，位置每幀算）。
-		_rank_avatars.append(_make_icon(label, RANK_AVATAR_SIZE))
-		_rank_icons.append(_make_icon(label, RANK_ICON_SIZE))
+
+
+## 右上自己的成績：擊殺／目標、剩幾條命，排在暫停鈕左邊。
+func _build_score() -> void:
+	var row := HBoxContainer.new()
+	row.name = "Score"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override(&"separation", 8)
+	_safe.add_child(row)
+	row.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	row.offset_right = -PAUSE_BUTTON_SIZE - PAUSE_BUTTON_GAP
+	row.offset_left = row.offset_right
+	row.offset_top = 0.0
+	row.offset_bottom = PAUSE_BUTTON_SIZE
+	_kills_label = _make_label(SCORE_FONT_SIZE, FlatPalette.AMBER_LIGHT)
+	_kills_label.name = "KillsLabel"
+	_lives_label = _make_label(SCORE_FONT_SIZE, FlatPalette.CREAM)
+	_lives_label.name = "LivesLabel"
+	var gap := Control.new()
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gap.custom_minimum_size.x = 6.0
+	for part: Control in [
+		_make_picture(Art.tex(KILL_ICON_PATH), SCORE_ICON_SIZE), _kills_label, gap,
+		_make_picture(Art.tex(LIFE_ICON_PATH), SCORE_ICON_SIZE * 0.86), _lives_label,
+	]:
+		part.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(part)
+
+
+## 自己持有的技能書：跳斬搖桿上方一排圖示，靠右對齊，書多了往左排。
+func _build_books() -> void:
+	_book_row = HBoxContainer.new()
+	_book_row.name = "BookList"
+	_book_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_book_row.alignment = BoxContainer.ALIGNMENT_END
+	_book_row.add_theme_constant_override(&"separation", 10)
+	_root.add_child(_book_row)
+	for type in SkillBook.all_types():
+		var icon := _make_picture(null, BOOK_ICON_SIZE)
+		icon.hide()
+		_book_row.add_child(icon)
+		_book_icons.append(icon)
+
+
+func _place_books() -> void:
+	var stick := Rect2(aim_stick.position, aim_stick.size)
+	var right := minf(stick.end.x, SafeArea.canvas_size.x - SafeArea.margin_right(SIDE_MARGIN))
+	var width := (BOOK_ICON_SIZE + 10.0) * _book_icons.size()
+	_book_row.size = Vector2(width, BOOK_ICON_SIZE)
+	_book_row.position = Vector2(right - width, stick.position.y - BOOK_ICON_GAP - BOOK_ICON_SIZE)
 
 
 func _build_sticks() -> void:
@@ -538,6 +551,7 @@ func _apply_safe_area() -> void:
 	# 跳斬搖桿被推開多少，道具鈕就跟著挪多少，兩顆的相對位置不變、不會疊在一起。
 	var aim_push := _place_centered(aim_stick, AIM_STICK_CENTER, aim_stick.base_radius)
 	_place_centered(item_button, ITEM_BUTTON_CENTER, item_button.radius, aim_push)
+	_place_books()
 	if _finisher_label != null:
 		_place_finisher_label()
 
@@ -559,50 +573,23 @@ func _place_centered(control: Control, center_ratio: Vector2, radius: float, shi
 	return push
 
 
-## 在 label 底下掛一個上下置中的小圖示（還沒決定左右位置，先藏起來）。
-func _make_icon(label: Label, icon_size: float) -> TextureRect:
-	var icon := TextureRect.new()
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.anchor_top = 0.5
-	icon.anchor_bottom = 0.5
-	icon.offset_top = -icon_size * 0.5
-	icon.offset_bottom = icon_size * 0.5
-	icon.offset_right = icon_size
-	icon.hide()
-	label.add_child(icon)
-	return icon
+## 固定大小的一張圖。
+func _make_picture(texture: Texture2D, side: float) -> TextureRect:
+	var picture := TextureRect.new()
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.custom_minimum_size = Vector2.ONE * side
+	picture.texture = texture
+	return picture
 
 
-## 靠左對齊的 label：圖示固定貼在最左邊，字往右讓出圖示的寬度。
-func _add_left_icon(label: Label, texture: Texture2D, icon_size: float) -> TextureRect:
-	var icon := _make_icon(label, icon_size)
-	icon.texture = texture
-	icon.show()
-	var margin := StyleBoxEmpty.new()
-	margin.content_margin_left = icon_size + ICON_GAP
-	label.add_theme_stylebox_override(&"normal", margin)
-	return icon
-
-
-## 置中或靠右對齊的 label，字的左緣在 label 裡的 x。
-func _text_left(label: Label) -> float:
-	var font := label.get_theme_font(&"font")
-	var font_size := label.get_theme_font_size(&"font_size")
-	var text_width := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	if label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER:
-		return (label.size.x - text_width) * 0.5
-	return label.size.x - text_width
-
-
-## 把 _make_icon 做的圖示放到右緣在 right 的位置（label 裡的 x），換上圖、顯示出來。
-func _place_icon(icon: TextureRect, right: float, texture: Texture2D) -> void:
-	var icon_size := icon.offset_bottom - icon.offset_top
-	icon.offset_left = right - icon_size
-	icon.offset_right = right
-	icon.texture = texture
-	icon.show()
+## 深色圓角底板。
+func _panel_style(alpha: float) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(FlatPalette.INK, alpha)
+	style.set_corner_radius_all(PANEL_CORNER)
+	return style
 
 
 func _make_label(font_size: int, color: Color) -> Label:
@@ -622,8 +609,8 @@ func _make_label(font_size: int, color: Color) -> Label:
 const ORB_WARNING_TEXT := "必殺球要出現了"
 ## 跳斬搖桿上方的三連斬狀態：剩幾斬、剩幾秒。
 const FINISHER_STATUS_TEXT := "三連斬　剩 %d 斬｜%.1f 秒"
-## 狀態字的底邊離跳斬搖桿上緣多高、字多大。
-const FINISHER_LABEL_GAP := 14.0
+## 狀態字的底邊離跳斬搖桿上緣多高（讓開技能書那一排）、字多大。
+const FINISHER_LABEL_GAP := BOOK_ICON_GAP + BOOK_ICON_SIZE + 8.0
 const FINISHER_LABEL_HEIGHT := 40.0
 const FINISHER_FONT_SIZE := 28
 ## 卡通模式的提示色（粉紅）；平塗模式用色票 PINK、狀態字用 AMBER。
@@ -686,36 +673,20 @@ func _finisher_color() -> Color:
 const BOMB_DEATH_TEXT := "被炸彈炸倒"
 ## 突然死亡時計時器的位置寫這個（時間已經停在 0）。
 const SUDDEN_DEATH_TIMER_TEXT := "突然死亡"
-## 一擊就倒時，左上血條右邊寫的字、字多大、離血條多遠。
+## 血變成一擊就倒時，時間下面的小字寫這個。
 const ONE_HIT_TEXT := "一擊就倒"
-const ONE_HIT_FONT_SIZE := 22
-const ONE_HIT_GAP := 10.0
 
-var _one_hit_label: Label
+var _was_one_hit := false
 ## 最近一個被炸彈炸到的人（炸彈先發 bomb_damaged 才死，死亡提示用它分辨是被炸死還是被圈扣死）。
 var _bomb_victim: SlimeCharacter
 
 
-## 突然死亡（血變成一擊就倒）：左上血條留一小段看得到、顏色閃奶油白，右邊寫「一擊就倒」。
-## 字第一次用到才建（掛在血條底板上）。
-func _update_one_hit_bar() -> void:
+## 突然死亡（血變成一擊就倒）：頭上的血條會閃，時間下面的小字再寫一次。
+func _update_one_hit() -> void:
 	var one_hit := _player.health.one_hit and _player.is_alive()
-	if _one_hit_label == null:
-		if not one_hit:
-			return
-		_one_hit_label = _make_label(ONE_HIT_FONT_SIZE, FlatPalette.FX_RED)
-		_one_hit_label.name = "OneHitLabel"
-		_one_hit_label.text = ONE_HIT_TEXT
-		_one_hit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_one_hit_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_one_hit_label.position = Vector2(HP_BAR_SIZE.x + ONE_HIT_GAP, (HP_BAR_SIZE.y - ONE_HIT_FONT_SIZE * 1.5) * 0.5)
-		_hp_fill.get_parent().add_child(_one_hit_label)
-	_one_hit_label.visible = one_hit and _match.is_running()
-	if not one_hit:
-		_hp_fill.color = WorldOverlay.PLAYER_BAR_COLOR
-		return
-	_hp_fill.size.x = maxf(_hp_fill.size.x, HP_BAR_SIZE.x * HealthComponent.ONE_HIT_BAR_RATIO)
-	_hp_fill.color = WorldOverlay.PLAYER_BAR_COLOR.lerp(FlatPalette.CREAM, HealthComponent.one_hit_blink())
+	if one_hit and not _was_one_hit:
+		_show_notice(ONE_HIT_TEXT, DEATH_COLOR)
+	_was_one_hit = one_hit
 
 
 func _on_bomb_damaged(victim: SlimeCharacter, _damage: int) -> void:
@@ -728,3 +699,68 @@ func _on_bomb_damaged(victim: SlimeCharacter, _damage: int) -> void:
 func setup_podium(stats: MatchStats) -> void:
 	_result.setup(_match, stats)
 
+
+# ---------- 排名板的一行 ----------
+
+## 名次、頭像、名字、擊殺、命。自己那行綠底，出局的人整行變淡、命的位置寫「出局」。
+class RankRow extends Control:
+	var name_label: Label
+	var kills_label: Label
+	var lives_label: Label
+	var _own_back: Panel
+	var _avatar: TextureRect
+	var _heart: TextureRect
+
+	func build(hud: GameHUD, place: int) -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = RANK_ROW_SIZE
+		_own_back = Panel.new()
+		_own_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style := hud._panel_style(1.0)
+		style.bg_color = RANK_OWN_COLOR
+		style.set_corner_radius_all(PANEL_CORNER - 4)
+		_own_back.add_theme_stylebox_override(&"panel", style)
+		_put(_own_back, 0.0, RANK_ROW_SIZE.x)
+		var place_label := _add_label(hud, "Place", 6.0, 24.0, HORIZONTAL_ALIGNMENT_CENTER)
+		place_label.text = str(place)
+		_avatar = hud._make_picture(null, RANK_AVATAR_SIZE)
+		_put(_avatar, 36.0, RANK_AVATAR_SIZE)
+		name_label = _add_label(hud, "Name", 74.0, RANK_NAME_WIDTH, HORIZONTAL_ALIGNMENT_LEFT)
+		kills_label = _add_label(hud, "Kills", 222.0, 30.0, HORIZONTAL_ALIGNMENT_RIGHT)
+		_heart = hud._make_picture(Art.tex(LIFE_ICON_PATH), RANK_HEART_SIZE)
+		_put(_heart, 264.0, RANK_HEART_SIZE)
+		lives_label = _add_label(hud, "Lives", 288.0, 22.0, HORIZONTAL_ALIGNMENT_LEFT)
+
+	func show_character(character: SlimeCharacter, lives: int) -> void:
+		var out := lives == 0
+		_own_back.visible = character.is_local_player
+		_avatar.texture = GameResult.avatar_of(character)
+		name_label.text = character.display_name
+		name_label.add_theme_color_override(&"font_color", character.body_color.lerp(Color.WHITE, 0.45))
+		var font := name_label.get_theme_font(&"font")
+		var font_size := RANK_FONT_SIZE
+		while font_size > RANK_NAME_MIN_FONT_SIZE and font.get_string_size(name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x > RANK_NAME_WIDTH:
+			font_size -= 1
+		name_label.add_theme_font_size_override(&"font_size", font_size)
+		kills_label.text = str(character.kills)
+		_heart.visible = not out
+		lives_label.text = "出局" if out else str(lives)
+		_put(lives_label, 262.0 if out else 288.0, 50.0 if out else 24.0)
+		modulate.a = RANK_OUT_ALPHA if out else 1.0
+
+	func _add_label(hud: GameHUD, label_name: String, left: float, width: float, align: HorizontalAlignment) -> Label:
+		var label := hud._make_label(RANK_FONT_SIZE, FlatPalette.CREAM)
+		label.name = label_name
+		label.horizontal_alignment = align
+		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		label.add_theme_constant_override(&"outline_size", 4)
+		_put(label, left, width)
+		return label
+
+	## 放在這一行裡左緣 left、寬 width，上下置中。
+	func _put(control: Control, left: float, width: float) -> void:
+		if control.get_parent() == null:
+			add_child(control)
+		var height := RANK_ROW_SIZE.y if not control is TextureRect else width
+		control.position = Vector2(left, (RANK_ROW_SIZE.y - height) * 0.5)
+		control.size = Vector2(width, height)

@@ -19,7 +19,7 @@ const GHOST_COUNT := 5
 ## 殘影比身體小多少。
 const GHOST_SHRINK := 0.92
 ## 身體在 SlimeVisual 底下的路徑（殘影照它的位置、擠壓、翻滾擺）。
-const BODY_PATH := ^"HeightPivot/Yaw/Lean/Squash/Spin/Body"
+const BODY_PATH := ^"HeightPivot/Pull/Yaw/Lean/Squash/Spin/Body"
 ## 以下只給平塗（手繪特效風）用。
 ## 光帶的參差每秒重抽幾次（15 = 60fps 的每 4 格一次，on fours；每幀重抽會閃）。
 const FLAT_REDRAW_RATE := 15.0

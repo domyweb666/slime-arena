@@ -8,9 +8,9 @@ extends RefCounted
 
 const INK := Color("221c1a")
 const CREAM := Color("fef3c0")
-## 牆的亮面（WALL[2]）：角落柱子的頂面；跳斬瞄準的弧線與落點圈在冷卻中（放不出來）也用它（放得出來是 CREAM）。
+## 牆的亮面（WALL[2]）：角落柱子的頂面；跳斬瞄準的落點圈在冷卻中（放不出來）也用它（放得出來是 CREAM）。
 const WALL_LIGHT := Color("fef3c0")
-## 石牆本色與陰影中間的一階（WALL_MID）：瞄準弧線冷卻中用它（牆的亮面現在跟奶油白同色，分不出放得出來與否）。
+## 石牆本色與陰影中間的一階（WALL_MID）：瞄準的落點圈冷卻中用它（牆的亮面現在跟奶油白同色，分不出放得出來與否）。
 const WALL_MID := Color("c7b08b")
 ## 草叢前排草葉的草綠（GRASS_BLOCK[0]，名字沿用第四版草方塊的配色）：草叢被壓平時噴的碎草（兩種畫風共用，草叢兩種畫風同一套圖）。
 const GRASS_BLOCK := Color("328464")
