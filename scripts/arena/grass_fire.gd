@@ -325,6 +325,7 @@ func _mask_material(mask: Texture2D, color: Color) -> StandardMaterial3D:
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.albedo_texture = mask
 	material.albedo_color = color
+	ShaderKeeper.keep("unlit_alpha_two_sided", material)
 	return material
 
 
@@ -349,6 +350,7 @@ func _particles(
 	material.vertex_color_use_as_albedo = true
 	# 色票是 sRGB 的顏色，不加這個會被當成線性色、整個變淡變粉。
 	material.vertex_color_is_srgb = true
+	ShaderKeeper.keep("fire_ball", material)
 	var ball := SphereMesh.new()
 	ball.radius = radius
 	ball.height = radius * 2.0

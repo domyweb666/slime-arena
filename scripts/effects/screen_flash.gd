@@ -12,11 +12,14 @@ const LAYER := 0
 const HARD_HOLE_FROM := 0.9
 const HARD_HOLE_TO := 1.4
 const HARD_STEPS := 4.0
+## 開場先用「反相 0、閃光 0」（看不出來）畫這麼多幀，第一次擊殺才不會因為現編著色器卡一下。
+const WARMUP_FRAMES := 3
 
 var _cfg: GameConfig
 var _rect: ColorRect
 var _material: ShaderMaterial
 var _age := INF
+var _warmup_left := WARMUP_FRAMES
 
 
 func _ready() -> void:
@@ -31,7 +34,6 @@ func _ready() -> void:
 	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rect.material = _material
-	_rect.visible = false
 	add_child(_rect)
 
 
@@ -55,6 +57,9 @@ func amounts() -> Vector2:
 
 func _process(delta: float) -> void:
 	if _age == INF:
+		if _warmup_left > 0:
+			_warmup_left -= 1
+			_rect.visible = _warmup_left > 0
 		return
 	_age += delta / maxf(Engine.time_scale, 0.001)
 	_apply()

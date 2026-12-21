@@ -324,6 +324,7 @@ func _build() -> void:
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.albedo_color = satellite_color
+		ShaderKeeper.keep("unlit_plain", material)
 		material.next_pass = _outline_material(flat, 0.03, 2.0)
 		var satellite := MeshInstance3D.new()
 		satellite.name = "Satellite"

@@ -156,31 +156,6 @@ func title_of(kind: Kind) -> String:
 	return ""
 
 
-func hint_of(kind: Kind) -> String:
-	match kind:
-		Kind.PIT:
-			return "閃紅的地板快塌了，掉進去會死"
-		Kind.WIND:
-			return "全場往箭頭方向吹 %d 秒" % roundi(_cfg.wind_duration)
-		Kind.FIRE:
-			return "冒煙的草叢快燒起來了，待在裡面會一直扣血"
-	assert(false, "不認得的場地事件：%d" % kind)
-	return ""
-
-
-## 事件進行中的說明（HUD 用）。
-func active_hint_of(kind: Kind) -> String:
-	match kind:
-		Kind.PIT:
-			return "坑走不過去，被打飛進去會死"
-		Kind.WIND:
-			return "順風走變快、逆風走變慢，被打飛會被吹偏"
-		Kind.FIRE:
-			return "燒著的草藏不了人，待在裡面一直扣血"
-	assert(false, "不認得的場地事件：%d" % kind)
-	return ""
-
-
 ## 正在預告嗎；預告的是哪一種、還有幾秒開始。
 func is_announcing() -> bool:
 	return _announce_left >= 0.0

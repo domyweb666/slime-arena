@@ -13,6 +13,8 @@ const AUTOTEST_FLAG := "--autotest"
 const SIM_SCRIPT := "res://scripts/debug/sim.gd"
 ## 命令列有任何 --sim 開頭的參數就進全 AI 模擬（參數由 sim.gd 驗）。
 const SIM_FLAG_PREFIX := "--sim"
+## 手機上 3D 畫面最多畫幾個像素高。
+const MAX_RENDER_HEIGHT := 900.0
 
 const PLAYER_COLOR := Color(0.36, 0.86, 0.46)
 ## 名字（2026-12-17 多米：要像玩家自己取的暱稱）：自己的名字存在手機裡（PlayerNames），AI 每場從名字庫隨機抽。
@@ -103,6 +105,9 @@ func _ready() -> void:
 	feedback.setup(camera_rig, stealth)
 	add_child(feedback)
 
+	add_child(EffectWarmup.new())
+	_limit_render_size()
+
 	haptics = Haptics.new()
 	haptics.name = "Haptics"
 	add_child(haptics)
@@ -191,6 +196,7 @@ func _ready() -> void:
 	if sim == null:
 		var controller := _find_player_controller(player)
 		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button)
+		controller.setup_tap(safe_zone, stealth, stage_events)
 	var profiles := AIProfile.pick_for_match(characters.size(), MatchSetup.load_difficulty())
 	for i in characters.size():
 		var ai_controller := _find_ai_controller(characters[i])
@@ -201,6 +207,15 @@ func _ready() -> void:
 		_start_autotest()
 	if sim != null:
 		add_child(sim)
+
+
+## 手機的螢幕像素很多（一張 300 多萬點），3D 畫面全解析度畫會讓手機發燙降速：最高只畫到 MAX_RENDER_HEIGHT 那麼高再放大。
+## 字、搖桿、血條不受影響，照原本的解析度畫。
+func _limit_render_size() -> void:
+	if not OS.has_feature("mobile"):
+		return
+	var window := get_window()
+	window.scaling_3d_scale = minf(MAX_RENDER_HEIGHT / maxf(minf(window.size.x, window.size.y), 1.0), 1.0)
 
 
 func _spawn_character(

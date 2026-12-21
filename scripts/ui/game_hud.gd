@@ -1,9 +1,11 @@
 class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
-## 上方：剩餘時間、勝利條件（11 殺或活到最後）、自己的擊殺與剩幾條命、血量、持有的技能書、所有人的排名（含命數與出局）。
-## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左下方的道具鈕、離開安全區的警告。
-## 中間：擊殺／被擊殺／出局／撿到書／撿到道具／縮圈／不再復活的提示、復活倒數或出局觀戰。對戰結束後換成結算畫面。
+## 上方：剩餘時間、時間下面一行小字、自己的擊殺與剩幾條命、血量、持有的技能書、所有人的排名（含命數與出局）。
+## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD）、跳斬搖桿左下方的道具鈕。對戰結束後換成結算畫面。
+## 畫面中間不放任何字（2026-12-22 多米：不要出現干擾對戰的畫面提示）：以前的緞帶大橫幅與圈外警告都拿掉了。
+## 擊殺看左上的數字與特效；開場的勝利條件、縮圈、不再復活、必殺球、撿到的東西有什麼用，
+## 寫在時間下面那一行小字，死掉等復活時也寫在那裡。
 ## 道具鈕只在撿取模式有道具時出現（GameConfig.pickup_mode）。
 ## 右上角是暫停鈕（對戰進行中才有），排名欄排在它左邊。
 ## 有瀏海的手機照 SafeArea 往內讓，轉向後重擺一次（_apply_safe_area）。
@@ -25,6 +27,9 @@ const STICK_BASE_RADIUS_RATIO := 0.13
 const MOVE_KNOB_RADIUS_RATIO := 0.058
 const AIM_KNOB_RADIUS_RATIO := 0.07
 const ITEM_BUTTON_RADIUS_RATIO := 0.065
+## 手指推多遠算推到底（畫面高的幾成）：移動小、換方向快；瞄準大、落點抓得準（原本兩支都是 0.13）。
+const MOVE_TRAVEL_RATIO := 0.085
+const AIM_TRAVEL_RATIO := 0.18
 const TOP_MARGIN := 18.0
 const SIDE_MARGIN := 28.0
 ## 暫停鈕（圓的）多大、跟排名欄隔多遠。
@@ -33,7 +38,10 @@ const PAUSE_BUTTON_GAP := 20.0
 ## 暫停圖示：兩條直線的寬、高、中間空多少。
 const PAUSE_BAR_SIZE := Vector2(8.0, 26.0)
 const PAUSE_BAR_GAP := 9.0
-const BANNER_TIME := 1.4
+## 時間下面那一行小字：字多大、停幾秒、開場的勝利條件停幾秒。
+const NOTICE_FONT_SIZE := 20
+const NOTICE_TIME := 2.5
+const GOAL_TIME := 6.0
 const RESULT_DELAY := 1.2
 const KILL_COLOR := Color(1.0, 0.86, 0.3)
 const DEATH_COLOR := Color(1.0, 0.4, 0.35)
@@ -41,56 +49,33 @@ const HP_BAR_SIZE := Vector2(220.0, 16.0)
 const ZONE_COLOR := Color(1.0, 0.55, 0.85)
 const ZONE_SHRINK_TEXT := "安全區開始縮小"
 ## 預告下一圈時的提示，%d 是幾秒後開始縮。
-const ZONE_ANNOUNCE_TEXT := "下一圈出現了（白線），%d 秒後開始縮，圈外直接死"
-## 圈外即死，人只有在空中（跳斬、被擊飛）時才會在圈外活著：提醒他落地前要回到圈內。
-const ZONE_WARNING_TEXT := "在圈外落地會直接死"
+const ZONE_ANNOUNCE_TEXT := "%d 秒後縮圈，留在白線裡"
 const ZONE_DEATH_TEXT := "掉在安全區外"
 ## 被打出圈死掉（算打飛他的人的擊殺）：%s 是對方名字。
-const RING_OUT_KILL_TEXT := "把 %s 打出圈！"
 const RING_OUT_DEATH_TEXT := "被 %s 打出圈"
-## 掉進地洞（地板塌陷的坑）死掉：自己掉進去；被打進去的算打飛他的人的擊殺，%s 是對方名字。
+## 掉進地洞（地板塌陷的坑）死掉：自己掉進去；被打進去的，%s 是對方名字。
 const PIT_DEATH_TEXT := "掉進地洞"
-const PIT_KILL_TEXT := "把 %s 打進地洞！"
 const PIT_KILLED_TEXT := "被 %s 打進地洞"
+const KILLED_TEXT := "被 %s 擊殺"
+const BURNT_TEXT := "被火燒倒"
 ## 勝利條件，%d 是目標殺數。
 const GOAL_TEXT := "先拿 %d 殺，或活到最後"
 ## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
 const RESPAWN_CLOSED_TEXT := "安全區開始縮小，死了不再復活"
 const SPECTATE_TEXT := "你出局了，觀戰中"
 const OUT_COLOR := Color(0.6, 0.62, 0.68)
-## 圈外警告離畫面底部多高（在兩支搖桿中間偏上）。
-const ZONE_WARNING_BOTTOM := 150.0
-const ZONE_WARNING_HEIGHT := 44.0
 ## 文字左邊的小圖示。字照舊是 Label（自動測試靠名字和文字找它們），圖示是掛在 Label 底下的 TextureRect。
 const KILL_ICON_PATH := "ui/icon_kill.png"
 const CROWN_ICON_PATH := "ui/icon_crown.png"
 const OUT_ICON_PATH := "ui/icon_out.png"
-const ZONE_ICON_PATH := "ui/icon_zone.png"
 ## 圖示邊長，大約跟那一行的字一樣高。
 const KILLS_ICON_SIZE := 36.0
 const BOOK_ICON_SIZE := 26.0
 const RANK_ICON_SIZE := 26.0
-const ZONE_ICON_SIZE := 34.0
 ## 圖示跟字之間留的空隙（字有 8 的描邊，往外吃 4，所以要比 4 大）。
 const ICON_GAP := 6.0
 ## 排名欄每一行字左邊的頭像（圖由 GameResult.avatar_of 挑），比 24 的字略大。
 const RANK_AVATAR_SIZE := 28.0
-
-## 橫幅底板：紫色緞帶加金邊，左右兩端是捲起來的緞帶尾巴和星星，中間是素色長條。
-## 用三宮格橫向撐開：兩端照原樣畫，只拉中間，所以底板寬度跟著字變。
-const BANNER_TEXTURE_PATH := "ui/banner.png"
-## 原圖 768x124：兩端各切 110（緞帶尾巴加底板圓角），高度照原圖不切（橫幅高度直接用圖的高度，像素版的圖高可以不一樣）。
-const BANNER_SLICE_X := 110.0
-## 字離底板左右外緣多遠：讓字落在金邊裡面，不壓到兩端的緞帶。
-const BANNER_PAD_X := 112.0
-## 上下留白：底板下緣有緞帶摺邊，紫色區域偏上，所以下面多留一點，字看起來才在正中間。
-const BANNER_PAD_TOP := 14.0
-const BANNER_PAD_BOTTOM := 24.0
-## 橫幅上緣離畫面頂端多高（在時間和勝利條件下面）。
-const BANNER_TOP := 118.0
-const BANNER_FONT_SIZE := 56
-## 字太長、底板會超出畫面時，字縮小到放得下，最小不低於這個。
-const BANNER_MIN_FONT_SIZE := 32
 
 var move_stick: TouchStick
 var aim_stick: TouchStick
@@ -115,12 +100,17 @@ var _book_icons: Array[TextureRect] = []
 var _rank_labels: Array[Label] = []
 var _rank_icons: Array[TextureRect] = []
 var _rank_avatars: Array[TextureRect] = []
-var _banner: Label
+var _notice: Label
+## 小字還要停幾秒。
+var _notice_left := 0.0
+var _notice_is_pickup := false
+## 自己這次怎麼死的，等復活時寫在小字那一行。
+var _death_text := ""
 var _respawn_label: Label
-var _zone_warning: Label
-var _zone_icon: TextureRect
 var _result: GameResult
-var _banner_tween: Tween
+## 畫面上現在列的書、每一行排名現在寫的內容：沒變就不重畫。
+var _shown_books: Array[SkillBook.Type] = []
+var _shown_ranks: Array[String] = []
 
 
 func _ready() -> void:
@@ -143,7 +133,6 @@ func _ready() -> void:
 	_build_top_center()
 	_build_top_left()
 	_build_top_right()
-	_build_center()
 	_build_sticks()
 	_build_pause_button()
 	_apply_safe_area()
@@ -180,7 +169,7 @@ func setup(
 	GameEvents.bomb_damaged.connect(_on_bomb_damaged)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _match == null:
 		return
 	pause_button.visible = _match.is_running()
@@ -190,7 +179,7 @@ func _process(_delta: float) -> void:
 	_update_cooldown()
 	_update_item_button()
 	_update_respawn()
-	_update_zone_warning()
+	_update_notice(delta)
 	_update_finisher()
 	_update_one_hit_bar()
 
@@ -212,7 +201,15 @@ func _update_player_info() -> void:
 		life_text = "不能再復活"
 	_kills_label.text = "擊殺 %d / %d｜%s" % [_player.kills, _cfg.kill_target, life_text]
 	_hp_fill.size.x = HP_BAR_SIZE.x * _player.health.ratio()
+	_update_books()
+
+
+## 持有的書有變才重寫（每幀重設顏色會讓整欄字每幀重排一次）。
+func _update_books() -> void:
 	var books := _player.inventory.list()
+	if books == _shown_books:
+		return
+	_shown_books = books.duplicate()
 	for i in _book_labels.size():
 		var label := _book_labels[i]
 		label.visible = i < books.size()
@@ -233,6 +230,10 @@ func _update_ranking() -> void:
 		var character := ranking[i]
 		var icon := _rank_icons[i]
 		var out := _match.is_eliminated(character)
+		var stamp := "%s|%d|%d|%s|%s" % [character.display_name, character.kills, _match.lives_left(character), out, label.size]
+		if _shown_ranks[i] == stamp:
+			continue
+		_shown_ranks[i] = stamp
 		if out:
 			label.text = "%d. %s　%d　出局" % [i + 1, character.display_name, character.kills]
 			label.add_theme_color_override(&"font_color", OUT_COLOR)
@@ -281,92 +282,73 @@ func _update_respawn() -> void:
 	var waiting := _respawn.time_until_respawn(_player)
 	_respawn_label.visible = waiting > 0.0 and _match.is_running()
 	if _respawn_label.visible:
-		_respawn_label.text = "%.1f 秒後復活" % waiting
+		_respawn_label.text = "%s　%.1f 秒後復活" % [_death_text, waiting]
 
 
-## 玩家活著在圈外的期間（圈外即死，所以只會是人在空中的時候），一直顯示警告。
-func _update_zone_warning() -> void:
-	_zone_warning.visible = (
-		_match.is_running() and _player.is_alive() and not _zone.is_inside(_player.global_position)
-	)
-	if _zone_warning.visible:
-		# 字置中、寬度跟著畫面變，所以每次顯示時重新對齊圖示。
-		_show_icon_before_text(_zone_warning, _zone_icon, Art.tex(ZONE_ICON_PATH))
+## 小字時間到就收掉；等復活、觀戰時那一行讓給復活倒數。
+func _update_notice(delta: float) -> void:
+	_notice_left = maxf(_notice_left - delta, 0.0)
+	_notice.visible = _notice_left > 0.0 and not _respawn_label.visible and _match.is_running()
 
 
-func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, eliminated: bool) -> void:
-	# 出局時在後面補一句，讓大家知道場上還剩幾個人。
-	var out_text := ""
-	if eliminated:
-		out_text = "，出局" if victim == _player else "，%s 出局，剩 %d 人" % [victim.display_name, _match.survivors().size()]
-	var ring_out := victim.zone_death and killer != null
-	var pit_kill := victim.pit_death and killer != null
-	if killer == _player:
-		var kill_text := "擊殺 %s！"
-		if ring_out:
-			kill_text = RING_OUT_KILL_TEXT
-		elif pit_kill:
-			kill_text = PIT_KILL_TEXT
-		_show_banner(kill_text % victim.display_name + out_text.trim_prefix("，"), KILL_COLOR)
-	elif victim == _player and killer != null:
-		var death_text := "被 %s 擊殺"
-		if ring_out:
-			death_text = RING_OUT_DEATH_TEXT
-		elif pit_kill:
-			death_text = PIT_KILLED_TEXT
-		_show_banner(death_text % killer.display_name + out_text, DEATH_COLOR)
-	elif victim == _player and victim == _bomb_victim:
-		_show_banner(BOMB_DEATH_TEXT + out_text, DEATH_COLOR)
-	elif victim == _player and victim.pit_death:
-		# 沒有擊殺者：是自己掉進地洞。
-		_show_banner(PIT_DEATH_TEXT + out_text, DEATH_COLOR)
-	elif victim == _player:
-		# 沒有擊殺者：是自己掉在安全區外。
-		_show_banner(ZONE_DEATH_TEXT + out_text, DEATH_COLOR)
-	elif eliminated:
-		var how := ""
-		if ring_out:
-			how = RING_OUT_DEATH_TEXT % killer.display_name + "，"
-		elif pit_kill:
-			how = PIT_KILLED_TEXT % killer.display_name + "，"
-		_show_banner("%s %s出局，剩 %d 人" % [victim.display_name, how, _match.survivors().size()], OUT_COLOR.lightened(0.3))
+## 自己死掉：記下怎麼死的（等復活時寫在時間下面）。別人死、自己殺人都不跳字，看數字、排名與特效。
+func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, _eliminated: bool) -> void:
+	if victim != _player:
+		return
+	if killer != null:
+		var how := KILLED_TEXT
+		if victim.zone_death:
+			how = RING_OUT_DEATH_TEXT
+		elif victim.pit_death:
+			how = PIT_KILLED_TEXT
+		_death_text = how % killer.display_name
+	elif victim == _bomb_victim:
+		_death_text = BOMB_DEATH_TEXT
+	elif victim.pit_death:
+		_death_text = PIT_DEATH_TEXT
+	elif victim.zone_death:
+		_death_text = ZONE_DEATH_TEXT
+	else:
+		_death_text = BURNT_TEXT
 
 
 func _on_book_acquired(character: SlimeCharacter, book_type: int) -> void:
 	if character != _player:
 		return
 	var type := book_type as SkillBook.Type
-	_show_banner(
-		"取得 %s：%s" % [SkillBook.display_name(type), SkillBook.description(type)],
-		SkillBook.color(type),
-	)
+	_show_pickup_notice("%s：%s" % [SkillBook.display_name(type), SkillBook.description(type)])
 
 
-## 玩家撿到道具：橫幅寫是什麼，道具鈕跳一下。
+## 玩家撿到道具：小字寫有什麼用，道具鈕跳一下。
 func _on_item_acquired(character: SlimeCharacter, item_type: int) -> void:
 	if character != _player:
 		return
 	var type := item_type as PowerItem.Type
-	_show_banner(
-		"取得 %s：%s" % [PowerItem.display_name(type), PowerItem.description(type)],
-		PowerItem.color(type),
-	)
+	_show_pickup_notice("%s：%s" % [PowerItem.display_name(type), PowerItem.description(type)])
 	item_button.pop()
+
+
+## 撿到東西的說明不蓋掉縮圈那類重要的小字；上一句也是撿到東西就換新的。
+func _show_pickup_notice(text: String) -> void:
+	if _notice_left > 0.0 and not _notice_is_pickup:
+		return
+	_show_notice(text, FlatPalette.CREAM)
+	_notice_is_pickup = true
 
 
 func _on_zone_shrink_started() -> void:
 	if not _match.respawn_open():
-		_show_banner(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
+		_show_notice(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
 		return
-	_show_banner(ZONE_SHRINK_TEXT, ZONE_COLOR)
+	_show_notice(ZONE_SHRINK_TEXT, ZONE_COLOR)
 
 
 func _on_next_zone_announced(seconds: float) -> void:
-	_show_banner(ZONE_ANNOUNCE_TEXT % roundi(seconds), Color.WHITE)
+	_show_notice(ZONE_ANNOUNCE_TEXT % roundi(seconds), Color.WHITE)
 
 
 func _on_respawn_closed() -> void:
-	_show_banner(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
+	_show_notice(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
 
 
 ## 放掉手上壓著的搖桿與道具鈕（暫停、對戰結束時）：停住的期間收不到「手指放開」，不放掉會卡在那個方向。
@@ -395,40 +377,12 @@ func _show_result(winner: SlimeCharacter) -> void:
 	_result.show_result(winner, _match.get_ranking())
 
 
-## 畫面中上方跳一行大字（墊著緞帶底板）：先放大彈一下，停一會再淡出。
-func _show_banner(text: String, color: Color) -> void:
-	if _banner_tween != null:
-		_banner_tween.kill()
-	_banner.text = text
-	_banner.add_theme_color_override(&"font_color", color)
-	_fit_banner()
-	_banner.scale = Vector2.ONE * 1.6
-	_banner.modulate.a = 1.0
-	_banner.show()
-	_banner_tween = create_tween()
-	_banner_tween.tween_property(_banner, ^"scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_banner_tween.tween_interval(BANNER_TIME)
-	_banner_tween.tween_property(_banner, ^"modulate:a", 0.0, 0.3)
-	_banner_tween.tween_callback(_banner.hide)
-
-
-## 橫幅底板跟著字的長度縮放、左右置中；字長到底板會超出畫面時，把字縮小到放得下。
-func _fit_banner() -> void:
-	var font := _banner.get_theme_font(&"font")
-	var pad := BANNER_PAD_X * 2.0
-	var room := _safe.size.x - pad
-	var text_width := font.get_string_size(_banner.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, BANNER_FONT_SIZE).x
-	var font_size := BANNER_FONT_SIZE
-	if text_width > room:
-		font_size = maxi(BANNER_MIN_FONT_SIZE, floori(BANNER_FONT_SIZE * room / text_width))
-	_banner.add_theme_font_size_override(&"font_size", font_size)
-	# 大小直接用最小尺寸算，不等下一幀排版，彈出的縮放中心才會落在底板正中間。
-	var banner_size := _banner.get_combined_minimum_size()
-	_banner.offset_left = -banner_size.x * 0.5
-	_banner.offset_right = banner_size.x * 0.5
-	_banner.offset_top = SafeArea.top + BANNER_TOP
-	_banner.offset_bottom = SafeArea.top + BANNER_TOP + banner_size.y
-	_banner.pivot_offset = banner_size * 0.5
+## 時間下面那一行小字換一句，停 seconds 秒。
+func _show_notice(text: String, color: Color, seconds := NOTICE_TIME) -> void:
+	_notice.text = text
+	_notice.add_theme_color_override(&"font_color", color)
+	_notice_left = seconds
+	_notice_is_pickup = false
 
 
 func _build_top_center() -> void:
@@ -442,9 +396,21 @@ func _build_top_center() -> void:
 	_timer_label = _make_label(52, Color.WHITE)
 	_timer_label.text = "3:00"
 	column.add_child(_timer_label)
-	var goal := _make_label(20, Color(0.9, 0.92, 1.0))
-	goal.text = GOAL_TEXT % _cfg.kill_target
-	column.add_child(goal)
+	# 這一格固定佔一行高，字收掉時下面的場地事件小字才不會跳上來。
+	var line := Control.new()
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.custom_minimum_size.y = NOTICE_FONT_SIZE * 1.5
+	column.add_child(line)
+	_notice = _make_label(NOTICE_FONT_SIZE, FlatPalette.CREAM)
+	_notice.name = "Notice"
+	_respawn_label = _make_label(NOTICE_FONT_SIZE, Color.WHITE)
+	_respawn_label.name = "RespawnLabel"
+	for label: Label in [_notice, _respawn_label]:
+		label.hide()
+		label.set_anchors_preset(Control.PRESET_CENTER_TOP)
+		label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		line.add_child(label)
+	_show_notice(GOAL_TEXT % _cfg.kill_target, FlatPalette.CREAM, GOAL_TIME)
 
 
 func _build_top_left() -> void:
@@ -498,42 +464,10 @@ func _build_top_right() -> void:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		column.add_child(label)
 		_rank_labels.append(label)
+		_shown_ranks.append("")
 		# 頭像緊貼在字的左邊，第一名的皇冠、出局的骷髏再畫在頭像左邊（字靠右、長度會變，位置每幀算）。
 		_rank_avatars.append(_make_icon(label, RANK_AVATAR_SIZE))
 		_rank_icons.append(_make_icon(label, RANK_ICON_SIZE))
-
-
-func _build_center() -> void:
-	# 橫幅：錨點釘在畫面上緣正中間，寬度在 _fit_banner 跟著字算（兩邊一起長，保持置中）。
-	_banner = _make_label(BANNER_FONT_SIZE, Color.WHITE)
-	_banner.name = "Banner"
-	_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_banner.custom_minimum_size.y = Art.tex(BANNER_TEXTURE_PATH).get_height()
-	_banner.add_theme_stylebox_override(&"normal", _make_banner_style())
-	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_banner.hide()
-	_root.add_child(_banner)
-
-	_respawn_label = _make_label(32, Color.WHITE)
-	_respawn_label.name = "RespawnLabel"
-	_respawn_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	_respawn_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_respawn_label.hide()
-	_root.add_child(_respawn_label)
-
-	_zone_warning = _make_label(30, ZONE_COLOR)
-	_zone_warning.name = "ZoneWarning"
-	_zone_warning.text = ZONE_WARNING_TEXT
-	_zone_warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_zone_warning.hide()
-	_root.add_child(_zone_warning)
-	_zone_warning.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_zone_warning.offset_left = 0.0
-	_zone_warning.offset_right = 0.0
-	_zone_warning.offset_top = -ZONE_WARNING_BOTTOM - ZONE_WARNING_HEIGHT
-	_zone_warning.offset_bottom = -ZONE_WARNING_BOTTOM
-	_zone_icon = _make_icon(_zone_warning, ZONE_ICON_SIZE)
 
 
 func _build_sticks() -> void:
@@ -549,12 +483,14 @@ func _build_sticks() -> void:
 	move_stick.float_from = 0.0
 	move_stick.float_to = 0.5
 	move_stick.follow_finger = true
+	move_stick.travel = screen_height * MOVE_TRAVEL_RATIO
 
 	aim_stick = JOYSTICK_SCENE.instantiate() as TouchStick
 	aim_stick.name = "AimStick"
 	aim_stick.accent = Color(1.0, 0.8, 0.3)
 	aim_stick.caption = "跳斬"
 	aim_stick.jump_knob = true
+	aim_stick.travel = screen_height * AIM_TRAVEL_RATIO
 	aim_stick.base_radius = base_radius
 	aim_stick.knob_radius = screen_height * AIM_KNOB_RADIUS_RATIO
 	_root.add_child(aim_stick)
@@ -650,11 +586,6 @@ func _add_left_icon(label: Label, texture: Texture2D, icon_size: float) -> Textu
 	return icon
 
 
-## 置中或靠右對齊的 label：量出字的左緣，把圖示放在它左邊。
-func _show_icon_before_text(label: Label, icon: TextureRect, texture: Texture2D) -> void:
-	_place_icon(icon, _text_left(label) - ICON_GAP, texture)
-
-
 ## 置中或靠右對齊的 label，字的左緣在 label 裡的 x。
 func _text_left(label: Label) -> float:
 	var font := label.get_theme_font(&"font")
@@ -674,20 +605,6 @@ func _place_icon(icon: TextureRect, right: float, texture: Texture2D) -> void:
 	icon.show()
 
 
-func _make_banner_style() -> StyleBoxTexture:
-	var style := StyleBoxTexture.new()
-	style.texture = Art.tex(BANNER_TEXTURE_PATH)
-	style.texture_margin_left = BANNER_SLICE_X
-	style.texture_margin_right = BANNER_SLICE_X
-	# 中間是素色長條，拉長不會變形；上下不切，高度維持原圖。
-	style.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
-	style.content_margin_left = BANNER_PAD_X
-	style.content_margin_right = BANNER_PAD_X
-	style.content_margin_top = BANNER_PAD_TOP
-	style.content_margin_bottom = BANNER_PAD_BOTTOM
-	return style
-
-
 func _make_label(font_size: int, color: Color) -> Label:
 	var label := Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -703,9 +620,6 @@ func _make_label(font_size: int, color: Color) -> Label:
 
 ## 必殺球要出現時的提示。
 const ORB_WARNING_TEXT := "必殺球要出現了"
-## 玩家打破必殺球、別人打破必殺球（%s 是名字）時的提示。
-const FINISHER_GAINED_TEXT := "取得必殺：三連斬！"
-const FINISHER_OTHER_TEXT := "%s 拿到必殺：三連斬"
 ## 跳斬搖桿上方的三連斬狀態：剩幾斬、剩幾秒。
 const FINISHER_STATUS_TEXT := "三連斬　剩 %d 斬｜%.1f 秒"
 ## 狀態字的底邊離跳斬搖桿上緣多高、字多大。
@@ -721,8 +635,7 @@ var _finisher_label: Label
 
 ## 由 GameManager 在 setup() 之後呼叫：接上必殺球的提示，建三連斬狀態字。
 func setup_finisher(director: FinisherOrbDirector) -> void:
-	director.orb_warned.connect(func(_point: Vector3) -> void: _show_banner(ORB_WARNING_TEXT, _orb_color()))
-	director.orb_broken.connect(_on_orb_broken)
+	director.orb_warned.connect(func(_point: Vector3) -> void: _show_notice(ORB_WARNING_TEXT, _orb_color()))
 	_finisher_label = _make_label(FINISHER_FONT_SIZE, _finisher_color())
 	_finisher_label.name = "FinisherLabel"
 	_finisher_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -757,15 +670,6 @@ func _update_finisher() -> void:
 	_finisher_label.text = FINISHER_STATUS_TEXT % [finisher.strikes_left, finisher.time_left]
 	aim_stick.cooldown_seconds = 0.0
 	aim_stick.cooldown_ratio = 0.0
-
-
-func _on_orb_broken(_orb: FinisherOrb, breaker: SlimeCharacter) -> void:
-	if breaker == null:
-		return
-	if breaker == _player:
-		_show_banner(FINISHER_GAINED_TEXT, _finisher_color())
-		return
-	_show_banner(FINISHER_OTHER_TEXT % breaker.display_name, _orb_color())
 
 
 func _orb_color() -> Color:

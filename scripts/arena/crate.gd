@@ -207,6 +207,7 @@ func _spawn_debris() -> void:
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.albedo_texture = Art.tex(BROKEN_TEXTURE_PATH)
+	ShaderKeeper.keep("unlit_alpha_two_sided", material)
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(DEBRIS_SIZE, DEBRIS_SIZE)
 	var debris := MeshInstance3D.new()

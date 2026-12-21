@@ -103,6 +103,7 @@ func _build() -> void:
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.albedo_texture = Art.tex(MINE_TEXTURE_PATH)
+	ShaderKeeper.keep("unlit_alpha_two_sided", material)
 	var side := 2.0 * _cfg.mine_trigger_radius * BLOB_RADIUS_RATIO * BLOB_SIZE_BOOST
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(side, side)

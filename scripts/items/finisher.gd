@@ -236,6 +236,7 @@ func _make_spark(color: Color, flat: bool) -> MeshInstance3D:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.albedo_color = color
+	ShaderKeeper.keep("unlit_plain", material)
 	var outline := ShaderMaterial.new()
 	if flat:
 		outline.shader = FLAT_OUTLINE_SHADER

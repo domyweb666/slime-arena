@@ -182,6 +182,7 @@ func _setup(sheet: Sheet, width: float, facing: Facing, ground_stretch: float) -
 	else:
 		# QuadMesh 原本面向 +Z；往後倒 90 度平躺，圖的上方朝 -Z（畫面上方）。
 		rotation.x = -PI * 0.5
+	ShaderKeeper.keep("vfx/%s/%s" % ["flat" if Art.is_flat() else "cartoon", Facing.keys()[facing]], _material)
 	material_override = _material
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

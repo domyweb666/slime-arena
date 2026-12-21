@@ -173,17 +173,23 @@ func cancel_aim() -> void:
 func release() -> bool:
 	if not is_aiming:
 		return false
+	return release_toward(aim_target - _character.global_position)
+
+
+## 往 offset（相對於自己的位移）跳，不用先進瞄準：按下去到放開不到一幀、或還在上一跳與落地硬直裡就放開，
+## 這一下照樣算數（2026-12-22：以前這兩種情況會直接被吃掉，多米說出招不靈敏）。回傳有沒有當場跳出去。
+func release_toward(offset: Vector3) -> bool:
 	is_aiming = false
 	_buffer_left = 0.0
-	if not _character.can_slash():
-		if _can_buffer():
-			_buffer_left = _cfg.slash_input_buffer
-			_buffered_offset = aim_target - _character.global_position
-			return false
+	if _character.can_slash():
+		_start_cast(_character.global_position + offset)
+		return true
+	if _can_buffer():
+		_buffer_left = _cfg.slash_input_buffer
+		_buffered_offset = offset
+	elif _character.can_act() or _in_own_jump():
 		GameEvents.slash_denied.emit(_character)
-		return false
-	_start_cast(aim_target)
-	return true
+	return false
 
 
 ## 有沒有預存的跳斬在等。
@@ -195,9 +201,21 @@ func _can_buffer() -> bool:
 	var window := _cfg.slash_input_buffer
 	if not _character.is_local_player or window <= 0.0 or _character.controls_locked:
 		return false
-	if not _character.state in [SlimeCharacter.State.FREE, SlimeCharacter.State.RECOVERY, SlimeCharacter.State.STUNNED]:
+	if not _character.state in [SlimeCharacter.State.FREE, SlimeCharacter.State.STUNNED] and not _in_own_jump():
 		return false
+	if _character.state != SlimeCharacter.State.RECOVERY and _in_own_jump() and _double_after_landing():
+		return true
 	return (is_ready() or cooldown_left <= window) and _character.invuln_left <= window
+
+
+## 自己這一跳還沒結束（蓄勢、滯空、落地硬直）。
+func _in_own_jump() -> bool:
+	return is_casting() or _character.state == SlimeCharacter.State.RECOVERY
+
+
+## 這一跳落地後會送一次免冷卻的第二跳（二段跳斬的書）。
+func _double_after_landing() -> bool:
+	return _character.inventory.has_book(SkillBook.Type.DOUBLE) and not _cast_is_followup and not _cast_is_finisher
 
 
 ## 預存的跳斬：一能跳就跳（落點照放開時相對於自己的方向與距離），時間到還不能跳才算作廢。
@@ -207,6 +225,9 @@ func _tick_buffer(delta: float) -> void:
 	if _character.can_slash():
 		_buffer_left = 0.0
 		_start_cast(_character.global_position + _buffered_offset)
+		return
+	# 自己這一跳還沒結束就先按了下一跳：等到能動才開始倒數。
+	if _in_own_jump():
 		return
 	_buffer_left -= delta
 	if _buffer_left <= 0.0:

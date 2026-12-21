@@ -64,6 +64,8 @@ static func spawn(parent: Node3D, origin: Vector3, spec: Spec) -> void:
 		chunk = box
 		shrink.add_point(Vector2(0.0, 1.0))
 		shrink.add_point(Vector2(1.0, 0.0))
+	# 留著材質也就留著碎片圖，不會每噴一次就從檔案重讀。
+	ShaderKeeper.keep("burst/%s" % ("flat" if flat_chips != null else "cartoon"), material)
 
 	var particles := CPUParticles3D.new()
 	if flat_chips != null:

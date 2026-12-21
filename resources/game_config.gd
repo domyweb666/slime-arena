@@ -25,7 +25,8 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 地面移動速度（公尺／秒）。2026-12-19 多米：要能靠走位躲開別人的攻擊，6.0 提高到 7.5。
 @export var move_speed := 7.5
 ## 加減速快慢，越大越跟手。跟著移動速度等比調（45 → 56），從站著到全速一樣是 0.13 秒。
-@export var move_accel := 56.0
+## 2026-12-22 多米真機說移動不靈敏：56 → 100，從站著到全速 0.075 秒。
+@export var move_accel := 100.0
 ## 急轉（要走的方向跟現在速度夾角超過 90 度）或放開搖桿煞車時，加減速乘這個倍數，閃人更跟手。
 @export var move_turn_accel_scale := 2.0
 ## 身體半徑。
@@ -372,7 +373,8 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export_range(30.0, 90.0) var camera_pitch_deg := 55.0
 ## 鏡頭垂直視角（度）。越小越接近平行投影，越大遠近感越強。
 @export_range(20.0, 70.0) var camera_fov_deg := 30.0
-@export var camera_follow_speed := 6.0
+## 2026-12-22：6 → 11，鏡頭跟得緊一點，手一動畫面就跟著動。
+@export var camera_follow_speed := 11.0
 ## 鏡頭最多可以看到場外幾公尺。
 @export var camera_margin := 1.5
 

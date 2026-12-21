@@ -2,7 +2,8 @@ class_name TouchStick
 extends Control
 ## （Godot 4.7 起引擎內建一個同名的 VirtualJoystick 節點，所以這個類別叫 TouchStick。）
 ## 浮動虛擬搖桿（2026-12-17 多米：操作要更絲滑）：平常停在固定位置，手指按在「自己那半邊螢幕」任何地方，
-## 搖桿就搬到手指底下當中心，放開回原位，不用低頭找搖桿。每支搖桿只認自己範圍內按下的那根手指，
+## 搖桿的中心就是手指按下去的那一點（2026-12-22 多米：操作很不靈敏。以前按在原位附近時中心不跟手指，
+## 一按下去就先偏掉），放開回原位，不用低頭找搖桿。每支搖桿只認自己範圍內按下的那根手指，
 ## 所以左右兩支可以同時操作、互不干擾（多點觸控）。
 ## 電腦上因為專案開了「滑鼠模擬觸控」，用滑鼠左鍵拖也能測。
 
@@ -25,6 +26,9 @@ const KNOB_ALPHA_IDLE := 0.45
 const BASE_IDLE_SCALE := 0.5
 ## 虛、實之間漸變幾秒。
 const FADE_TIME := 0.1
+## 手指推不到螢幕最邊邊，留這麼多；靠邊按時推到底至少也要推這麼遠。
+const EDGE_GAP := 20.0
+const MIN_REACH := 45.0
 
 ## 排除的按鈕範圍往外多留幾像素（要蓋得住道具鈕自己的觸控圓：半徑 × 1.2）。
 const EXCLUDED_GROW := 14.0
@@ -33,6 +37,9 @@ const EXCLUDED_GROW := 14.0
 @export var knob_radius := 42.0
 ## 推不到這個比例時 value 視為 0（避免手指微抖就移動）。
 @export_range(0.0, 0.9) var deadzone := 0.18
+## 手指離按下去那一點多遠算推到底（畫布像素）；0 = 底盤半徑。
+## 移動搖桿給小一點：換方向時手指只要挪一點點就轉得過來。瞄準搖桿給大一點：跳多遠才抓得準。
+@export var travel := 0.0
 ## 手指落在「底盤半徑 × 這個倍數」以內都算按到。
 @export var activation_scale := 1.5
 @export var accent := Color(1.0, 1.0, 1.0)
@@ -60,8 +67,10 @@ var cooldown_ratio := 0.0
 var cooldown_seconds := 0.0
 
 var _touch_index := -1
-## 浮動時底盤中心離原位多遠（螢幕像素）；放開歸零。
-var _float_offset := Vector2.ZERO
+## 這次按住的中心（螢幕座標）：一開始是手指按下去的那一點。
+var _anchor := Vector2.ZERO
+## 這次按住期間手指最遠推到幾成（0～1）：分得出「點一下」和「拉出去又拉回來取消」。
+var peak := 0.0
 ## 虛化程度：0 = 平常（半透明），1 = 按住（實）。
 var _presence := 0.0
 ## 平塗跳斬搖桿的握把圖（_ready 時載好；其他情況是 null，用 Art.tex 的握把）。
@@ -91,8 +100,8 @@ func _input(event: InputEvent) -> void:
 			if _touch_index == -1 and _is_in_zone(event.position):
 				_touch_index = event.index
 				is_pressed = true
-				if _is_floating() and not _is_near_home(event.position):
-					_float_offset = _clamp_center(event.position) - _home_center()
+				_anchor = event.position if _is_floating() else _home_center()
+				peak = 0.0
 				_update_value(event.position)
 				pressed.emit()
 				get_viewport().set_input_as_handled()
@@ -112,14 +121,13 @@ func release_touch() -> void:
 	is_pressed = false
 	value = Vector2.ZERO
 	raw_value = Vector2.ZERO
-	_float_offset = Vector2.ZERO
 	# 暫停時 _process 不跑，這裡自己重畫一次，搖桿頭才會回到中間。
 	queue_redraw()
 
 
-## 現在的底盤中心（螢幕座標）：原位加浮動位移。
-func _center() -> Vector2:
-	return _home_center() + _float_offset
+## 底盤畫在哪（螢幕座標）：按住時在手指按下去的那一點，太靠螢幕邊就往內挪，整個底盤都看得到；放開在原位。
+func _drawn_center() -> Vector2:
+	return _clamp_center(_anchor) if is_pressed else _home_center()
 
 
 func _home_center() -> Vector2:
@@ -155,18 +163,19 @@ func _clamp_center(point: Vector2) -> Vector2:
 
 
 func _update_value(point: Vector2) -> void:
-	var offset := point - _center()
-	if follow_finger and _is_floating() and offset.length() > base_radius:
-		# 手指拖出底盤：底盤往手指那邊拉，手指剛好停在邊上。
-		var new_center := _clamp_center(point - offset.normalized() * base_radius)
-		_float_offset = new_center - _home_center()
-		offset = point - _center()
-	raw_value = (offset / base_radius).limit_length(1.0)
+	var reach := travel if travel > 0.0 else base_radius
+	var offset := point - _anchor
+	if follow_finger and _is_floating() and offset.length() > reach:
+		# 手指推過頭：中心往手指那邊拉，手指剛好停在邊上，往回一點點就能換方向。
+		_anchor = point - offset.normalized() * reach
+		offset = point - _anchor
+	raw_value = (offset / Vector2(_reach_toward(offset.x, 0, reach), _reach_toward(offset.y, 1, reach))).limit_length(1.0)
+	peak = maxf(peak, raw_value.length())
 	value = raw_value if raw_value.length() >= deadzone else Vector2.ZERO
 
 
 func _draw() -> void:
-	var center := size * 0.5 + _float_offset
+	var center := size * 0.5 + _drawn_center() - _home_center()
 	var flat := Art.is_flat()
 	# 平塗的圖自己帶顏色，照原色畫（白色 = 不染色）；卡通的圖是灰色，用 accent 染。
 	var tint := Color.WHITE if flat else accent
@@ -185,6 +194,12 @@ func _draw() -> void:
 		_draw_cooldown(knob, font)
 	elif caption != "":
 		_draw_centered_text(font, knob, caption, 24, Color(0.1, 0.1, 0.15, knob_alpha))
+
+
+## 往某一邊推到底要多遠：按下去的地方離螢幕邊太近、手指推不了那麼遠時，就用剩下的距離（最少留 MIN_REACH）。
+func _reach_toward(offset: float, axis: int, reach: float) -> float:
+	var room := _anchor[axis] if offset < 0.0 else get_viewport_rect().size[axis] - _anchor[axis]
+	return clampf(room - EDGE_GAP, minf(MIN_REACH, reach), reach)
 
 
 ## 圓心 center、半徑 r 的圓的外接正方形（圓形圖填滿整張圖，直接畫進去）。

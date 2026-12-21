@@ -99,6 +99,7 @@ func _run() -> void:
 		await _test_air_clash()
 		await _test_player_death()
 		await _test_touch_sticks()
+		await _test_touch_response()
 		await _test_respawn_invuln()
 		await _test_book_instant()
 		await _test_book_double()
@@ -865,6 +866,104 @@ func _test_player_death() -> void:
 	_check(_player.kills == kills_before, "死亡不會清掉擊殺數（仍是 %d）" % _player.kills)
 
 
+## 操作靈敏度（2026-12-22 多米真機說很不靈敏）：按下去不偏、換方向快、出招不會被吃掉、點一下就打最近的人。
+func _test_touch_response() -> void:
+	await _settle()
+	_park_enemies()
+	_ready_fighter(_player, Vector3(-2, 0, 2))
+	await _frames(3)
+	var move := _gm.hud.move_stick
+	var aim := _gm.hud.aim_stick
+	var left := _stick_center(move)
+	var right := _stick_center(aim)
+	var to_window := get_viewport().get_final_transform().get_scale().x
+
+	# 按在搖桿旁邊一點：不動手指就不會自己跑。
+	_touch(0, left + Vector2(50, -40) * to_window, true)
+	await _frames(2)
+	_check(move.value == Vector2.ZERO, "按歪一點不會自己走（%s）" % move.value)
+	# 一路推過頭再往回挪：挪不到半個底盤就轉向。
+	var far := left + Vector2(50 + 200, -40) * to_window
+	_drag(0, far)
+	await _frames(2)
+	_check(move.value.x > 0.99, "推過頭：往右全速")
+	_drag(0, far - Vector2(move.travel * 1.5, 0) * to_window)
+	await _frames(2)
+	_check(move.value.x < -0.4, "往回挪 %d 就轉向左（%s）" % [roundi(move.travel * 1.5), move.value])
+	_touch(0, far, false)
+	await _frames(2)
+
+	# 同一幀裡按下、拉、放開：這一下照樣跳。
+	var from := _player.global_position
+	_touch(1, right, true)
+	_drag(1, right + Vector2(0, -aim.travel) * to_window)
+	_touch(1, right + Vector2(0, -aim.travel) * to_window, false)
+	await _frames(2)
+	_check(_player.slash.is_casting(), "一幀內按下又放開：照樣跳出去")
+
+	# 還在空中就先按好下一跳：落地能動了就接著跳。
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.AIRBORNE, 1.0)
+	_player.slash.cooldown_left = 0.0
+	_touch(1, right, true)
+	_drag(1, right + Vector2(aim.travel * 0.6, 0) * to_window)
+	_touch(1, right + Vector2(aim.travel * 0.6, 0) * to_window, false)
+	await _frames(1)
+	_check(_player.slash.has_buffered_cast(), "空中先按下一跳：記住了")
+	await _until(func() -> bool: return _player.state in [SlimeCharacter.State.RECOVERY, SlimeCharacter.State.FREE], 2.0)
+	_check(from.z - _player.global_position.z > 4.0, "第一跳往前跳到底（%.1f 公尺）" % (from.z - _player.global_position.z))
+	var landed_x := _player.global_position.x
+	await _until(func() -> bool: return _player.slash.is_casting(), 1.0)
+	_check(_player.slash.is_casting(), "落地後自動接著跳")
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	_check(_player.global_position.x - landed_x > 3.0, "第二跳照按的方向（往右 %.1f 公尺）" % (_player.global_position.x - landed_x))
+
+	# 點一下不拉：跳向射程內最近的敵人。
+	_ready_fighter(_player, Vector3(-2, 0, 2))
+	_ready_fighter(_dummy, Vector3(1.5, 0, 0.5))
+	await _frames(2)
+	_touch(1, right, true)
+	await _wait(0.1)
+	_touch(1, right, false)
+	await _frames(2)
+	_check(
+		_player.slash.is_casting() and _player.slash.cast_target.distance_to(_dummy.global_position) < 0.5,
+		"點一下：跳向最近的敵人（落點 %s）" % _player.slash.cast_target,
+	)
+	await _settle()
+
+	# 拉出去又拉回中心放開：取消，不跳。
+	_ready_fighter(_player, Vector3(-2, 0, 2))
+	_touch(1, right, true)
+	_drag(1, right + Vector2(0, -80) * to_window)
+	await _wait(0.1)
+	_drag(1, right)
+	await _wait(0.1)
+	_touch(1, right, false)
+	await _wait(0.2)
+	_check(_player.state == SlimeCharacter.State.FREE and _player.slash.is_ready(), "拉出去再拉回中心放開：取消")
+	_park_enemies()
+
+
+## 畫面中間（左右各讓三成、上面讓 22%：右上排名欄四行到 21%）沒有任何 HUD 的字擋著（2026-12-22 多米：不要出現干擾對戰的畫面提示）。
+func _check_middle_clear(when: String) -> void:
+	var screen := _gm.hud.move_stick.get_viewport_rect().size
+	var middle := Rect2(screen * Vector2(0.3, 0.22), screen * Vector2(0.4, 0.78))
+	var found: Array[String] = []
+	for node in _gm.hud.find_children("*", "Label", true, false):
+		var label := node as Label
+		# 只算字真的佔到的地方：靠右、置中的 label 左邊常有一大段空白。
+		var box := label.get_global_rect()
+		var text_width := label.get_minimum_size().x
+		if label.horizontal_alignment == HORIZONTAL_ALIGNMENT_RIGHT:
+			box.position.x = box.end.x - text_width
+		elif label.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER:
+			box.position.x += (box.size.x - text_width) * 0.5
+		box.size.x = text_width
+		if label.is_visible_in_tree() and not label.text.is_empty() and box.intersects(middle):
+			found.append("%s「%s」" % [label.name, label.text])
+	_check(found.is_empty(), "%s：畫面中間沒有字擋著%s" % [when, "" if found.is_empty() else "（擋到的：%s）" % "、".join(found)])
+
+
 func _test_touch_sticks() -> void:
 	_park_enemies()
 	_place(_player, Vector3(-2, 0, 2))
@@ -1180,11 +1279,12 @@ func _test_book_pickup() -> void:
 	_check(not is_instance_valid(book), "撿到後地上的書消失")
 	var names := _hud_book_names()
 	_check(names.size() == 1 and names[0] == SkillBook.display_name(shock), "HUD 列出持有的書：%s" % [names])
-	var banner := _hud_label("Banner")
+	var notice := _hud_label("Notice")
 	_check(
-		banner.visible and banner.text.begins_with("取得 %s" % SkillBook.display_name(shock)),
-		"撿到時跳出橫幅：%s" % banner.text,
+		notice.visible and notice.text.begins_with(SkillBook.display_name(shock)),
+		"撿到時時間下面的小字寫有什麼用：%s" % notice.text,
 	)
+	_check_middle_clear("撿到書")
 	await _shot("25_book_picked_hud")
 
 	# 同一本再出一本：走過去不會被撿走。
@@ -1290,8 +1390,7 @@ func _test_safe_zone() -> void:
 	var announced := [0]
 	zone.next_zone_announced.connect(func(_seconds: float) -> void: announced[0] += 1)
 	var plane := zone.get_node(^"ZonePlane") as MeshInstance3D
-	var banner := _hud_label("Banner")
-	var announce_prefix := GameHUD.ZONE_ANNOUNCE_TEXT.get_slice("（", 0)
+	var notice := _hud_label("Notice")
 	var first_announce: float = _cfg.zone_round_announce_at[0]
 	var first_shrink: float = _cfg.zone_round_shrink_at[0]
 
@@ -1310,9 +1409,10 @@ func _test_safe_zone() -> void:
 		"預告：地上畫出下一圈（半徑 %.1f）" % zone.next_radius,
 	)
 	_check(
-		announced[0] == 1 and banner.visible and banner.text.begins_with(announce_prefix),
-		"預告時 HUD 跳出「%s」" % banner.text,
+		announced[0] == 1 and notice.visible and notice.text == GameHUD.ZONE_ANNOUNCE_TEXT % roundi(first_shrink - first_announce),
+		"預告時時間下面的小字寫「%s」" % notice.text,
 	)
+	_check_middle_clear("縮圈預告")
 	_check(started[0] == 0 and absf(zone.radius - full) < 0.01, "預告期間圈還沒開始縮")
 	_check(
 		is_instance_valid(corner_box) and not corner_box.is_queued_for_deletion(),
@@ -1336,7 +1436,7 @@ func _test_safe_zone() -> void:
 		)
 		_check(started[0] == k + 1, label + "開始縮時發出提示（共 %d 次）" % started[0])
 		if k == 0:
-			_check(banner.visible and banner.text == GameHUD.ZONE_SHRINK_TEXT, "開始縮圈時 HUD 跳出「%s」" % banner.text)
+			_check(notice.visible and notice.text == GameHUD.ZONE_SHRINK_TEXT, "開始縮圈時小字寫「%s」" % notice.text)
 			await _wait(0.3)
 			await _shot("28_zone_shrinking")
 		await _check_zone(shrink_end, r, centers[k], label + "縮完")
@@ -1406,7 +1506,7 @@ func _test_safe_zone() -> void:
 	var out_dir := _roomiest_outward()
 	var outside := _outside_spot(out_dir)
 	var rim := zone.center + out_dir * (zone.radius - 0.8)
-	var warning := _hud_label("ZoneWarning")
+	var respawn_label := _hud_label("RespawnLabel")
 	var kills_before := _total_kills()
 	var zone_kills: Array = []
 	var on_zone_killed := func(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
@@ -1444,28 +1544,24 @@ func _test_safe_zone() -> void:
 	_check(not _dummy.is_alive(), "復活無敵中站到圈外一樣死（圈不認無敵）")
 
 	# 3. 人在空中出圈不判、落地才死：玩家從圈邊被推出去（推開沒有攻擊者，不算擊殺）。
-	_check(not warning.visible, "玩家在圈內時沒有警告")
 	_ready_fighter(_player, rim)
 	await _frames(2)
 	_player.push_away(out_dir, 2.2)
 	var alive_out_in_air := false
-	var warned_in_air := false
 	for i in 120:
 		await _frames(1)
 		if _player.state != SlimeCharacter.State.KNOCKBACK:
 			break
 		if not zone.is_inside(_player.global_position):
 			alive_out_in_air = _player.is_alive()
-			warned_in_air = warned_in_air or (warning.visible and warning.text == GameHUD.ZONE_WARNING_TEXT)
 	await _frames(2)
 	_check(alive_out_in_air, "被推出圈、人還在空中的那段：不判死")
-	_check(warned_in_air, "玩家在空中出圈時 HUD 警告「%s」" % GameHUD.ZONE_WARNING_TEXT)
 	_check(not _player.is_alive() and _player.zone_death, "落地還在圈外：立刻死")
 	_check(
-		banner.visible and banner.text == GameHUD.ZONE_DEATH_TEXT,
-		"玩家死在圈外，HUD 跳出「%s」" % banner.text,
+		respawn_label.visible and respawn_label.text.begins_with(GameHUD.ZONE_DEATH_TEXT),
+		"玩家死在圈外，等復活的小字寫「%s」" % respawn_label.text,
 	)
-	_check(not warning.visible, "死掉之後警告收起來")
+	_check_middle_clear("等復活")
 	_check(_total_kills() == kills_before, "被推出圈（沒有攻擊者）不算任何人的擊殺")
 	await _until(func() -> bool: return _player.is_alive() and _dummy.is_alive(), _cfg.respawn_delay + 2.0)
 	_check(zone.is_inside(_player.global_position), "玩家復活在安全區內")
@@ -1496,10 +1592,7 @@ func _test_safe_zone() -> void:
 		"被打飛出圈、落地死在圈外：算打飛他的人的擊殺",
 	)
 	_check(_player.kills == player_kills + 1, "打出圈的人擊殺數 +1（%d → %d）" % [player_kills, _player.kills])
-	_check(
-		banner.visible and banner.text == GameHUD.RING_OUT_KILL_TEXT % _dummy.display_name,
-		"打出圈時 HUD 跳出「%s」" % banner.text,
-	)
+	_check_middle_clear("把人打出圈")
 	_check(_player.is_alive() and zone.is_inside(_player.global_position), "出手的人落在圈內沒事")
 	await _wait(0.1)
 	await _shot("78_zone_ring_out_kill")
@@ -2264,12 +2357,13 @@ func _test_item_box_pickup() -> void:
 	await _wait(0.3)
 	_check(not is_instance_valid(box), "撿到後地上的問號箱消失")
 	var held := _player.items.held as PowerItem.Type
-	var banner := _hud_label("Banner")
+	var notice := _hud_label("Notice")
 	_check(
 		_gm.hud.item_button.item_type == held
-		and banner.visible and banner.text.begins_with("取得 %s" % PowerItem.display_name(held)),
-		"撿到時道具鈕顯示道具、跳出橫幅：%s" % banner.text,
+		and notice.visible and notice.text.begins_with(PowerItem.display_name(held)),
+		"撿到時道具鈕顯示道具、小字寫有什麼用：%s" % notice.text,
 	)
+	_check_middle_clear("撿到道具")
 	await _shot("45_item_picked_hud")
 
 	# 身上有道具：再走過一個箱子，不會撿、箱子留著、道具沒變。
@@ -2807,7 +2901,7 @@ func _test_lives_and_elimination() -> void:
 	await _settle()
 	var mm := _gm.match_manager
 	var saved_lives := _cfg.lives
-	var banner := _hud_label("Banner")
+	var notice := _hud_label("Notice")
 	var kills_label := _hud_label("KillsLabel")
 	var respawn_label := _hud_label("RespawnLabel")
 	var home := Vector3(0, 0, 1.5)
@@ -2826,11 +2920,7 @@ func _test_lives_and_elimination() -> void:
 	_ready_fighter(_dummy, Vector3(-3, 0, -2))
 	_kill_by_zone(_dummy)
 	_check(mm.is_eliminated(_dummy), "命用完就出局")
-	var others := _gm.characters.size() - 1
-	_check(
-		banner.visible and banner.text == "%s 出局，剩 %d 人" % [_dummy.display_name, others],
-		"別人出局時 HUD 跳出「%s」" % banner.text,
-	)
+	_check_middle_clear("別人出局")
 	await _wait(_cfg.respawn_delay + 1.0)
 	_check(not _dummy.is_alive(), "出局的人不會復活")
 	var ranking := mm.get_ranking()
@@ -2840,16 +2930,17 @@ func _test_lives_and_elimination() -> void:
 	_check(mm.is_running(), "還有好幾個人沒出局，比賽繼續")
 	_revive(_dummy, Vector3(-3, 0, -2))
 
-	# 玩家只剩一條命：被圈扣死就出局，畫面中間寫觀戰中。
+	# 玩家只剩一條命：被圈扣死就出局，時間下面的小字寫觀戰中。
 	_cfg.lives = 1
 	_player.deaths = 0
 	_ready_fighter(_player, home)
 	_kill_by_zone(_player)
 	await _frames(2)
 	_check(
-		mm.is_eliminated(_player) and banner.text == GameHUD.ZONE_DEATH_TEXT + "，出局",
-		"玩家出局，HUD 跳出「%s」" % banner.text,
+		mm.is_eliminated(_player) and respawn_label.visible and respawn_label.text == GameHUD.SPECTATE_TEXT,
+		"玩家出局，小字馬上寫「%s」" % respawn_label.text,
 	)
+	_check_middle_clear("玩家出局")
 	await _wait(_cfg.respawn_delay + 0.5)
 	_check(
 		not _player.is_alive() and respawn_label.visible and respawn_label.text == GameHUD.SPECTATE_TEXT,
@@ -2879,8 +2970,8 @@ func _test_lives_and_elimination() -> void:
 	await _set_match_elapsed(cutoff + 0.5)
 	_check(not mm.respawn_open() and closed[0] == 1, "第 %d 圈開始縮之後不能復活" % _cfg.no_respawn_from_round)
 	_check(
-		banner.visible and banner.text == GameHUD.RESPAWN_CLOSED_TEXT,
-		"不再復活時 HUD 跳出「%s」" % banner.text,
+		notice.visible and notice.text == GameHUD.RESPAWN_CLOSED_TEXT,
+		"不再復活時小字寫「%s」" % notice.text,
 	)
 	_check(kills_label.text.ends_with("不能再復活"), "左上角改寫不能再復活（%s）" % kills_label.text)
 	var late := _gm.characters[2]
@@ -3064,8 +3155,8 @@ func _test_finisher_orb() -> void:
 		zone.is_inside(point) and not Crate.blocks(get_tree(), point, 0.9),
 		"必殺球：出在安全區內、不在木箱上（%.1f, %.1f）" % [point.x, point.z],
 	)
-	var banner := _hud_label("Banner")
-	_check(banner.visible and banner.text == GameHUD.ORB_WARNING_TEXT, "必殺球預告：HUD 跳「%s」" % banner.text)
+	var notice := _hud_label("Notice")
+	_check(notice.visible and notice.text == GameHUD.ORB_WARNING_TEXT, "必殺球預告：小字寫「%s」" % notice.text)
 	_check(
 		not get_tree().get_nodes_in_group(FinisherOrbDirector.WARNING_GROUP).is_empty() and director.current_orb() == null,
 		"必殺球預告：地上有預告圈，球還沒出現",
@@ -3163,7 +3254,7 @@ func _test_finisher_orb() -> void:
 		and absf(finisher.time_left - _cfg.finisher_duration) < 0.3 and not _dummy.slash.finisher.is_active(),
 		"必殺球：打破那一下的人拿到三連斬（剩 %d 斬、%.1f 秒），別人沒有" % [finisher.strikes_left, finisher.time_left],
 	)
-	_check(banner.visible and banner.text == GameHUD.FINISHER_GAINED_TEXT, "拿到三連斬：HUD 跳「%s」" % banner.text)
+	_check_middle_clear("拿到三連斬")
 	var aura := _player.visual.find_child("FinisherAura", false, false) as Node3D
 	_check(aura != null and aura.visible, "拿到三連斬：角色身上有光環")
 	var finisher_label := _hud_label("FinisherLabel")
@@ -3888,11 +3979,11 @@ func _test_stage_events() -> void:
 	events.wind_direction = Vector3.RIGHT
 	await _frames(3)
 	var title := _hud_label("StageEventTitle")
-	var hint := _hud_label("StageEventHint")
 	_check(
-		title.is_visible_in_tree() and title.text.contains("強風") and not hint.text.is_empty(),
-		"場地事件預告：HUD 跳事件名稱與說明（%s／%s）" % [title.text, hint.text],
+		title.is_visible_in_tree() and title.text.contains("強風") and title.text.contains("秒後"),
+		"場地事件預告：小字寫事件名稱與幾秒後（%s）" % title.text,
 	)
+	_check_middle_clear("強風預告")
 	_check(not events.is_wind_blowing(), "預告期間還沒開始吹")
 	await _shot("70_stage_announce")
 	await _until(events.is_wind_blowing, _cfg.stage_event_announce_time + 1.5)
@@ -4003,7 +4094,7 @@ func _test_stage_events() -> void:
 	var pit_kills: Array = []
 	var on_pit_killed := func(victim: SlimeCharacter, killer: SlimeCharacter) -> void: pit_kills.append([victim, killer])
 	GameEvents.pit_killed.connect(on_pit_killed)
-	var banner := _hud_label("Banner")
+	var respawn_label := _hud_label("RespawnLabel")
 	var kills_before := _total_kills()
 	await _until(func() -> bool: return not _has_vfx_named("death_poof"), 3.0)
 	_ready_fighter(dummy, pit_center + Vector3(-2.5, 0, 0))
@@ -4096,8 +4187,8 @@ func _test_stage_events() -> void:
 		"自己跳進坑不算任何人的擊殺",
 	)
 	_check(
-		banner.visible and banner.text == GameHUD.PIT_DEATH_TEXT,
-		"玩家自己掉進坑，HUD 跳出「%s」" % banner.text,
+		respawn_label.visible and respawn_label.text.begins_with(GameHUD.PIT_DEATH_TEXT),
+		"玩家自己掉進坑，小字寫「%s」" % respawn_label.text,
 	)
 	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
 	await _settle()
@@ -4120,10 +4211,7 @@ func _test_stage_events() -> void:
 		"被打飛落進坑：算打飛他的人的擊殺",
 	)
 	_check(_player.kills == player_kills + 1, "把人打進坑的人擊殺數 +1（%d → %d）" % [player_kills, _player.kills])
-	_check(
-		banner.visible and banner.text == GameHUD.PIT_KILL_TEXT % dummy.display_name,
-		"把人打進坑時 HUD 跳出「%s」" % banner.text,
-	)
+	_check_middle_clear("把人打進坑")
 	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
 	await _settle()
 
@@ -4138,8 +4226,8 @@ func _test_stage_events() -> void:
 	await _frames(2)
 	_check(
 		not _player.is_alive() and _player.pit_death and dummy.kills == dummy_kills + 1
-		and banner.visible and banner.text == GameHUD.PIT_KILLED_TEXT % dummy.display_name,
-		"玩家被打進坑：算對方的擊殺，HUD 跳出「%s」" % banner.text,
+		and respawn_label.visible and respawn_label.text.begins_with(GameHUD.PIT_KILLED_TEXT % dummy.display_name),
+		"玩家被打進坑：算對方的擊殺，小字寫「%s」" % respawn_label.text,
 	)
 	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
 	await _settle()

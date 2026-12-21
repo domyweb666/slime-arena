@@ -153,6 +153,7 @@ func _build_book(color: Color) -> void:
 	art_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	art_material.albedo_texture = Art.tex(COVER_TEXTURE_PATHS[book_type])
 	art_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	ShaderKeeper.keep("book_cover", art_material)
 	var art_mesh := QuadMesh.new()
 	art_mesh.size = Vector2(BOOK_SIZE.x, BOOK_SIZE.y)
 	var art_z := BOOK_SIZE.z * 0.5 + COVER_ART_GAP

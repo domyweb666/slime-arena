@@ -199,4 +199,5 @@ func _flat_material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.albedo_color = color
+	ShaderKeeper.keep("unlit_plain", material)
 	return material
