@@ -48,6 +48,8 @@ def _run_chunk(job):
         "--sim", "--sim-matches=%d" % len(lineups), "--sim-seed=%d" % seed,
         "--sim-profiles=" + spec_path, "--sim-out=" + out_name, "--art=flat", "--scene=old",
     ]
+    # 實驗規則（連斬、存兩格）：環境變數 SIM_EXTRA_ARGS="--exp-chain --exp-charges=2" 會原樣接在後面。
+    command += os.environ.get("SIM_EXTRA_ARGS", "").split()
     try:
         done = subprocess.run(
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

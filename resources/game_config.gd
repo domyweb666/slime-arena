@@ -60,6 +60,17 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 空中前空翻幾圈（0 = 不翻）。
 @export var slash_flip_turns := 1.0
 
+@export_group("實驗：連斬與存兩格")
+## 2026-12-22 多米說「等冷卻沒事做、打中沒爽感」，兩個實驗做成開關並排玩，預設都關（＝原本的規則）。
+## 命令列可以開：-- --exp-chain、-- --exp-charges=2。任何一個開著，二段跳斬、連鎖跳斬兩本書先不出（效果重疊）。
+## 連斬：跳斬打中人就還一格（只有一格時＝冷卻立刻歸零），打空才等完整冷卻。一次打中好幾個人也只還一格。
+## 額外出手（技能書）、三連斬那幾下本來就不花格子，打中不還。
+@export var exp_chain_on_hit := false
+## 跳斬存幾格（1 = 原本的一格）。
+@export_range(1, 2) var exp_slash_charges := 1
+## 存兩格時，每一格回來要幾秒（一格一格回，不是兩格一起）。只有一格時照 slash_cooldown。
+@export var exp_charge_time := 2.5
+
 @export_group("擊飛與眩暈")
 @export var knockback_distance := 7.0
 @export var knockback_time := 0.5
@@ -423,6 +434,16 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var haptic_hurt_amplitude := 0.8
 @export var haptic_kill_ms := 80
 @export var haptic_kill_amplitude := 1.0
+
+
+## 跳斬一格回來要幾秒：存兩格用實驗的秒數，只有一格就是原本的冷卻。
+func slash_charge_time() -> float:
+	return exp_charge_time if exp_slash_charges > 1 else slash_cooldown
+
+
+## 連斬或存兩格有任何一個開著。
+func slash_experiment_on() -> bool:
+	return exp_chain_on_hit or exp_slash_charges > 1
 
 
 ## 這個模式會不會出技能書。

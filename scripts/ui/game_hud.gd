@@ -250,9 +250,13 @@ func _update_ranking() -> void:
 func _update_cooldown() -> void:
 	var slash := _player.slash
 	# 手上有免冷卻的額外出手（二段、連鎖）時，搖桿直接顯示可用。
-	var waiting := 0.0 if slash.has_followup() else slash.cooldown_left
+	# 存兩格（實驗規則）：手上還有一格就照樣顯示可用，格數畫在搖桿頭上方。
+	var waiting := 0.0 if slash.has_followup() else slash.ready_in()
 	aim_stick.cooldown_seconds = waiting
-	aim_stick.cooldown_ratio = waiting / _cfg.slash_cooldown
+	aim_stick.cooldown_ratio = waiting / _cfg.slash_charge_time()
+	aim_stick.charge_slots = _cfg.exp_slash_charges
+	aim_stick.charges = slash.charges()
+	aim_stick.charge_progress = slash.charge_progress()
 
 
 ## 道具鈕：模式沒有道具或對戰結束就收起來；有道具時顯示是哪一個。

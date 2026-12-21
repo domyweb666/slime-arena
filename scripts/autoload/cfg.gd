@@ -2,6 +2,7 @@ extends Node
 ## 設定入口（autoload 名稱：Cfg）。
 ## 數值本身在 resources/game_config.tres，這裡只負責載入一次給大家用。
 ## 命令列可以覆寫撿取模式：godot --path . -- --pickup-mode=books|both|items
+## 也可以開實驗規則（GameConfig「實驗：連斬與存兩格」）：-- --exp-chain、-- --exp-charges=1|2
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
 
 const CONFIG_PATH := "res://resources/game_config.tres"
@@ -11,6 +12,11 @@ const PICKUP_MODE_VALUES := {
 	"both": GameConfig.PickupMode.BOTH,
 	"items": GameConfig.PickupMode.ITEMS_ONLY,
 }
+## 實驗規則的參數都用這個開頭，不認得的一律報錯。
+const EXPERIMENT_PREFIX := "--exp-"
+const CHAIN_FLAG := "--exp-chain"
+const CHARGES_FLAG := "--exp-charges"
+const CHARGES_VALUES := ["1", "2"]
 ## 命令列參數不合法時的結束代碼。
 const BAD_ARGUMENT_EXIT_CODE := 2
 
@@ -21,6 +27,7 @@ func _enter_tree() -> void:
 	data = load(CONFIG_PATH) as GameConfig
 	assert(data != null, "讀不到設定檔 %s" % CONFIG_PATH)
 	_apply_pickup_mode_argument()
+	_apply_experiment_arguments()
 
 
 ## 找命令列的 --pickup-mode=xxx，有就覆寫 data.pickup_mode。
@@ -34,6 +41,26 @@ func _apply_pickup_mode_argument() -> void:
 			return
 		data.pickup_mode = PICKUP_MODE_VALUES[value.trim_prefix("=")]
 		print("[Cfg] 撿取模式由命令列指定：%s" % value.trim_prefix("="))
+
+
+## 找命令列的 --exp-chain、--exp-charges=N，有就打開對應的實驗規則。
+func _apply_experiment_arguments() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if not argument.begins_with(EXPERIMENT_PREFIX):
+			continue
+		if argument == CHAIN_FLAG:
+			data.exp_chain_on_hit = true
+			print("[Cfg] 實驗規則：連斬（打中還一格）")
+			continue
+		var value := argument.trim_prefix(CHARGES_FLAG + "=")
+		if not argument.begins_with(CHARGES_FLAG + "=") or not value in CHARGES_VALUES:
+			push_error(
+				"命令列參數不合法：%s（實驗規則只有 %s 與 %s=1 或 2）" % [argument, CHAIN_FLAG, CHARGES_FLAG]
+			)
+			get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
+			return
+		data.exp_slash_charges = int(value)
+		print("[Cfg] 實驗規則：跳斬存 %d 格" % data.exp_slash_charges)
 
 
 func _reject_argument(argument: String) -> void:

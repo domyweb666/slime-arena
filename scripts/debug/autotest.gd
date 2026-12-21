@@ -103,6 +103,7 @@ func _run() -> void:
 		await _test_respawn_invuln()
 		await _test_book_instant()
 		await _test_book_double()
+		await _test_slash_experiments()
 		await _test_book_shock()
 		await _test_book_lethal()
 		await _test_book_chain()
@@ -1170,6 +1171,83 @@ func _test_book_double() -> void:
 		"二段跳斬：第三下放不出來",
 	)
 	_player.inventory.clear()
+
+
+## 實驗規則（連斬、存兩格）：測完把開關關回去，後面的測試照原本的規則跑。
+func _test_slash_experiments() -> void:
+	var kept_chain := _cfg.exp_chain_on_hit
+	var kept_charges := _cfg.exp_slash_charges
+	# 連斬：打中還一格，打空照常冷卻。
+	_cfg.exp_chain_on_hit = true
+	_cfg.exp_slash_charges = 1
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_ready_fighter(_dummy, Vector3(0.5, 0, 0))
+	await _frames(2)
+	_cast(_player, Vector3(-0.4, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	_check(
+		_dummy.health.hp < _cfg.max_hp and is_zero_approx(_player.slash.cooldown_left) and _player.can_slash(),
+		"連斬：打中人，落地後冷卻歸零、可以馬上再跳（冷卻剩 %.2f）" % _player.slash.cooldown_left,
+	)
+	await _settle()
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_park_enemies()
+	await _frames(2)
+	_cast(_player, Vector3(0, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	_check(
+		_player.slash.cooldown_left > _cfg.slash_cooldown - 1.0 and not _player.can_slash(),
+		"連斬：打空照常冷卻（剩 %.2f 秒）" % _player.slash.cooldown_left,
+	)
+	# 存兩格：可以連跳兩下，第三下放不出來；一格一格回。
+	_cfg.exp_chain_on_hit = false
+	_cfg.exp_slash_charges = 2
+	await _settle()
+	_ready_fighter(_player, Vector3(-4, 0, 0))
+	await _frames(2)
+	_check(_player.slash.charges() == 2, "存兩格：一開始手上兩格")
+	_cast(_player, Vector3(-2, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	_check(_player.slash.charges() == 1 and _player.can_slash(), "存兩格：跳一下剩一格，還能跳")
+	await _frames(2)
+	_check(
+		is_zero_approx(_gm.hud.aim_stick.cooldown_ratio) and _gm.hud.aim_stick.charges == 1,
+		"存兩格：剩一格時搖桿顯示可用、格子顯示 1",
+	)
+	_check(_cast(_player, Vector3(0, 0, 0)), "存兩格：第二下放得出來")
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	_check(
+		_player.slash.charges() == 0 and not _cast(_player, Vector3(2, 0, 0)),
+		"存兩格：兩格用完，第三下放不出來",
+	)
+	var wait_for_one := _player.slash.ready_in()
+	_check(
+		wait_for_one > 0.0 and wait_for_one < _cfg.exp_charge_time,
+		"存兩格：先用的那一格先回來（再等 %.2f 秒，一格要 %.1f 秒）" % [wait_for_one, _cfg.exp_charge_time],
+	)
+	await _until(func() -> bool: return _player.slash.charges() == 1, _cfg.exp_charge_time + 1.0)
+	_check(_player.can_slash() and _player.slash.charges() == 1, "存兩格：回來一格就能跳，另一格還在回")
+	# 兩個都開：打中還一格（不是全滿）。
+	_cfg.exp_chain_on_hit = true
+	_ready_fighter(_player, Vector3(-3, 0, 0))
+	_ready_fighter(_dummy, Vector3(0.5, 0, 0))
+	await _frames(2)
+	_cast(_player, Vector3(-3, 0, 2))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	_cast(_player, Vector3(-0.4, 0, 0))
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 3.0)
+	_check(
+		_dummy.health.hp < _cfg.max_hp and _player.slash.charges() == 1,
+		"連斬＋存兩格：空一下、中一下，打中還一格，手上剩 %d 格" % _player.slash.charges(),
+	)
+	_cfg.exp_chain_on_hit = kept_chain
+	_cfg.exp_slash_charges = kept_charges
+	await _settle()
+	_ready_fighter(_player, Vector3(-4, 0, 0))
+	_ready_fighter(_dummy, Vector3(0.5, 0, 0))
+	_park_enemies()
 
 
 ## 震盪跳斬：被打沒死的人，擊飛落地後暈比較久。

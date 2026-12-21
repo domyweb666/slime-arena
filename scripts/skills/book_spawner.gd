@@ -39,8 +39,17 @@ func _process(delta: float) -> void:
 	# 場上已經滿了：這一輪不出，等下一輪。
 	if get_tree().get_nodes_in_group(BookPickup.GROUP).size() >= _cfg.book_max_on_field:
 		return
-	var type: SkillBook.Type = SkillBook.all_types().pick_random()
+	var type: SkillBook.Type = _spawnable_types().pick_random()
 	spawn_at(type, _pick_point())
+
+
+## 這一場會出的書。實驗規則（連斬、存兩格）開著時，二段與連鎖兩本先不出（效果跟實驗規則重疊）。
+func _spawnable_types() -> Array[SkillBook.Type]:
+	var types := SkillBook.all_types()
+	if _cfg.slash_experiment_on():
+		types.erase(SkillBook.Type.DOUBLE)
+		types.erase(SkillBook.Type.CHAIN)
+	return types
 
 
 ## 在指定位置放一本指定的書，回傳那本書。

@@ -32,6 +32,12 @@ const MIN_REACH := 45.0
 
 ## 排除的按鈕範圍往外多留幾像素（要蓋得住道具鈕自己的觸控圓：半徑 × 1.2）。
 const EXCLUDED_GROW := 14.0
+## 跳斬存格的圓點（實驗規則）：半徑、兩顆的間距、離搖桿頭上緣多高，有格與正在回的顏色。
+const CHARGE_DOT_RADIUS := 9.0
+const CHARGE_GAP := 30.0
+const CHARGE_RISE := 18.0
+const CHARGE_READY_COLOR := Color(1.0, 0.82, 0.25)
+const CHARGE_FILLING_COLOR := Color(1.0, 1.0, 1.0, 0.75)
 
 @export var base_radius := 95.0
 @export var knob_radius := 42.0
@@ -65,6 +71,10 @@ var is_pressed := false
 ## 冷卻顯示：0 = 可用，1 = 剛進冷卻。
 var cooldown_ratio := 0.0
 var cooldown_seconds := 0.0
+## 跳斬存格（實驗規則）：總共幾格（1 = 不畫格子）、手上有幾格、正在回的那一格回了幾成。
+var charge_slots := 1
+var charges := 1
+var charge_progress := 1.0
 
 var _touch_index := -1
 ## 這次按住的中心（螢幕座標）：一開始是手指按下去的那一點。
@@ -194,6 +204,8 @@ func _draw() -> void:
 		_draw_cooldown(knob, font)
 	elif caption != "":
 		_draw_centered_text(font, knob, caption, 24, Color(0.1, 0.1, 0.15, knob_alpha))
+	if charge_slots > 1:
+		_draw_charges(knob)
 
 
 ## 往某一邊推到底要多遠：按下去的地方離螢幕邊太近、手指推不了那麼遠時，就用剩下的距離（最少留 MIN_REACH）。
@@ -217,6 +229,19 @@ func _draw_cooldown(knob: Vector2, font: Font) -> void:
 	if points.size() >= 3:
 		draw_colored_polygon(points, Color(0.0, 0.0, 0.0, 0.62))
 	_draw_centered_text(font, knob, "%.1f" % cooldown_seconds, 28, Color.WHITE)
+
+
+## 存格：搖桿頭上方一排圓點，有的那幾格實心，正在回的那一格是越長越大的白點，還沒輪到的空著。
+func _draw_charges(knob: Vector2) -> void:
+	var start := knob + Vector2(-CHARGE_GAP * float(charge_slots - 1) * 0.5, -knob_radius - CHARGE_RISE)
+	for i in charge_slots:
+		var at := start + Vector2(CHARGE_GAP * float(i), 0.0)
+		draw_circle(at, CHARGE_DOT_RADIUS + 3.0, Color(0.0, 0.0, 0.0, 0.7))
+		var fill := 1.0 if i < charges else (charge_progress if i == charges else 0.0)
+		if fill >= 1.0:
+			draw_circle(at, CHARGE_DOT_RADIUS, CHARGE_READY_COLOR)
+		elif fill > 0.0:
+			draw_circle(at, CHARGE_DOT_RADIUS * sqrt(fill), CHARGE_FILLING_COLOR)
 
 
 func _draw_centered_text(font: Font, center: Vector2, text: String, font_size: int, color: Color) -> void:

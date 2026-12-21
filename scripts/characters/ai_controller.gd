@@ -15,6 +15,8 @@ extends Node
 
 ## 閃避時多跑出圈外幾公尺。
 const DODGE_MARGIN := 0.8
+## 存兩格（實驗規則）：有格子時跳走閃避，往圈外跳幾公尺。
+const ESCAPE_JUMP_DISTANCE := 4.0
 const WANDER_REACH_DISTANCE := 1.0
 ## 離安全區邊緣不到這麼遠（或已經在圈外）就往圓心走。圈外即死，留寬一點；圈很小時最多留半徑的 ZONE_RETURN_MAX_RATIO。
 const ZONE_RETURN_MARGIN := 2.0
@@ -154,6 +156,8 @@ func _process(delta: float) -> void:
 
 	_update_safe_circle()
 	var dodge_move := _dodge_direction(delta)
+	if _jump_out_of_danger(dodge_move):
+		return
 	_use_item_if_useful()
 	var zone_move := _zone_return_direction()
 	# 必殺球出現時，離球最近的幾隻去搶（其他照常打人）。
@@ -388,6 +392,18 @@ func _dodge_direction(delta: float) -> Vector3:
 	return away.normalized()
 
 
+## 存兩格（實驗規則）：決定要閃、手上又有格子，就直接往圈外跳走（比用走的快），跟人留一格逃命一樣。
+## 落點有坑、火、炸彈就不跳，照舊用走的。回傳這一幀有沒有跳出去。
+func _jump_out_of_danger(dodge_move: Vector3) -> bool:
+	if _cfg.exp_slash_charges <= 1 or dodge_move == Vector3.ZERO or not _character.can_slash():
+		return false
+	var landing := _landing_inside_zone(_character.global_position + dodge_move * ESCAPE_JUMP_DISTANCE)
+	if _landing_is_deadly(landing):
+		return false
+	_character.slash.cancel_aim()
+	return _character.slash.release_toward(landing - _character.global_position)
+
+
 func _find_threat() -> SlimeCharacter:
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
@@ -595,7 +611,7 @@ func _use_item_if_useful() -> void:
 		PowerItem.Type.SPRING:
 			should_use = (
 				_target != null
-				and _character.slash.cooldown_left > _cfg.slash_cooldown * SPRING_COOLDOWN_RATIO
+				and _character.slash.ready_in() > _cfg.slash_charge_time() * SPRING_COOLDOWN_RATIO
 				and _character.flat_distance_to(_target.global_position) < _cfg.slash_max_range * SPRING_RANGE_RATIO
 			)
 		PowerItem.Type.MINE:
