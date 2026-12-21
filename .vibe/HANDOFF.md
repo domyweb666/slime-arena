@@ -1,44 +1,43 @@
-# Handoff：單機版 TestFlight 0.1.0（4）已上傳，等多米真機回饋
+# Handoff：真機四點回饋改完，等多米挑「跳的顯示」與介面、點頭出 TestFlight
 
-> 產出時間：2026-12-20 23:15（地板、草叢、特效的決定與試玩的坑在 `.vibe/handoff/archive/2026-12-20-上午.md`，動畫面前先讀）
-> main 已含全部改動並推到私人倉庫 domyweb666/slime-arena（預設分支 main）。tf-1 標籤＝這一版（run 50641149411），下一版推 tf-2。
+> 產出時間：2026-12-22。上一份在 `.vibe/handoff/archive/2026-12-20-2315.md`；動畫面前先讀 `.vibe/handoff/archive/2026-12-20-上午.md`（地板、草叢、特效的決定與試玩的坑）
+> 改動都在分支 `work/feel-1222`（從 main 開），本機已提交、沒推、沒併 main。
 
-## 多米要的
+## 多米要的（玩過 TestFlight 0.1.0（4）之後）
 
-「1.這版本先幫我弄一版單機的，訓練一批電腦，讓我能單機玩 2.電腦弄好後，幫我弄成testflight」，計畫已點頭（含建私人倉庫並推程式）。
-第一版他說「放好了，可以上傳」才送的。**推 `tf-*` 標籤就是上傳，下一版也要他說了才推。**
+「1.在手機上很lag 2.操作很不靈敏，移動和使用招式我覺得都很彆扭，很不靈敏。3.還有顯示跳的方式要再改，目前這版跳的顯示不滿意，你幫我用claude design多畫幾個版本給我。4.不要出現干擾對戰的畫面提示 你幫我規劃介面，你研究一下GamRef」
+
+**推 `tf-*` 標籤就是上傳，要他說了才推。**
 
 ## 已完成
 
-- 電腦對手：獵人、埋伏、搶寶、穩健四種打法，每場抽三種；簡單、普通、困難。參數在 `resources/ai/*.tres`，難度表在 `resources/ai_profile.gd` 的 `DIFFICULTY_TUNING`。數字與重練方法在 `docs/電腦對手訓練報告-2026-12-20.md`
-- 開始畫面選難度、暫停、回主畫面、授權頁、瀏海避讓、改名框讓開鍵盤
-- iOS 打包：`.github/workflows/ios.yml`、`tools/ios/`、`export_presets.cfg`。編號 org.domyweb.slimearena、0.1.0、Godot 4.7.2、A12 以上機型（iPhone XS、XR 之後）。內嵌 Noto 字型，沒存檔時預設平塗
-- 驗證：平塗全組 404 項全過、時間到 48、選單兩種比例各 99、電腦對手 10；`.pck` 13.0 MB，從開始畫面與對戰場景各開一次沒有缺檔；簽章、上傳、Apple 處理、填測試說明都成功（run 50641149411）
+- 卡頓：根因是特效播完材質整個丟掉，引擎把著色器也刪掉，下次再從頭編。`ShaderKeeper` 每種設定留一個材質，`EffectWarmup` 開場把特效與著色器先跑一次。桌機 30 秒量測：對戰中編譯 102 → 7～9 次，超過 8 毫秒的停頓 29 → 2～3 次。新增用完就丟的 `StandardMaterial3D` 時記得呼叫 `ShaderKeeper.keep`
+- 手機另外兩件：3D 畫面最高畫 900 像素高（HUD 不受影響），固定 60 張（`allow_high_refresh_rate=false`）
+- 操作：搖桿中心就是手指按下去的點；移動搖桿推到底的距離 0.13 → 0.085 畫面高，瞄準 0.13 → 0.18；按放在同一幀、空中或落地硬直時出招都算數；點一下不拉＝跳向最近的敵人（新行為）；加速 56 → 100（電腦也一樣）；鏡頭跟隨 6 → 11
+- 提示：中央橫幅、圈外警告、下方事件大板都拿掉，改成時間下面的小字。「突然死亡！」大字還在（那 2 秒大家停手）
+- 驗證：平塗全組 417、時間到 48、選單兩種比例各 99、電腦對手 10，全過。假新手勝率（各 100 場）簡單 41%、普通 19%、困難 1%，跟改之前的差距在誤差內
 
 ## 等多米
 
-1. 真機試玩（要他測的五件事在 `tools/ios/testflight_notes.txt`）。第一次要先到 App Store Connect 的 TestFlight 頁建內部測試群組、把自己加進去
-2. 困難要不要放水：假新手在困難只贏 0.5%（我訂的目標 5～15%；簡單 36.5%、普通 27.5% 都達標）。要調只改 `DIFFICULTY_TUNING` 的 HARD，報告裡有沒跑過的建議起點
+1. 畫布 https://claude.ai/artifact/PpFcVpo2D2h7WywtXqTgu4：跳的顯示 A～F 挑一版（推 E 四段弧線往內收）、對戰畫面甲或乙（推甲只剩頭像）、開始／結算／暫停三張看順不順眼。**遊戲裡「跳的顯示」還是舊的**
+2. 要不要先出 TestFlight 給他試卡頓與操作，或等跳的顯示做完一起出
 
 ## 下一步從哪繼續
 
-照多米的真機回饋改。動到難度就用 `tools/ai_train/` 的驗收重跑假新手。改完跑全組試玩，他說可以才改 `tools/ios/testflight_notes.txt`、推 `tf-2`。六個金鑰都放好了。
+照他挑的改 `scripts/combat/aim_indicator.gd`、`scripts/effects/landing_marker.gd`，介面改 `scripts/ui/`。改完跑全組試玩。出版前改 `tools/ios/testflight_notes.txt`，併 main，推 `tf-2`。
 
 ## 還沒查清楚的
 
-- 全組試玩 2026-12-20 有一次停在「撿取模式」截圖附近不動，跑滿 480 秒。原因沒查到。試過中途把視窗縮到最小，不會重現，不是那個原因。截圖現在最多等 10 秒，再發生會報失敗並寫出是哪張
-- 草叢選目標那兩項失敗過一次：推論是測試時電腦停住、時鐘不走，「剛被打過」的紀錄不過期，分散目標就改挑別人。沒有直接抓到那一次，但把同樣的紀錄放進去會重現同樣的選擇；遊戲裡電腦不會追看不到的人，測試已改成固定驗這件事
-- 簡單難度的電腦自己出圈或掉洞每場約 1 次，比改之前多；穩健型偏弱（19%）
-
-## 真機才驗得到
-
-瀏海實際數值、切背景自動暫停、授權連結、點改名鍵盤會不會跳出來與蓋到多少、效能。很罕見的字或表情符號在 iPhone 上可能顯示不出來。
+- 手機上的效果沒驗到：數字都是桌機量的。真機還卡的話，下一個候選是匯出時先烘好著色器（`shader_baker/enabled`，聽說要在 macOS 上不加 `--headless` 匯出才有用，沒試過）
+- 全組試玩 2026-12-22 有一次跑到第 56 行就停、結束代碼 1、沒有錯誤訊息，原因沒查到，重跑兩次都完整跑完
+- 上一份留下的三件（試玩停在撿取模式、草叢選目標、簡單電腦自殺偏多）都沒動
 
 ## 規矩與環境
 
-- 提交要指定檔名，不准 `commit -a`；`assets/tiles/dirt_block.png.import` 不是我們的，不提交
+- 提交要指定檔名，不准 `commit -a`；`*.import` 顯示有改只是換行，不提交
 - Godot：`E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64_console.exe`；專案裡同時只開一個，用 `mkdir .autotest/.godot_lock` 當鎖、跑完 `rmdir`。別的專案常有 Godot 在跑，只能停自己開的
-- 全組 `timeout 480 <godot> --path . -- --autotest --art=flat --scene=old`（約 225 秒，會開視窗，電腦要空）；`--timeup`、`--aitest`（可 headless）、`--sceneshot` 都要跟 `--autotest` 一起下；選單 `--menutest`
+- 新增 `class_name` 後要先跑一次 `--headless --import`，不然會編不過
+- 全組 `timeout 480 <godot> --path . -- --autotest --art=flat --scene=old`（約 225 秒，會開視窗，電腦要空）；`--timeup`、`--aitest`（可 headless）、`--sceneshot` 都要跟 `--autotest` 一起下；選單 `--menutest`（用法在 `scripts/debug/menu_test.gd` 開頭）；難度 `python tools/ai_train/evaluate.py rookie --matches 100`（約 3 分鐘）
 - 主場景是 Start.tscn，檢查對戰載入要在指令後面加 `res://scenes/main/Main.tscn`
 - 備用字型不要放系統字型，Mac 上的 Godot 讀不了蘋方
 - 倉庫要維持私人：素材授權不准再散布，清單在 `docs/素材授權清單.md`
