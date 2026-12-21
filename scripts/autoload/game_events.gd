@@ -32,6 +32,10 @@ signal item_used(character: SlimeCharacter, item_type: int)
 ## 果凍護盾擋下一次跳斬（defender 的護盾破掉，attacker 被彈開）。
 signal shield_blocked(defender: SlimeCharacter, attacker: SlimeCharacter)
 ## 兩隻跳斬在空中撞到（還沒往下砸的時候）。at 是撞到的位置（含高度）。
+## 連鎖碰撞（實驗規則）：被打飛的 flyer 撞到 victim；attacker 是最一開始出手的人。
+signal crash_hit(flyer: SlimeCharacter, victim: SlimeCharacter, attacker: SlimeCharacter, lethal: bool)
+## 撞牆反彈（實驗規則）：被打飛的人撞到圍牆彈回來。
+signal wall_bounced(character: SlimeCharacter)
 signal air_clashed(first: SlimeCharacter, second: SlimeCharacter, at: Vector3)
 ## 有人踩到黏液地雷被黏住。
 signal mine_triggered(victim: SlimeCharacter, placer: SlimeCharacter, at: Vector3)

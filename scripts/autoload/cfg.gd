@@ -2,7 +2,7 @@ extends Node
 ## 設定入口（autoload 名稱：Cfg）。
 ## 數值本身在 resources/game_config.tres，這裡只負責載入一次給大家用。
 ## 命令列可以覆寫撿取模式：godot --path . -- --pickup-mode=books|both|items
-## 也可以開實驗規則（GameConfig「實驗：連斬與存兩格」）：-- --exp-chain、-- --exp-charges=1|2
+## 也可以開實驗規則（GameConfig「實驗：連斬與存兩格」）：-- --exp-chain、-- --exp-charges=1|2、-- --exp-crash
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
 
 const CONFIG_PATH := "res://resources/game_config.tres"
@@ -17,6 +17,7 @@ const EXPERIMENT_PREFIX := "--exp-"
 const CHAIN_FLAG := "--exp-chain"
 const CHARGES_FLAG := "--exp-charges"
 const CHARGES_VALUES := ["1", "2"]
+const CRASH_FLAG := "--exp-crash"
 ## 命令列參數不合法時的結束代碼。
 const BAD_ARGUMENT_EXIT_CODE := 2
 
@@ -52,10 +53,14 @@ func _apply_experiment_arguments() -> void:
 			data.exp_chain_on_hit = true
 			print("[Cfg] 實驗規則：連斬（打中還一格）")
 			continue
+		if argument == CRASH_FLAG:
+			data.exp_crash = true
+			print("[Cfg] 實驗規則：連鎖碰撞與撞牆反彈")
+			continue
 		var value := argument.trim_prefix(CHARGES_FLAG + "=")
 		if not argument.begins_with(CHARGES_FLAG + "=") or not value in CHARGES_VALUES:
 			push_error(
-				"命令列參數不合法：%s（實驗規則只有 %s 與 %s=1 或 2）" % [argument, CHAIN_FLAG, CHARGES_FLAG]
+				"命令列參數不合法：%s（實驗規則只有 %s、%s 與 %s=1 或 2）" % [argument, CHAIN_FLAG, CRASH_FLAG, CHARGES_FLAG]
 			)
 			get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
 			return

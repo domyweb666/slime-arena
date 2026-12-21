@@ -70,6 +70,21 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export_range(1, 2) var exp_slash_charges := 1
 ## 存兩格時，每一格回來要幾秒（一格一格回，不是兩格一起）。只有一格時照 slash_cooldown。
 @export var exp_charge_time := 2.5
+## 連鎖碰撞（-- --exp-crash，2026-12-22 多米說戰鬥畫面拍成短影音沒人會興奮：要一下引發一串的畫面）：
+## 被跳斬打飛的人，飛的路上撞到別人，會把對方也撞飛、扣一點血；被撞飛的人還能再撞下一個（一層比一層近，最多幾層）。
+## 擊殺算最一開始出手的人。撞不到出手的人自己、復活無敵中的人、開著果凍護盾的人、正在被擊飛的人。
+## 同一個開關也管撞牆：飛得夠快撞到圍牆會彈回場內（不扣血），彈回來一樣能撞人。
+@export var exp_crash := false
+## 被撞的人扣多少血、被撞飛幾公尺（還沒乘受傷倍率）；每多傳一層，距離乘這個比例；最多傳幾層。
+@export var exp_crash_damage := 25
+@export var exp_crash_knockback := 5.0
+@export_range(0.1, 1.0) var exp_crash_chain_falloff := 0.75
+@export var exp_crash_max_depth := 3
+## 飛的速度要超過這個值（公尺／秒）才撞得動人、才會撞牆反彈（快落地時慢下來就只是擦過去）。
+@export var exp_crash_min_speed := 6.0
+## 撞到人之後、撞牆反彈之後，自己剩下的距離各留幾成。
+@export_range(0.0, 1.0) var exp_crash_keep := 0.6
+@export_range(0.0, 1.0) var exp_wall_bounce_keep := 0.75
 
 @export_group("擊飛與眩暈")
 @export var knockback_distance := 7.0

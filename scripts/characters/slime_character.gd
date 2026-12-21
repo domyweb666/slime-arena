@@ -157,7 +157,12 @@ func flat_distance_to(point: Vector3) -> float:
 
 
 ## 被跳斬打中。push_direction 是從攻擊落點往外的方向。回傳這一下是否致命。
-func receive_hit(attacker: SlimeCharacter, damage: int, push_direction: Vector3) -> bool:
+## knock_distance：擊飛幾公尺（還沒乘受傷倍率），負的就用設定的 knockback_distance。
+## crash_from、crash_depth：這一下是被別的飛過來的人撞到的（receive_crash 才會給）。
+func receive_hit(
+	attacker: SlimeCharacter, damage: int, push_direction: Vector3,
+	knock_distance := -1.0, crash_from: SlimeCharacter = null, crash_depth := 0
+) -> bool:
 	if not is_alive():
 		return false
 	slash.interrupt()
@@ -169,9 +174,21 @@ func receive_hit(attacker: SlimeCharacter, damage: int, push_direction: Vector3)
 		_enter_dead(attacker, push_direction)
 	else:
 		state = State.KNOCKBACK
-		knockback.start(push_direction, visual_height, _cfg.knockback_distance)
+		knockback.start(push_direction, visual_height, _cfg.knockback_distance if knock_distance < 0.0 else knock_distance)
+		if _cfg.exp_crash:
+			knockback.arm_crash(attacker, crash_from, crash_depth)
 		_ring_out_attacker = attacker
 		_ring_out_credit_left = _cfg.zone_kill_credit_window
+	return lethal
+
+
+## 連鎖碰撞（實驗規則）：被飛過來的 flyer 撞到。扣血、往 push_direction 飛，擊殺算 attacker（最一開始出手的人）。
+## depth 是第幾層（直接被打飛的人撞到的是第 1 層），越後面飛越近。回傳這一下是否致命。
+func receive_crash(attacker: SlimeCharacter, flyer: SlimeCharacter, push_direction: Vector3, depth: int) -> bool:
+	assert(depth >= 1, "連鎖碰撞的層數從 1 起算：%d" % depth)
+	var distance := _cfg.exp_crash_knockback * pow(_cfg.exp_crash_chain_falloff, depth - 1)
+	var lethal := receive_hit(attacker, _cfg.exp_crash_damage, push_direction, distance, flyer, depth)
+	GameEvents.crash_hit.emit(flyer, self, attacker, lethal)
 	return lethal
 
 

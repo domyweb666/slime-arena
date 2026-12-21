@@ -25,6 +25,10 @@ const VFX_KILL_BURST := "kill-burst"
 ## 各特效一格畫布在世界裡的寬（公尺）。角色直徑約 1.2 公尺。
 ## 起跳塵土、命中火花的寬度在 game_config「打擊感」（takeoff_dust_width、hit_spark_width、lethal_spark_width）。
 const LAND_DUST_WIDTH := 3.4
+## 連鎖碰撞（實驗規則）：定格是一般命中的幾成、命中聲的音高；撞牆反彈的落地聲音高。
+const CRASH_HITSTOP_SCALE := 0.7
+const CRASH_PITCH := 1.2
+const WALL_BOUNCE_PITCH := 1.3
 const DEATH_WIDTH := 3.2
 const RESPAWN_WIDTH := 2.3
 const PICKUP_WIDTH := 1.6
@@ -97,6 +101,8 @@ func _ready() -> void:
 	GameEvents.shield_blocked.connect(_on_shield_blocked)
 	GameEvents.mine_triggered.connect(_on_mine_triggered)
 	GameEvents.air_clashed.connect(_on_air_clashed)
+	GameEvents.crash_hit.connect(_on_crash_hit)
+	GameEvents.wall_bounced.connect(_on_wall_bounced)
 	screen_flash = ScreenFlash.new()
 	screen_flash.name = "ScreenFlash"
 	add_child(screen_flash)
@@ -187,6 +193,31 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 		_camera_rig.add_shake(_cfg.shake_hit * shake_scale)
 		Sfx.play(&"hit", volume, _cfg.hit_pitch)
 		Sfx.play(&"land", volume + _cfg.hit_bass_db, _cfg.hit_bass_pitch)
+
+
+## 連鎖碰撞（實驗規則）：飛過來的人撞到別人。兩個人短定格、震一下、命中聲音高拉高一點（聽得出是「撞」）。
+## 火花、閃白、震動手機由 character_hit 那邊照常出。
+func _on_crash_hit(flyer: SlimeCharacter, victim: SlimeCharacter, attacker: SlimeCharacter, lethal: bool) -> void:
+	var involved := flyer.is_local_player or victim.is_local_player or attacker.is_local_player
+	var stop_time := _cfg.hitstop_kill if lethal else _cfg.hitstop_hit * CRASH_HITSTOP_SCALE
+	flyer.hit_stop.apply(stop_time)
+	victim.hit_stop.apply(stop_time)
+	var shake := _cfg.shake_kill if lethal else _cfg.shake_hit
+	_camera_rig.add_shake(shake * (1.0 if involved else _cfg.bystander_shake_scale))
+	if not _stealth.visible_to_local(victim):
+		return
+	var volume := _volume_for(involved)
+	Sfx.play(&"heavy_hit" if lethal else &"hit", volume, CRASH_PITCH)
+	Sfx.play(&"land", volume + _cfg.hit_bass_db, _cfg.hit_bass_pitch)
+
+
+## 撞牆反彈（實驗規則）：腳下一團塵土、落地聲、小震一下。
+func _on_wall_bounced(character: SlimeCharacter) -> void:
+	if not _stealth.visible_to_local(character):
+		return
+	SpriteVfx.spawn(self, VFX_DUST, character.global_position, LAND_DUST_WIDTH)
+	Sfx.play(&"land", _volume_for(character.is_local_player), WALL_BOUNCE_PITCH)
+	_camera_rig.add_shake(_cfg.shake_land * (1.0 if character.is_local_player else _cfg.bystander_shake_scale))
 
 
 func _on_slash_denied(character: SlimeCharacter) -> void:

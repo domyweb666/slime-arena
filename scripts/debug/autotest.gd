@@ -104,6 +104,7 @@ func _run() -> void:
 		await _test_book_instant()
 		await _test_book_double()
 		await _test_slash_experiments()
+		await _test_crash_experiment()
 		await _test_book_shock()
 		await _test_book_lethal()
 		await _test_book_chain()
@@ -1247,6 +1248,81 @@ func _test_slash_experiments() -> void:
 	await _settle()
 	_ready_fighter(_player, Vector3(-4, 0, 0))
 	_ready_fighter(_dummy, Vector3(0.5, 0, 0))
+	_park_enemies()
+
+
+## 實驗規則（連鎖碰撞、撞牆反彈）：測完把開關關回去。
+func _test_crash_experiment() -> void:
+	var kept := _cfg.exp_crash
+	var third: SlimeCharacter = _gm.characters[2]
+	# 關著：被打飛的人穿過路上的人，沒事。
+	_cfg.exp_crash = false
+	_park_enemies()
+	await _settle()
+	_ready_fighter(_player, Vector3(-4, 0, 0))
+	_ready_fighter(_dummy, Vector3(-1, 0, 0))
+	_ready_fighter(third, Vector3(2.5, 0, 0))
+	await _frames(2)
+	_cast(_player, Vector3(-2, 0, 0))
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.KNOCKBACK, 3.0)
+	await _until(func() -> bool: return _dummy.state != SlimeCharacter.State.KNOCKBACK, 3.0)
+	_check(third.health.hp == _cfg.max_hp, "連鎖碰撞關著：被打飛的人路上撞到人，對方沒事")
+	# 開著：路上的人被撞飛、扣血，擊殺算出手的人。
+	_cfg.exp_crash = true
+	await _settle()
+	_ready_fighter(_player, Vector3(-4, 0, 0))
+	_ready_fighter(_dummy, Vector3(-1, 0, 0))
+	_ready_fighter(third, Vector3(2.5, 0, 0))
+	await _frames(2)
+	var crashes := [0]
+	var on_crash := func(_flyer: SlimeCharacter, _victim: SlimeCharacter, _attacker: SlimeCharacter, _lethal: bool) -> void:
+		crashes[0] += 1
+	GameEvents.crash_hit.connect(on_crash)
+	_cast(_player, Vector3(-2, 0, 0))
+	await _until(func() -> bool: return third.health.hp < _cfg.max_hp, 3.0)
+	_check(
+		third.health.hp == _cfg.max_hp - _cfg.exp_crash_damage and third.state == SlimeCharacter.State.KNOCKBACK,
+		"連鎖碰撞：被打飛的人撞到路上的人，對方扣 %d 血、也被撞飛" % _cfg.exp_crash_damage,
+	)
+	_check(third.ring_out_killer() == _player, "連鎖碰撞：被撞飛的人出圈算最一開始出手的人")
+	_check(_player.health.hp == _cfg.max_hp, "連鎖碰撞：出手的人自己不會被撞")
+	await _settle()
+	_check(crashes[0] == 1, "連鎖碰撞：一個人一趟只撞一次（共 %d 次）" % crashes[0])
+	# 殘血的人被撞死：擊殺算出手的人。
+	_ready_fighter(_player, Vector3(-4, 0, 0))
+	_ready_fighter(_dummy, Vector3(-1, 0, 0))
+	_ready_fighter(third, Vector3(2.5, 0, 0))
+	third.health.take_damage(_cfg.max_hp - 10)
+	var kills_before := _player.kills
+	await _frames(2)
+	_cast(_player, Vector3(-2, 0, 0))
+	await _until(func() -> bool: return not third.is_alive(), 3.0)
+	await _frames(2)
+	_check(
+		not third.is_alive() and _player.kills == kills_before + 1,
+		"連鎖碰撞：殘血的人被撞死，擊殺算出手的人",
+	)
+	GameEvents.crash_hit.disconnect(on_crash)
+	await _settle()
+	# 撞牆反彈：靠牆的人被往牆打，彈回場內。
+	var wall := _cfg.arena_half_size - _cfg.body_radius
+	_park_enemies()
+	_ready_fighter(_player, Vector3(wall - 5.0, 0, 0))
+	_ready_fighter(_dummy, Vector3(wall - 1.5, 0, 0))
+	await _frames(2)
+	var bounces := [0]
+	var on_bounce := func(_character: SlimeCharacter) -> void: bounces[0] += 1
+	GameEvents.wall_bounced.connect(on_bounce)
+	_cast(_player, Vector3(wall - 2.6, 0, 0))
+	await _until(func() -> bool: return _dummy.state == SlimeCharacter.State.KNOCKBACK, 3.0)
+	await _until(func() -> bool: return _dummy.state != SlimeCharacter.State.KNOCKBACK, 3.0)
+	GameEvents.wall_bounced.disconnect(on_bounce)
+	_check(
+		bounces[0] == 1 and _dummy.global_position.x < wall - 1.0,
+		"撞牆反彈：往牆打的人彈回場內（彈 %d 次，停在離牆 %.1f 公尺）" % [bounces[0], wall - _dummy.global_position.x],
+	)
+	_cfg.exp_crash = kept
+	await _settle()
 	_park_enemies()
 
 
