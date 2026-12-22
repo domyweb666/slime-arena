@@ -12,7 +12,6 @@
 #
 # 2026-12-22 對戰畫面 B 版（陶土庭院補完，目標圖 .uiux/目標畫面-2026-12-22 的 scene_b）再疊上：
 #   - 中央石盤徽記：米色石環、內圈、一圈小鉚點、琥珀菱形（畫在原本那圈方石裡面）。
-#   - 開場四個出生點的虛線圈（位置照 arena.gd 的 SPAWN_RATIO）。
 #   - 上牆、左牆落在地板上的影子帶，兩道從左上斜到右下的陽光（光從畫面左上來，影子朝右下）。
 #   全部是平塗色塊加硬邊，不用漸層；影子與陽光是半透明的平塗色塊。
 #
@@ -74,12 +73,6 @@ EMBLEM_RIVET_RADIUS = 0.075
 EMBLEM_GEM_HALF = 0.85      # 琥珀菱形從中心到尖端多遠（公尺）
 EMBLEM_GEM_CORE_HALF = 0.46  # 菱形中間那顆亮面小菱形
 EMBLEM_GEM_EDGE = PAL.FLOOR[1]  # 菱形的邊：地板暗面 71413b
-SPAWN_RATIO = 0.68          # 出生點離中心的距離占半邊長的比例（arena.gd 的 SPAWN_RATIO，要一起改）
-SPAWN_RING_RADIUS = 0.95    # 出生點虛線圈的半徑（公尺）
-SPAWN_RING_WIDTH = 0.08
-SPAWN_RING_DASHES = 14      # 一圈幾段
-SPAWN_RING_DASH_RATIO = 0.58  # 每段實線占幾成
-SPAWN_RING_COLOR = PAL.WALL_MID
 WALL_SHADOW_WIDTH = 0.9     # 上牆、左牆的影子帶多寬（公尺，跟牆一樣高）
 WALL_SHADOW_ALPHA = 0.2     # 影子：描邊色、這個透明度
 # 兩道陽光：每道是 (上緣左, 上緣右, 下緣左, 下緣右)，占場地寬度的比例；從左上斜到右下。後面是奶油白的透明度。
@@ -113,16 +106,6 @@ def _paint_emblem(image, x, y, radius, angle):
     _blend(image, reach < EMBLEM_GEM_HALF, PAL.AMBER[0])
     _blend(image, (reach < EMBLEM_GEM_HALF) & (x > 0), PAL.AMBER[1])
     _blend(image, reach < EMBLEM_GEM_CORE_HALF, PAL.AMBER[2])
-
-
-def _paint_spawn_rings(image, x, y, half):
-    """開場四個出生點（四個角）各一個虛線圈。"""
-    reach = half * SPAWN_RATIO
-    for sx, sy in ((-1, 1), (1, -1), (1, 1), (-1, -1)):
-        dx, dy = x - sx * reach, y - sy * reach
-        on_ring = np.abs(np.hypot(dx, dy) - SPAWN_RING_RADIUS) < SPAWN_RING_WIDTH * 0.5
-        phase = (np.arctan2(dy, dx) / (2 * math.pi) * SPAWN_RING_DASHES) % 1.0
-        _blend(image, on_ring & (phase < SPAWN_RING_DASH_RATIO), SPAWN_RING_COLOR)
 
 
 def _paint_light(image, x, y, half):
@@ -236,7 +219,6 @@ def main():
     image[cobble] = tones[pick[owner[cobble]]]
     image[band_stone] = _tone(BAND_TONE)
     _paint_emblem(image, x, y, radius, angle)
-    _paint_spawn_rings(image, x, y, half)
     _paint_light(image, x, y, half)
 
     small = cv2.resize(image, (SIZE, SIZE), interpolation=cv2.INTER_AREA)

@@ -22,9 +22,11 @@ const SHADOW_SCALE := 1.15
 const SHADOW_REACH_RATIO := 0.9
 ## 跳到這個高度時影子縮到最小。
 const SHADOW_FADE_HEIGHT := 4.0
-## 腳下的圈（荒野亂鬥式，看得出誰是自己、誰是敵人）：自己綠、敵人紅。半透明填色＋較亮的邊，
-## 貼在地上、畫在影子上面（render_priority 比影子高）、被身體擋住（身體不透明）。跳起來時留在地上跟著走。
-## 跟著整個外觀一起藏（草叢裡看不到的敵人連圈一起藏）；死掉藏起來、復活再出現。
+## 腳下的圈：貼在地上、畫在影子上面（render_priority 比影子高）、被身體擋住（身體不透明）。跳起來時留在地上跟著走。
+## 跟著整個外觀一起藏；死掉藏起來、復活再出現。
+## 2026-12-22 多米：對戰畫面再精簡、自己要一眼找得到——
+## 只有自己有：奶油白的半透明圓盤、一圈粗的奶油白外環、外環內外各一條深色描邊（不用四個角色色，混戰時才認得出來）。
+## 敵人的圈節點還在（FootRing），但一律不顯示，敵人靠頭上的紅色血條認。
 const FOOT_RING_HEIGHT := 0.035
 ## 半徑是身體半徑的幾倍（「變大」時跟著變大）。影子是 SHADOW_SCALE 倍，圈比影子大一點，邊才露得出來。
 const FOOT_RING_RATIO := 1.3
@@ -32,6 +34,11 @@ const FOOT_RING_RATIO := 1.3
 const FOOT_RING_WIDTH := 0.12
 const FOOT_RING_EDGE_ALPHA := 0.9
 const FOOT_RING_FILL_ALPHA := 0.3
+## 自己的標記：半徑是身體半徑的幾倍、外環的寬度占半徑的比例、圓盤的不透明度、深色描邊的寬度占半徑的比例。
+const OWN_MARK_RATIO := 1.85
+const OWN_MARK_RING_WIDTH := 0.22
+const OWN_MARK_FILL_ALPHA := 0.35
+const OWN_MARK_OUTLINE := 0.09
 ## 卡通模式的顏色（平塗模式用 FlatPalette.FOOT_*）。玩家的綠偏薄荷、比本色亮，跟身體、黏液地雷的黃綠虛線圈分得開。
 const FOOT_PLAYER_EDGE := Color(0.62, 1.0, 0.72)
 const FOOT_PLAYER_FILL := Color(0.3, 0.88, 0.5)
@@ -238,7 +245,7 @@ func update_visual(delta: float) -> void:
 	DropShadow.place(_shadow, shadow_size * SHADOW_SCALE, shadow_size * SHADOW_REACH_RATIO)
 	_update_shield()
 	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
-	_foot_ring.set_radius(_radius * FOOT_RING_RATIO * _grow)
+	_foot_ring.set_radius(_radius * _foot_ring_ratio() * _grow)
 
 	_flash = maxf(_flash - delta / _cfg.hit_flash_time, 0.0)
 	_set_body_param(&"flash", _flash)
@@ -416,7 +423,7 @@ func play_respawn() -> void:
 	_spin.rotation.y = 0.0
 	_height_pivot.visible = true
 	_shadow.visible = true
-	_foot_ring.visible = true
+	_foot_ring.visible = _character.is_local_player
 	_flash = 0.0
 	_appear = 0.0
 	_stretch = 0.5
@@ -610,24 +617,44 @@ func _build_shadow() -> void:
 
 
 func _build_foot_ring() -> void:
-	var own := _character.is_local_player
-	var edge: Color
-	var fill: Color
-	if Art.is_flat():
-		edge = FlatPalette.FOOT_PLAYER_EDGE if own else FlatPalette.FOOT_ENEMY_EDGE
-		fill = FlatPalette.FOOT_PLAYER_FILL if own else FlatPalette.FOOT_ENEMY_FILL
-	else:
-		edge = FOOT_PLAYER_EDGE if own else FOOT_ENEMY_EDGE
-		fill = FOOT_PLAYER_FILL if own else FOOT_ENEMY_FILL
 	_foot_ring = GroundRing.new()
 	_foot_ring.name = "FootRing"
 	_foot_ring.position.y = FOOT_RING_HEIGHT
-	_foot_ring.set_radius(_radius * FOOT_RING_RATIO)
+	_foot_ring.set_radius(_radius * _foot_ring_ratio())
+	add_child(_foot_ring)
+	if _character.is_local_player:
+		_build_own_mark()
+		return
+	# 敵人：圈照原本的紅色建好但不顯示（對戰畫面精簡）。
+	var edge := FlatPalette.FOOT_ENEMY_EDGE if Art.is_flat() else FOOT_ENEMY_EDGE
+	var fill := FlatPalette.FOOT_ENEMY_FILL if Art.is_flat() else FOOT_ENEMY_FILL
 	_foot_ring.set_ring_width(FOOT_RING_WIDTH)
 	_foot_ring.set_colors(Color(edge, FOOT_RING_EDGE_ALPHA), Color(fill, FOOT_RING_FILL_ALPHA))
 	# 影子是預設的 0，圈要畫在影子上面。
 	_foot_ring.material.render_priority = 1
-	add_child(_foot_ring)
+	_foot_ring.visible = false
+
+
+## 自己腳下的標記：FootRing 畫奶油白的圓盤與外環，底下再墊一圈深色（子節點 Outline），從外環的內外兩側各露出一條描邊。
+## 兩種畫風都用同一組顏色（色票的奶油白與描邊色）。
+func _build_own_mark() -> void:
+	_foot_ring.set_ring_width(OWN_MARK_RING_WIDTH)
+	_foot_ring.set_colors(FlatPalette.CREAM, Color(FlatPalette.CREAM, OWN_MARK_FILL_ALPHA))
+	# 影子是預設的 0；描邊畫在影子上面，奶油白再畫在描邊上面。
+	_foot_ring.material.render_priority = 2
+	var outline := GroundRing.new()
+	outline.name = "Outline"
+	# 掛在 FootRing 底下：大小、顯示與否都跟著它。比外環往外、往內各多出 OWN_MARK_OUTLINE。
+	outline.set_radius(1.0 + OWN_MARK_OUTLINE)
+	outline.set_ring_width((OWN_MARK_RING_WIDTH + OWN_MARK_OUTLINE * 2.0) / (1.0 + OWN_MARK_OUTLINE))
+	outline.set_colors(FlatPalette.INK, Color(FlatPalette.INK, 0.0))
+	outline.material.render_priority = 1
+	_foot_ring.add_child(outline)
+
+
+## 腳下的圈半徑是身體半徑的幾倍：自己的標記比較大。
+func _foot_ring_ratio() -> float:
+	return OWN_MARK_RATIO if _character.is_local_player else FOOT_RING_RATIO
 
 
 ## 腳下的圈（自動試玩用）。

@@ -56,6 +56,8 @@ var finisher_director: FinisherOrbDirector
 var sudden_death: SuddenDeath
 ## 整場統計（賽後趣味獎用）。
 var match_stats: MatchStats
+## 擊殺播報（擊殺、雙殺…五殺的人聲）。
+var kill_announcer: KillAnnouncer
 var feedback: ImpactFeedback
 var haptics: Haptics
 ## 決勝一擊特寫（模擬模式不建，決勝那一殺直接結算）。
@@ -69,6 +71,9 @@ func _ready() -> void:
 	var cfg := Cfg.data
 	# 模擬模式：先驗參數、固定這一場的亂數種子，才開始建場景。
 	var sim := _prepare_sim()
+	# 自動試玩要的設定（整組試玩要有草叢）得在建場地之前改好。
+	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
+		load(AUTOTEST_SCRIPT).prepare_config()
 
 	arena = ARENA_SCENE.instantiate() as Arena
 	add_child(arena)
@@ -168,6 +173,11 @@ func _ready() -> void:
 	match_stats.name = "MatchStats"
 	match_stats.setup(match_manager, stealth, characters, finisher_director)
 	add_child(match_stats)
+
+	kill_announcer = KillAnnouncer.new()
+	kill_announcer.name = "KillAnnouncer"
+	kill_announcer.setup(match_manager)
+	add_child(kill_announcer)
 
 	hud = HUD_SCENE.instantiate() as GameHUD
 	add_child(hud)

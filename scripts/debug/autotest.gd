@@ -5,6 +5,8 @@ extends Node
 ##       godot --path . -- --autotest --aitest   → 只跑電腦對手那幾項（打法、難度、四種打法的行為），不截圖，可以加 --headless
 ##       godot --path . -- --autotest --timeup   → 跑滿 180 秒、時間到同分進突然死亡、打到分出勝負
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
+## 草叢預設不放，但上面三組都有用到草叢的段落，所以會自己把草叢開起來（prepare_config）；
+## --sceneshot、--showcase 是截圖，照預設（沒有草）。
 
 const SHOT_DIR := "res://.autotest/"
 ## 截圖最多等畫面多久（毫秒）。
@@ -33,6 +35,16 @@ var _game_clock := 0.0
 var _air_clashes := 0
 ## 道具測試用：每一次用道具的紀錄 { "character", "type" }。
 var _item_uses: Array[Dictionary] = []
+
+
+## GameManager 在建場地之前呼叫：整組試玩（主組、--aitest、--timeup）把草叢開起來。
+## 只截圖的 --sceneshot、--showcase 不開；命令列明寫 --no-grass 也不開（照寫的為準）。
+static func prepare_config() -> void:
+	var arguments := OS.get_cmdline_user_args()
+	if SCENESHOT_FLAG in arguments or SHOWCASE_FLAG in arguments or Cfg.NO_GRASS_FLAG in arguments:
+		return
+	Cfg.data.grass_enabled = true
+	print("[Autotest] 整組試玩：場上放草叢")
 
 
 func _ready() -> void:
@@ -476,7 +488,7 @@ func _test_two_hits_kill() -> void:
 	_gm.feedback.kill_streak = 0
 	await _until(func() -> bool: return not _dummy.hit_stop.is_active(), 1.0)
 	await _frames(4)
-	_check(not _dummy.visual.foot_ring().is_visible_in_tree(), "敵人死掉（身體爆開）：腳下的紅圈跟影子一起藏起來")
+	_check(not _dummy.visual.foot_ring().is_visible_in_tree(), "敵人死掉（身體爆開）：腳下沒有圈")
 	await _shot("10_kill_burst")
 	await _until(func() -> bool: return is_equal_approx(Engine.time_scale, 1.0), 2.0)
 	_check(is_equal_approx(Engine.time_scale, 1.0), "慢動作結束後時間恢復")
@@ -489,8 +501,8 @@ func _test_two_hits_kill() -> void:
 	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
 	_check(_dummy.is_alive() and _dummy.health.hp == _cfg.max_hp, "敵人死後復活、血量回滿")
 	_check(
-		_dummy.is_invulnerable() and _dummy.visual.foot_ring().is_visible_in_tree(),
-		"敵人復活（無敵中）：腳下的紅圈又出現",
+		_dummy.is_invulnerable() and _dummy.visual.foot_ring() != null and not _dummy.visual.foot_ring().is_visible_in_tree(),
+		"敵人復活（無敵中）：腳下的圈節點還在，但不顯示（敵人不畫腳下圈）",
 	)
 	await _wait(0.2)
 	await _shot("11_enemy_respawned")
@@ -1940,8 +1952,8 @@ func _test_grass_stealth() -> void:
 	)
 	_check(not _dummy.visual.visible, "躲在草叢裡的人外觀藏起來")
 	_check(
-		not _dummy.visual.foot_ring().is_visible_in_tree() and watcher.visual.foot_ring().is_visible_in_tree(),
-		"躲在草裡看不到的敵人：腳下的紅圈跟著藏起來（草叢外的敵人照樣有圈）",
+		not _dummy.visual.foot_ring().is_visible_in_tree() and not watcher.visual.foot_ring().is_visible_in_tree(),
+		"躲在草裡看不到的敵人：腳下沒有圈（草叢外的敵人也不畫腳下圈）",
 	)
 	# 電腦關著的時候牠的時鐘不走，前面測試「玩家剛被別人打過」的紀錄不會過期，分散目標會讓牠改挑別人，所以先清掉。
 	watcher_ai._attacked_by.clear()
@@ -1998,8 +2010,8 @@ func _test_grass_stealth() -> void:
 		"玩家自己在草裡：算隱身（草叢外的人看不到他），自己照樣看得到自己",
 	)
 	_check(
-		_player.visual.foot_ring().is_visible_in_tree() and _dummy.visual.foot_ring().is_visible_in_tree(),
-		"自己躲草：自己的綠圈照樣看得到，同一叢草裡的敵人紅圈也看得到",
+		_player.visual.foot_ring().is_visible_in_tree() and not _dummy.visual.foot_ring().is_visible_in_tree(),
+		"自己躲草：自己腳下的標記照樣看得到，同一叢草裡的敵人不畫腳下圈",
 	)
 	_check(
 		stealth.is_concealed(_dummy) and not stealth.can_see(watcher, _dummy),
@@ -2310,7 +2322,8 @@ func _test_aim_slingshot() -> void:
 	_player.invuln_left = 0.0
 
 
-## 腳下的圈（荒野亂鬥式）：自己綠圈、每個敵人紅圈，貼在地上、比身體大一圈；跳起來時圈留在地上跟著走。
+## 腳下的圈：只有自己有（奶油白圓盤加外環、深色描邊，不是四個角色色），貼在地上、比身體大一圈；跳起來時留在地上跟著走。
+## 敵人的圈節點還在但不顯示（2026-12-22 多米：顯示再精簡、自己要找得到）。
 func _test_foot_rings() -> void:
 	_park_enemies()
 	await _settle()
@@ -2320,15 +2333,24 @@ func _test_foot_rings() -> void:
 	await _frames(3)
 	var own := _player.visual.foot_ring()
 	var own_color: Color = own.material.get_shader_parameter(&"ring_color")
-	var own_ok := own.is_visible_in_tree() and own_color.g > own_color.r and own_color.g > own_color.b
+	var own_fill: Color = own.material.get_shader_parameter(&"fill_color")
+	var own_outline := own.get_node_or_null(^"Outline") as GroundRing
+	var outline_color: Color = own_outline.material.get_shader_parameter(&"ring_color") if own_outline != null else Color.TRANSPARENT
+	var not_body_color := true
+	for tones: Array in FlatPalette.SLIME_TONES:
+		not_body_color = not_body_color and not tones.has(own_color)
+	var own_ok := (
+		own.is_visible_in_tree() and own_color == FlatPalette.CREAM and not_body_color
+		and own_fill.a > 0.2 and own_fill.a < 0.5
+		and own_outline != null and own_outline.is_visible_in_tree() and outline_color == FlatPalette.INK
+	)
 	var enemies_ok := true
 	for character in _gm.characters:
 		if character == _player:
 			continue
 		var ring := character.visual.foot_ring()
-		var color: Color = ring.material.get_shader_parameter(&"ring_color")
-		enemies_ok = enemies_ok and ring.is_visible_in_tree() and color.r > color.g and color.r > color.b
-	_check(own_ok and enemies_ok, "腳下的圈：自己是綠圈，每個敵人（不管身體什麼顏色）都是紅圈")
+		enemies_ok = enemies_ok and ring != null and not ring.is_visible_in_tree()
+	_check(own_ok and enemies_ok, "腳下的圈：只有自己有（奶油白外環與圓盤、深色描邊，不是角色色），敵人的圈節點在但不顯示")
 	_check(
 		own.global_position.y < 0.1 and own.scale.x > _cfg.body_radius,
 		"腳下的圈貼在地上（離地 %.2f）、比身體大一圈（半徑 %.2f）" % [own.global_position.y, own.scale.x],

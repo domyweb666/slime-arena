@@ -1,6 +1,6 @@
 class_name WorldOverlay
 extends Control
-## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、持有的技能書色點、「暈」、「隱身」、跳出來的傷害數字。
+## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、自己名字上方的小箭頭、持有的技能書色點、「暈」、「隱身」、跳出來的傷害數字。
 ## 躲在草叢裡、玩家看不到的角色，這些都不畫。
 ## 用鏡頭把世界座標投影到畫面上再畫，字才清楚。
 
@@ -14,6 +14,14 @@ const ACCESSORY_ROOM := 0.7
 const NAME_FONT_SIZE := 22
 ## 站在場地最上緣時，血條往下讓到離畫面上緣至少這麼遠，上面的名字才不會被切掉。
 const BAR_MIN_BOTTOM := 44.0
+## 自己名字上方朝下的小箭頭（2026-12-22 多米：擠在一起時找不到自己）：奶油白加深色描邊，只有自己有。
+## 尖端離名字多遠、多高、半寬、描邊多粗。
+const OWN_ARROW_GAP := 4.0
+const OWN_ARROW_HEIGHT := 16.0
+const OWN_ARROW_HALF_WIDTH := 13.0
+const OWN_ARROW_OUTLINE := 3.0
+## 箭頭在名字上方占掉的高度：自己的技能書色點、「暈」、「隱身」往上讓這麼多；在場地最上緣時血條也多往下讓這麼多。
+const OWN_ARROW_ROOM := OWN_ARROW_GAP + OWN_ARROW_HEIGHT + OWN_ARROW_OUTLINE + 1.0
 const DAMAGE_FONT_SIZE := 40
 const DAMAGE_LIFETIME := 0.8
 const DAMAGE_RISE := 70.0
@@ -74,9 +82,11 @@ func _draw() -> void:
 		return
 	var font := get_theme_default_font()
 	for character in _characters:
-		# 躲在草叢裡、玩家看不到的人：血條、名字、色點都不畫。
-		if character.is_alive() and _stealth.can_see(_player, character):
+		# 躲在草叢裡、玩家看不到的人：血條、名字、色點都不畫。自己的留到最後畫，擠在一起時才不會被別人的名字蓋住。
+		if character != _player and character.is_alive() and _stealth.can_see(_player, character):
 			_draw_health_bar(font, character)
+	if _characters.has(_player) and _player.is_alive():
+		_draw_health_bar(font, _player)
 	for entry in _damage_texts:
 		_draw_damage_text(font, entry)
 
@@ -87,7 +97,7 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
 	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM) * character.visual.grow_scale() + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
-	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM)
+	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + (OWN_ARROW_ROOM if character.is_local_player else 0.0))
 	return anchor
 
 
@@ -110,8 +120,11 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 		font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
 		NAME_FONT_SIZE, Color.WHITE
 	)
-	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」或「隱身」。
+	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」或「隱身」。自己的先畫箭頭，其他的往上讓。
 	var top_center := top_left + Vector2(BAR_SIZE.x * 0.5, 0.0)
+	if character.is_local_player:
+		_draw_own_arrow(top_center - Vector2(0.0, 6.0 + NAME_FONT_SIZE + OWN_ARROW_GAP))
+		top_center.y -= OWN_ARROW_ROOM
 	var books := character.inventory.list()
 	var stun_lift := BOOK_DOT_LIFT - BOOK_DOT_RADIUS
 	if not books.is_empty():
@@ -127,6 +140,15 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 			font, top_center - Vector2(0.0, stun_lift), STEALTH_TEXT, STUN_FONT_SIZE,
 			FlatPalette.FOOT_PLAYER_EDGE if Art.is_flat() else STEALTH_COLOR
 		)
+
+
+## 自己名字上方的小箭頭：朝下的三角形，tip 是尖端。
+func _draw_own_arrow(tip: Vector2) -> void:
+	var left := tip + Vector2(-OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
+	var right := tip + Vector2(OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
+	# 描邊：沿三邊畫一圈粗線（多繞一段，起點那個角才接得起來），再蓋上奶油白的三角形。
+	draw_polyline(PackedVector2Array([tip, left, right, tip, left]), FlatPalette.INK, OWN_ARROW_OUTLINE * 2.0)
+	draw_colored_polygon(PackedVector2Array([tip, left, right]), FlatPalette.CREAM)
 
 
 ## 以 center 為中心橫排畫一列色點。

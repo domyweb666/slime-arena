@@ -325,8 +325,9 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var zone_kill_credit_window := 1.0
 
 @export_group("草叢")
-## 場上放不放草叢。關掉就整場沒有草（沒得躲、沒得埋伏、草叢起火燒不到東西）。命令列 -- --no-grass 會關掉。
-@export var grass_enabled := true
+## 場上放不放草叢。預設不放（2026-12-22 多米：草拿掉）：整場沒有草（沒得躲、沒得埋伏、草叢起火燒不到東西）。
+## 命令列 -- --grass 開回來、-- --no-grass 關掉；整組自動試玩會自己開（Autotest.prepare_config）。
+@export var grass_enabled := false
 ## 草叢的半徑（公尺，圓形）。五叢的位置寫在 Arena 的 GRASS_SPOTS。
 @export var grass_radius := 1.6
 ## 被跳斬壓平後多久長回來。
@@ -472,3 +473,13 @@ func books_enabled() -> bool:
 ## 這個模式會不會出問號箱（以及顯示道具鈕）。
 func items_enabled() -> bool:
 	return pickup_mode != PickupMode.BOOKS_ONLY
+
+
+@export_group("擊殺播報")
+## 連殺：同一隻角色在上一殺之後這麼多秒內再殺一隻就往上數（擊殺→雙殺→…→五殺），超過就從「擊殺」重算。
+## （跟上面擊殺音效升半音的 kill_streak_window 是兩件事，各算各的。）
+@export var kill_voice_streak_window := 5.0
+## 擊殺人聲的音量（dB）。
+@export var kill_voice_volume_db := 0.0
+## 電腦的擊殺再加這麼多 dB（負的＝小聲一點），四隻亂戰時才不會太吵。
+@export var kill_voice_ai_db := -6.0

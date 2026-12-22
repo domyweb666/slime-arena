@@ -321,7 +321,7 @@ func clear_all() -> void:
 
 ## 開場排一次：三選一，開始時間在 [time_min, time_max] 裡隨機，盡量讓「預告～主段結束」不碰到縮圈正在縮的時段。
 func _schedule() -> void:
-	# 場上沒有草叢（--no-grass）就不排「草叢起火」，不然會空跑一段什麼都沒燒的事件。
+	# 場上沒有草叢（預設）就不排「草叢起火」，不然會空跑一段什麼都沒燒的事件。
 	var kinds := ALL_KINDS.duplicate()
 	if _arena.get_grass_patches().is_empty():
 		kinds.erase(Kind.FIRE)

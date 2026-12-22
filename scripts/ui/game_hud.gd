@@ -1,7 +1,8 @@
 class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
-## 版面是 2026-12-22 多米選的「乙：保留名字」：左上四行排名（名次、頭像、名字、擊殺、命，自己那行綠底），
+## 版面是 2026-12-22 多米選的「乙：保留名字」：左上四行排名（頭像、名字、擊殺，自己那行綠底；
+## 同一天多米說顯示再精簡，名次數字與命那兩欄收起來，行的順序就是名次），
 ## 中上剩餘時間與下面一行小字，右上自己的擊殺與命、暫停鈕。血量只看頭上的血條。
 ## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD，再上面一排是持有的技能書）、跳斬搖桿左下方的道具鈕。
 ## 對戰結束後換成結算畫面。
@@ -74,7 +75,7 @@ const SCORE_FONT_SIZE := 34
 const SCORE_PAD := 12.0
 const SCORE_GAP := 12.0
 ## 左上排名板：一行多寬多高、板子四邊留多少、字與頭像多大、名字最多佔多寬（太長就縮小字）。
-const RANK_ROW_SIZE := Vector2(316.0, 35.0)
+const RANK_ROW_SIZE := Vector2(226.0, 35.0)
 const RANK_PADDING := 6.0
 const RANK_FONT_SIZE := 22
 const RANK_NAME_MIN_FONT_SIZE := 16
@@ -729,7 +730,8 @@ func setup_podium(stats: MatchStats) -> void:
 
 # ---------- 排名板的一行 ----------
 
-## 名次、頭像、名字、擊殺、命，都是深色字。自己那行綠底，出局的人整行變淡、命的位置寫「出局」。
+## 頭像、名字、擊殺，都是深色字。自己那行綠底，出局的人整行變淡。
+	## 名次、愛心、命數那三格還在（Place、_heart、Lives，內容照樣更新）但不顯示：2026-12-22 多米說對戰中的顯示再精簡。
 class RankRow extends Control:
 	var name_label: Label
 	var kills_label: Label
@@ -747,13 +749,16 @@ class RankRow extends Control:
 		_put(_own_back, 0.0, RANK_ROW_SIZE.x)
 		var place_label := _add_label(hud, "Place", 6.0, 24.0, HORIZONTAL_ALIGNMENT_CENTER)
 		place_label.text = str(place)
+		place_label.hide()
 		_avatar = hud._make_picture(null, RANK_AVATAR_SIZE)
-		_put(_avatar, 36.0, RANK_AVATAR_SIZE)
-		name_label = _add_label(hud, "Name", 74.0, RANK_NAME_WIDTH, HORIZONTAL_ALIGNMENT_LEFT)
-		kills_label = _add_label(hud, "Kills", 222.0, 30.0, HORIZONTAL_ALIGNMENT_RIGHT)
+		_put(_avatar, 6.0, RANK_AVATAR_SIZE)
+		name_label = _add_label(hud, "Name", 44.0, RANK_NAME_WIDTH, HORIZONTAL_ALIGNMENT_LEFT)
+		kills_label = _add_label(hud, "Kills", 190.0, 30.0, HORIZONTAL_ALIGNMENT_RIGHT)
 		_heart = hud._make_picture(Art.tex(LIFE_ICON_PATH), RANK_HEART_SIZE)
 		_put(_heart, 264.0, RANK_HEART_SIZE)
+		_heart.hide()
 		lives_label = _add_label(hud, "Lives", 288.0, 22.0, HORIZONTAL_ALIGNMENT_LEFT)
+		lives_label.hide()
 
 	func show_character(character: SlimeCharacter, lives: int) -> void:
 		var out := lives == 0
@@ -766,9 +771,7 @@ class RankRow extends Control:
 			font_size -= 1
 		name_label.add_theme_font_size_override(&"font_size", font_size)
 		kills_label.text = str(character.kills)
-		_heart.visible = not out
 		lives_label.text = "出局" if out else str(lives)
-		_put(lives_label, 262.0 if out else 288.0, 50.0 if out else 24.0)
 		modulate.a = RANK_OUT_ALPHA if out else 1.0
 
 	func _add_label(hud: GameHUD, label_name: String, left: float, width: float, align: HorizontalAlignment) -> Label:

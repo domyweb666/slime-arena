@@ -538,7 +538,7 @@ func _add_flat_post(ground_point: Vector3) -> void:
 
 func _build_grass() -> void:
 	if not Cfg.data.grass_enabled:
-		# 草叢關掉（-- --no-grass）：場上沒有草，get_grass_patches() 是空的。
+		# 草叢關掉（預設；-- --grass 才放）：場上沒有草，get_grass_patches() 是空的。
 		return
 	if _block_fence():
 		# 平塗舊場景：每叢佔幾塊完整的地板磚，草叢中心是那幾塊磚的正中間。
