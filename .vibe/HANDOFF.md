@@ -1,7 +1,39 @@
-# Handoff：TestFlight 0.1.0（5）已上傳（tf-2），等多米真機回饋
+# Handoff：畫面改成 B 版「陶土庭院補完」，等多米在電腦上看
 
-> 產出時間：2026-12-22（第二輪）。上一份在 `.vibe/handoff/archive/2026-12-22-第一輪.md`；動畫面前先讀 `.vibe/handoff/archive/2026-12-20-上午.md`（地板、草叢、特效的決定與試玩的坑）
-> 2026-12-22 多米說「出 tf-2」：`work/feel-1222` 已快轉併進 main 並推上去，`tf-2` 標籤已推，雲端 run 50970618095 三個工作都成功。下一版是 `tf-3`，一樣要他說了才推。
+> 產出時間：2026-12-22（第三輪，下午）。上一份在 `.vibe/handoff/archive/2026-12-22-第一輪.md`；動畫面前先讀 `.vibe/handoff/archive/2026-12-20-上午.md`
+> 現在的分支是 `work/art-b-1222`（從 `work/feel-1222` 開，本機四筆提交，沒推、沒併 main、沒出 TestFlight）。`main` 與 `tf-2`（TestFlight 0.1.0（5））不含這些畫面改動。
+
+## 第四輪：多米說畫面像原型（2026-12-22）
+
+「畫面我目前不滿意，很像尚未完成的遊戲原型（Prototype），而不是一款已經完成美術設計的遊戲」→ 畫了三個方向的對戰目標畫面（畫布 https://claude.ai/artifact/SRggmx9bXPLdB6PSXbSBVS ，產生程式在 `.uiux/目標畫面-2026-12-22/gen.py`），他選「B 陶土庭院」，又問「草有必要留著嗎」，最後說「照計畫做」（計畫＝五批，草先做成開關）。
+
+做完的（都在 `work/art-b-1222`）：
+
+- 場地：場外改池塘（`scripts/arena/pond_scenery.gd`：石基、荷葉、鯉魚、樹腳小島，只在平塗舊場景）；地板圖加中央石盤、四個角的出生點虛線圈、上牆與左牆的影子帶、兩道斜陽光（`tools/art/draw_flat_floor_cobble.py`）；角柱加高到 1.5、有蓋石與琥珀菱形
+- 光影：假光改成從畫面左上來（`shaders/flat_common.gdshaderinc`），影子朝右下，方向是 `DropShadow.DIRECTION`（`scripts/effects/drop_shadow.gd`）。角色與木箱有斜向落影；草叢沒有（草是一格一格的不規則形狀，橢圓影不合）
+- 角色（`scripts/characters/slime_animation.gd`）：臉最多轉 60 度、不會背對鏡頭（節點 `Spin/FaceTurn`）；臉放大（`FACE_WIDTH_RATIO` 0.95 → 1.4）、往上抬（`FACE_ELEVATION` 0.2 → 0.42，卡通版也受影響）；頭上小芽、目前第一名戴王冠（`Spin/Accessory`，只有平塗，排名讀 `MatchManager.get_ranking()`，0 殺或同分沒人戴）。配件不跟受擊閃白
+- 介面：共用樣式 `scripts/ui/ui_style.gd`（`UiStyle`），對戰 HUD、搖桿、跳斬鈕、道具鈕、結算、開始、暫停、授權頁都換成石板色厚邊。按鈕全部程式畫，`assets/flat/ui/` 的 `stick_*.png`、`item_slot.png`、`result_panel.png` 不再用到（檔案沒刪）
+- 草的開關：`-- --no-grass`（`Cfg`、`game_config.gd` 的 `grass_enabled`）。沒草時不排「草叢起火」。整組 `--autotest` 不能搭 `--no-grass` 跑（試玩多處直接取第一叢草）
+- 驗證：平塗全組 435、時間到 48、電腦對手 10、選單兩種比例各 99，全過。瀏海比例的選單測試第一次跑到 300 秒被砍、沒印結果，重跑一次 99 項全過，原因沒查
+- 截圖在 `.autotest/art_b/`（不進版本庫）：`final/` 是合併後的對戰十張，`char_face14_*.png` 是臉放大後的角色圖，`ui_menu_*.png` 是各選單頁，`arena_nograss_*.png` 是沒草
+
+跟計畫不一樣、替多米選了的（都好改回來）：
+
+- 搖桿頭平常透明度 0.45 → 0.8、底盤 0.5 → 0.75、空道具鈕 0.4 → 0.65（原本的虛化套新樣式幾乎看不到）。改回去：`virtual_joystick.gd` 的 `KNOB_ALPHA_IDLE`、`BASE_IDLE_SCALE`，`item_button.gd` 的 `EMPTY_OPACITY`
+- 結算頒獎台第二、三名改成銀灰與陶土色
+- 顏色全部換成最接近的 AAP-64 色，跟畫布有色差
+
+等多米：
+
+1. 在電腦上看新畫面：`Godot_v4.7.2-stable_win64.exe --path E:\跳斬大戰`；沒草的版本加 `-- --no-grass`。看完說草要留、拿掉、還是再想
+2. 滿意的話要不要併 main、出 `tf-3`（要他說了才推）
+3. 還沒做、他可能會要的：臉在俯視角下還是偏小且常是側臉（要更清楚得重畫臉圖或把身體從圓球改成饅頭形）；草叢落影；連鎖碰撞的專屬特效；手機上的樣子與效能都沒驗
+
+---
+
+# 以下是上一份（第三輪上午：好玩度與 tf-2）
+
+> `work/feel-1222` 已快轉併進 main 並推上去，`tf-2` 已推，下一版 `tf-3` 要多米說了才推。
 
 ## 第三輪：多米說不好玩（2026-12-22）
 
