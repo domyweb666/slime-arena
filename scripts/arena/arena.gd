@@ -1,6 +1,6 @@
 class_name Arena
 extends Node3D
-## 正方形競技場：地面與地上的小點綴、四面牆、五叢草、可破壞木箱（CRATE_CELLS，現在是空的、場上沒有）、場外幾個裝飾，以及出生點。
+## 正方形競技場：地面與地上的小點綴、四面牆、五叢草（GameConfig.grass_enabled 關掉就不放）、可破壞木箱（CRATE_CELLS，現在是空的、場上沒有）、場外幾個裝飾，以及出生點。
 ## 全部用內建幾何體，大小跟著 GameConfig.arena_half_size；地面、牆、角落柱子貼卡通貼圖。
 
 const GROUND_SHADER := preload("res://shaders/ground.gdshader")
@@ -33,6 +33,11 @@ const FLOOR_TILE_DROP_DISTANCE := 1.2
 const OUTER_TEXTURE_PATH := "tiles/floor_outside.png"
 ## 場外地面一張貼圖在世界裡蓋多大（公尺）。
 const OUTER_TEXTURE_WORLD_SIZE := 8.0
+## 平塗舊場景的場外是池塘（B 版陶土庭院，2026-12-22）：池水底色加短弧水紋，tools/art/draw_flat_env.py 畫的。
+## 一張蓋 16 公尺（畫面上牆外只看得到幾公尺，看不出重複）。只有平塗舊場景用，所以不走 Art.tex。
+## 石基、荷葉、鯉魚、樹腳下的小島在 PondScenery。
+const POND_WATER_TEXTURE := preload("res://assets/flat/tiles/pond_water.png")
+const POND_WATER_WORLD_SIZE := 16.0
 ## 圍牆與角落柱子共用：側面一張、頂面一張的貼圖方塊。
 const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
 ## 方塊圍牆（平塗舊場景）、角柱加外框（描邊色、螢幕上固定像素粗細、方塊模式）。
@@ -42,7 +47,12 @@ const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 const FLAT_WALL_BLOCK_GAP := 0.06
 ## 方塊圍牆的角柱多高（公尺）。多米 2026-12-20：圍欄四周的角看起來很奇怪（原本 1.4 高、側面一顆琥珀菱形，
 ## 高出來的那截跟旁邊的牆塊疊在一起、菱形被擋掉一半）→ 改成跟牆塊一樣高、側面跟牆塊同一張圖，四個角就是一塊普通的牆塊。
-const FLAT_POST_HEIGHT := WALL_HEIGHT
+## 2026-12-22 B 版陶土庭院：角柱改回比牆高一截（照 docs/畫風規格-第三版.md），頂上一塊比柱身大一點的蓋石；
+## 琥珀菱形畫在高出牆的那一截（tiles/post.png，中心離地 1.14 公尺），旁邊的牆塊擋不到。改高度要重畫 post.png。
+const FLAT_POST_HEIGHT := 1.5
+## 角柱頂上的蓋石：比柱身每邊多凸出多少、多厚（公尺）。
+const FLAT_POST_CAP_OVERHANG := 0.1
+const FLAT_POST_CAP_HEIGHT := 0.2
 ## 方塊圍牆與角柱的外框（多米 2026-12-20：牆也要像新地板那樣的畫風，不要粗描邊）：牆的暗面色、畫面上這麼多像素（原本是描邊色 3 像素）。
 const FLAT_WALL_LINE_COLOR := Color("a08662")
 const FLAT_WALL_LINE_PIXELS := 2.0
@@ -238,12 +248,13 @@ func _build_ground() -> void:
 	_build_inner_ground()
 
 
-## 牆外地面：兩種畫風都用各自的 floor_outside 圖（多米看了 3D 場景版，比較喜歡舊的外圍地面）。
+## 牆外地面：兩種畫風都用各自的 floor_outside 圖（多米看了 3D 場景版，比較喜歡舊的外圍地面）；平塗舊場景改成池塘水面。
 func _build_outer_ground() -> void:
 	var outer_material := ShaderMaterial.new()
 	outer_material.shader = GROUND_SHADER
-	outer_material.set_shader_parameter(&"ground_texture", Art.tex(OUTER_TEXTURE_PATH))
-	outer_material.set_shader_parameter(&"texture_world_size", OUTER_TEXTURE_WORLD_SIZE)
+	# 平塗舊場景的場外是池塘水面；其他畫風／新場景照舊。
+	outer_material.set_shader_parameter(&"ground_texture", POND_WATER_TEXTURE if _block_fence() else Art.tex(OUTER_TEXTURE_PATH))
+	outer_material.set_shader_parameter(&"texture_world_size", POND_WATER_WORLD_SIZE if _block_fence() else OUTER_TEXTURE_WORLD_SIZE)
 	outer_material.set_shader_parameter(&"brightness", 1.0)
 	outer_material.set_shader_parameter(&"contrast", 1.0)
 	outer_material.set_shader_parameter(&"desaturate", 0.0)
@@ -489,7 +500,8 @@ func _add_wall_blocks(body: StaticBody3D, wall_size: Vector3) -> void:
 		body.add_child(block)
 
 
-## 方塊圍牆的角柱：跟牆塊一樣厚、一樣高的方塊，側面、頂面都跟牆塊同一張圖。
+## 方塊圍牆的角柱：跟牆塊一樣厚、比牆高一截的方塊，每個側面一張角柱圖（高出牆的那截嵌一顆琥珀菱形）；
+## 頂上一塊比柱身大一點的蓋石（側面、頂面跟牆塊同一張圖）。
 func _add_flat_post(ground_point: Vector3) -> void:
 	var size := Vector3(WALL_THICKNESS, FLAT_POST_HEIGHT, WALL_THICKNESS)
 	var mesh := BoxMesh.new()
@@ -499,16 +511,35 @@ func _add_flat_post(ground_point: Vector3) -> void:
 	post.mesh = mesh
 	post.material_override = _box_material(
 		size,
-		Art.tex(WALL_SIDE_TEXTURE_PATH),
+		Art.tex(POST_TEXTURE_PATH),
 		Art.tex(WALL_TOP_TEXTURE_PATH),
 		Vector2(size.x, size.y),
 		Vector2(size.x, size.z),
 	)
 	post.position = ground_point + Vector3(0.0, size.y * 0.5, 0.0)
 	add_child(post)
+	var cap_width := WALL_THICKNESS + FLAT_POST_CAP_OVERHANG * 2.0
+	var cap_size := Vector3(cap_width, FLAT_POST_CAP_HEIGHT, cap_width)
+	var cap_mesh := BoxMesh.new()
+	cap_mesh.size = cap_size
+	var cap := MeshInstance3D.new()
+	cap.name = "CornerPostCap"
+	cap.mesh = cap_mesh
+	cap.material_override = _box_material(
+		cap_size,
+		Art.tex(WALL_SIDE_TEXTURE_PATH),
+		Art.tex(WALL_TOP_TEXTURE_PATH),
+		Vector2(cap_size.x, cap_size.y),
+		Vector2(cap_size.x, cap_size.z),
+	)
+	cap.position = ground_point + Vector3(0.0, FLAT_POST_HEIGHT + FLAT_POST_CAP_HEIGHT * 0.5, 0.0)
+	add_child(cap)
 
 
 func _build_grass() -> void:
+	if not Cfg.data.grass_enabled:
+		# 草叢關掉（-- --no-grass）：場上沒有草，get_grass_patches() 是空的。
+		return
 	if _block_fence():
 		# 平塗舊場景：每叢佔幾塊完整的地板磚，草叢中心是那幾塊磚的正中間。
 		var size := cell_size()
@@ -561,10 +592,14 @@ func _build_decorations() -> void:
 		add_child(lush)
 		return
 	if Art.is_flat():
-		# 平塗舊場景：四角方塊角柱（圍牆是 _add_wall_blocks）＋牆外樹林（NatureScenery 不蓋石頭圍欄）。
+		# 平塗舊場景：四角方塊角柱（圍牆是 _add_wall_blocks）＋牆外池塘（石基、荷葉、鯉魚）＋池塘裡小島上的樹（NatureScenery 不蓋石頭圍欄）。
 		var corner_at := _half + WALL_THICKNESS * 0.5
 		for sign_pair: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 			_add_flat_post(Vector3(sign_pair.x * corner_at, 0.0, sign_pair.y * corner_at))
+		var pond := PondScenery.new()
+		pond.name = "PondScenery"
+		pond.setup(_half, WALL_THICKNESS, NatureScenery.tree_spots(_half))
+		add_child(pond)
 		var scenery := NatureScenery.new()
 		scenery.name = "NatureScenery"
 		scenery.setup(_half, WALL_THICKNESS, false, true)

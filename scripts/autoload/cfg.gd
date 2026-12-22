@@ -4,6 +4,7 @@ extends Node
 ## 命令列可以覆寫撿取模式：godot --path . -- --pickup-mode=books|both|items
 ## 連斬、存兩格、連鎖碰撞（GameConfig「實驗：連斬與存兩格」）預設都開；-- --exp-off 三個都關＝舊規則。
 ## 關掉之後可以單獨開回來（寫在 --exp-off 後面）：-- --exp-chain、-- --exp-charges=1|2、-- --exp-crash
+## 場上不放草叢：-- --no-grass（預設有草）。
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
 
 const CONFIG_PATH := "res://resources/game_config.tres"
@@ -20,6 +21,7 @@ const CHARGES_FLAG := "--exp-charges"
 const CHARGES_VALUES := ["1", "2"]
 const CRASH_FLAG := "--exp-crash"
 const OFF_FLAG := "--exp-off"
+const NO_GRASS_FLAG := "--no-grass"
 ## 命令列參數不合法時的結束代碼。
 const BAD_ARGUMENT_EXIT_CODE := 2
 
@@ -31,6 +33,7 @@ func _enter_tree() -> void:
 	assert(data != null, "讀不到設定檔 %s" % CONFIG_PATH)
 	_apply_pickup_mode_argument()
 	_apply_experiment_arguments()
+	_apply_no_grass_argument()
 
 
 ## 找命令列的 --pickup-mode=xxx，有就覆寫 data.pickup_mode。
@@ -74,6 +77,13 @@ func _apply_experiment_arguments() -> void:
 			return
 		data.exp_slash_charges = int(value)
 		print("[Cfg] 實驗規則：跳斬存 %d 格" % data.exp_slash_charges)
+
+
+## 找命令列的 --no-grass，有就把草叢關掉。
+func _apply_no_grass_argument() -> void:
+	if NO_GRASS_FLAG in OS.get_cmdline_user_args():
+		data.grass_enabled = false
+		print("[Cfg] 場上不放草叢")
 
 
 func _reject_argument(argument: String) -> void:

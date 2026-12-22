@@ -10,6 +10,12 @@
 #   整張圖剛好蓋滿場地（ARENA_M 公尺見方），地板磚的頂面照自己在場地裡的位置去讀這張圖，
 #   所以紋路跨過磚跟磚的邊界、平常看不出一格一格；磚掉下去時紋路跟著那塊磚走。
 #
+# 2026-12-22 對戰畫面 B 版（陶土庭院補完，目標圖 .uiux/目標畫面-2026-12-22 的 scene_b）再疊上：
+#   - 中央石盤徽記：米色石環、內圈、一圈小鉚點、琥珀菱形（畫在原本那圈方石裡面）。
+#   - 開場四個出生點的虛線圈（位置照 arena.gd 的 SPAWN_RATIO）。
+#   - 上牆、左牆落在地板上的影子帶，兩道從左上斜到右下的陽光（光從畫面左上來，影子朝右下）。
+#   全部是平塗色塊加硬邊，不用漸層；影子與陽光是半透明的平塗色塊。
+#
 # 輸出 assets/flat/tiles/floor_cobble.png（只有平塗舊場景用，沒有卡通版）。
 # 用法：python tools/art/draw_flat_floor_cobble.py
 import math
@@ -56,11 +62,78 @@ FRAME_INSET = 0.55          # 方框外緣離牆多遠（公尺）
 BAND_SIDE_CLEAR = 0.3       # 亂撒的點離方石帶至少多遠（公尺）
 BAND_SIDE_ROW = 0.2         # 沿著方石帶兩側補的那列點離帶子多遠（公尺）
 
+# ── B 版疊上去的東西（顏色都是 AAP-64）。
+EMBLEM_RADIUS = 2.25        # 中央石盤的半徑（公尺）；原本那圈方石（RING_RADIUS）包在外面
+EMBLEM_RING_WIDTH = 0.38    # 石盤外圈的米色石環多寬（公尺）
+EMBLEM_RING = PAL.WALL[0]   # 石環：石牆本色 e4d2aa
+EMBLEM_INNER = PAL.WALL_MID  # 內圈：比石環深一階 c7b08b
+EMBLEM_LINE = PAL.WALL[1]   # 石環內外的細線、鉚點：石牆暗面 a08662
+EMBLEM_LINE_WIDTH = 0.045   # 細線多寬（公尺，畫面上約 2 像素）
+EMBLEM_RIVETS = 12          # 石環上一圈幾顆鉚點
+EMBLEM_RIVET_RADIUS = 0.075
+EMBLEM_GEM_HALF = 0.85      # 琥珀菱形從中心到尖端多遠（公尺）
+EMBLEM_GEM_CORE_HALF = 0.46  # 菱形中間那顆亮面小菱形
+EMBLEM_GEM_EDGE = PAL.FLOOR[1]  # 菱形的邊：地板暗面 71413b
+SPAWN_RATIO = 0.68          # 出生點離中心的距離占半邊長的比例（arena.gd 的 SPAWN_RATIO，要一起改）
+SPAWN_RING_RADIUS = 0.95    # 出生點虛線圈的半徑（公尺）
+SPAWN_RING_WIDTH = 0.08
+SPAWN_RING_DASHES = 14      # 一圈幾段
+SPAWN_RING_DASH_RATIO = 0.58  # 每段實線占幾成
+SPAWN_RING_COLOR = PAL.WALL_MID
+WALL_SHADOW_WIDTH = 0.9     # 上牆、左牆的影子帶多寬（公尺，跟牆一樣高）
+WALL_SHADOW_ALPHA = 0.2     # 影子：描邊色、這個透明度
+# 兩道陽光：每道是 (上緣左, 上緣右, 下緣左, 下緣右)，占場地寬度的比例；從左上斜到右下。後面是奶油白的透明度。
+SUNBEAMS = ((0.30, 0.38, 0.50, 0.60, 0.07), (0.56, 0.70, 0.80, 0.96, 0.09))
+
 
 def _tone(amount):
     """地板本色往亮面（正）或暗面（負）靠 amount 成。"""
     target = rgb(PAL.FLOOR[2]) if amount >= 0 else rgb(PAL.FLOOR[1])
     return rgb(STONE) * (1 - abs(amount)) + target * abs(amount)
+
+
+def _blend(image, mask, color, alpha=1.0):
+    """平塗：mask 範圍塗上 color（6 碼 hex），alpha 小於 1 就是半透明的平塗色塊（整塊同一個透明度，不是漸層）。"""
+    image[mask] = image[mask] * (1 - alpha) + rgb(color) * alpha
+
+
+def _paint_emblem(image, x, y, radius, angle):
+    """中央石盤徽記：米色石環、內圈、一圈小鉚點、琥珀菱形（右半暗面、中間一顆亮面小菱形）。"""
+    inner_radius = EMBLEM_RADIUS - EMBLEM_RING_WIDTH
+    _blend(image, radius < EMBLEM_RADIUS, EMBLEM_LINE)
+    _blend(image, radius < EMBLEM_RADIUS - EMBLEM_LINE_WIDTH, EMBLEM_RING)
+    _blend(image, radius < inner_radius + EMBLEM_LINE_WIDTH, EMBLEM_LINE)
+    _blend(image, radius < inner_radius, EMBLEM_INNER)
+    rivet_radius = EMBLEM_RADIUS - EMBLEM_RING_WIDTH * 0.5
+    for i in range(EMBLEM_RIVETS):
+        a = 2 * math.pi * i / EMBLEM_RIVETS
+        _blend(image, np.hypot(x - math.cos(a) * rivet_radius, y - math.sin(a) * rivet_radius) < EMBLEM_RIVET_RADIUS, EMBLEM_LINE)
+    reach = np.abs(x) + np.abs(y)
+    _blend(image, reach < EMBLEM_GEM_HALF + EMBLEM_LINE_WIDTH * 1.4, EMBLEM_GEM_EDGE)
+    _blend(image, reach < EMBLEM_GEM_HALF, PAL.AMBER[0])
+    _blend(image, (reach < EMBLEM_GEM_HALF) & (x > 0), PAL.AMBER[1])
+    _blend(image, reach < EMBLEM_GEM_CORE_HALF, PAL.AMBER[2])
+
+
+def _paint_spawn_rings(image, x, y, half):
+    """開場四個出生點（四個角）各一個虛線圈。"""
+    reach = half * SPAWN_RATIO
+    for sx, sy in ((-1, 1), (1, -1), (1, 1), (-1, -1)):
+        dx, dy = x - sx * reach, y - sy * reach
+        on_ring = np.abs(np.hypot(dx, dy) - SPAWN_RING_RADIUS) < SPAWN_RING_WIDTH * 0.5
+        phase = (np.arctan2(dy, dx) / (2 * math.pi) * SPAWN_RING_DASHES) % 1.0
+        _blend(image, on_ring & (phase < SPAWN_RING_DASH_RATIO), SPAWN_RING_COLOR)
+
+
+def _paint_light(image, x, y, half):
+    """兩道斜陽光，再蓋上牆、左牆的影子帶（光從畫面左上來：上牆的影子往下、左牆的影子往右）。"""
+    u = (x + half) / (2 * half)
+    v = (y + half) / (2 * half)
+    for top_left, top_right, bottom_left, bottom_right, alpha in SUNBEAMS:
+        left = top_left + (bottom_left - top_left) * v
+        right = top_right + (bottom_right - top_right) * v
+        _blend(image, (u > left) & (u < right), PAL.CREAM, alpha)
+    _blend(image, (y < -half + WALL_SHADOW_WIDTH) | (x < -half + WALL_SHADOW_WIDTH), PAL.INK, WALL_SHADOW_ALPHA)
 
 
 def main():
@@ -84,7 +157,9 @@ def main():
             # 圓環、方框裡面與緊貼兩側的點不要：不然石頭被方石帶切過去，另一邊會剩一小片碎屑。
             to_ring = abs(math.hypot(sx, sy) - RING_RADIUS) - BAND_WIDTH * 0.5
             to_frame = abs(max(abs(sx), abs(sy)) - frame_mid) - BAND_WIDTH * 0.5
-            if min(to_ring, to_frame) < BAND_SIDE_CLEAR:
+            # 中央石盤裡面與緊貼外緣的點也不要（石盤外緣另外補一列，見下面）。
+            to_emblem = math.hypot(sx, sy) - EMBLEM_RADIUS
+            if min(to_ring, to_frame, to_emblem) < BAND_SIDE_CLEAR:
                 continue
             sites.append((sx, sy))
     # 改成沿著方石帶兩側各排一列點：貼著帶子的那排石頭大小整齊、沒有碎屑。
@@ -102,6 +177,15 @@ def main():
                 t = -reach + (i + 0.5 + rng.uniform(-0.25, 0.25)) * 2 * reach / per_side
                 d = reach + rng.uniform(-0.04, 0.04)
                 sites.append([(t, -d), (d, t), (-t, d), (-d, -t)][side])
+    # 中央石盤外緣也排一列點（用另一顆亂數，不動到上面碎石板原本的排法）。
+    emblem_rng = np.random.default_rng(SEED + 1)
+    emblem_row = EMBLEM_RADIUS + BAND_SIDE_ROW
+    around = int(round(2 * math.pi * emblem_row / STONE_SPACING))
+    start = emblem_rng.uniform(0, 2 * math.pi)
+    for i in range(around):
+        a = start + (i + emblem_rng.uniform(-0.25, 0.25)) * 2 * math.pi / around
+        r = emblem_row + emblem_rng.uniform(-0.04, 0.04)
+        sites.append((math.cos(a) * r, math.sin(a) * r))
     sites = np.array(sites, np.float32)
     tree = cKDTree(sites)
     points = np.stack([x.ravel(), y.ravel()], axis=1)
@@ -133,7 +217,7 @@ def main():
     corner_seam = (np.abs(np.minimum(np.abs(x), np.abs(y)) - (frame_mid - BAND_WIDTH * 0.5)) < SEAM_WIDTH * 0.5)
     frame_stone &= ~corner_seam
 
-    band_zone = ring_zone | frame_zone
+    band_zone = ring_zone | frame_zone | (radius < EMBLEM_RADIUS + SEAM_WIDTH)
     cobble &= ~band_zone
     band_stone = ring_stone | frame_stone
 
@@ -151,6 +235,9 @@ def main():
     pick = rng.choice(len(STONE_TONES), size=len(sites), p=STONE_TONE_WEIGHTS)
     image[cobble] = tones[pick[owner[cobble]]]
     image[band_stone] = _tone(BAND_TONE)
+    _paint_emblem(image, x, y, radius, angle)
+    _paint_spawn_rings(image, x, y, half)
+    _paint_light(image, x, y, half)
 
     small = cv2.resize(image, (SIZE, SIZE), interpolation=cv2.INTER_AREA)
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)

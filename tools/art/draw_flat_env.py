@@ -22,7 +22,7 @@
 #   wall_side       256x128 貼一塊牆塊的側面（1.222 x 0.9 公尺）→ 橫向 K = 4.36。
 #                   做法：在「畫面比例」的畫布（256x108，等比）上畫，最後直向拉長成 128。
 #   wall_top        256x256 貼一塊牆塊的頂面（1.222 x 1.0 公尺），先畫 256x172 再拉成 256。
-#   post.png        256x256 貼角柱的一個側面（1.0 x 1.4 公尺）→ 橫向 K = 5.33，先畫 256x206 再拉成 256。
+#   post.png        256x256 貼角柱的一個側面（1.0 x 1.5 公尺）→ 橫向 K = 5.33，先畫 256x220 再拉成 256。
 #   floor_deco_*    256 蓋 0.5～0.9 公尺，取 0.7 → K = 7.6。
 #   prop_*          512 蓋 2.2～3.0 公尺寬，取 2.6 → K = 4.1。畫的是「畫面上該長的樣子」；FIXED_Y 會把高度壓成 57%，
 #                   要程式把 scale.y 設 1/cos55° = 1.74 才會一樣。
@@ -61,6 +61,10 @@ FLOOR_WORLD_M = 11.0
 FLOOR_PX = 1024
 K_FLOOR = FLOOR_PX / FLOOR_WORLD_M / PX_PER_M
 K_OUTSIDE = 512 / 8.0 / PX_PER_M
+# 池塘水面（B 版，2026-12-22）：1024 蓋 16 公尺（arena.gd 的 POND_WATER_WORLD_SIZE）。
+POND_WATER_PX = 1024
+POND_WATER_WORLD_M = 16.0
+K_POND_WATER = POND_WATER_PX / POND_WATER_WORLD_M / PX_PER_M
 K_DECO = 256 / 0.7 / PX_PER_M
 K_PROP = 512 / 2.6 / PX_PER_M
 
@@ -71,6 +75,11 @@ SPEC = {
     "tiles/wall_side.png": (256, 128, True),
     "tiles/wall_top.png": (256, 256, True),
     "tiles/post.png": (256, 256, True),
+    "tiles/pond_water.png": (POND_WATER_PX, POND_WATER_PX, True),
+    "env/pond_lily.png": (256, 256, False),
+    "env/pond_lily_flower.png": (256, 256, False),
+    "env/pond_koi.png": (256, 128, False),
+    "env/pond_islet.png": (512, 512, False),
     **{f"env/floor_deco_{i}.png": (256, 256, False) for i in range(1, 7)},
     "env/prop_boulder.png": (512, 512, False),
     "env/prop_crystal.png": (512, 512, False),
@@ -257,10 +266,12 @@ def floor_outside():
 #   wall_side.png  牆塊的側面（1.222 x 0.9 公尺）：整片本色，上緣 2 像素暗面（跟頂面的交界），貼地 2 像素暗面（2026-12-20 前是 3 像素描邊色）
 #                  （外框撐出去的那圈在地板底下被蓋掉，貼地這條要自己畫）。朝右的面 shader 會自己壓成暗面。
 #   wall_top.png   牆塊與角柱的頂面（1.222 x 1.0 公尺）：整片亮面，中間一個凹框（2 像素本色線）。
-#   post.png       角柱的側面（1.0 x 1.4 公尺，比牆塊高一截）：本色，正中一顆琥珀菱形。
+#   post.png       角柱的側面（1.0 x 1.5 公尺，比牆塊高一截）：本色，高出牆的那一截嵌一顆琥珀菱形（B 版 2026-12-22 重畫）。
 # 寬度方向都不畫線（左右邊緣由外框和塊間的縫分開），所以 1.0 公尺寬的端面裁掉一點也看不出來。
 WALL_BLOCK_M = (22.0 / 18, 0.9, 1.0)   # 長、高、厚（arena.gd：場地 22 公尺分 18 塊）
-POST_BLOCK_M = (1.0, 1.4)
+POST_BLOCK_M = (1.0, 1.5)          # arena.gd 的 FLAT_POST_HEIGHT
+POST_GEM_CENTER_M = 1.14           # 琥珀菱形的中心離地多高（公尺）：牆高 0.9，旁邊的牆塊擋不到
+POST_GEM_HALF_M = (0.2, 0.2)       # 菱形的半寬、半高（公尺）
 K_BLOCK = 256 / (WALL_BLOCK_M[0] * PX_PER_M)
 
 
@@ -287,21 +298,148 @@ def wall_top():
 
 
 def post():
+    """角柱的側面（1.0 x 1.5 公尺）：本色，琥珀菱形嵌在比牆高出來的那一截（POST_GEM_CENTER_M），四面同一張。"""
     k = 256 / (POST_BLOCK_M[0] * PX_PER_M)
     w, h = 256, 256
     hs = round(POST_BLOCK_M[1] * PX_PER_M * COS_PITCH * k)
     cv = Canvas(w, hs, bg=WALL[0])
-    cx, cy = w / 2, (2 * k + hs - 3 * k) / 2
-    dw, dh = 9 * k, 11 * k
-    gem = poly([(cx, cy - dh), (cx + dw, cy), (cx, cy + dh), (cx - dw, cy)]).rounded(1.5 * k)
+    # 畫布是畫面比例（直向已經乘過 COS_PITCH），公尺換成畫布像素：橫向乘 PX_PER_M * k，直向再乘 COS_PITCH。
+    m_x, m_y = PX_PER_M * k, PX_PER_M * COS_PITCH * k
+    cx, cy = w / 2, (POST_BLOCK_M[1] - POST_GEM_CENTER_M) * m_y
+    dw, dh = POST_GEM_HALF_M[0] * m_x, POST_GEM_HALF_M[1] * m_y
+    gem = poly([(cx, cy - dh), (cx + dw, cy), (cx, cy + dh), (cx - dw, cy)]).rounded(1.0 * k)
     # 菱形的邊：不要粗描邊（多米 2026-12-20），改成牆的暗面細線。
     cv.paint(gem.grow(1.2 * k), WALL[1])
     cv.paint(gem, AMBER[0])
     right = rrect(cx, cy - dh - 10, dw + 10, 2 * dh + 20, 0)
     cv.paint(gem & right, AMBER[1])
+    core = poly([(cx, cy - dh * 0.5), (cx + dw * 0.5, cy), (cx, cy + dh * 0.5), (cx - dw * 0.5, cy)])
+    cv.paint(core, AMBER[2])
     cv.paint(rrect(-10, -10, w + 20, 2 * k + 10, 0), WALL[1])
     cv.paint(rrect(-10, hs - 2 * k, w + 20, 2 * k + 10, 0), WALL[1])
     save("tiles/post.png", finish(cv, w, h))
+
+
+# ═══ 池塘（B 版陶土庭院補完，2026-12-22；只有平塗舊場景用，arena.gd 與 pond_scenery.gd 直接 preload）══════
+# 目標圖 .uiux/目標畫面-2026-12-22 的 scene_b，顏色換成最接近的 AAP-64：
+#   池水 143464（色票的場外水域，明度低，場地才跳得出來）、水紋 477d85、荷葉用草的三階、荷葉與小島的影子 122020、
+#   小粉花 f5a097（花心琥珀亮面）、鯉魚 fa6a0a（橘，避開小黃的 ffd541／f9a31b）加奶油白的斑。
+POND_RIPPLE = "477d85"      # AAP-64：水紋的灰青
+POND_KOI = AMBER[1]         # fa6a0a
+POND_FLOWER = PAL.FX_RED[2]  # f5a097
+
+
+def pond_water():
+    """池塘水面（1024，一張蓋 16 公尺，上下左右無縫）：池水底色，散一些往上拱的短弧水紋。
+    畫面上牆外只看得到左右各約 4 公尺、上下不到 2 公尺的水，16 公尺才重複一次，看不出重複。
+    荷葉、鯉魚、樹腳下的小島是另外擺的平面（pond_scenery.gd），不畫在這張裡。"""
+    s = POND_WATER_PX
+    k = K_POND_WATER
+    px_m = s / POND_WATER_WORLD_M
+    rng = random.Random(1222)
+    cv = Canvas(s, s, bg=OUTSIDE[0])
+    spots = []
+    for _ in range(6000):
+        if len(spots) >= 22:
+            break
+        c = (rng.uniform(0, s), rng.uniform(0, s))
+        far = True
+        for o in spots:
+            dx = min(abs(c[0] - o[0]), s - abs(c[0] - o[0]))
+            dy = min(abs(c[1] - o[1]), s - abs(c[1] - o[1]))
+            if math.hypot(dx, dy * 1.6) < 2.6 * px_m:
+                far = False
+                break
+        if far:
+            spots.append(c)
+    if len(spots) < 16:
+        raise RuntimeError(f"水紋只放得下 {len(spots)} 條")
+    for cx, cy in spots:
+        length = rng.uniform(0.7, 1.6) * px_m
+        rise = rng.uniform(0.12, 0.2) * px_m
+        pts = []
+        for i in range(17):
+            t = i / 16
+            pts.append((cx - length / 2 + length * t, cy - rise * 4 * t * (1 - t)))
+        wrap_paint(cv, line(pts, 2 * k), POND_RIPPLE, s, s)
+    save("tiles/pond_water.png", finish(cv, s, s))
+
+
+def _lily(rel, notch_deg, flower):
+    """一片荷葉（256，從上往下看）：圓葉缺一角，右下一塊影子，左上一塊亮面；flower 就在葉子上開一朵小粉花。
+    影子畫在圖裡（朝畫面右下），所以擺的時候不能轉，缺角方向靠兩張圖不同的 notch_deg。"""
+    r = 92.0
+    k = 256 / (0.4 * 256 / r) / PX_PER_M   # 照半徑 0.4 公尺的荷葉算（實際擺 0.24～0.5，線粗跟著略變）
+    cx, cy = 116.0, 114.0
+    a0, a1 = math.radians(notch_deg - 17), math.radians(notch_deg + 17)
+    notch = poly([(cx, cy), (cx + 1.3 * r * math.cos(a0), cy + 1.3 * r * math.sin(a0)),
+                  (cx + 1.3 * r * math.cos(a1), cy + 1.3 * r * math.sin(a1))])
+    pad = circle(cx, cy, r) - notch
+    cv = Canvas(256, 256)
+    cv.paint(pad.grow(1.3 * k).shift(14, 20), OUTSIDE[1])
+    cv.paint(pad.grow(1.3 * k), INK)
+    cv.paint(pad, GRASS[0])
+    cv.paint(pad - pad.shift(-3 * k, -3 * k), GRASS[1])
+    cv.paint(circle(cx - r * 0.34, cy - r * 0.36, r * 0.3) & pad.shrink(2 * k), GRASS[2])
+    if flower:
+        fx, fy = cx + r * 0.12, cy + r * 0.08
+        petals = union([circle(fx + r * 0.2 * math.cos(math.radians(90 + 72 * i)), fy + r * 0.2 * math.sin(math.radians(90 + 72 * i)), r * 0.17)
+                        for i in range(5)])
+        cv.paint(petals.grow(1.1 * k), INK)
+        cv.paint(petals, POND_FLOWER)
+        cv.paint(circle(fx, fy, r * 0.12), AMBER[2])
+    save(rel, finish(cv, 256, 256))
+
+
+def pond_lily():
+    _lily("env/pond_lily.png", -10, False)
+
+
+def pond_lily_flower():
+    _lily("env/pond_lily_flower.png", 150, True)
+
+
+def pond_koi():
+    """一條鯉魚（256x128，從上往下看，頭朝左）：橘色魚身、三角尾巴、奶油白的斑。在水面下，不畫影子與亮面。"""
+    k = 256 / 1.0 / PX_PER_M
+    cy = 64.0
+    body = poly(ellipse_lens(30, 176, cy, 34))
+    tail = poly([(166, cy), (228, cy - 40), (216, cy), (228, cy + 40)])
+    fins = poly([(96, cy - 26), (128, cy - 50), (124, cy - 22)]) | poly([(96, cy + 26), (128, cy + 50), (124, cy + 22)])
+    fish = (body | tail | fins).rounded(1.2 * k)
+    cv = Canvas(256, 128)
+    cv.paint(fish.grow(1.3 * k), INK)
+    cv.paint(fish, POND_KOI)
+    cv.paint((circle(78, cy - 6, 20) | circle(132, cy + 10, 15)) & body.shrink(1.5 * k), PAL.CREAM)
+    save("env/pond_koi.png", finish(cv, 256, 128))
+
+
+def ellipse_lens(x0, x1, cy, half_height, n=40):
+    """兩頭尖、中間鼓的魚身輪廓，從 x0 到 x1，最寬處偏前（靠 x0）。"""
+    top, bottom = [], []
+    for i in range(n + 1):
+        t = i / n
+        half = half_height * math.sin(math.pi * t ** 0.75) ** 0.8
+        px = x0 + (x1 - x0) * t
+        top.append((px, cy - half))
+        bottom.append((px, cy + half))
+    return top + bottom[::-1]
+
+
+def pond_islet():
+    """樹腳下的小島（512，從上往下看）：圓滾滾的一塊草地，外緣一圈深色的岸，右下一塊影子，左上一片亮一階的草。
+    影子畫在圖裡（朝畫面右下），擺的時候不能轉。"""
+    k = 512 / 3.0 / PX_PER_M
+    cx, cy = 246.0, 240.0
+    blobs = [(0, 0, 168), (-70, -52, 110), (84, -40, 104), (74, 66, 112), (-64, 70, 116)]
+    land = union([circle(cx + bx, cy + by, br) for bx, by, br in blobs]).rounded(20 * k)
+    cv = Canvas(512, 512)
+    cv.paint(land.shift(16, 22), OUTSIDE[1])
+    cv.paint(land, PAL.GRASS_DEEP)
+    top = land.shrink(5 * k)
+    cv.paint(top, GRASS[1])
+    cv.paint((top.shrink(9 * k).shift(-5 * k, -6 * k) & top).rounded(8 * k), GRASS[0])
+    save("env/pond_islet.png", finish(cv, 512, 512))
 
 
 # ═══ 地上點綴（256，平貼在地上；跟地板一樣不描深色邊，用地板和草的色，要很低調）══════
@@ -600,6 +738,11 @@ def main():
     wall_side()
     wall_top()
     post()
+    pond_water()
+    pond_lily()
+    pond_lily_flower()
+    pond_koi()
+    pond_islet()
     deco_rock()
     deco_crack()
     deco_sprout()

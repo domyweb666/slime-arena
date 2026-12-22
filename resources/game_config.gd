@@ -325,6 +325,8 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var zone_kill_credit_window := 1.0
 
 @export_group("草叢")
+## 場上放不放草叢。關掉就整場沒有草（沒得躲、沒得埋伏、草叢起火燒不到東西）。命令列 -- --no-grass 會關掉。
+@export var grass_enabled := true
 ## 草叢的半徑（公尺，圓形）。五叢的位置寫在 Arena 的 GRASS_SPOTS。
 @export var grass_radius := 1.6
 ## 被跳斬壓平後多久長回來。

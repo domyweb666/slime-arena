@@ -52,7 +52,8 @@ const BACK_SHADES: Array[String] = ["_medium", "_dark"]
 const BACK_ROW_MIN_HEIGHT := 2.4
 const BACK_ROW_MAX_HEIGHT := 2.9
 ## 牆外的樹只是點綴（多米：樹不要太多，前一版六棵的量剛好）：照舊版六個位置各一棵，旁邊配一點灌木與草。
-## 位置是（X, Z）占「半邊長＋這麼多公尺」的比例，見 _build_forest。
+## 位置是（X, Z）占「半邊長＋這麼多公尺」的比例，見 tree_spots。
+## 2026-12-22 B 版陶土庭院：牆外是池塘，每棵樹腳下一塊小島（PondScenery 畫），灌木與草都長在樹旁邊的小島上，不會長在水裡。
 const TREE_SPOTS: Array[Vector2] = [
 	Vector2(-1.0, -0.36), Vector2(1.0, 0.27), Vector2(-0.41, -1.0),
 	Vector2(0.45, -1.05), Vector2(-1.05, 0.5), Vector2(1.0, -0.55),
@@ -67,9 +68,12 @@ const BUSH_MIN_HEIGHT := 0.7
 const BUSH_MAX_HEIGHT := 1.1
 const OUTER_GRASS_MIN_HEIGHT := 0.6
 const OUTER_GRASS_MAX_HEIGHT := 0.9
-## 樹林的範圍：離牆外面多遠開始、到多遠（公尺）。下面（鏡頭這側）不種樹，只放矮灌木。
-const FOREST_START := 2.6
-const FOREST_END := 6.0
+## 樹離場地邊多遠（公尺，TREE_SPOTS 的比例乘上「半邊長＋這個數」）。下面（鏡頭這側）不種樹。
+## 原本 2.6；改成池塘後往外挪一點，小島跟牆外的石基之間才留得出一道水。
+const FOREST_START := 3.0
+## 灌木、草離樹幹多遠（公尺）：都在樹腳下的小島上（PondScenery.ISLET_SIZE 的小島半徑約 1.2 公尺）。
+const BESIDE_TREE_MIN := 0.55
+const BESIDE_TREE_MAX := 0.9
 const BUSH_COUNT := 6
 const GRASS_COUNT := 8
 const SEED := 20261217
@@ -226,24 +230,27 @@ func _build_back_rocks() -> void:
 		at += length * 0.5 * (1.0 - ROCK_OVERLAP)
 
 
-## 牆外的點綴：六棵樹（照舊版六個位置），加少量灌木與草；下面（鏡頭這側）只放矮灌木與草，不擋視線。
+## 六棵樹的位置（X, Z，公尺）。PondScenery 也照這個在每棵樹腳下放小島。
+static func tree_spots(half: float) -> Array[Vector2]:
+	var spots: Array[Vector2] = []
+	for spot in TREE_SPOTS:
+		spots.append(spot * (half + FOREST_START))
+	return spots
+
+
+## 牆外的點綴：六棵樹（照舊版六個位置），每棵旁邊配一點灌木與草（都在樹腳下的小島上）。
 func _build_forest() -> void:
-	# 舊版六個裝飾的位置：牆外 2.6 公尺那一圈（照比例跟著場地大小走）。
-	var outside := _half + FOREST_START
-	for i in TREE_SPOTS.size():
-		var spot := TREE_SPOTS[i] * outside
+	var spots := tree_spots(_half)
+	for i in spots.size():
 		var kind := i % TREES.size()
 		var height := TREE_HEIGHTS[kind] * _rng.randf_range(0.9, 1.1)
-		_spawn_by_height(TREES[kind], Vector3(spot.x, 0.0, spot.y), height)
+		_spawn_by_height(TREES[kind], Vector3(spots[i].x, 0.0, spots[i].y), height)
 	for i in BUSH_COUNT:
-		var spot := _forest_spot()
+		var spot := _beside_tree(spots[i % spots.size()])
 		var height := _rng.randf_range(BUSH_MIN_HEIGHT, BUSH_MAX_HEIGHT)
-		if spot.y > _half:
-			# 鏡頭這側的灌木壓矮一點。
-			height *= 0.7
 		_spawn_by_height(FOREST_BUSHES[_rng.randi() % FOREST_BUSHES.size()], Vector3(spot.x, 0.0, spot.y), height)
 	for i in GRASS_COUNT:
-		var spot := _forest_spot()
+		var spot := _beside_tree(spots[i % spots.size()])
 		var height := _rng.randf_range(OUTER_GRASS_MIN_HEIGHT, OUTER_GRASS_MAX_HEIGHT)
 		_spawn_by_height(FOREST_GRASS[_rng.randi() % FOREST_GRASS.size()], Vector3(spot.x, 0.0, spot.y), height)
 
@@ -254,12 +261,6 @@ func _spawn_by_height(model: String, position: Vector3, height: float) -> void:
 	NatureKit.spawn(self, model, position, _rng.randf() * TAU, scale, NatureKit.Look.FOREST)
 
 
-## 牆外一圈（FOREST_START 到 FOREST_END）隨機一點（X, Z）。
-func _forest_spot() -> Vector2:
-	var inner := _half + _wall_thickness + FOREST_START - 1.0
-	var outer := _half + FOREST_END
-	while true:
-		var spot := Vector2(_rng.randf_range(-outer, outer), _rng.randf_range(-outer, outer))
-		if absf(spot.x) > inner or absf(spot.y) > inner:
-			return spot
-	return Vector2.ZERO
+## 樹旁邊隨機一點（X, Z）：離樹幹 BESIDE_TREE_MIN 到 BESIDE_TREE_MAX 公尺，還在小島上。
+func _beside_tree(tree: Vector2) -> Vector2:
+	return tree + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(BESIDE_TREE_MIN, BESIDE_TREE_MAX)

@@ -321,7 +321,11 @@ func clear_all() -> void:
 
 ## 開場排一次：三選一，開始時間在 [time_min, time_max] 裡隨機，盡量讓「預告～主段結束」不碰到縮圈正在縮的時段。
 func _schedule() -> void:
-	_scheduled_kind = ALL_KINDS[randi() % ALL_KINDS.size()]
+	# 場上沒有草叢（--no-grass）就不排「草叢起火」，不然會空跑一段什麼都沒燒的事件。
+	var kinds := ALL_KINDS.duplicate()
+	if _arena.get_grass_patches().is_empty():
+		kinds.erase(Kind.FIRE)
+	_scheduled_kind = kinds[randi() % kinds.size()]
 	var span := _cfg.stage_event_announce_time + _main_duration(_scheduled_kind)
 	_scheduled_start = randf_range(_cfg.stage_event_time_min, _cfg.stage_event_time_max)
 	for i in SCHEDULE_TRIES:
