@@ -1,7 +1,7 @@
-# Handoff：畫面改成 B 版「陶土庭院補完」，等多米在電腦上看
+# Handoff：B 版畫面＋草拿掉＋顯示精簡＋英文擊殺人聲，等多米看與聽
 
 > 產出時間：2026-12-22（第三輪，下午）。上一份在 `.vibe/handoff/archive/2026-12-22-第一輪.md`；動畫面前先讀 `.vibe/handoff/archive/2026-12-20-上午.md`
-> 現在的分支是 `work/art-b-1222`（從 `work/feel-1222` 開，本機四筆提交，沒推、沒併 main、沒出 TestFlight）。`main` 與 `tf-2`（TestFlight 0.1.0（5））不含這些畫面改動。
+> 現在的分支是 `work/art-b-1222`（從 `work/feel-1222` 開，本機六筆提交，沒推、沒併 main、沒出 TestFlight）。`main` 與 `tf-2`（TestFlight 0.1.0（5））不含這些畫面改動。
 
 ## 第四輪：多米說畫面像原型（2026-12-22）
 
@@ -16,6 +16,21 @@
 - 草的開關：`-- --no-grass`（`Cfg`、`game_config.gd` 的 `grass_enabled`）。沒草時不排「草叢起火」。整組 `--autotest` 不能搭 `--no-grass` 跑（試玩多處直接取第一叢草）
 - 驗證：平塗全組 435、時間到 48、電腦對手 10、選單兩種比例各 99，全過。瀏海比例的選單測試第一次跑到 300 秒被砍、沒印結果，重跑一次 99 項全過，原因沒查
 - 截圖在 `.autotest/art_b/`（不進版本庫）：`final/` 是合併後的對戰十張，`char_face14_*.png` 是臉放大後的角色圖，`ui_menu_*.png` 是各選單頁，`arena_nograss_*.png` 是沒草
+
+
+## 第五輪：多米看過 B 版後的回饋（2026-12-22 傍晚，都做完、已提交）
+
+「1.草拿掉 2.遊戲顯示再精簡一點 3.自己操控的角色下方凸顯清楚一點，不然混在一起，很難找到自己的角色位置」「想要像英雄聯盟那樣，就是殺人或是雙殺、三殺、四殺、五殺時，有人聲配音」「人聲說英文」
+
+- 草：`grass_enabled` 預設 false，`-- --grass` 開回來。整組試玩（主組、`--aitest`、`--timeup`）會自己把草開起來（`autotest.gd` 的 `prepare_config()`），`--sceneshot`、`--showcase`、`--menutest` 照新預設沒有草。困難電腦與難度數字都是有草時量的，沒重量
+- 顯示精簡（我對「遊戲顯示」的解讀，多米還沒看）：排名板每列只留頭像、名字、擊殺（名次與命數的節點還在、只是隱藏；出局只剩整行變淡）；地上出生點虛線圈拿掉；敵人腳圈永遠不顯示。右上擊殺與命、暫停、頭上名字血條沒動
+- 自己的標記：腳下奶油白圓盤（0.35）加粗外環與深色描邊（`slime_animation.gd` 的 `FootRing` 與子節點 `Outline`），名字上方朝下的小箭頭（`world_overlay.gd` 的 `_draw_own_arrow()`），自己的名字血條最後畫。四隻貼身時圓盤會被擋，主要靠箭頭
+- 試玩裡跟腳圈有關的五條斷言跟著規格改寫（原本要求敵人紅圈看得到）
+- 擊殺人聲：`scripts/game/kill_announcer.gd`（聽 `MatchManager.death_resolved`），音檔 `assets/audio/voice/kill_1~5.ogg` 是英文 Kill／Double kill／Triple kill／Quadra kill／Penta kill（fal 的 ElevenLabs v4、聲音 Brian，約 0.07 美元含中文那批；中文版備份在 `.autotest/art_b/voice_zh/`）。同一隻 5 秒內再殺往上數（`kill_voice_streak_window`），電腦的擊殺 -6 dB，新的蓋舊的，決勝那一殺也播。沒人用耳朵聽過；fal／ElevenLabs 商用條款沒查，上架前要看
+- 驗證：平塗全組 435、時間到 48、電腦對手 10、選單兩種比例各 99，全過
+
+等多米：聽人聲、看精簡後的畫面與自己的標記；要不要併 main 出 `tf-3`。
+
 
 跟計畫不一樣、替多米選了的（都好改回來）：
 
