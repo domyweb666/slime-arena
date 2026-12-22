@@ -1,23 +1,31 @@
-# Handoff：搶果凍開關做好，等多米試玩；TestFlight 0.1.0（6）等真機回饋
+# Handoff：TestFlight 0.1.0（7）已上傳（tf-4），搶果凍是預設玩法，等多米真機回饋
 
 > 產出時間：2026-12-22（第三輪，下午）。上一份在 `.vibe/handoff/archive/2026-12-22-第一輪.md`；動畫面前先讀 `.vibe/handoff/archive/2026-12-20-上午.md`
-> 2026-12-22 多米說「出 tf-3」：`work/art-b-1222` 已快轉併進 main 並推上去，`tf-3` 標籤已推，雲端 run 50984522775 三個工作都成功，build 6 的測試說明已填。下一版是 `tf-4`，一樣要他說了才推。本機現在在 `work/jelly-1223`。
+> 2026-12-23 多米說「出 tf-4」：`work/jelly-1223` 已快轉併進 main 並推上去，雲端 run 51189425900 三個工作都成功，build 7 的測試說明已填。下一版是 `tf-5`，一樣要他說了才推。標籤不能打在帶 `[skip ci]` 的提交上，雲端會不跑。本機現在在 `work/jelly-1223`（跟 main 一樣）。
 
-## 第七輪：搶果凍做成開關（2026-12-23，等多米試玩）
+## 第七輪：搶果凍，已改成預設玩法（2026-12-23）
 
-多米看完研究報告說「做搶果凍開關」。做完了，在 `work/jelly-1223`（本機已提交，沒推、沒併 main）。預設還是舊玩法。
+多米看完研究報告說「做搶果凍開關」，做完後他回「換成搶果凍」。現在打開遊戲就是搶果凍，已併 main、出了 tf-4。
 
-- 開：`Godot_v4.7.2-stable_win64.exe --path E:\跳斬大戰 -- --mode=jelly`；不加就是舊玩法
+- 舊玩法（先拿 11 殺）：加 `-- --mode=classic`
+- 驗舊玩法的 `--autotest`、`--aitest`、`--timeup` 都要加 `--mode=classic`，沒加會報錯結束；`--pickup-mode` 也只能配它。`--menutest` 預設測搶果凍，加 `--mode=classic` 測舊玩法
+- `tools/ai_train/` 預設量舊玩法；要量搶果凍，環境變數 `SIM_EXTRA_ARGS="--mode=jelly"`
 - 規則：`scripts/jelly/jelly_system.gd`，數值在 `game_config.gd` 的「搶果凍」組。30 顆、撐 8 秒、噴三分之一、90 秒是跟多米說好的，要改先問
 - 電腦對手：`ai_controller.gd` 最後一段。練出來的打法參數沒動，也沒重練
-- 量數字：`python tools/jelly_sim.py --matches 100 --seed 1`，可加 `--set jelly_xxx=數字`；截圖：`--autotest --mode=jelly --jellyshot`
+- 量數字：`python tools/jelly_sim.py --matches 100 --seed 1`，可加 `--set jelly_xxx=數字`；截圖：`--autotest --jellyshot`
 - 最大隻從 1.7 倍改成 1.5 倍，速度從剩七成改成剩八成五
 
 普通難度 100 場全電腦對打：場長中位數 76 秒、68% 靠王冠贏、王冠每場被打斷 3.1 次、超過 5 秒沒打中人的時間占 14%。沒達標的一項：半場最多的人有 71% 最後沒贏（目標 40～65%）。四個人隨便猜是 75%，所以前半場的領先幾乎沒用。
 
-舊玩法驗證：主組 430、時間到 48、電腦對手 10、選單兩種比例各 99，失敗 0。主組比 435 少 5 項，是那場沒有以擊殺收場，決勝特寫的 6 項換成 1 項；昨天改動前也出現過 430。
+出 tf-4 前全部重跑：主組 435、時間到 48、電腦對手 10、選單搶果凍兩種比例各 97、選單舊玩法各 99，失敗 0（舊玩法的選單是換音效之前跑的）。
+
+更早一次的舊玩法驗證：主組 430、時間到 48、電腦對手 10、選單兩種比例各 99，失敗 0。主組比 435 少 5 項，是那場沒有以擊殺收場，決勝特寫的 6 項換成 1 項；昨天改動前也出現過 430。
+
+連殺音效（2026-12-23，多米：「人聲太蠢了，你幫我用音效代替就好，就是越多連殺音效聽起來越振奮」，試聽後說「可以用」）：英文人聲刪了，換成 `assets/audio/streak/streak_1~5.ogg`，由 `tools/audio/make_streak_stings.py` 合成。怎麼算連殺沒變（5 秒內再殺往上數，電腦的擊殺小聲 6 dB）。設定改名成 `streak_sound_*`。
 
 還沒解決的：
+
+- 搶果凍的新手勝率沒量到：三個難度各 100 場的模擬跑到四分之一就停了，當時別的專案把 CPU 吃滿。電腦空的時候跑 `SIM_EXTRA_ARGS="--mode=jelly" python tools/ai_train/evaluate.py rookie --matches 100`。以前寫的簡單 54%、普通 23% 都是舊玩法的數字
 
 - 前半場領先沒用（上面那項）。可以試的是死掉不要全噴，要先問多米
 - 「穩健」打法偏弱，勝率 13%，其他三種 27～33%
@@ -56,7 +64,7 @@
 - 顯示精簡（我對「遊戲顯示」的解讀，多米還沒看）：排名板每列只留頭像、名字、擊殺（名次與命數的節點還在、只是隱藏；出局只剩整行變淡）；地上出生點虛線圈拿掉；敵人腳圈永遠不顯示。右上擊殺與命、暫停、頭上名字血條沒動
 - 自己的標記：腳下奶油白圓盤（0.35）加粗外環與深色描邊（`slime_animation.gd` 的 `FootRing` 與子節點 `Outline`），名字上方朝下的小箭頭（`world_overlay.gd` 的 `_draw_own_arrow()`），自己的名字血條最後畫。四隻貼身時圓盤會被擋，主要靠箭頭
 - 試玩裡跟腳圈有關的五條斷言跟著規格改寫（原本要求敵人紅圈看得到）
-- 擊殺人聲：`scripts/game/kill_announcer.gd`（聽 `MatchManager.death_resolved`），音檔 `assets/audio/voice/kill_1~5.ogg` 是英文 Kill／Double kill／Triple kill／Quadra kill／Penta kill（fal 的 ElevenLabs v4、聲音 Brian，約 0.07 美元含中文那批；中文版備份在 `.autotest/art_b/voice_zh/`）。同一隻 5 秒內再殺往上數（`kill_voice_streak_window`），電腦的擊殺 -6 dB，新的蓋舊的，決勝那一殺也播。沒人用耳朵聽過；fal／ElevenLabs 商用條款沒查，上架前要看
+- 擊殺人聲（2026-12-23 已換成音效，看第七輪）：`scripts/game/kill_announcer.gd`（聽 `MatchManager.death_resolved`），音檔 `assets/audio/voice/kill_1~5.ogg` 是英文 Kill／Double kill／Triple kill／Quadra kill／Penta kill（fal 的 ElevenLabs v4、聲音 Brian，約 0.07 美元含中文那批；中文版備份在 `.autotest/art_b/voice_zh/`）。同一隻 5 秒內再殺往上數（`kill_voice_streak_window`），電腦的擊殺 -6 dB，新的蓋舊的，決勝那一殺也播。沒人用耳朵聽過；fal／ElevenLabs 商用條款沒查，上架前要看
 - 驗證：平塗全組 435、時間到 48、電腦對手 10、選單兩種比例各 99，全過
 
 等多米：在手機上玩 0.1.0（6），聽人聲、看精簡後的畫面與自己的標記、卡不卡。
@@ -151,7 +159,7 @@
 - 提交要指定檔名，不准 `commit -a`；`*.import` 顯示有改只是換行，不提交
 - Godot：`E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64_console.exe`；專案裡同時只開一個，用 `mkdir .autotest/.godot_lock` 當鎖、跑完 `rmdir`。別的專案常有 Godot 在跑，只能停自己開的
 - 新增 `class_name` 後要先跑一次 `--headless --import`，不然會編不過
-- 全組 `timeout 480 <godot> --path . -- --autotest --art=flat --scene=old`（約 225 秒，會開視窗，電腦要空）；`--timeup`、`--aitest`（可 headless）、`--sceneshot` 都要跟 `--autotest` 一起下；選單 `--menutest`（用法在 `scripts/debug/menu_test.gd` 開頭）；難度 `python tools/ai_train/evaluate.py rookie --matches 100`（約 3 分鐘）
+- 全組 `timeout 480 <godot> --path . -- --mode=classic --autotest --art=flat --scene=old`（約 225 秒，會開視窗，電腦要空）；`--timeup`、`--aitest`（可 headless）、`--sceneshot` 都要跟 `--autotest` 一起下；選單 `--menutest`（用法在 `scripts/debug/menu_test.gd` 開頭）；難度 `python tools/ai_train/evaluate.py rookie --matches 100`（約 3 分鐘）
 - 主場景是 Start.tscn，檢查對戰載入要在指令後面加 `res://scenes/main/Main.tscn`
 - 備用字型不要放系統字型，Mac 上的 Godot 讀不了蘋方
 - 倉庫要維持私人：素材授權不准再散布，清單在 `docs/素材授權清單.md`
