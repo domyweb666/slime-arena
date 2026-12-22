@@ -60,6 +60,7 @@ const APPEAR_TIME := 0.25
 
 var _cfg: GameConfig
 var _visual: MeshInstance3D
+var _shadow: MeshInstance3D
 var _collider: CollisionShape3D
 var _standing := true
 var _respawn_left := 0.0
@@ -128,6 +129,7 @@ func smash() -> void:
 	# 落地結算是在角色的 _process 裡發的事件，碰撞留到這一幀結束再關，不在別人的移動途中改。
 	_collider.set_deferred(&"disabled", true)
 	_visual.visible = false
+	_shadow.visible = false
 	_spawn_debris()
 	_spawn_chips()
 	Sfx.play(SMASH_SOUND, SMASH_VOLUME_DB, SMASH_PITCH)
@@ -152,6 +154,7 @@ func _restore() -> void:
 	_standing = true
 	_collider.set_deferred(&"disabled", false)
 	_visual.visible = true
+	_shadow.visible = true
 	_visual.scale = Vector3.ONE * 0.01
 	create_tween().tween_property(_visual, ^"scale", Vector3.ONE, APPEAR_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -194,6 +197,9 @@ func _build_visual() -> void:
 	_visual.material_override = material
 	_visual.position.y = SIZE.y * 0.5
 	add_child(_visual)
+	# 落影：跟角色同一個方向（畫面右下）。箱子碎掉時跟著藏。
+	_shadow = DropShadow.create(SIZE.x * 0.62, SIZE.y * 0.7)
+	add_child(_shadow)
 
 
 ## 碎箱：平貼在地上的一張圖，留一下子再消失。

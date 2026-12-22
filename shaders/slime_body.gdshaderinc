@@ -1,6 +1,6 @@
 // 史萊姆身體的共用部分：slime.gdshader（平常）與 slime_ghost.gdshader（躲草半透明）都 include 這份。
 uniform vec3 albedo : source_color = vec3(0.4, 0.85, 0.45);
-uniform vec3 light_dir_world = vec3(-0.45, 1.0, 0.55);
+uniform vec3 light_dir_world = vec3(-0.61, 1.0, -0.37);
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 flash_color : source_color = vec3(1.0, 1.0, 1.0);
 // 殘血變紅：0 = 本色，1 = 整隻換成 hurt_color（明暗照舊）。
@@ -26,13 +26,16 @@ uniform float ghost_edge_alpha : hint_range(0.0, 1.0) = 0.95;
 // ── 平塗畫法（Art.is_flat() 時由 SlimeVisual 打開 flat_style；卡通模式關著，走下面原本的果凍畫法）──
 // 第三版畫風（docs/畫風規格-第三版.md）：本色、暗面、亮面三階，硬邊、不抖色、不漸層，再點一顆奶油白小反光。
 // 光固定從畫面左上來：用畫面座標的法線（x 往右、y 往上）當成畫面上那顆圓裡的位置來切形狀，鏡頭怎麼轉都一樣。
-//   暗面：照 flat_common 那顆光切，背光那一彎（跟木箱、樹石同一條明暗交界）。
+//   暗面：照 flat_common 那顆光切，背光的右下那一彎（跟木箱、樹石同一個光向，門檻另外設，見 flat_dark_below）。
 //   亮面：左上一塊斜放的橢圓。
 //   反光：亮面再左邊一點的小圓點。
 // 位置與大小照 tools/art/draw_style_samples.py 畫樣板史萊姆的比例（以圓半徑為 1）。
 uniform bool flat_style = false;
-// 平塗的暗面範圍照共用的那顆光切（flat_common），跟木箱、樹石同一條明暗交界。
+// 平塗的暗面照共用的那顆光切（flat_common），跟木箱、樹石同一個光向。
 #include "res://shaders/flat_common.gdshaderinc"
+// 面朝光的程度小於這個數才算暗面。光從畫面左上、鏡頭對面來，照場景的門檻（FLAT_LIT_THRESHOLD）切的話
+// 朝鏡頭的這半顆幾乎都是暗面；圓的身體只留右下一彎。
+uniform float flat_dark_below = -0.3;
 // 三階顏色：SlimeVisual 依角色色設定（色票在 tools/art/flat_palette.py）。
 uniform vec3 flat_base : source_color = vec3(0.6118, 0.8588, 0.2627);
 uniform vec3 flat_dark : source_color = vec3(0.3490, 0.7569, 0.2078);
@@ -63,7 +66,7 @@ void fragment() {
 		vec3 light_tone = mix(flat_light, mix(hurt_color, vec3(1.0), 0.45), hurt);
 		color = base_tone;
 		vec3 world_n = (INV_VIEW_MATRIX * vec4(n, 0.0)).xyz;
-		if (flat_lit(world_n) <= FLAT_LIT_THRESHOLD) {
+		if (flat_lit(world_n) <= flat_dark_below) {
 			color = dark_tone;
 		}
 		vec2 q = p - flat_light_center;

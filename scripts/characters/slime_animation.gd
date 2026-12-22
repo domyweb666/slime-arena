@@ -5,18 +5,21 @@ extends Node3D
 ##
 ## 節點層級（由外到內）：
 ##   HeightPivot（跳起高度）→ Pull（拉彈弓）→ Yaw（面向）→ Lean（前傾）→ Squash（擠壓拉伸，原點在腳底）
-##   → Spin（翻滾，原點在身體中心）→ 身體、臉
+##   → Spin（翻滾，原點在身體中心）→ 身體、頭上的配件、FaceTurn（臉轉回朝鏡頭的那半邊）→ 臉
 
 const SLIME_SHADER := preload("res://shaders/slime.gdshader")
 const SLIME_GHOST_SHADER := preload("res://shaders/slime_ghost.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
 ## 平塗模式的外框：描邊色、螢幕上固定像素粗細（數值寫在 shader 的 uniform 預設值）。
 const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
-const RING_SHADER := preload("res://shaders/ring.gdshader")
+## 頭上的配件（小芽、王冠）：一張圖貼在永遠正對鏡頭的小板子上。
+const ACCESSORY_SHADER := preload("res://shaders/slime_accessory.gdshader")
+const SPROUT_TEXTURE := preload("res://assets/flat/characters/acc_sprout.png")
+const CROWN_TEXTURE := preload("res://assets/flat/characters/acc_crown.png")
 
-const SHADOW_HEIGHT := 0.03
+## 腳下的落影（DropShadow）：橢圓短的那一邊是身體半徑的幾倍、朝畫面右下多伸出去身體半徑的幾倍。
 const SHADOW_SCALE := 1.15
-const SHADOW_ALPHA := 0.38
+const SHADOW_REACH_RATIO := 0.9
 ## 跳到這個高度時影子縮到最小。
 const SHADOW_FADE_HEIGHT := 4.0
 ## 腳下的圈（荒野亂鬥式，看得出誰是自己、誰是敵人）：自己綠、敵人紅。半透明填色＋較亮的邊，
@@ -63,11 +66,23 @@ const FACE_AIM_PATH := "characters/face_aim.png"
 const FACE_HURT_PATH := "characters/face_hurt.png"
 const FACE_DEAD_PATH := "characters/face_dead.png"
 ## 臉貼在身體正面：寬度是身體半徑的幾倍、中心往上抬幾度（弧度）、離球面多遠（半徑的倍數，避免跟身體搶深度）。
-const FACE_WIDTH_RATIO := 0.95
-const FACE_ELEVATION := 0.2
+const FACE_WIDTH_RATIO := 1.4
+const FACE_ELEVATION := 0.42
 const FACE_LIFT := 1.015
 ## 臉這片曲面切成幾格（越多越貼球面）。
 const FACE_GRID := 6
+## 臉固定看得到：臉跟著面向轉，但最多只轉到離「正對鏡頭」這麼多（弧度，約 60 度；再多另一邊的眼睛就轉到看不見的那一面），不會轉到背向鏡頭那半邊。
+## 鏡頭固定在世界 +Z 那一側、不會轉（CameraRig），所以「正對鏡頭」就是面向世界 +Z。
+const FACE_TURN_MAX := 1.05
+## 面向幾乎正背對鏡頭（離正對超過這麼多，約 150 度）時，臉留在原本那一邊，才不會左右來回甩。
+const FACE_TURN_KEEP_SIDE := 2.62
+## 臉轉到最側面時再往上抬這麼多（弧度）：鏡頭是從上面往下看，側面的臉不抬高會被壓成一條線。
+const FACE_TURN_LIFT := 0.3
+## 頭上配件的板子寬高（公尺，照圖的比例）：小芽、王冠。
+const SPROUT_SIZE := Vector2(0.78, 0.55)
+const CROWN_SIZE := Vector2(0.8, 0.455)
+## 配件的底插在頭頂往下一點的地方（離身體中心是半徑的幾倍）。
+const ACCESSORY_ROOT := 0.96
 ## 受傷表情（沒死的那種）維持幾秒。
 const FACE_HURT_TIME := 0.45
 ## 「變大」時身體長大／縮回的速度（每秒變化多少倍）。
@@ -105,6 +120,13 @@ var _body: MeshInstance3D
 ## 臉的材質：本來就是半透明貼圖，躲草時再跟著身體一起調淡。
 var _face_material: StandardMaterial3D
 var _face: MeshInstance3D
+## 臉掛在這個節點底下：身體照實際面向轉，這裡再轉回來，讓臉停在朝鏡頭的那半邊。
+var _face_turn: Node3D
+## 臉現在朝哪（世界座標的水平角度，0 = 正對鏡頭），在 ±FACE_TURN_MAX 之間。
+var _face_yaw := 0.0
+## 頭上的配件（只有平塗畫風有；卡通畫風是 null）與現在戴的是不是王冠。
+var _accessory: MeshInstance3D
+var _crowned := false
 ## 受傷表情還剩幾秒。
 var _hurt_face_left := 0.0
 ## 半透明程度：0 = 實心，1 = 完全換成躲草的樣子。_ghost_on 是目標。
@@ -131,6 +153,13 @@ var _grow := 1.0
 ## 掉進地洞的下沉畫面走到哪（0～1；< 0 代表沒在播），與坑中心相對於角色的位置（只有 XZ）。
 var _pit_fall := -1.0
 var _pit_offset := Vector3.ZERO
+
+## 配件的材質與板子全場共用：小芽、王冠各一份實心、一份躲草半透明（鍵是 "sprout"、"sprout_ghost"、"crown"、"crown_ghost"）。
+static var _accessory_materials: Dictionary[String, ShaderMaterial] = {}
+static var _accessory_mesh: QuadMesh
+## 這一幀的第一名（每幀只算一次，四隻共用）。
+static var _leader_frame := -1
+static var _leader: SlimeCharacter
 
 
 func _ready() -> void:
@@ -193,6 +222,7 @@ func update_visual(delta: float) -> void:
 	var facing := _character.facing
 	var yaw_target := atan2(facing.x, facing.z)
 	_yaw.rotation.y = lerp_angle(_yaw.rotation.y, yaw_target, 1.0 - exp(-16.0 * delta))
+	_step_face_turn(yaw_target, delta)
 	_step_pull(delta)
 	_lean.rotation.x = lerpf(_lean.rotation.x, lean_target, 1.0 - exp(-12.0 * delta))
 	_spin.rotation.x = spin_angle
@@ -204,7 +234,8 @@ func update_visual(delta: float) -> void:
 		_spin.visible = fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
 
 	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
-	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE * lerpf(1.0, 0.6, lifted) * _grow
+	var shadow_size := _radius * lerpf(1.0, 0.6, lifted) * _grow
+	DropShadow.place(_shadow, shadow_size * SHADOW_SCALE, shadow_size * SHADOW_REACH_RATIO)
 	_update_shield()
 	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
 	_foot_ring.set_radius(_radius * FOOT_RING_RATIO * _grow)
@@ -216,6 +247,7 @@ func update_visual(delta: float) -> void:
 	_step_wobble(delta)
 	_hurt_face_left = maxf(_hurt_face_left - delta, 0.0)
 	_update_face()
+	_update_crown()
 	_last_height = height
 
 
@@ -427,6 +459,7 @@ func _apply_ghost() -> void:
 	_face_material.albedo_color.a = opacity
 	if ghosted:
 		_ghost_material.set_shader_parameter(&"opacity", opacity)
+	_apply_accessory()
 
 
 ## 現在該擺哪張臉：死掉 > 受傷 > 瞄準／蓄勢 > 平常。
@@ -444,6 +477,72 @@ func _update_face() -> void:
 	var texture := _face_texture()
 	if _face_material.albedo_texture != texture:
 		_face_material.albedo_texture = texture
+
+
+## 臉跟著面向（移動或瞄準的方向）轉，但只在朝鏡頭的那半邊：往畫面上方走時，臉停在側面，不會轉到背後看不到。
+## 身體（Yaw）照實際面向轉，前傾、翻滾的方向都照舊；這裡只把臉在身體上的位置轉回來。
+## 翻滾時臉是貼在身體上的，跟著身體一起滾。
+func _step_face_turn(yaw_target: float, delta: float) -> void:
+	var toward := wrapf(yaw_target, -PI, PI)
+	var limited := clampf(toward, -FACE_TURN_MAX, FACE_TURN_MAX)
+	if absf(toward) > FACE_TURN_KEEP_SIDE and _face_yaw != 0.0:
+		limited = FACE_TURN_MAX * signf(_face_yaw)
+	# 不用 lerp_angle：兩邊之間一定從正面繞過去，不會從背後繞。
+	_face_yaw = lerpf(_face_yaw, limited, 1.0 - exp(-16.0 * delta))
+	_face_turn.rotation.y = _face_yaw - _yaw.rotation.y
+	_face_turn.rotation.x = -FACE_TURN_LIFT * absf(_face_yaw) / FACE_TURN_MAX
+
+
+## 目前第一名的人戴王冠，其他人頂小芽。
+func _update_crown() -> void:
+	if _accessory == null:
+		return
+	var game := _character.get_parent() as GameManager
+	if game == null or game.match_manager == null:
+		return
+	var crowned := _current_leader(game.match_manager) == _character
+	if crowned != _crowned:
+		_crowned = crowned
+		_apply_accessory()
+
+
+## 目前第一名的人；沒有人領先（開場都 0 殺、第一名被追平）就是 null。
+## 排名照 MatchManager.get_ranking()（HUD 排名板同一套），這裡只多看第一名有沒有殺過人、有沒有被下一名追平。
+static func _current_leader(match_manager: MatchManager) -> SlimeCharacter:
+	var frame := Engine.get_process_frames()
+	if frame == _leader_frame:
+		return _leader
+	_leader_frame = frame
+	_leader = null
+	var ranking := match_manager.get_ranking()
+	if ranking.is_empty() or ranking[0].kills <= 0 or match_manager.is_eliminated(ranking[0]):
+		return null
+	if ranking.size() > 1 and ranking[1].kills == ranking[0].kills and not match_manager.is_eliminated(ranking[1]):
+		return null
+	_leader = ranking[0]
+	return _leader
+
+
+## 配件換圖（小芽／王冠）與換材質（實心／躲草半透明）。半透明跟身體同一刻換上，直接是躲草的透明度。
+func _apply_accessory() -> void:
+	if _accessory == null:
+		return
+	var size := CROWN_SIZE if _crowned else SPROUT_SIZE
+	_accessory.scale = Vector3(size.x, size.y, 1.0)
+	_accessory.material_override = _accessory_material("crown" if _crowned else "sprout", _ghost > 0.0)
+
+
+static func _accessory_material(kind: String, ghosted: bool) -> ShaderMaterial:
+	var key := kind + ("_ghost" if ghosted else "")
+	if not _accessory_materials.has(key):
+		var material := ShaderMaterial.new()
+		material.shader = ACCESSORY_SHADER
+		material.set_shader_parameter(&"art", CROWN_TEXTURE if kind == "crown" else SPROUT_TEXTURE)
+		material.set_shader_parameter(&"opacity", Cfg.data.grass_ghost_opacity if ghosted else 1.0)
+		# 跟臉一樣排在身體之後畫（躲草時身體也是半透明）。
+		material.render_priority = 1
+		_accessory_materials[key] = material
+	return _accessory_materials[key]
 
 
 ## 被跳斬打中但沒死：擠一下眼。打死的交給 _face_texture 看死亡狀態。
@@ -501,20 +600,12 @@ func _step_spring(target: float, delta: float) -> void:
 	_stretch = clampf(_stretch, STRETCH_MIN, STRETCH_MAX)
 
 
+## 腳下的落影：朝畫面右下拉長的橢圓（DropShadow）。材質自己一份，跳起來時個別變淡。
 func _build_shadow() -> void:
-	_shadow_material = ShaderMaterial.new()
-	_shadow_material.shader = RING_SHADER
-	_shadow_material.set_shader_parameter(&"ring_color", Color(0, 0, 0, 0))
-	_shadow_material.set_shader_parameter(&"fill_color", Color(0, 0, 0, SHADOW_ALPHA))
-	_shadow_material.set_shader_parameter(&"ring_width", 0.0)
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(2.0, 2.0)
-	_shadow = MeshInstance3D.new()
+	_shadow_material = DropShadow.new_material()
+	_shadow = DropShadow.create(_radius * SHADOW_SCALE, _radius * SHADOW_REACH_RATIO)
 	_shadow.name = "Shadow"
-	_shadow.mesh = plane
 	_shadow.material_override = _shadow_material
-	_shadow.position.y = SHADOW_HEIGHT
-	_shadow.scale = Vector3.ONE * _radius * SHADOW_SCALE
 	add_child(_shadow)
 
 
@@ -600,7 +691,30 @@ func _build_body() -> void:
 	_face.mesh = _build_face_mesh()
 	_face.material_override = _face_material
 	_face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_spin.add_child(_face)
+	_face_turn = _add_pivot(_spin, "FaceTurn")
+	_face_turn.add_child(_face)
+	_build_accessory()
+
+
+## 頭上的配件：一片小板子插在頭頂，掛在 Spin 底下，擠壓、翻滾、變大、無敵閃爍、死亡隱藏都跟著身體走。
+## 只有平塗畫風有（圖只畫了平塗版）。不跟著受擊閃白與殘血變紅。
+func _build_accessory() -> void:
+	if not Art.is_flat():
+		return
+	if _accessory_mesh == null:
+		# 板子的底邊中點在原點，寬高由節點的縮放決定。
+		_accessory_mesh = QuadMesh.new()
+		_accessory_mesh.size = Vector2.ONE
+		_accessory_mesh.center_offset = Vector3(0.0, 0.5, 0.0)
+	_accessory = MeshInstance3D.new()
+	_accessory.name = "Accessory"
+	_accessory.mesh = _accessory_mesh
+	_accessory.position.y = _radius * ACCESSORY_ROOT
+	_accessory.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 板子在 shader 裡才轉成正對鏡頭，實際畫的位置會超出原本的範圍。
+	_accessory.extra_cull_margin = 1.0
+	_spin.add_child(_accessory)
+	_apply_accessory()
 
 
 ## 平塗模式的三階顏色：照角色色找色票裡那一組。對不上（有人改了角色色沒改色票）就大聲報錯，

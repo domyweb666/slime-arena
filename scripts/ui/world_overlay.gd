@@ -8,6 +8,8 @@ const BAR_SIZE := Vector2(70.0, 10.0)
 const BAR_BORDER := 2.0
 ## 血條在頭頂上方幾公尺。
 const BAR_LIFT := 0.6
+## 頭頂的配件（小芽、王冠）占掉的高度（公尺，跟著「變大」一起放大），血條與名字再往上讓這麼多才不會壓到。
+const ACCESSORY_ROOM := 0.7
 ## 名字：手機上 22 大約是 12 點字，看得清楚。
 const NAME_FONT_SIZE := 22
 ## 站在場地最上緣時，血條往下讓到離畫面上緣至少這麼遠，上面的名字才不會被切掉。
@@ -83,7 +85,7 @@ func _draw() -> void:
 func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
-	head.y = character.visual_height + _cfg.body_radius * 2.0 * character.visual.grow_scale() + BAR_LIFT
+	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM) * character.visual.grow_scale() + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
 	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM)
 	return anchor

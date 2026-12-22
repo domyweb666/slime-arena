@@ -25,6 +25,7 @@ const SHADERS: Array[Shader] = [
 	preload("res://shaders/finisher_halo.gdshader"),
 	preload("res://shaders/slime_ghost.gdshader"),
 	preload("res://shaders/ring.gdshader"),
+	preload("res://shaders/slime_accessory.gdshader"),
 ]
 const FACES: Array[String] = ["normal", "aim", "hurt", "dead"]
 ## 縮到這麼小（看不見），畫幾幀就收掉。
