@@ -106,6 +106,10 @@ const PIT_FALL_DEPTH_RATIO := 1.1
 const PIT_FALL_END_SCALE := 0.4
 const PIT_FALL_TURNS := 0.75
 const FLAT_COLOR_TOLERANCE := 0.01
+## 搶果凍：吃到一口時身體鼓多大（倍數加多少）、鼓一下幾秒、順便往上彈一點的力道。
+const GULP_PUFF := 0.12
+const GULP_TIME := 0.2
+const GULP_KICK := 1.6
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -160,6 +164,8 @@ var _grow := 1.0
 ## 掉進地洞的下沉畫面走到哪（0～1；< 0 代表沒在播），與坑中心相對於角色的位置（只有 XZ）。
 var _pit_fall := -1.0
 var _pit_offset := Vector3.ZERO
+## 吃到果凍鼓一下還剩幾成（1 → 0；0 = 沒在鼓）。
+var _gulp := 0.0
 
 ## 配件的材質與板子全場共用：小芽、王冠各一份實心、一份躲草半透明（鍵是 "sprout"、"sprout_ghost"、"crown"、"crown_ghost"）。
 static var _accessory_materials: Dictionary[String, ShaderMaterial] = {}
@@ -223,6 +229,9 @@ func update_visual(delta: float) -> void:
 	_grow = move_toward(_grow, grow_target, delta * GROW_SPEED)
 	var wide := 1.0 / sqrt(_stretch)
 	_squash.scale = Vector3(wide, _stretch, wide) * maxf(_appear, 0.001) * _grow
+	if _gulp > 0.0:
+		_gulp = maxf(_gulp - delta / GULP_TIME, 0.0)
+		_squash.scale *= 1.0 + GULP_PUFF * sin(PI * _gulp)
 	_squash.position = Vector3.ZERO
 
 	_height_pivot.position.y = height + hop
@@ -240,6 +249,8 @@ func update_visual(delta: float) -> void:
 	if _character.is_invulnerable():
 		_spin.visible = fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
 
+	if _cfg.jelly_mode:
+		_keep_off_walls()
 	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
 	var shadow_size := _radius * lerpf(1.0, 0.6, lifted) * _grow
 	DropShadow.place(_shadow, shadow_size * SHADOW_SCALE, shadow_size * SHADOW_REACH_RATIO)
@@ -256,6 +267,13 @@ func update_visual(delta: float) -> void:
 	_update_face()
 	_update_crown()
 	_last_height = height
+
+
+## 搶果凍：角色的位置只照平常的身體半徑離牆，變大隻時身體會插進牆裡。畫面往場內讓開多出來的那一截（最多零點幾公尺）。
+func _keep_off_walls() -> void:
+	var limit := _cfg.arena_half_size - _radius * maxf(_grow, 1.0)
+	var here := _character.global_position
+	position = Vector3(clampf(here.x, -limit, limit) - here.x, 0.0, clampf(here.z, -limit, limit) - here.z)
 
 
 ## Hit Stop 期間每幀呼叫：姿勢定格，被打的那一隻原地抖動。
@@ -322,6 +340,14 @@ func on_takeoff() -> void:
 func on_land(strength: float) -> void:
 	_stretch = lerpf(1.0, _cfg.land_squash, clampf(strength, 0.0, 1.0))
 	_stretch_velocity = 0.0
+
+
+## 搶果凍：吃到一口，鼓一下。連著吃的時候等前一下鼓過頂點才重來，才不會一直抖。
+func gulp() -> void:
+	if _gulp > 0.5:
+		return
+	_gulp = 1.0
+	_stretch_velocity += GULP_KICK
 
 
 ## 被打：閃白。
@@ -500,14 +526,18 @@ func _step_face_turn(yaw_target: float, delta: float) -> void:
 	_face_turn.rotation.x = -FACE_TURN_LIFT * absf(_face_yaw) / FACE_TURN_MAX
 
 
-## 目前第一名的人戴王冠，其他人頂小芽。
+## 目前第一名的人戴王冠，其他人頂小芽。搶果凍玩法只有 JellySystem.crown_holder 戴王冠，不看擊殺。
 func _update_crown() -> void:
 	if _accessory == null:
 		return
 	var game := _character.get_parent() as GameManager
 	if game == null or game.match_manager == null:
 		return
-	var crowned := _current_leader(game.match_manager) == _character
+	var crowned := false
+	if _cfg.jelly_mode:
+		crowned = game.jelly != null and game.jelly.crown_holder == _character
+	else:
+		crowned = _current_leader(game.match_manager) == _character
 	if crowned != _crowned:
 		_crowned = crowned
 		_apply_accessory()

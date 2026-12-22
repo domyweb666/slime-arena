@@ -10,6 +10,7 @@ extends Node
 ## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
 ## 前面有木箱就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
 ## 看不到躲在草叢裡的人（跟玩家一樣，同一叢草裡才看得到）、身上有道具就照簡單規則用掉。
+## 搶果凍玩法（jelly_mode）多幾件事：沒在出手時撿果凍、追果凍多的人、圍攻戴王冠的人、自己戴王冠就逃（檔案最後一段）。
 ## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
 ## 所以血量、傷害、冷卻跟玩家完全同一套規則。
 
@@ -127,6 +128,8 @@ func _ready() -> void:
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
 	_pick_wander_point()
 	GameEvents.slash_started.connect(_on_slash_started)
+	if _cfg.jelly_mode:
+		GameEvents.crown_changed.connect(_on_crown_changed)
 
 
 ## 由 GameManager 把安全區與草叢隱身的規則交進來。
@@ -163,6 +166,8 @@ func _process(delta: float) -> void:
 	# 必殺球出現時，離球最近的幾隻去搶（其他照常打人）。
 	if _chase_orb(delta, zone_move, dodge_move):
 		return
+	if _cfg.jelly_mode and _play_jelly(delta, zone_move, dodge_move):
+		return
 	if _seek_loot(zone_move, dodge_move) or _lie_in_ambush(delta, zone_move, dodge_move):
 		return
 	if _target == null:
@@ -192,6 +197,8 @@ func _process(delta: float) -> void:
 		_character.slash.cancel_aim()
 		# 冷卻中（或復活無敵還放不出來、還在等對手露出破綻）：太近就退開，其餘時間繞著目標走。
 		var keep_distance := _cfg.slash_max_range * _profile.keep_distance_ratio
+		if _is_rich():
+			keep_distance = maxf(keep_distance, _cfg.slash_max_range * RICH_KEEP_DISTANCE_RATIO)
 		move = sideways
 		if distance < keep_distance:
 			move = (sideways * 0.6 - toward).normalized()
@@ -229,6 +236,11 @@ func _should_engage() -> bool:
 		return true
 	if _ready_time < _profile.hesitation:
 		return false
+	# 王冠快撐滿了：不等破綻。身上很多：留一格逃命，只剩一格時等對手有破綻才打。
+	if _is_crown_urgent():
+		return true
+	if _is_rich() and _character.slash.charges() < _cfg.exp_slash_charges:
+		return _is_open(_target)
 	if _ready_time >= _profile.engage_patience:
 		return true
 	return _is_open(_target)
@@ -263,9 +275,11 @@ func _stay_home(move: Vector3) -> Vector3:
 func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Vector3) -> Vector3:
 	var slash := _character.slash
 	var attack_range := _cfg.slash_max_range * _attack_range_ratio()
+	if _cfg.jelly_mode:
+		attack_range += _extra_reach(_target)
 	if not slash.is_aiming:
 		if distance > attack_range:
-			return toward
+			return _toward_past_jelly(toward) if _cfg.jelly_mode else toward
 		slash.begin_aim()
 		_aim_left = randf_range(_profile.aim_time_min, _profile.aim_time_max) * _aim_time_scale()
 		_aim_error = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * _profile.aim_error
@@ -331,6 +345,13 @@ func _target_score(other: SlimeCharacter, previous: SlimeCharacter) -> float:
 		score += SHIELDED_PENALTY
 	if other == previous:
 		score += FOCUS_PENALTY if _same_target_time > FOCUS_SAME_TIME else -STICKY_BONUS
+	if _cfg.jelly_mode:
+		score -= other.jelly * JELLY_TARGET_WEIGHT
+		if other == _crown_holder():
+			score -= lerpf(CROWN_TARGET_BONUS.x, CROWN_TARGET_BONUS.y, _jelly_system().crown_progress())
+			# 快撐滿了：不管分散規則，大家一起上。
+			if _is_crown_urgent():
+				return score
 	var attackers: Dictionary = _attacked_by.get(other, {})
 	for attacker: SlimeCharacter in attackers:
 		if attacker != _character and _clock - float(attackers[attacker]) < FOCUS_WINDOW:
@@ -380,11 +401,18 @@ func _dodge_direction(delta: float) -> Vector3:
 		return Vector3.ZERO
 	if threat != _threat:
 		_threat = threat
-		_will_dodge = randf() < _profile.dodge_chance
+		var chance := _profile.dodge_chance
+		if _cfg.jelly_mode and _crown_holder() == _character:
+			chance = lerpf(chance, 1.0, CROWN_DODGE_ALERT)
+		elif _is_rich():
+			chance = lerpf(chance, 1.0, RICH_DODGE_ALERT)
+		_will_dodge = randf() < chance
 		_dodge_delay = _profile.dodge_reaction
 	_dodge_delay -= delta
 	if not _will_dodge or _dodge_delay > 0.0:
 		return Vector3.ZERO
+	if _is_rich():
+		return _careful_dodge_direction(threat)
 	var away := _character.global_position - threat.slash.cast_target
 	away.y = 0.0
 	if away.length() < 0.05:
@@ -396,6 +424,9 @@ func _dodge_direction(delta: float) -> Vector3:
 ## 落點有坑、火、炸彈就不跳，照舊用走的。回傳這一幀有沒有跳出去。
 func _jump_out_of_danger(dodge_move: Vector3) -> bool:
 	if _cfg.exp_slash_charges <= 1 or dodge_move == Vector3.ZERO or not _character.can_slash():
+		return false
+	# 身上很多：蓄勢時站著不動，來不及跳開就用跑的（落點圈的進度看得到）。
+	if _is_rich() and _threat_time_left() < CAREFUL_JUMP_MIN_TIME:
 		return false
 	var landing := _landing_inside_zone(_character.global_position + dodge_move * ESCAPE_JUMP_DISTANCE)
 	if _landing_is_deadly(landing):
@@ -411,6 +442,9 @@ func _find_threat() -> SlimeCharacter:
 			continue
 		# 對方吃了「變大」，這一下的攻擊圈比較大，要閃遠一點。
 		var danger_radius := other.slash.cast_radius() + _cfg.slash_hit_leniency + DODGE_MARGIN
+		# 搶果凍：自己越大隻越容易被打中，要跑更遠。
+		if _cfg.jelly_mode:
+			danger_radius += _character.current_body_radius() - _cfg.body_radius
 		if _character.flat_distance_to(other.slash.cast_target) < danger_radius:
 			return other
 	return null
@@ -577,6 +611,10 @@ func _spot_in_patch(patch: GrassPatch) -> Vector3:
 ## 最近一個「在附近、在安全區內、撿得起來」的東西的方向：自己還沒有的技能書，
 ## 或身上沒道具時的問號箱。沒有就回傳零向量。
 func _pickup_direction() -> Vector3:
+	if _cfg.jelly_mode:
+		var jelly_move := _jelly_direction()
+		if jelly_move != Vector3.ZERO:
+			return jelly_move
 	var candidates: Array[Node3D] = []
 	for node in get_tree().get_nodes_in_group(BookPickup.GROUP):
 		var pickup := node as BookPickup
@@ -671,7 +709,7 @@ func _being_chased() -> bool:
 		if distance < 0.001 or distance > MINE_CHASE_DISTANCE:
 			continue
 		var closing_speed := other.velocity.dot(offset / distance)
-		if closing_speed > _cfg.move_speed * MINE_CHASE_SPEED_RATIO:
+		if closing_speed > other.current_move_speed() * MINE_CHASE_SPEED_RATIO:
 			return true
 	return false
 
@@ -696,8 +734,11 @@ func _pick_wander_point() -> void:
 
 
 ## 沒人可打時要去打的木箱：有出問號箱的模式、身上沒道具、放得出跳斬，射程內最近一個立著、在安全區裡的木箱。
+## 搶果凍的木箱掉的是果凍，身上有沒有道具都可以打。
 func _crate_to_smash() -> Crate:
-	if not _cfg.items_enabled() or _character.items.has_item() or not _character.can_slash():
+	if not _character.can_slash():
+		return null
+	if not _cfg.jelly_mode and (not _cfg.items_enabled() or _character.items.has_item()):
 		return null
 	var reach := _cfg.slash_max_range * _profile.attack_range_ratio
 	var best: Crate = null
@@ -986,3 +1027,277 @@ func _bomb_exit_direction(here: Vector3, bomb: SuddenDeathBomb, margin: float) -
 	var away := here - bomb.global_position
 	away.y = 0.0
 	return away.normalized() if away.length() > 0.001 else Vector3.RIGHT
+
+
+# ---------- 搶果凍（jelly_mode 才會走到這裡） ----------
+
+## 撿果凍：每隔幾秒重看一次地上（別人撿走、剛噴出來都要重挑）；最遠去撿幾公尺（打法的 pickup_seek 比較遠就照打法）。
+const JELLY_RESCAN := 0.2
+const JELLY_SEEK := 5.5
+## 這麼近的果凍算同一堆；一堆幾顆以上算「一地」，放著目標不打也先去搶（有破綻的目標就在射程內除外）。
+const JELLY_PILE_RADIUS := 1.6
+const JELLY_PILE_COUNT := 5
+## 有人比我近，這一堆當成只剩幾成（搶得到的機會比較小）。身上很多的人乾脆不去。
+const JELLY_CONTESTED := 0.5
+## 追人的路上：果凍在這麼近、又在前方（方向內積超過這個值）就順路踩過去。
+const JELLY_ON_WAY_DISTANCE := 2.5
+const JELLY_ON_WAY_DOT := 0.5
+## 挑目標：對方身上每顆果凍抵幾公尺；戴王冠的人抵幾公尺（剛戴上～快撐滿）。
+const JELLY_TARGET_WEIGHT := 0.12
+const CROWN_TARGET_BONUS := Vector2(2.0, 14.0)
+## 王冠撐過這個比例就全部撲過去：不撿果凍、不躲草、不等破綻。
+const CROWN_URGENT_PROGRESS := 0.4
+## 看到有人戴上王冠，過幾秒（再加上自己的反應時間）重挑目標。
+const CROWN_NOTICE_TIME := 0.3
+## 身上有目標顆數的這個比例以上就算很多：留一格跳斬、離目標遠一點、不跟人擠著撿。
+const RICH_RATIO := 0.6
+const RICH_KEEP_DISTANCE_RATIO := 0.8
+## 戴著王冠、身上很多時特別小心：閃避的機率往 1 靠這個比例（難度差別還在）。
+const CROWN_DODGE_ALERT := 0.6
+const RICH_DODGE_ALERT := 0.3
+## 戴王冠逃命：每隔幾秒重選方向、試幾個方向、往前看幾公尺；靠牆每公尺扣幾分（免得被逼進角落）。
+const FLEE_RESCAN := 0.2
+const FLEE_DIRECTIONS := 16
+const FLEE_LOOKAHEAD := 3.0
+const FLEE_WALL_MARGIN := 2.5
+const FLEE_WALL_WEIGHT := 0.8
+## 冷卻中的人暫時打不到我，逃的時候當作他遠了幾公尺。
+const FLEE_COOLING_BONUS := 1.5
+## 被牆擋住少走的每公尺扣幾分（停下來最容易被打中）；照原本方向繼續跑加幾分（不會來回抖）。
+const FLEE_BLOCKED_WEIGHT := 1.0
+const FLEE_KEEP_WEIGHT := 0.6
+## 戴王冠時有兩格、被逼到離牆這麼近、又有人貼到這麼近：跳走幾公尺，手上還留一格。
+const FLEE_CORNER_MARGIN := 1.2
+const FLEE_JUMP_NEAR := 3.0
+const FLEE_JUMP_DISTANCE := 6.0
+## 身上很多時，別人那一下至少還要這麼久才落地，才用跳的閃。
+const CAREFUL_JUMP_MIN_TIME := 0.3
+
+## 現在要去撿的那一堆（沒有就是 null）與它幾顆、幾秒後重看。
+var _jelly_goal: JellyBit
+var _jelly_goal_count := 0
+var _jelly_rescan_left := 0.0
+var _flee_move := Vector3.ZERO
+var _flee_rescan_left := 0.0
+
+
+func _jelly_system() -> JellySystem:
+	return (_character.get_parent() as GameManager).jelly
+
+
+## 現在戴王冠的人（別的玩法、沒人戴都是 null）。
+func _crown_holder() -> SlimeCharacter:
+	return _jelly_system().crown_holder if _cfg.jelly_mode else null
+
+
+## 別人的王冠快撐滿了。
+func _is_crown_urgent() -> bool:
+	var holder := _crown_holder()
+	return holder != null and holder != _character and _jelly_system().crown_progress() >= CROWN_URGENT_PROGRESS
+
+
+## 身上果凍很多（掉了會很痛）。
+func _is_rich() -> bool:
+	return _cfg.jelly_mode and _character.jelly >= _cfg.jelly_crown_target * RICH_RATIO
+
+
+## 比平常多搆得到幾公尺：自己的攻擊圈變大、對方的身體變大。只算一半，落點才不會老是落在邊緣。
+func _extra_reach(other: SlimeCharacter) -> float:
+	return (_character.slash.next_cast_radius() - _cfg.slash_radius + other.current_body_radius() - _cfg.body_radius) * 0.5
+
+
+func _on_crown_changed(holder: SlimeCharacter) -> void:
+	if holder != null and holder != _character:
+		_retarget_left = minf(_retarget_left, CROWN_NOTICE_TIME + _profile.dodge_reaction)
+
+
+## 搶果凍多出來的優先事項。這一幀在這裡處理完就回傳 true，不然照原本的打法。
+func _play_jelly(delta: float, zone_move: Vector3, dodge_move: Vector3) -> bool:
+	_update_jelly_goal(delta)
+	var holder := _crown_holder()
+	if holder == _character:
+		_guard_crown(delta, zone_move, dodge_move)
+		return true
+	if _character.slash.is_aiming:
+		return false
+	if _is_crown_urgent():
+		_jelly_goal = null
+		if _target != null:
+			if _character.can_slash() and _should_engage():
+				return false
+			# 還不能出手也先靠過去，一能跳就打得到。
+			var offset := _target.global_position - _character.global_position
+			offset.y = 0.0
+			if offset.length() <= _cfg.slash_max_range * _attack_range_ratio():
+				return false
+			_set_move(_by_priority(offset.normalized(), zone_move, dodge_move))
+			return true
+		if not _last_seen_at.has(holder):
+			return false
+		var last_seen: Vector3 = _last_seen_at[holder]
+		var to_holder := last_seen - _character.global_position
+		to_holder.y = 0.0
+		_set_move(_by_priority(to_holder.limit_length(1.0), zone_move, dodge_move))
+		return true
+	if _jelly_goal == null or _jelly_goal_count < JELLY_PILE_COUNT:
+		return false
+	if _target != null and _character.can_slash() and _is_open(_target):
+		if _character.flat_distance_to(_target.global_position) <= _cfg.slash_max_range * _profile.attack_range_ratio:
+			return false
+	_set_move(_by_priority(_jelly_direction(), zone_move, dodge_move))
+	return true
+
+
+## 重看地上的果凍，挑「顆數多、離我近」的一堆。還在飛的也算（看得到它往哪落）。
+func _update_jelly_goal(delta: float) -> void:
+	if _jelly_goal != null and (not is_instance_valid(_jelly_goal) or _jelly_goal.is_queued_for_deletion()):
+		_jelly_goal = null
+		_jelly_rescan_left = 0.0
+	_jelly_rescan_left -= delta
+	if _jelly_rescan_left > 0.0:
+		return
+	_jelly_rescan_left = JELLY_RESCAN
+	_jelly_goal = null
+	_jelly_goal_count = 0
+	var seek := maxf(JELLY_SEEK, _profile.pickup_seek)
+	var bits: Array[JellyBit] = []
+	for node in get_tree().get_nodes_in_group(JellyBit.GROUP):
+		if not node.is_queued_for_deletion():
+			bits.append(node as JellyBit)
+	var best := 0.0
+	for bit in bits:
+		var point := bit.landing_point()
+		var distance := _character.flat_distance_to(point)
+		if distance > seek:
+			continue
+		var count := 0
+		for other in bits:
+			if other.landing_point().distance_squared_to(point) <= JELLY_PILE_RADIUS * JELLY_PILE_RADIUS:
+				count += other.value
+		var worth := float(count) / (distance + 1.0)
+		if _someone_closer(point, distance):
+			if _is_rich():
+				continue
+			worth *= JELLY_CONTESTED
+		if worth > best:
+			best = worth
+			_jelly_goal = bit
+			_jelly_goal_count = count
+
+
+func _someone_closer(point: Vector3, distance: float) -> bool:
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var other := node as SlimeCharacter
+		if other != _character and other.is_alive() and _stealth.can_see(_character, other):
+			if other.flat_distance_to(point) < distance:
+				return true
+	return false
+
+
+## 往要撿的那一堆走。沒有要撿的就回傳零向量。
+func _jelly_direction() -> Vector3:
+	if _jelly_goal == null or not is_instance_valid(_jelly_goal):
+		return Vector3.ZERO
+	var offset := _jelly_goal.landing_point() - _character.global_position
+	offset.y = 0.0
+	return offset.normalized()
+
+
+## 追人的路上順路踩過前面的果凍。
+func _toward_past_jelly(toward: Vector3) -> Vector3:
+	var direction := _jelly_direction()
+	if direction == Vector3.ZERO or direction.dot(toward) < JELLY_ON_WAY_DOT:
+		return toward
+	if _character.flat_distance_to(_jelly_goal.landing_point()) > JELLY_ON_WAY_DISTANCE:
+		return toward
+	return direction
+
+
+## 自己戴著王冠：不撿、不追，一直往離大家最遠的地方跑。兩格都在時才反擊有破綻的人或跳開貼身的人，永遠留一格閃。
+func _guard_crown(delta: float, zone_move: Vector3, dodge_move: Vector3) -> void:
+	_flee_rescan_left -= delta
+	if _flee_rescan_left <= 0.0:
+		_flee_rescan_left = FLEE_RESCAN
+		_flee_move = _flee_direction()
+	var slash := _character.slash
+	var spare := _character.can_slash() and slash.charges() >= 2
+	if not slash.is_aiming and spare and _is_cornered() and _ready_enemy_near(FLEE_JUMP_NEAR):
+		var landing := _landing_inside_zone(_character.global_position + _flee_move * FLEE_JUMP_DISTANCE)
+		if slash.release_toward(landing - _character.global_position):
+			return
+	var strike := slash.is_aiming
+	if not strike and spare and _target != null and _is_open(_target):
+		strike = _character.flat_distance_to(_target.global_position) <= _cfg.slash_max_range * _profile.attack_range_ratio
+	if strike and _target != null:
+		var to_target := _target.global_position - _character.global_position
+		to_target.y = 0.0
+		_update_attack(delta, to_target.length(), to_target.normalized(), Vector3.ZERO)
+	else:
+		slash.cancel_aim()
+	_set_move(_by_priority(_flee_move, zone_move, dodge_move))
+
+
+## 往哪個方向走幾公尺後，離最近的人最遠、又不會貼到牆。看不到的人照最後看到他的地方算。
+func _flee_direction() -> Vector3:
+	var here := _character.global_position
+	var limit := _cfg.arena_half_size - _cfg.body_radius
+	var threats: Array[Vector3] = []
+	var bonus: Array[float] = []
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var other := node as SlimeCharacter
+		if other == _character or not other.is_alive() or not _last_seen_at.has(other):
+			continue
+		threats.append(_last_seen_at[other])
+		bonus.append(FLEE_COOLING_BONUS if _is_cooling_down(other) else 0.0)
+	var best := -INF
+	var direction := Vector3.ZERO
+	for k in FLEE_DIRECTIONS:
+		var angle := TAU * k / FLEE_DIRECTIONS
+		var forward := Vector3(cos(angle), 0.0, sin(angle))
+		var point := here + forward * FLEE_LOOKAHEAD
+		point = Vector3(clampf(point.x, -limit, limit), 0.0, clampf(point.z, -limit, limit))
+		var nearest := _cfg.arena_half_size * 2.0
+		for i in threats.size():
+			nearest = minf(nearest, Vector2(point.x - threats[i].x, point.z - threats[i].z).length() + bonus[i])
+		var wall_x := maxf(absf(point.x) - (limit - FLEE_WALL_MARGIN), 0.0)
+		var wall_z := maxf(absf(point.z) - (limit - FLEE_WALL_MARGIN), 0.0)
+		var blocked := FLEE_LOOKAHEAD - Vector2(point.x - here.x, point.z - here.z).length()
+		var score := nearest - (wall_x + wall_z) * FLEE_WALL_WEIGHT - blocked * FLEE_BLOCKED_WEIGHT
+		score += forward.dot(_flee_move) * FLEE_KEEP_WEIGHT
+		if score > best:
+			best = score
+			direction = forward
+	return direction
+
+
+func _is_cornered() -> bool:
+	var limit := _cfg.arena_half_size - _cfg.body_radius - FLEE_CORNER_MARGIN
+	var here := _character.global_position
+	return absf(here.x) > limit or absf(here.z) > limit
+
+
+## 正在應對的那一下，還有幾秒落地（沒有就是 0）。
+func _threat_time_left() -> float:
+	if _threat == null or not _threat.slash.is_casting():
+		return 0.0
+	var distance := _threat.slash.cast_target.distance_to(_threat.slash._cast_start)
+	return (1.0 - _threat.slash.cast_progress()) * _threat.slash.lead_time_for(distance)
+
+
+## 身上很多時閃落點圈：挑「落地那一刻跑得到、離圈心最遠」的方向。直直往外跑常常一頭撞牆。
+func _careful_dodge_direction(threat: SlimeCharacter) -> Vector3:
+	var here := _character.global_position
+	var limit := _cfg.arena_half_size - _cfg.body_radius
+	var run := maxf(_threat_time_left(), 0.1) * _character.current_move_speed()
+	var best := -INF
+	var direction := Vector3.ZERO
+	for k in FLEE_DIRECTIONS:
+		var angle := TAU * k / FLEE_DIRECTIONS
+		var forward := Vector3(cos(angle), 0.0, sin(angle))
+		var point := here + forward * run
+		point = Vector3(clampf(point.x, -limit, limit), 0.0, clampf(point.z, -limit, limit))
+		var score := point.distance_to(threat.slash.cast_target)
+		if score > best:
+			best = score
+			direction = forward
+	return direction

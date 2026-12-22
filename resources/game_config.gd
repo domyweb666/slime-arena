@@ -508,9 +508,9 @@ func items_enabled() -> bool:
 @export var jelly_eat_reach := 0.35
 ## 幾顆算最大隻，與最大隻時身體、跳斬攻擊圈是平常的幾倍、走路剩幾成速度。
 @export var jelly_full := 40
-@export var jelly_body_scale := 1.7
+@export var jelly_body_scale := 1.5
 @export var jelly_slash_scale := 1.4
-@export var jelly_speed_scale := 0.7
+@export var jelly_speed_scale := 0.85
 
 @export_group("擊殺播報")
 ## 連殺：同一隻角色在上一殺之後這麼多秒內再殺一隻就往上數（擊殺→雙殺→…→五殺），超過就從「擊殺」重算。

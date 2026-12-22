@@ -17,6 +17,8 @@ const AITEST_FLAG := "--aitest"
 const SHOWCASE_FLAG := "--showcase"
 ## 只截場景對照圖（舊／新場景各跑一次，配 --scene=old|new）：對戰中一張、拉遠俯瞰一張，存成 .autotest/scene_<名>_*.png。
 const SCENESHOT_FLAG := "--sceneshot"
+## 只截搶果凍玩法的畫面（配 --mode=jelly），存到 .autotest/jelly/。
+const JELLYSHOT_FLAG := "--jellyshot"
 const FAST_FORWARD := 6.0
 ## 史萊姆身體（翻滾、無敵閃爍都作用在這個節點）在 SlimeVisual 底下的路徑。
 const SPIN_PATH := ^"HeightPivot/Pull/Yaw/Lean/Squash/Spin"
@@ -41,6 +43,8 @@ var _item_uses: Array[Dictionary] = []
 ## 只截圖的 --sceneshot、--showcase 不開；命令列明寫 --no-grass 也不開（照寫的為準）。
 static func prepare_config() -> void:
 	var arguments := OS.get_cmdline_user_args()
+	if JELLYSHOT_FLAG in arguments:
+		return
 	if SCENESHOT_FLAG in arguments or SHOWCASE_FLAG in arguments or Cfg.NO_GRASS_FLAG in arguments:
 		return
 	Cfg.data.grass_enabled = true
@@ -73,6 +77,8 @@ func _run() -> void:
 		await _scene_shots()
 		get_tree().quit()
 		return
+	elif JELLYSHOT_FLAG in OS.get_cmdline_user_args():
+		await _jelly_shots()
 	elif SHOWCASE_FLAG in OS.get_cmdline_user_args():
 		_set_ai_enabled(false)
 		_set_match_clock_enabled(false)
@@ -257,6 +263,135 @@ func _scene_shots_pit_and_zone(prefix: String) -> void:
 	_gm.camera_rig.snap_to_target()
 	await _wait(0.8)
 	await _shot(prefix + "10_zone_overview")
+
+
+## 搶果凍的固定場面截圖：開場、體型並排、吃、噴、王冠倒數、貼牆、結算。規則（吃、王冠、自然長）只在需要的那幾張打開。
+func _jelly_shots() -> void:
+	assert(_cfg.jelly_mode, "--jellyshot 要配 --mode=jelly")
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHOT_DIR + "jelly/"))
+	_set_ai_enabled(false)
+	_set_match_clock_enabled(false)
+	var system := _gm.jelly
+	await _wait(0.6)
+	await _shot("jelly/01_start")
+
+	system.set_process(false)
+	await _jelly_line_up([0, 15, 30, 45], 0.0)
+	await _shot("jelly/02_sizes")
+
+	# 地上的果凍：五種顏色 × 1、2、4、8 顆。
+	_park_enemies()
+	_player.jelly = 0
+	_place(_player, Vector3(0, 0, 2.6))
+	var colors: Array[Color] = [FlatPalette.JELLY]
+	for character in _gm.characters:
+		colors.append(character.body_color)
+	for row in 4:
+		for column in colors.size():
+			var at := Vector3((column - 2) * 1.5, 0, -2.6 + row * 1.2)
+			system._add_bit([1, 2, 4, 8][row], colors[column], at, at, 0.0)
+	_gm.camera_rig.snap_to_target()
+	await _wait(0.8)
+	await _shot("jelly/03_bits")
+
+	# 吃：走進一堆果凍裡，拍吸進去的途中。
+	_place(_player, Vector3(0, 0, -0.8))
+	_gm.camera_rig.snap_to_target()
+	await _frames(2)
+	system.set_process(true)
+	await _wait(0.07)
+	await _shot("jelly/04_eating")
+
+	# 被打噴出來：打中（還在飛、落地後）、打死。
+	await _jelly_clear()
+	await _jelly_hit(26, "05_spill", false)
+	await _jelly_clear()
+	await _jelly_hit(26, "06_death", true)
+
+	# 王冠：自己戴、電腦戴。
+	await _jelly_clear()
+	await _jelly_line_up([33, 12, 21, 4], 1.0)
+	_player.health.take_damage(30)
+	await _wait(_cfg.jelly_crown_hold * 0.4)
+	_check(system.crown_holder == _player, "搶果凍：湊滿的玩家戴王冠")
+	await _shot("jelly/07_crown_player")
+	_player.jelly = 9
+	_dummy.jelly = 34
+	await _wait(_cfg.jelly_crown_hold * 0.4)
+	_check(system.crown_holder == _dummy, "搶果凍：玩家掉到目標以下，王冠換給湊滿的電腦")
+	await _shot("jelly/08_crown_ai")
+
+	# 最大隻貼牆：上、左、右下。
+	_dummy.jelly = 0
+	system.set_process(false)
+	var limit := _cfg.arena_half_size - _cfg.body_radius
+	for character in _gm.characters:
+		character.jelly = 45
+	var spots: Array[Vector3] = [Vector3(-limit, 0, -limit), Vector3(-limit + 4.0, 0, -limit), Vector3(-limit, 0, -limit + 4.0), Vector3(limit, 0, limit)]
+	for i in _gm.characters.size():
+		_place(_gm.characters[i], spots[i])
+	_gm.camera_rig.snap_to_target()
+	await _wait(1.0)
+	await _shot("jelly/09_wall_top_left")
+	_place(_player, Vector3(limit, 0, limit - 4.0))
+	_place(_dummy, Vector3(limit - 4.0, 0, limit))
+	_gm.camera_rig.snap_to_target()
+	await _wait(1.0)
+	await _shot("jelly/10_wall_bottom_right")
+
+	# 結算：戴王冠撐完的人贏，顆數比他多的人也排在他後面。
+	var amounts: Array[int] = [31, 34, 12, 0]
+	for i in _gm.characters.size():
+		_gm.characters[i].jelly = amounts[i]
+		_gm.characters[i].kills = [4, 6, 2, 1][i]
+		_gm.characters[i].deaths = 5
+	await _frames(3)
+	await _shot("jelly/11_many_deaths_hud")
+	_gm.match_manager.win_by_crown(_player)
+	await _real_wait(3.0)
+	await _shot("jelly/12_result")
+
+
+## 四個人排成一排，各給幾顆；z 是排在哪一列。等身體長到那麼大。
+func _jelly_line_up(amounts: Array[int], z: float) -> void:
+	for i in _gm.characters.size():
+		_ready_fighter(_gm.characters[i], Vector3(-4.8 + 3.2 * i, 0, z))
+		_gm.characters[i].facing = Vector3.BACK
+		_gm.characters[i].jelly = amounts[i]
+	_gm.camera_rig.snap_to_target()
+	await _wait(0.8)
+
+
+## 玩家打中身上有 amount 顆的假人，拍噴出來的瞬間與落地後。
+func _jelly_hit(amount: int, shot_name: String, lethal: bool) -> void:
+	_ready_fighter(_player, Vector3(-3.0, 0, 0))
+	_ready_fighter(_dummy, Vector3(0, 0, 0.3))
+	_player.jelly = 6
+	_dummy.jelly = amount
+	if lethal:
+		_dummy.health.take_damage(_dummy.health.hp - 1)
+	_gm.camera_rig.snap_to_target()
+	await _wait(0.7)
+	_cast(_player, Vector3(-0.6, 0, 0.3))
+	await _until(func() -> bool: return _dummy.jelly < amount, 3.0)
+	await _wait(_cfg.jelly_spill_time * 0.45)
+	await _shot("jelly/%s_a_flying" % shot_name)
+	await _wait(_cfg.jelly_spill_time * 0.55 + 0.04)
+	await _shot("jelly/%s_b_landing" % shot_name)
+	await _wait(0.6)
+	await _shot("jelly/%s_c_after" % shot_name)
+	await _settle()
+
+
+## 地上的果凍全部清掉，大家身上歸零、電腦站到角落。
+func _jelly_clear() -> void:
+	for node in get_tree().get_nodes_in_group(JellyBit.GROUP):
+		node.queue_free()
+	for character in _gm.characters:
+		character.jelly = 0
+	_park_enemies()
+	await _frames(2)
+
 
 ## 戰鬥表現力的固定鏡頭：同一個擺位，截蓄勢、起跳、空中、命中、擊殺停頓、擊殺爆開六張。
 ## 改前改後各跑一次（--showcase），拿來拼對照圖。

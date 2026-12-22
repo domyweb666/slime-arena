@@ -416,6 +416,9 @@ func _separate_from_others() -> void:
 		var other := node as SlimeCharacter
 		if other == self or not other.is_grounded():
 			continue
+		# 搶果凍：大隻的佔的位置也大。
+		if _cfg.jelly_mode:
+			min_distance = current_body_radius() + other.current_body_radius()
 		var offset := global_position - other.global_position
 		offset.y = 0.0
 		var distance := offset.length()

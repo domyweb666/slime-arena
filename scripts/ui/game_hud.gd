@@ -65,6 +65,10 @@ const BURNT_TEXT := "被火燒倒"
 ## 勝利條件，%d 是目標殺數。
 const GOAL_TEXT := "先拿 %d 殺，或活到最後"
 ## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
+## 搶果凍玩法的勝利條件（幾顆、撐幾秒）與有人戴王冠時的小字（名字、剩幾秒）。
+const JELLY_GOAL_TEXT := "搶到 %d 顆果凍，戴王冠撐 %d 秒"
+const CROWN_OWN_TEXT := "你戴王冠，撐住 %d"
+const CROWN_OTHER_TEXT := "%s 戴王冠 %d，打他"
 const RESPAWN_CLOSED_TEXT := "安全區開始縮小，死了不再復活"
 const SPECTATE_TEXT := "你出局了，觀戰中"
 const KILL_ICON_PATH := "ui/icon_kill.png"
@@ -122,6 +126,9 @@ var _notice_is_pickup := false
 ## 自己這次怎麼死的，等復活時寫在小字那一行。
 var _death_text := ""
 var _respawn_label: Label
+## 搶果凍：有人戴王冠時一直顯示的小字，與規則（原本的玩法是 null）。
+var _crown_label: Label
+var _jelly: JellySystem
 var _result: GameResult
 ## 畫面上現在列的書、每一行排名現在寫的內容：沒變就不重畫。
 var _shown_books: Array[SkillBook.Type] = []
@@ -175,6 +182,9 @@ func setup(
 	_player = player
 	_zone = safe_zone
 	_overlay.setup(camera, characters, player, stealth)
+	if _cfg.jelly_mode:
+		_jelly = (get_parent() as GameManager).jelly
+		_overlay.jelly = _jelly
 	_match.match_ended.connect(_on_match_ended)
 	_zone.shrink_started.connect(_on_zone_shrink_started)
 	_zone.next_zone_announced.connect(_on_next_zone_announced)
@@ -195,6 +205,7 @@ func _process(delta: float) -> void:
 	_update_cooldown()
 	_update_item_button()
 	_update_respawn()
+	_update_crown()
 	_update_notice(delta)
 	_update_finisher()
 	_update_one_hit()
@@ -210,6 +221,10 @@ func _update_timer() -> void:
 
 
 func _update_player_info() -> void:
+	if _cfg.jelly_mode:
+		_kills_label.text = "%d／%d" % [_player.jelly, _cfg.jelly_crown_target]
+		_update_books()
+		return
 	_kills_label.text = "%d／%d" % [_player.kills, _cfg.kill_target]
 	var lives := _lives_shown(_player)
 	_lives_label.text = str(lives)
@@ -219,7 +234,10 @@ func _update_player_info() -> void:
 
 
 ## 畫面上寫還剩幾條命：出局是 0；到了不再復活的那一圈，命再多也只剩這一條。
+## 搶果凍沒有命數、不會出局：一律當成滿的，死再多次排名板那一行也不會變淡。
 func _lives_shown(character: SlimeCharacter) -> int:
+	if _cfg.jelly_mode:
+		return _cfg.lives
 	if _match.is_eliminated(character):
 		return 0
 	return _match.lives_left(character) if _match.respawn_open() else 1
@@ -246,7 +264,7 @@ func _update_ranking() -> void:
 			continue
 		var character := ranking[i]
 		var lives := _lives_shown(character)
-		var stamp := "%s|%d|%d" % [character.display_name, character.kills, lives]
+		var stamp := "%s|%d|%d" % [character.display_name, character.score(), lives]
 		if _shown_ranks[i] == stamp:
 			continue
 		_shown_ranks[i] = stamp
@@ -284,10 +302,24 @@ func _update_respawn() -> void:
 		_respawn_label.text = "%s　%.1f 秒後復活" % [_death_text, waiting]
 
 
-## 小字時間到就收掉；等復活、觀戰時那一行讓給復活倒數。
+## 搶果凍：有人戴王冠時，時間下面那一行寫誰戴著、還要撐幾秒。自己在等復活時讓給復活倒數。
+func _update_crown() -> void:
+	if _jelly == null:
+		return
+	var holder := _jelly.crown_holder
+	_crown_label.visible = holder != null and _match.is_running() and not _respawn_label.visible
+	if not _crown_label.visible:
+		return
+	var seconds := ceili(_jelly.crown_left)
+	var own := holder == _player
+	_crown_label.text = CROWN_OWN_TEXT % seconds if own else CROWN_OTHER_TEXT % [holder.display_name, seconds]
+	_crown_label.add_theme_color_override(&"font_color", FlatPalette.AMBER_LIGHT if own else UiStyle.TEXT_LIGHT)
+
+
+## 小字時間到就收掉；等復活、觀戰、有人戴王冠時讓給那幾行。
 func _update_notice(delta: float) -> void:
 	_notice_left = maxf(_notice_left - delta, 0.0)
-	_notice.visible = _notice_left > 0.0 and not _respawn_label.visible and _match.is_running()
+	_notice.visible = _notice_left > 0.0 and not _respawn_label.visible and not _crown_label.visible and _match.is_running()
 
 
 ## 自己死掉：記下怎麼死的（等復活時寫在時間下面）。別人死、自己殺人都不跳字，看數字、排名與特效。
@@ -414,14 +446,19 @@ func _build_top_center() -> void:
 	_notice.name = "Notice"
 	_respawn_label = _make_label(NOTICE_FONT_SIZE, UiStyle.TEXT_LIGHT)
 	_respawn_label.name = "RespawnLabel"
-	for label: Label in [_notice, _respawn_label]:
+	_crown_label = _make_label(NOTICE_FONT_SIZE, UiStyle.TEXT_LIGHT)
+	_crown_label.name = "CrownLabel"
+	for label: Label in [_notice, _respawn_label, _crown_label]:
 		label.hide()
 		# 深色膠囊配淺色字。
 		label.add_theme_stylebox_override(&"normal", UiStyle.capsule())
 		label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		line.add_child(label)
-	_show_notice(GOAL_TEXT % _cfg.kill_target, UiStyle.TEXT_LIGHT, GOAL_TIME)
+	var goal := GOAL_TEXT % _cfg.kill_target
+	if _cfg.jelly_mode:
+		goal = JELLY_GOAL_TEXT % [_cfg.jelly_crown_target, roundi(_cfg.jelly_crown_hold)]
+	_show_notice(goal, UiStyle.TEXT_LIGHT, GOAL_TIME)
 
 
 ## 左上排名板：米色石板，一人一行。
@@ -446,7 +483,7 @@ func _build_ranking() -> void:
 		_shown_ranks.append("")
 
 
-## 右上自己的成績：擊殺／目標、剩幾條命，各一顆石板膠囊，排在暫停鈕左邊。
+## 右上自己的成績：擊殺／目標、剩幾條命（搶果凍是果凍／目標，沒有命數），各一顆石板膠囊，排在暫停鈕左邊。
 func _build_score() -> void:
 	var row := HBoxContainer.new()
 	row.name = "Score"
@@ -463,12 +500,19 @@ func _build_score() -> void:
 	_kills_label.name = "KillsLabel"
 	_lives_label = _make_label(SCORE_FONT_SIZE, UiStyle.TEXT)
 	_lives_label.name = "LivesLabel"
-	row.add_child(_make_score_chip(_make_picture(Art.tex(KILL_ICON_PATH), SCORE_ICON_SIZE), _kills_label))
-	row.add_child(_make_score_chip(_make_picture(Art.tex(LIFE_ICON_PATH), SCORE_ICON_SIZE * 0.86), _lives_label))
+	var score_icon: Control = _make_picture(Art.tex(KILL_ICON_PATH), SCORE_ICON_SIZE)
+	if _cfg.jelly_mode:
+		score_icon.free()
+		score_icon = JellyIcon.make(SCORE_ICON_SIZE)
+	row.add_child(_make_score_chip(score_icon, _kills_label))
+	var lives_chip := _make_score_chip(_make_picture(Art.tex(LIFE_ICON_PATH), SCORE_ICON_SIZE * 0.86), _lives_label)
+	# 搶果凍沒有命數。
+	lives_chip.visible = not _cfg.jelly_mode
+	row.add_child(lives_chip)
 
 
 ## 右上的一顆石板膠囊：圖示加數字。
-func _make_score_chip(icon: TextureRect, label: Label) -> PanelContainer:
+func _make_score_chip(icon: Control, label: Label) -> PanelContainer:
 	var chip := PanelContainer.new()
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -770,7 +814,7 @@ class RankRow extends Control:
 		while font_size > RANK_NAME_MIN_FONT_SIZE and font.get_string_size(name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x > RANK_NAME_WIDTH:
 			font_size -= 1
 		name_label.add_theme_font_size_override(&"font_size", font_size)
-		kills_label.text = str(character.kills)
+		kills_label.text = str(character.score())
 		lives_label.text = "出局" if out else str(lives)
 		modulate.a = RANK_OUT_ALPHA if out else 1.0
 

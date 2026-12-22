@@ -9,6 +9,8 @@ extends Node
 ## 從 resources/ai/ 那種打法的參數開始，params 蓋掉個別參數，再照 difficulty 調（tuning 可以蓋掉難度表的個別數字）。
 ## "style": "plain" 是沒有特色的普通電腦（AIProfile 的預設值）。除了 style 都可以不寫，difficulty 不寫就是 hard。
 ## --sim-out=名字 結果改寫到 .autotest/sim_<名字>.json（平行跑才不會互相蓋掉）。任何參數不合法都報錯結束。
+## --mode=jelly（搶果凍）時每場多一欄 jelly：勝法、王冠、領先換人、果凍來源；--sim-set=jelly_crown_hold=6,jelly_hit_share=0.4
+## 可以只在這次模擬改「搶果凍」那組的數值（不動設定檔，調參用）。平行跑與摘要用 tools/jelly_sim.py。
 ## 加 --sim-cooldown=秒數 可以只在這次模擬改跳斬冷卻（比較不同冷卻用，不動設定檔）。跑完把每場明細與彙總寫到
 ## .autotest/sim_<模式>.json 後結束程式。
 ## 不加 --headless（有畫面）時，另外每 15 秒遊戲時間截一張圖到 .autotest/sim_<模式>_<秒>.png，
@@ -24,7 +26,9 @@ const SEED_FLAG := "--sim-seed"
 const DIFFICULTY_FLAG := "--sim-difficulty"
 const PROFILES_FLAG := "--sim-profiles"
 const OUT_FLAG := "--sim-out"
-const VALUE_FLAGS: Array[String] = [MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG]
+const SET_FLAG := "--sim-set"
+const SET_PREFIX := "jelly_"
+const VALUE_FLAGS: Array[String] = [MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, SET_FLAG]
 const AUTOTEST_FLAG := "--autotest"
 const PLAIN_STYLE := "plain"
 const SEAT_KEYS: Array[String] = ["style", "difficulty", "params", "tuning", "label"]
@@ -186,6 +190,21 @@ var _blocked_run: Array[float] = []
 var _blocked_longest: Array[float] = []
 var _prev_hp: Array[float] = []
 
+# 搶果凍（只有 jelly_mode 才記）
+## 果凍唯一最多的人（同分維持上一個）、換人幾次，與每次「現在誰唯一最多」變了的 [時間, 編號]（同分是 -1）。
+var _jelly_leader := -1
+var _jelly_lead_changes := 0
+var _jelly_top_log: Array = []
+## 王冠戴上幾次、被打斷幾次、每次被打斷前撐了幾秒。
+var _crowns := 0
+var _crown_breaks := 0
+var _crown_held: Array[float] = []
+var _crown_since := 0.0
+## 第一次有人戴上王冠是第幾秒（沒有就是 -1）。
+var _first_crown_at := -1.0
+## 吃掉的顆數照來源分：自然長的、從人身上噴出來的、箱子的。
+var _jelly_eaten := {"field": 0, "body": 0, "crate": 0}
+
 # 地上的書與箱子：instance id → { kind, t }
 var _pickups_on_field := {}
 var _book_wait: Array[float] = []
@@ -252,6 +271,10 @@ func _parse_arguments() -> bool:
 		_out_name = values[OUT_FLAG]
 		if RegEx.create_from_string("^[A-Za-z0-9_-]+$").search(_out_name) == null:
 			return _reject("--sim-out 只能用英文、數字、底線、減號，收到：%s" % _out_name)
+	if values.has(SET_FLAG):
+		var set_problem := _apply_overrides(values[SET_FLAG])
+		if set_problem != "":
+			return _reject("--sim-set：" + set_problem)
 	if values.has(DIFFICULTY_FLAG):
 		if values.has(PROFILES_FLAG):
 			return _reject("--sim-difficulty 跟 --sim-profiles 不能一起用（難度寫在名單裡）")
@@ -267,6 +290,26 @@ func _parse_arguments() -> bool:
 	if DisplayServer.get_name() != "headless" and _total != 1:
 		return _reject("有畫面（沒加 --headless）時只能跑一場：--sim-matches=1")
 	return true
+
+
+## 照 --sim-set 改這次模擬的搶果凍數值。沒問題回傳空字串，有問題回傳說明。
+func _apply_overrides(text: String) -> String:
+	if not Cfg.data.jelly_mode:
+		return "要跟 --mode=jelly 一起用"
+	for pair in text.split(","):
+		var key := pair.get_slice("=", 0)
+		var value := pair.get_slice("=", 1)
+		if pair.count("=") != 1 or not value.is_valid_float():
+			return "要寫成 名字=數字，收到：%s" % pair
+		var current: Variant = Cfg.data.get(key)
+		if not key.begins_with(SET_PREFIX) or not (current is float or current is int):
+			return "沒有這個搶果凍數值：%s" % key
+		if current is int and not value.is_valid_int():
+			return "%s 要是整數，收到：%s" % [key, value]
+		Cfg.data.set(key, value.to_int() if current is int else value.to_float())
+	# 場長在切玩法時就抄過去了，改了要再抄一次。
+	Cfg.data.match_duration = Cfg.data.jelly_match_duration
+	return ""
 
 
 ## 讀 --sim-profiles 的名單，整份驗過才用。沒問題回傳空字串，有問題回傳說明。
@@ -406,6 +449,9 @@ func _ready() -> void:
 	director.finisher_gained.connect(_on_finisher_gained)
 	director.finisher_ended.connect(_on_finisher_ended)
 	GameEvents.slash_landed.connect(_on_finisher_landed)
+	if _cfg.jelly_mode:
+		GameEvents.jelly_eaten.connect(_on_jelly_eaten)
+		GameEvents.crown_changed.connect(_on_crown_changed)
 	print("[sim] 第 %d/%d 場開始（模式 %s，種子 %d）" % [_index, _total, _mode_name(), _match_seed()])
 
 
@@ -437,6 +483,8 @@ func _process(delta: float) -> void:
 		_track_style(i, character, delta)
 		_prev_hp[i] = character.health.ratio()
 	_track_pickups_on_field()
+	if _cfg.jelly_mode:
+		_track_jelly_lead()
 	if _windowed and _clock >= _next_shot:
 		_shoot(int(round(_next_shot)))
 		_next_shot += SHOT_INTERVAL
@@ -623,6 +671,38 @@ func _on_finisher_landed(attacker: SlimeCharacter, _center: Vector3, victims: Ar
 	_finisher_kills += kills_count
 
 
+## 吃到果凍：這時那一塊還在原地（JellySystem 發完事件才收掉），照位置找回來看是哪來的。
+## 直接長在地上的沒有飛行時間；飛出來的，箱子的是果凍色、人身上的是那個人的顏色。
+func _on_jelly_eaten(_character: SlimeCharacter, amount: int, at: Vector3) -> void:
+	if _ignored():
+		return
+	for node in get_tree().get_nodes_in_group(JellyBit.GROUP):
+		var bit := node as JellyBit
+		if bit.is_queued_for_deletion() or bit.value != amount or bit.global_position != at:
+			continue
+		var source := "body"
+		if bit._flight_time <= 0.0:
+			source = "field"
+		elif bit.color == FlatPalette.JELLY:
+			source = "crate"
+		_jelly_eaten[source] += amount
+		return
+	push_error("[sim] 找不到剛被吃掉的那塊果凍")
+
+
+func _on_crown_changed(holder: SlimeCharacter) -> void:
+	if _ignored():
+		return
+	if holder != null:
+		_crowns += 1
+		_crown_since = _clock
+		if _first_crown_at < 0.0:
+			_first_crown_at = _clock
+	else:
+		_crown_breaks += 1
+		_crown_held.append(_clock - _crown_since)
+
+
 ## MatchManager 比我們早接上 character_died，決勝那一殺會在我們記到之前就發 match_ended；
 ## 延到這一幀最後再收尾，那一殺（同一下打中的其他人也一樣）才會記進來。
 func _on_match_ended(_winner: SlimeCharacter) -> void:
@@ -679,6 +759,51 @@ func _update_leader() -> void:
 	if _leader >= 0:
 		_lead_changes += 1
 	_leader = best
+
+
+## 每幀看果凍誰唯一最多：換成另一個人才算換領先，同分不算。
+func _track_jelly_lead() -> void:
+	var counts: Array[int] = []
+	for character in _chars:
+		counts.append(character.jelly)
+	var top := _unique_top(counts)
+	if _jelly_top_log.is_empty() or _jelly_top_log[-1][1] != top:
+		_jelly_top_log.append([_clock, top])
+	if top < 0 or top == _jelly_leader:
+		return
+	if _jelly_leader >= 0:
+		_jelly_lead_changes += 1
+	_jelly_leader = top
+
+
+## 那個時間點果凍唯一最多的人（同分是 -1）。
+func _jelly_top_at(time: float) -> int:
+	var top := -1
+	for entry: Array in _jelly_top_log:
+		if entry[0] > time:
+			break
+		top = entry[1]
+	return top
+
+
+## 搶果凍那一欄。沒命中的時間（no_hit_longest_incl_edges、long_gap_time_ratio）跟其他玩法共用，在外層。
+func _build_jelly_record(winner_index: int, half_time: float) -> Dictionary:
+	var half_leader := _jelly_top_at(half_time)
+	var final_jelly: Array[int] = []
+	for character in _chars:
+		final_jelly.append(character.jelly)
+	return {
+		"win_by": "crown" if _gm.jelly.crown_holder != null and _gm.jelly.crown_left <= 0.0 else "time",
+		"lead_changes": _jelly_lead_changes,
+		"crowns": _crowns,
+		"crown_breaks": _crown_breaks,
+		"first_crown_at": _first_crown_at,
+		"crown_held_before_break": _crown_held,
+		"eaten": _jelly_eaten,
+		"half_leader": half_leader,
+		"half_leader_lost": half_leader >= 0 and half_leader != winner_index,
+		"final": final_jelly,
+	}
 
 
 ## 震地剛用掉：數有幾個人這一幀開始時站在地上、在範圍內，現在變成被擊飛。
@@ -934,7 +1059,7 @@ func _build_record() -> Dictionary:
 		if type >= 0:
 			still_held += 1
 
-	return {
+	var record := {
 		"index": _index,
 		"seed": _match_seed(),
 		"duration": _duration,
@@ -1005,6 +1130,9 @@ func _build_record() -> Dictionary:
 		"pickups_left_on_field": still_on_field,
 		"characters": per_character,
 	}
+	if _cfg.jelly_mode:
+		record["jelly"] = _build_jelly_record(winner_index, half_time)
+	return record
 
 
 func _write_results() -> void:

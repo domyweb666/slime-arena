@@ -247,6 +247,12 @@ func show_result(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void
 		for child in container.get_children():
 			child.queue_free()
 
+	# 搶果凍：戴王冠撐完的人就是第一名，就算那一刻有人顆數比他多，也不能站在他上面。
+	if Cfg.data.jelly_mode and ranking[0] != winner:
+		ranking = ranking.duplicate()
+		ranking.erase(winner)
+		ranking.push_front(winner)
+
 	podium_characters = ranking.slice(0, mini(3, ranking.size()))
 	# 由左到右：第二名、第一名、第三名。
 	for place: int in [1, 0, 2]:
@@ -383,8 +389,10 @@ func _make_award_row(award: Dictionary) -> HBoxContainer:
 	return row
 
 
-## 「N 殺｜剩 N 條命」，出局的寫「N 殺｜出局」。
+## 「N 殺｜剩 N 條命」，出局的寫「N 殺｜出局」；搶果凍是「N 顆果凍｜N 殺」。
 func _score_text(character: SlimeCharacter) -> String:
+	if Cfg.data.jelly_mode:
+		return "%d 顆果凍｜%d 殺" % [character.jelly, character.kills]
 	var life_text := "出局" if _match.is_eliminated(character) else "剩 %d 條命" % _match.lives_left(character)
 	return "%d 殺｜%s" % [character.kills, life_text]
 
