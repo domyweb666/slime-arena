@@ -85,19 +85,19 @@ static func description(type: Type) -> String:
 	return DESCRIPTIONS[type]
 
 
-## 這個角色現在在哪一檔：擊殺數最高＝領先、最低＝落後，其他（含大家同分）＝中段。
+## 這個角色現在在哪一檔：分數（擊殺數，搶果凍是果凍數）最高＝領先、最低＝落後，其他（含大家同分）＝中段。
 static func band_for(character: SlimeCharacter) -> Band:
 	var most := -1
 	var least := -1
 	for node in character.get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		most = other.kills if most < 0 else maxi(most, other.kills)
-		least = other.kills if least < 0 else mini(least, other.kills)
+		most = other.score() if most < 0 else maxi(most, other.score())
+		least = other.score() if least < 0 else mini(least, other.score())
 	if most == least:
 		return Band.MIDDLE
-	if character.kills == most:
+	if character.score() == most:
 		return Band.LEADING
-	if character.kills == least:
+	if character.score() == least:
 		return Band.TRAILING
 	return Band.MIDDLE
 

@@ -2,6 +2,8 @@ class_name MatchManager
 extends Node
 ## 一場對戰的規則：倒數計時、記擊殺、記命數與出局、判定勝負。
 ## 每人 lives 條命，死滿就出局；第 no_respawn_from_round 圈開始縮之後，死了也直接出局。
+## 搶果凍玩法（GameConfig.jelly_mode）另外算：沒有命數、不會出局；戴王冠撐滿時間的人贏（JellySystem 呼叫
+## win_by_crown），時間到就是果凍最多的人贏，沒有突然死亡。
 ## 兩種贏法：先拿到 kill_target 殺的人直接獲勝；都沒人拿到，就是活到最後的人獲勝。
 ## 時間到還有好幾個人活著，就比活著的人誰擊殺多；最多的有好幾個人同分，這幾個人進「突然死亡」，
 ## 其他活著的人出局。突然死亡（SuddenDeath 管預告、血變 1、掉炸彈）裡先打死人的人獲勝；
@@ -76,11 +78,15 @@ func elapsed() -> float:
 
 ## 現在死掉還能不能復活（跟命數無關，只看時間到了不再復活的那一圈沒）。
 func respawn_open() -> bool:
+	if _cfg.jelly_mode:
+		return true
 	return elapsed() < _cfg.zone_round_shrink_at[_cfg.no_respawn_from_round - 1]
 
 
 ## 這個人（剛死的話，用他現在的死亡次數算）還能不能復活。突然死亡裡死了一律出局。
 func can_respawn(character: SlimeCharacter) -> bool:
+	if _cfg.jelly_mode:
+		return is_running()
 	return character.deaths < _cfg.lives and respawn_open() and state != State.SUDDEN_DEATH
 
 
@@ -118,6 +124,8 @@ func get_ranking() -> Array[SlimeCharacter]:
 
 
 func _ranks_higher(left: SlimeCharacter, right: SlimeCharacter) -> bool:
+	if left.score() != right.score():
+		return left.score() > right.score()
 	if left.kills != right.kills:
 		return left.kills > right.kills
 	return _characters.find(left) < _characters.find(right)
@@ -133,6 +141,8 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 		_eliminated.append(victim)
 	death_resolved.emit(victim, killer, eliminated)
 
+	if _cfg.jelly_mode:
+		return
 	if killer != null and killer.kills >= _cfg.kill_target:
 		_finish(killer, victim, killer)
 		return
@@ -146,7 +156,18 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 		_finish(alive[0] if alive.size() == 1 else get_ranking()[0], victim, killer)
 
 
+## 搶果凍：戴著王冠撐滿時間，直接獲勝。
+func win_by_crown(character: SlimeCharacter) -> void:
+	assert(_cfg.jelly_mode, "只有搶果凍玩法可以靠王冠獲勝")
+	if state == State.PLAYING:
+		_finish(character)
+
+
 func _on_time_up() -> void:
+	if _cfg.jelly_mode:
+		# 同分就看擊殺，再同就照原本的順序。
+		_finish(get_ranking()[0])
+		return
 	var leader := _unique_leader()
 	if leader != null:
 		_finish(leader)

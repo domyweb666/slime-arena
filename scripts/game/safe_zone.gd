@@ -178,6 +178,9 @@ func _random_point_in(circle_center: Vector3, circle_radius: float, margin: floa
 
 ## 對戰已經過了幾秒。加時賽 time_left 停在 0，所以圈會停在當時的位置與大小。
 func _elapsed() -> float:
+	# 搶果凍不縮圈：永遠停在開場蓋住全場的那一圈。
+	if _cfg.jelly_mode:
+		return 0.0
 	return _cfg.match_duration - _match.time_left
 
 

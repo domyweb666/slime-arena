@@ -24,6 +24,8 @@ var move_input := Vector2.ZERO
 var facing := Vector3.BACK
 var visual_height := 0.0
 var kills := 0
+## 身上幾顆果凍（搶果凍玩法的分數與體型，JellySystem 加減）。
+var jelly := 0
 ## 死過幾次（用掉幾條命）。
 var deaths := 0
 ## 對戰結束後鎖住操作。
@@ -204,18 +206,39 @@ func push_away(direction: Vector3, distance: float) -> void:
 	_clear_ring_out_credit()
 
 
-## 現在的身體半徑：吃了「變大」時放大（空中互撞的碰撞判定用）。
+## 這一局的分數：搶果凍看果凍，原本的玩法看擊殺。
+func score() -> int:
+	return jelly if _cfg.jelly_mode else kills
+
+
+## 身體現在是平常的幾倍大：「變大」道具，加上搶果凍玩法裡吃了多少。
+func body_scale() -> float:
+	var scale_now := _cfg.grow_body_scale if items.is_grown() else 1.0
+	if _cfg.jelly_mode:
+		scale_now *= lerpf(1.0, _cfg.jelly_body_scale, _cfg.jelly_bulk(jelly))
+	return scale_now
+
+
+## 走路最快幾公尺／秒：搶果凍玩法裡越大隻越慢。
+func current_move_speed() -> float:
+	if _cfg.jelly_mode:
+		return _cfg.move_speed * lerpf(1.0, _cfg.jelly_speed_scale, _cfg.jelly_bulk(jelly))
+	return _cfg.move_speed
+
+
+## 現在的身體半徑（空中互撞、連鎖碰撞的判定用）。
 func current_body_radius() -> float:
-	if items.is_grown():
-		return _cfg.body_radius * _cfg.grow_body_scale
-	return _cfg.body_radius
+	return _cfg.body_radius * body_scale()
 
 
 ## 現在的跳斬攻擊圈半徑：吃了「變大」時放大。
 func slash_radius() -> float:
+	var radius := _cfg.slash_radius
 	if items.is_grown():
-		return _cfg.slash_radius * _cfg.grow_slash_radius_scale
-	return _cfg.slash_radius
+		radius *= _cfg.grow_slash_radius_scale
+	if _cfg.jelly_mode:
+		radius *= lerpf(1.0, _cfg.jelly_slash_scale, _cfg.jelly_bulk(jelly))
+	return radius
 
 
 ## 站在安全區外（SafeZone 只在人落地時呼叫）：立刻死一次，圈不認復活無敵。
@@ -312,7 +335,7 @@ func _update_free(delta: float) -> void:
 	var input := Vector2.ZERO
 	if not controls_locked:
 		input = move_input.limit_length(1.0)
-	var desired := Vector3(input.x, 0.0, input.y) * _cfg.move_speed
+	var desired := Vector3(input.x, 0.0, input.y) * current_move_speed()
 	# 急轉（要走的方向跟現在速度夾角超過 90 度）或放開煞車：加減速加倍，閃人更跟手。
 	var accel := _cfg.move_accel
 	if velocity.length_squared() > 0.01 and velocity.dot(desired) <= 0.0:

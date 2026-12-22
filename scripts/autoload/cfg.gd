@@ -5,6 +5,7 @@ extends Node
 ## 連斬、存兩格、連鎖碰撞（GameConfig「實驗：連斬與存兩格」）預設都開；-- --exp-off 三個都關＝舊規則。
 ## 關掉之後可以單獨開回來（寫在 --exp-off 後面）：-- --exp-chain、-- --exp-charges=1|2、-- --exp-crash
 ## 草叢預設不放；要放回來：-- --grass。-- --no-grass 是關掉（兩個都寫就照後面那個）。
+## 玩法：-- --mode=jelly 是搶果凍（GameConfig「搶果凍」），-- --mode=classic 是原本的 11 殺（預設）。
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
 
 const CONFIG_PATH := "res://resources/game_config.tres"
@@ -21,6 +22,7 @@ const CHARGES_FLAG := "--exp-charges"
 const CHARGES_VALUES := ["1", "2"]
 const CRASH_FLAG := "--exp-crash"
 const OFF_FLAG := "--exp-off"
+const MODE_FLAG := "--mode"
 const NO_GRASS_FLAG := "--no-grass"
 const GRASS_FLAG := "--grass"
 ## 命令列參數不合法時的結束代碼。
@@ -35,6 +37,7 @@ func _enter_tree() -> void:
 	_apply_pickup_mode_argument()
 	_apply_experiment_arguments()
 	_apply_grass_arguments()
+	_apply_mode_argument()
 
 
 ## 找命令列的 --pickup-mode=xxx，有就覆寫 data.pickup_mode。
@@ -89,6 +92,30 @@ func _apply_grass_arguments() -> void:
 		elif argument == NO_GRASS_FLAG:
 			data.grass_enabled = false
 			print("[Cfg] 場上不放草叢")
+
+
+## 找命令列的 --mode=jelly|classic。
+func _apply_mode_argument() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.get_slice("=", 0) != MODE_FLAG:
+			continue
+		match argument:
+			MODE_FLAG + "=jelly":
+				use_jelly_mode()
+				print("[Cfg] 玩法：搶果凍")
+			MODE_FLAG + "=classic":
+				pass
+			_:
+				push_error("命令列參數不合法：%s（要寫成 %s=jelly 或 %s=classic）" % [argument, MODE_FLAG, MODE_FLAG])
+				get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
+				return
+
+
+## 切到搶果凍：不出技能書，場長換成搶果凍的。要在建對戰場景之前呼叫。
+func use_jelly_mode() -> void:
+	data.jelly_mode = true
+	data.pickup_mode = GameConfig.PickupMode.ITEMS_ONLY
+	data.match_duration = data.jelly_match_duration
 
 
 func _reject_argument(argument: String) -> void:

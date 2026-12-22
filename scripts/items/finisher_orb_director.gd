@@ -111,7 +111,8 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	if not _match.is_running() or not _match.can_process():
+	# 搶果凍玩法不出必殺球。
+	if _cfg.jelly_mode or not _match.is_running() or not _match.can_process():
 		return
 	var reached := _events_reached(_match.elapsed())
 	if reached < _warned_count:

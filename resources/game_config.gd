@@ -455,6 +455,11 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var haptic_kill_amplitude := 1.0
 
 
+## 這個角色吃到 jelly 顆時「多大隻」：0 = 原本大小，1 = 最大（jelly_full 顆以上）。
+func jelly_bulk(jelly: int) -> float:
+	return clampf(float(jelly) / float(jelly_full), 0.0, 1.0)
+
+
 ## 跳斬一格回來要幾秒：存兩格用實驗的秒數，只有一格就是原本的冷卻。
 func slash_charge_time() -> float:
 	return exp_charge_time if exp_slash_charges > 1 else slash_cooldown
@@ -474,6 +479,38 @@ func books_enabled() -> bool:
 func items_enabled() -> bool:
 	return pickup_mode != PickupMode.BOOKS_ONLY
 
+
+@export_group("搶果凍")
+## 搶果凍玩法（命令列 --mode=jelly 打開，預設是原本的 11 殺玩法）：果凍就是分數，也是體型。
+## 開著的時候：沒有命數、不縮圈、沒有技能書、必殺球、場地事件、突然死亡。
+@export var jelly_mode := false
+## 一場幾秒。時間到還沒人撐完王冠，果凍最多的人贏。
+@export var jelly_match_duration := 90.0
+## 湊到幾顆戴王冠，戴著撐幾秒就贏（掉到這個數以下就中斷，下次重算）。
+@export var jelly_crown_target := 30
+@export var jelly_crown_hold := 8.0
+## 開場地上幾顆；之後每隔幾秒自然長一顆，地上的總顆數到上限就先不長。
+@export var jelly_start_count := 16
+@export var jelly_spawn_interval := 1.5
+@export var jelly_field_cap := 24
+## 被跳斬打中噴掉身上幾成（傷害比較小的連鎖碰撞照傷害比例少噴），身上再少也至少噴幾顆。
+@export var jelly_hit_share := 0.34
+@export var jelly_hit_min := 2
+## 被打死：身上全部噴出來，身上再少也至少噴幾顆。
+@export var jelly_death_min := 4
+## 打破木箱掉幾顆。
+@export var jelly_crate_count := 4
+## 一次最多噴幾塊（顆數多的話，一塊算好幾顆）、最遠灑幾公尺、噴出來飛幾秒（飛完才撿得到）。
+@export var jelly_spill_pieces := 12
+@export var jelly_spill_distance := 3.6
+@export var jelly_spill_time := 0.45
+## 走到離果凍（從身體邊緣算）幾公尺內就吃掉。
+@export var jelly_eat_reach := 0.35
+## 幾顆算最大隻，與最大隻時身體、跳斬攻擊圈是平常的幾倍、走路剩幾成速度。
+@export var jelly_full := 40
+@export var jelly_body_scale := 1.7
+@export var jelly_slash_scale := 1.4
+@export var jelly_speed_scale := 0.7
 
 @export_group("擊殺播報")
 ## 連殺：同一隻角色在上一殺之後這麼多秒內再殺一隻就往上數（擊殺→雙殺→…→五殺），超過就從「擊殺」重算。

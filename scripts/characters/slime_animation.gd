@@ -219,7 +219,7 @@ func update_visual(delta: float) -> void:
 
 	_step_spring(stretch_target, delta)
 	_appear = move_toward(_appear, 1.0, delta * 4.0)
-	var grow_target := _cfg.grow_body_scale if _character.items.is_grown() else 1.0
+	var grow_target := _character.body_scale()
 	_grow = move_toward(_grow, grow_target, delta * GROW_SPEED)
 	var wide := 1.0 / sqrt(_stretch)
 	_squash.scale = Vector3(wide, _stretch, wide) * maxf(_appear, 0.001) * _grow
