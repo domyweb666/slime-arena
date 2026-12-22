@@ -9,7 +9,6 @@ const SUBTITLE_TEXT := "一擊就倒・小心天上掉下來的炸彈"
 const TITLE_FONT_SIZE := 120
 const TITLE_OUTLINE := 22
 const SUBTITLE_FONT_SIZE := 34
-const SUBTITLE_OUTLINE := 10
 ## 字底下往右下錯開一層深色影子。
 const TITLE_SHADOW_OFFSET := Vector2(5.0, 8.0)
 ## 斜帶：高度、比畫面寬多少、斜幾度、上下深色細邊多粗、從中間往兩邊展開花幾秒。
@@ -101,8 +100,10 @@ func _build() -> void:
 	_title.add_theme_constant_override(&"shadow_offset_x", int(TITLE_SHADOW_OFFSET.x))
 	_title.add_theme_constant_override(&"shadow_offset_y", int(TITLE_SHADOW_OFFSET.y))
 	_title.add_theme_constant_override(&"shadow_outline_size", TITLE_OUTLINE)
-	_subtitle = _make_label(SUBTITLE_TEXT, SUBTITLE_FONT_SIZE, SUBTITLE_OUTLINE, FlatPalette.AMBER)
+	# 小字跟對戰中其他提示同一套：深色膠囊配淺色字（UiStyle）。
+	_subtitle = _make_label(SUBTITLE_TEXT, SUBTITLE_FONT_SIZE, 0, UiStyle.TEXT_LIGHT)
 	_subtitle.name = "Subtitle"
+	_subtitle.add_theme_stylebox_override(&"normal", UiStyle.capsule())
 
 
 func _make_label(text: String, font_size: int, outline: int, color: Color) -> Label:

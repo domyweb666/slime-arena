@@ -6,13 +6,13 @@ extends Button
 ## 按下去變暗縮一點，在按鈕上放開才算點到，滑出去放開就是取消。按到一樣發 pressed。
 
 enum Look {
-	## 這一頁最主要的那顆（琥珀底）。
+	## 這一頁最主要的那顆（琥珀石板）。
 	PRIMARY,
-	## 其他動作（牆石色底）。
+	## 其他動作（米色石板）。
 	NORMAL,
-	## 選項沒被選到（深色底、奶油白字）。
+	## 選項沒被選到（米色石板）。
 	OPTION,
-	## 選項被選到（奶油白底）。
+	## 選項被選到（綠色石板，跟排名板自己那列同一個綠）。
 	OPTION_SELECTED,
 	## 沒有底（自己畫圖示用）。
 	BARE,
@@ -20,11 +20,8 @@ enum Look {
 
 ## 點擊範圍每一邊至少多大（畫布座標）：iPhone 橫拿高約 375～402pt 對到 720，44pt 最多約 85。
 const MIN_TOUCH_SIZE := 88.0
-const BORDER := 4
-const CORNER := 18
 const PRESSED_SCALE := 0.95
 const PRESSED_TINT := Color(0.82, 0.82, 0.82)
-const OPTION_BG := Color(FlatPalette.INK, 0.9)
 
 var _touch_index := -1
 
@@ -49,25 +46,18 @@ func set_look(look: Look) -> void:
 	if look == Look.BARE:
 		add_theme_stylebox_override(&"normal", StyleBoxEmpty.new())
 		return
-	var fill := FlatPalette.AMBER
-	var ink := FlatPalette.INK
-	var border := FlatPalette.INK
+	# 樣式都從 UiStyle 拿：石板底、深色描邊、底下一條厚度、深色字。
+	var fill := UiStyle.SLAB
+	var shade := UiStyle.SLAB_SHADE
 	match look:
-		Look.NORMAL:
-			fill = FlatPalette.WALL
-		Look.OPTION:
-			fill = OPTION_BG
-			ink = FlatPalette.CREAM
-			border = FlatPalette.WALL_MID
+		Look.PRIMARY:
+			fill = UiStyle.PRIMARY
+			shade = UiStyle.PRIMARY_SHADE
 		Look.OPTION_SELECTED:
-			fill = FlatPalette.CREAM
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = border
-	style.set_border_width_all(BORDER)
-	style.set_corner_radius_all(CORNER)
-	add_theme_stylebox_override(&"normal", style)
-	add_theme_color_override(&"font_color", ink)
+			fill = UiStyle.OWN
+			shade = UiStyle.OWN_SHADE
+	add_theme_stylebox_override(&"normal", UiStyle.slab(fill, shade))
+	add_theme_color_override(&"font_color", UiStyle.TEXT)
 
 
 ## 點得到的範圍：按鈕本身，太小的話四邊往外補到 MIN_TOUCH_SIZE。

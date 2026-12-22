@@ -4,11 +4,13 @@ extends Control
 ## （2026-12-22 多米：不要出現干擾對戰的畫面提示。以前是畫面下方一塊會閃的大板子）。
 ## 要怎麼躲看場上：地板裂縫、草叢冒煙、風的線條。
 ## 強風（預告與進行中）在名稱左邊畫一個大箭頭，指向畫面上風吹的方向（用鏡頭把世界方向投影到畫面上）。
-## 顏色用 FlatPalette（兩種畫風一樣）。對戰結束就藏起來，不蓋到結算畫面。
+## 樣式跟時間下面那行小字同一套（UiStyle）：深色膠囊配淺色字，兩種畫風一樣。對戰結束就藏起來，不蓋到結算畫面。
 
 ## 小字在畫面頂端往下多少（時間、勝利條件那一行的下面）、字多大。
-const TOP := 94.0
+const TOP := 116.0
 const FONT_SIZE := 20
+## 膠囊底比那一行字每邊大多少（左右、上下）。
+const PILL_GROW := Vector2(14.0, 2.0)
 ## 風向箭頭的大小（像素）。
 const ARROW_SIZE := 26.0
 
@@ -36,6 +38,7 @@ func _ready() -> void:
 	_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_row.add_theme_constant_override(&"separation", 8)
 	_row.hide()
+	_row.draw.connect(_draw_pill)
 	add_child(_row)
 
 	_arrow = Control.new()
@@ -45,7 +48,7 @@ func _ready() -> void:
 	_arrow.draw.connect(_draw_arrow)
 	_row.add_child(_arrow)
 
-	_title = _make_label(FONT_SIZE, FlatPalette.AMBER)
+	_title = _make_label(FONT_SIZE, FlatPalette.AMBER_LIGHT)
 	_title.name = "StageEventTitle"
 	_row.add_child(_title)
 
@@ -66,6 +69,12 @@ func _process(_delta: float) -> void:
 	var row_size := _row.get_combined_minimum_size()
 	_row.size = row_size
 	_row.position = Vector2((size.x - row_size.x) * 0.5, SafeArea.top + TOP)
+
+
+## 那一行字後面的深色膠囊（畫在 _row 自己身上，字與箭頭疊在上面）。
+func _draw_pill() -> void:
+	var box := Rect2(Vector2.ZERO, _row.size).grow_individual(PILL_GROW.x, PILL_GROW.y, PILL_GROW.x, PILL_GROW.y)
+	_row.draw_style_box(UiStyle.capsule(), box)
 
 
 ## 風向箭頭：把世界的風向投影到畫面上，畫一支奶油白、描邊色外框的粗箭頭。
@@ -109,7 +118,5 @@ func _make_label(font_size: int, color: Color) -> Label:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override(&"font_size", font_size)
-	label.add_theme_color_override(&"font_color", color)
-	label.add_theme_constant_override(&"outline_size", 8)
-	label.add_theme_color_override(&"font_outline_color", FlatPalette.INK)
+	UiStyle.plain_text(label, color)
 	return label

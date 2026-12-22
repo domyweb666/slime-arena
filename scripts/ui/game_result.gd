@@ -4,19 +4,18 @@ extends Control
 ## 每個人頭上是名字、擊殺數與剩幾條命（出局寫出局），第四名以後排在台子下面；
 ## 右邊是趣味獎（MatchStats 挑的，一個獎一行：獎名＋得主＋一句數字說明）；最下面「再來一局」「回主畫面」「改名」。
 ## 台子用平塗色票畫（兩種畫風共用），角色用各自的 2D 頭像圖（就是整隻史萊姆的樣子），不是 3D 模型。
-## 內容放在一塊紫色面板上（九宮格撐開）。
+## 內容放在一塊米色石板面板上，樣式都從 UiStyle 拿：深色字不描邊、獎名是深色膠囊配淺色字、
+## 主要按鈕琥珀、其他按鈕米色石板。
 
 signal restart_requested
 signal home_requested
 
-const WIN_COLOR := Color(1.0, 0.86, 0.3)
-const LOSE_COLOR := Color(0.85, 0.88, 0.95)
+## 標題：自己贏是琥珀字加深色描邊（跟開始畫面的遊戲名同一種），別人贏是深色字。
+const WIN_COLOR := UiStyle.PRIMARY
+const LOSE_COLOR := UiStyle.TEXT
+const TITLE_OUTLINE := 10
 
-## 結算面板底圖：外框淡紫、內圈金邊、四角金色包角，中間是素色紫，用九宮格撐開。
-const PANEL_TEXTURE_PATH := "ui/result_panel.png"
-## 九宮格四邊切多寬（原圖 512，包角約 40，切 48 把包角和金邊整個留在角上不被拉）。
-const PANEL_SLICE := 48.0
-## 字離面板外緣多遠（左右、上下），要大於外框加金邊的寬度，字才不會壓到框。
+## 字離面板外緣多遠（左右、上下）。
 const PANEL_PAD_X := 60.0
 const PANEL_PAD_Y := 36.0
 ## 整塊面板離畫面邊緣（或安全區）至少多遠；字太長放不下時整塊等比例縮小。
@@ -52,15 +51,16 @@ const PODIUM_HEIGHTS: Array[float] = [130.0, 98.0, 78.0]
 const PODIUM_ROW_HEIGHT := 360.0
 const PODIUM_WIDTH := 150.0
 const PODIUM_GAP := 8.0
-const PODIUM_BORDER := 4
+const PODIUM_BORDER := UiStyle.BORDER
 const PODIUM_CORNER := 6
 const PODIUM_TOP_STRIP := 14.0
 const PODIUM_NUMBER_SIZE := 40
 const PODIUM_AVATAR_SIZES: Array[float] = [110.0, 92.0, 92.0]
 const CROWN_SIZE := 40.0
-## 台子顏色（本色、台面亮色）：第一名琥珀、第二名淺木色、第三名木色（金銀銅的意思，照平塗色票）。
-const PODIUM_COLORS: Array[Color] = [FlatPalette.AMBER, FlatPalette.WALL, FlatPalette.WALL_MID]
-const PODIUM_TOP_COLORS: Array[Color] = [FlatPalette.CREAM, FlatPalette.WALL_LIGHT, FlatPalette.WALL]
+## 台子顏色（本色、台面亮色）：第一名琥珀、第二名銀灰、第三名陶土色（金銀銅的意思）。
+## 面板改成米色石板後，原本淺木色的台子會跟面板糊在一起，所以第二、三名換成 AAP-64 的銀灰（b3b9d1／dae0ea）與陶土（bb7547／dba463）。
+const PODIUM_COLORS: Array[Color] = [FlatPalette.AMBER, Color("b3b9d1"), Color("bb7547")]
+const PODIUM_TOP_COLORS: Array[Color] = [FlatPalette.CREAM, Color("dae0ea"), Color("dba463")]
 ## 左右兩大塊（頒獎台、趣味獎）之間的空隙。
 const BODY_GAP := 40.0
 ## 台子從底下長出來、頭像彈出來花幾秒；第一名、第二名、第三名依序晚多少出來（真實時間）。
@@ -69,6 +69,9 @@ const RISE_STAGGER := [0.3, 0.15, 0.0]
 ## 趣味獎的標題。
 const AWARDS_HEADER := "趣味獎"
 const AWARDS_NONE := "這場沒有人拿到趣味獎"
+## 獎名的膠囊：字多大、最少多寬（每個獎名一樣寬，後面的頭像才對得齊）。
+const AWARD_TITLE_FONT_SIZE := 22
+const AWARD_TITLE_WIDTH := 116.0
 ## 面板最底下的素材致謝（葉子包與音效的授權都要求標作者；連結與全文在開始畫面的授權頁）：字多大、多淡。
 const CREDIT_TEXT := "場景素材：Emerald Eel Entertainment　　音效：Helton Yan（CC BY 4.0，有修改）"
 const CREDIT_FONT_SIZE := 16
@@ -115,13 +118,13 @@ func setup(match_manager: MatchManager, stats: MatchStats) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.6)
+	dim.color = UiStyle.DIM
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
 	_panel = PanelContainer.new()
 	_panel.name = "ResultPanel"
-	_panel.add_theme_stylebox_override(&"panel", make_panel_style())
+	_panel.add_theme_stylebox_override(&"panel", UiStyle.panel(PANEL_PAD_X, PANEL_PAD_Y))
 	add_child(_panel)
 	_panel.minimum_size_changed.connect(_fit_panel)
 	SafeArea.changed.connect(_fit_panel)
@@ -133,8 +136,7 @@ func _ready() -> void:
 	_title = Label.new()
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.add_theme_font_size_override(&"font_size", 50)
-	_title.add_theme_constant_override(&"outline_size", 10)
-	_title.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_title.add_theme_color_override(&"font_outline_color", UiStyle.INK)
 	column.add_child(_title)
 
 	var body := HBoxContainer.new()
@@ -161,7 +163,7 @@ func _ready() -> void:
 	right.alignment = BoxContainer.ALIGNMENT_CENTER
 	right.add_theme_constant_override(&"separation", 10)
 	body.add_child(right)
-	var header := _make_label(AWARDS_HEADER, 28, FlatPalette.AMBER)
+	var header := _make_label(AWARDS_HEADER, 28, UiStyle.TEXT)
 	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	right.add_child(header)
 	_award_list = VBoxContainer.new()
@@ -185,7 +187,7 @@ func _ready() -> void:
 	buttons.add_child(home)
 	_build_rename(buttons)
 	# 素材致謝：面板最底下一行小字，淡一點不搶畫面。
-	var credit := _make_label(CREDIT_TEXT, CREDIT_FONT_SIZE, FlatPalette.CREAM)
+	var credit := _make_label(CREDIT_TEXT, CREDIT_FONT_SIZE, UiStyle.TEXT)
 	credit.name = "Credit"
 	credit.modulate.a = CREDIT_ALPHA
 	column.add_child(credit)
@@ -204,6 +206,7 @@ func _build_rename(buttons: HBoxContainer) -> void:
 	name_edit.custom_minimum_size = Vector2(260.0, BUTTON_HEIGHT)
 	name_edit.add_theme_font_size_override(&"font_size", 28)
 	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_line_edit(name_edit)
 	name_edit.hide()
 	buttons.add_child(name_edit)
 
@@ -239,6 +242,7 @@ func show_result(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void
 	var player_won := winner.is_local_player
 	_title.text = "你贏了！" if player_won else "%s 獲勝" % winner.display_name
 	_title.add_theme_color_override(&"font_color", WIN_COLOR if player_won else LOSE_COLOR)
+	_title.add_theme_constant_override(&"outline_size", TITLE_OUTLINE if player_won else 0)
 	for container: Node in [_podium_row, _others, _award_list]:
 		for child in container.get_children():
 			child.queue_free()
@@ -255,7 +259,7 @@ func show_result(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void
 	for award in awards:
 		_award_list.add_child(_make_award_row(award))
 	if awards.is_empty():
-		_award_list.add_child(_make_label(AWARDS_NONE, 22, FlatPalette.CREAM))
+		_award_list.add_child(_make_label(AWARDS_NONE, 22, UiStyle.TEXT))
 	_fit_panel()
 	show()
 
@@ -308,9 +312,9 @@ func _make_podium_slot(place: int, character: SlimeCharacter) -> VBoxContainer:
 		crown.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		crown.custom_minimum_size = Vector2.ONE * CROWN_SIZE
 		slot.add_child(crown)
-	var name_label := _make_label(character.display_name, 28, character.body_color.lerp(Color.WHITE, 0.35))
+	var name_label := _make_label(character.display_name, 28, UiStyle.TEXT)
 	slot.add_child(name_label)
-	slot.add_child(_make_label(_score_text(character), 20, FlatPalette.CREAM))
+	slot.add_child(_make_label(_score_text(character), 20, UiStyle.TEXT))
 
 	var avatar := TextureRect.new()
 	avatar.name = "Avatar"
@@ -334,9 +338,7 @@ func _make_podium_slot(place: int, character: SlimeCharacter) -> VBoxContainer:
 	strip.offset_top = PODIUM_BORDER
 	strip.offset_bottom = PODIUM_BORDER + PODIUM_TOP_STRIP
 	block.add_child(strip)
-	var number := _make_label(str(place + 1), PODIUM_NUMBER_SIZE, FlatPalette.CREAM)
-	number.add_theme_constant_override(&"outline_size", 12)
-	number.add_theme_color_override(&"font_outline_color", FlatPalette.INK)
+	var number := _make_label(str(place + 1), PODIUM_NUMBER_SIZE, UiStyle.TEXT)
 	number.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	number.offset_top = PODIUM_TOP_STRIP
 	number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -358,28 +360,26 @@ func _make_podium_slot(place: int, character: SlimeCharacter) -> VBoxContainer:
 func _make_other_row(index: int, character: SlimeCharacter) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 10)
-	row.add_child(_make_label("%d." % (index + 1), 24, FlatPalette.CREAM))
+	row.add_child(_make_label("%d." % (index + 1), 24, UiStyle.TEXT))
 	row.add_child(_make_avatar(character))
-	row.add_child(_make_label(
-		"%s　%s" % [character.display_name, _score_text(character)], 24,
-		character.body_color.lerp(Color.WHITE, 0.35),
-	))
+	row.add_child(_make_label("%s　%s" % [character.display_name, _score_text(character)], 24, UiStyle.TEXT))
 	return row
 
 
-## 趣味獎一行：獎名（琥珀色）、得主頭像與名字、一句數字說明。
+## 趣味獎一行：獎名（深色膠囊配淺色字）、得主頭像與名字、一句數字說明。
 func _make_award_row(award: Dictionary) -> HBoxContainer:
 	var winner: SlimeCharacter = award["winner"]
 	var row := HBoxContainer.new()
 	row.name = "Award_%s" % award["id"]
 	row.add_theme_constant_override(&"separation", 10)
-	var title := _make_label(award["title"], 26, FlatPalette.AMBER)
-	title.custom_minimum_size.x = 112.0
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var title := _make_label(award["title"], AWARD_TITLE_FONT_SIZE, UiStyle.TEXT_LIGHT)
+	title.custom_minimum_size.x = AWARD_TITLE_WIDTH
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title.add_theme_stylebox_override(&"normal", UiStyle.capsule())
 	row.add_child(title)
 	row.add_child(_make_avatar(winner))
-	row.add_child(_make_label(winner.display_name, 24, winner.body_color.lerp(Color.WHITE, 0.35)))
-	row.add_child(_make_label(award["detail"], 22, FlatPalette.CREAM))
+	row.add_child(_make_label(winner.display_name, 24, UiStyle.TEXT))
+	row.add_child(_make_label(award["detail"], 22, UiStyle.TEXT))
 	return row
 
 
@@ -406,9 +406,7 @@ func _make_label(text: String, font_size: int, color: Color) -> Label:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override(&"font_size", font_size)
-	label.add_theme_color_override(&"font_color", color)
-	label.add_theme_constant_override(&"outline_size", 6)
-	label.add_theme_color_override(&"font_outline_color", FlatPalette.INK)
+	UiStyle.plain_text(label, color)
 	return label
 
 
@@ -416,7 +414,7 @@ func _make_label(text: String, font_size: int, color: Color) -> Label:
 func _block_style(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
-	style.border_color = FlatPalette.INK
+	style.border_color = UiStyle.INK
 	style.set_border_width_all(PODIUM_BORDER)
 	style.corner_radius_top_left = PODIUM_CORNER
 	style.corner_radius_top_right = PODIUM_CORNER
@@ -427,16 +425,4 @@ func _block_style(color: Color) -> StyleBoxFlat:
 func _strip_style(color: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	style.bg_color = color
-	return style
-
-
-## 深色面板底（暫停選單也用這塊）。
-static func make_panel_style() -> StyleBoxTexture:
-	var style := StyleBoxTexture.new()
-	style.texture = Art.tex(PANEL_TEXTURE_PATH)
-	style.set_texture_margin_all(PANEL_SLICE)
-	style.content_margin_left = PANEL_PAD_X
-	style.content_margin_right = PANEL_PAD_X
-	style.content_margin_top = PANEL_PAD_Y
-	style.content_margin_bottom = PANEL_PAD_Y
 	return style

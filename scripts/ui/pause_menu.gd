@@ -9,14 +9,15 @@ signal home_requested
 
 ## 蓋在 HUD（1）與決勝特寫（2）上面。
 const LAYER := 3
-const DIM_COLOR := Color(0.0, 0.0, 0.0, 0.6)
+const DIM_COLOR := UiStyle.DIM
 const TITLE_TEXT := "暫停"
 const TITLE_FONT_SIZE := 50
 const BUTTON_SIZE := Vector2(340.0, 84.0)
 const BUTTON_FONT_SIZE := 32
 const BUTTON_GAP := 12.0
 const TITLE_GAP := 20.0
-## 標題、最後一顆按鈕離面板外緣多遠（外框加金邊約 24，再留空）。
+## 按鈕離面板左右外緣多遠；標題、最後一顆按鈕離面板上下外緣多遠。
+const PANEL_PAD_X := 60.0
 const PANEL_PAD_TOP := 40.0
 const PANEL_PAD_BOTTOM := 56.0
 
@@ -40,8 +41,7 @@ func _ready() -> void:
 
 	var panel := PanelContainer.new()
 	panel.name = "PausePanel"
-	var panel_style := GameResult.make_panel_style()
-	panel_style.content_margin_top = PANEL_PAD_TOP
+	var panel_style := UiStyle.panel(PANEL_PAD_X, PANEL_PAD_TOP)
 	panel_style.content_margin_bottom = PANEL_PAD_BOTTOM
 	panel.add_theme_stylebox_override(&"panel", panel_style)
 	_safe.add_child(panel)
@@ -53,7 +53,7 @@ func _ready() -> void:
 	title.text = TITLE_TEXT
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
-	title.add_theme_color_override(&"font_color", FlatPalette.CREAM)
+	title.add_theme_color_override(&"font_color", UiStyle.TEXT)
 	column.add_child(title)
 
 	var buttons := VBoxContainer.new()

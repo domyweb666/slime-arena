@@ -8,7 +8,7 @@ extends CanvasLayer
 signal closed
 
 const LAYER := 2
-const DIM_COLOR := Color(0.0, 0.0, 0.0, 0.6)
+const DIM_COLOR := UiStyle.DIM
 const TITLE_TEXT := "授權"
 const TITLE_FONT_SIZE := 40
 const HEADER_FONT_SIZE := 28
@@ -59,11 +59,7 @@ func _ready() -> void:
 	dim.color = DIM_COLOR
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
-	var panel_style := GameResult.make_panel_style()
-	panel_style.content_margin_left = PANEL_PAD.x
-	panel_style.content_margin_right = PANEL_PAD.x
-	panel_style.content_margin_top = PANEL_PAD.y
-	panel_style.content_margin_bottom = PANEL_PAD.y
+	var panel_style := UiStyle.panel(PANEL_PAD.x, PANEL_PAD.y)
 	_safe = PanelContainer.new()
 	_safe.name = "LicensePanel"
 	_safe.add_theme_stylebox_override(&"panel", panel_style)
@@ -81,7 +77,7 @@ func _ready() -> void:
 	back_button.name = "BackButton"
 	back_button.pressed.connect(close)
 	header.add_child(back_button)
-	header.add_child(_make_label(TITLE_TEXT, TITLE_FONT_SIZE, FlatPalette.CREAM))
+	header.add_child(_make_label(TITLE_TEXT, TITLE_FONT_SIZE, UiStyle.TEXT))
 
 	scroll = ScrollContainer.new()
 	scroll.name = "Scroll"
@@ -151,7 +147,7 @@ func _add_section(title: String, body: String, links: Array) -> void:
 		space.mouse_filter = Control.MOUSE_FILTER_PASS
 		space.custom_minimum_size.y = SECTION_GAP - ITEM_GAP
 		_list.add_child(space)
-	_list.add_child(_make_label(title, HEADER_FONT_SIZE, FlatPalette.AMBER))
+	_list.add_child(_make_label(title, HEADER_FONT_SIZE, UiStyle.TEXT))
 	if body != "":
 		_list.add_child(_make_wrapped(body, BODY_FONT_SIZE))
 	for link: String in links:
@@ -164,7 +160,7 @@ func _add_section(title: String, body: String, links: Array) -> void:
 		button.custom_minimum_size.y = LINK_HEIGHT
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		button.add_theme_font_size_override(&"font_size", BODY_FONT_SIZE)
-		button.add_theme_color_override(&"font_color", FlatPalette.AMBER_LIGHT)
+		button.add_theme_color_override(&"font_color", UiStyle.LINK)
 		_list.add_child(button)
 
 
@@ -173,7 +169,7 @@ func _add_legal(text: String) -> void:
 
 
 func _make_wrapped(text: String, font_size: int) -> Label:
-	var label := _make_label(text, font_size, FlatPalette.CREAM)
+	var label := _make_label(text, font_size, UiStyle.TEXT)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return label

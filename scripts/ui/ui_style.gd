@@ -1,0 +1,171 @@
+class_name UiStyle
+extends RefCounted
+## 介面共用樣式（2026-12-22 美術升級 B 版「陶土庭院補完」）：整套介面看起來像同一塊石板切出來的。
+## 米色石板底、深色 3px 描邊、圓角、底下一條實心的深色「厚度」（不是模糊陰影）、深色字。
+## 對戰 HUD、結算、開始、暫停、授權頁的面板、按鈕、膠囊底、圓形按鈕都從這裡拿，別的檔不要自己另寫一份。
+## 兩種畫風（平塗、卡通）用同一套。顏色只用 AAP-64 色盤：FlatPalette 有的直接用，沒有的寫在這裡。
+##
+## 用法：
+##   面板、資訊牌：panel.add_theme_stylebox_override(&"panel", UiStyle.slab())
+##   大面板（結算、暫停、授權）：UiStyle.panel(左右內距, 上下內距)
+##   按鈕：UiStyle.slab(UiStyle.PRIMARY, UiStyle.PRIMARY_SHADE)（主要）／UiStyle.slab()（次要）
+##   深色小膠囊（淺色字）：label.add_theme_stylebox_override(&"normal", UiStyle.capsule())
+##   沒有邊的色塊（排名板自己那列）：UiStyle.flat(UiStyle.OWN, 8)
+##   自己畫的圓形按鈕（搖桿頭、跳斬鈕、道具鈕、暫停鈕）：在 _draw 裡 UiStyle.draw_round_button(self, 圓心, 半徑, 底色, 厚度色, 透明度)
+##   字：UiStyle.plain_text(label, UiStyle.TEXT)（不描邊的深色字）
+
+## 描邊、深色字、深色膠囊底。
+const INK := FlatPalette.INK
+## 石板本色（牆石色）、石板的厚度色（AAP-64 a08662，牆石的暗面）、搖桿頭的石色（牆石中間那一階）。
+const SLAB := FlatPalette.WALL
+const SLAB_SHADE := Color("a08662")
+const KNOB := FlatPalette.WALL_MID
+## 石板上的字是深色；深色底上的字是奶油白。
+const TEXT := INK
+const TEXT_LIGHT := FlatPalette.CREAM
+## 「自己的」「選到的」：排名板自己那列、選到的難度（AAP-64 59c135）；厚度色 AAP-64 14a02e。
+const OWN := Color("59c135")
+const OWN_SHADE := Color("14a02e")
+## 主要按鈕、跳斬鈕：琥珀；厚度色 AAP-64 fa6a0a（琥珀的暗面）。
+const PRIMARY := FlatPalette.AMBER
+const PRIMARY_SHADE := Color("fa6a0a")
+## 道具鈕：紫；厚度色 AAP-64 403353（紫的暗面）。
+const ITEM := FlatPalette.PURPLE
+const ITEM_SHADE := Color("403353")
+## 警告的字：石板上用深紅，深色膠囊上用小紅（AAP-64 e86a73）。
+const DANGER := FlatPalette.CRIMSON
+const DANGER_LIGHT := Color("e86a73")
+## 石板上的網址（AAP-64 285cc4）。
+const LINK := Color("285cc4")
+## 選單後面把畫面壓暗的那一層。
+const DIM := Color(INK, 0.6)
+## 搖桿底盤：半透明深色底、淺色邊。
+const STICK_BASE_FILL := Color(INK, 0.28)
+const STICK_BASE_EDGE := Color(TEXT_LIGHT, 0.7)
+const STICK_BASE_EDGE_WIDTH := 4.0
+
+## 描邊多粗、厚度多高、圓角多大（一般的牌子與按鈕）。
+const BORDER := 3
+const DEPTH := 5
+const CORNER := 14
+## 大面板（結算、暫停、授權）：描邊、厚度、圓角都大一號。
+const PANEL_BORDER := 4
+const PANEL_DEPTH := 8
+const PANEL_CORNER := 22
+## 圓形按鈕的厚度。
+const ROUND_DEPTH := 6.0
+## 膠囊左右、上下的內距。
+const CAPSULE_PAD := Vector2(14.0, 2.0)
+## 圓形用幾段線畫。
+const ROUND_STEPS := 48
+
+
+## 石板：底色、深色描邊、圓角、底下一條實心厚度。depth 給 0 就沒有厚度。
+static func slab(fill := SLAB, shade := SLAB_SHADE, corner := CORNER, border := BORDER, depth := DEPTH) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = INK
+	style.set_border_width_all(border)
+	style.set_corner_radius_all(corner)
+	if depth > 0:
+		# 引擎的陰影大小 0 就不畫；給 1（只有一像素的邊）再往下錯開，看起來就是一條實心的厚度。
+		style.shadow_color = shade
+		style.shadow_size = 1
+		style.shadow_offset = Vector2(0.0, float(depth))
+	return style
+
+
+## 大面板（結算、暫停、授權頁）：石板大一號，pad 是字離面板外緣多遠。
+static func panel(pad_x: float, pad_y: float) -> StyleBoxFlat:
+	var style := slab(SLAB, SLAB_SHADE, PANEL_CORNER, PANEL_BORDER, PANEL_DEPTH)
+	style.content_margin_left = pad_x
+	style.content_margin_right = pad_x
+	style.content_margin_top = pad_y
+	style.content_margin_bottom = pad_y
+	return style
+
+
+## 小膠囊底（兩頭全圓、沒有描邊與厚度）：預設深色底，上面放淺色字。
+static func capsule(fill := INK) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	# 圓角給很大，引擎會自己縮到高度的一半。
+	style.set_corner_radius_all(999)
+	style.content_margin_left = CAPSULE_PAD.x
+	style.content_margin_right = CAPSULE_PAD.x
+	style.content_margin_top = CAPSULE_PAD.y
+	style.content_margin_bottom = CAPSULE_PAD.y
+	return style
+
+
+## 沒有邊的圓角色塊。
+static func flat(fill: Color, corner: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.set_corner_radius_all(corner)
+	return style
+
+
+## 不描邊的字（石板上的深色字、膠囊上的淺色字）。
+static func plain_text(label: Control, color: Color) -> void:
+	label.add_theme_color_override(&"font_color", color)
+	label.add_theme_constant_override(&"outline_size", 0)
+
+
+## 淺色字加深色描邊（直接壓在場地上、沒有底板的字）。
+static func outlined_text(label: Control, color: Color, outline: int) -> void:
+	label.add_theme_color_override(&"font_color", color)
+	label.add_theme_constant_override(&"outline_size", outline)
+	label.add_theme_color_override(&"font_outline_color", INK)
+
+
+## 輸入框：奶油白底、深色描邊、深色字。
+static func style_line_edit(edit: LineEdit) -> void:
+	for state: StringName in [&"normal", &"focus", &"read_only"]:
+		var style := slab(FlatPalette.CREAM, SLAB_SHADE, CORNER, BORDER, 0)
+		style.content_margin_left = 12.0
+		style.content_margin_right = 12.0
+		edit.add_theme_stylebox_override(state, style)
+	edit.add_theme_color_override(&"font_color", TEXT)
+	edit.add_theme_color_override(&"caret_color", TEXT)
+	edit.add_theme_color_override(&"font_selected_color", TEXT)
+	edit.add_theme_color_override(&"selection_color", PRIMARY)
+
+
+## 圓形按鈕：底色的圓、深色描邊、底下一彎實心厚度。圓心 center、半徑 radius 是按鈕面（含描邊）；
+## 厚度畫在面的下面、往下多 depth。三塊互不重疊，所以整顆半透明（alpha < 1）時不會有疊色。
+static func draw_round_button(
+	canvas: CanvasItem, center: Vector2, radius: float, fill: Color, shade: Color, alpha := 1.0,
+	depth := ROUND_DEPTH, border := float(BORDER),
+) -> void:
+	draw_round_depth(canvas, center, radius, shade, alpha, depth)
+	canvas.draw_circle(center, radius - border + 0.5, Color(fill, fill.a * alpha), true, -1.0, true)
+	canvas.draw_arc(center, radius - border * 0.5, 0.0, TAU, ROUND_STEPS, Color(INK, alpha), border, true)
+
+
+## 圓形按鈕底下那一彎厚度（按鈕面是貼圖時單獨用）。
+static func draw_round_depth(
+	canvas: CanvasItem, center: Vector2, radius: float, shade: Color, alpha := 1.0, depth := ROUND_DEPTH,
+) -> void:
+	var points := PackedVector2Array()
+	# 往下錯開的那個圓的下半圈，再沿著按鈕面的下半圈走回來：一彎月牙。
+	for i in ROUND_STEPS + 1:
+		var angle := PI * float(i) / float(ROUND_STEPS)
+		points.append(center + Vector2(cos(angle) * radius, sin(angle) * radius + depth))
+	for i in ROUND_STEPS + 1:
+		var angle := PI * (1.0 - float(i) / float(ROUND_STEPS))
+		points.append(center + Vector2(cos(angle), sin(angle)) * radius)
+	canvas.draw_colored_polygon(points, Color(shade, shade.a * alpha))
+
+
+## 在 center 置中寫一行字；outline > 0 先描一圈深色邊。
+static func draw_centered_text(
+	canvas: CanvasItem, font: Font, center: Vector2, text: String, font_size: int, color: Color, outline := 0,
+) -> void:
+	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
+	var origin := center + Vector2(-text_size.x * 0.5, font_size * 0.36)
+	if outline > 0:
+		canvas.draw_string_outline(
+			font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, outline, Color(INK, color.a)
+		)
+	canvas.draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)

@@ -11,19 +11,14 @@ signal pressed
 ## 放開時送出放開前最後的搖桿值（長度 0～1，未套死區）。
 signal released(final_value: Vector2)
 
-## 底盤（甜甜圈環）與搖桿頭的圖都是灰色，畫的時候用 accent 染色。
-const BASE_TEXTURE_PATH := "ui/stick_base.png"
-const KNOB_TEXTURE_PATH := "ui/stick_knob.png"
-const BASE_ALPHA := 0.55
-## 平塗模式：新圖已經把顏色與透明度畫進去（底座 45% 描邊色、握把牆石三階），底座不再調淡、不染 accent、不鋪黑底。
-const FLAT_BASE_ALPHA := 1.0
-## 平塗模式跳斬搖桿的琥珀握把（樣板的跳斬鈕是琥珀色）。卡通版沒有這張，所以不走 Art.tex，直接 load。
-const FLAT_JUMP_KNOB_PATH := "res://assets/flat/ui/stick_knob_jump.png"
+## 底盤與搖桿頭都用程式畫，樣式從 UiStyle 拿（兩種畫風一樣，不用貼圖）：
+## 底盤是半透明深色底加淺色邊；搖桿頭是石色實心、深色描邊、底下一彎厚度，跳斬搖桿的頭是琥珀色。
 const KNOB_ALPHA_PRESSED := 0.95
 ## 虛化（2026-12-19 多米：比照荒野亂鬥）：平常半透明、手指按住或拖動時變實，不擋場上的東西。
-const KNOB_ALPHA_IDLE := 0.45
-## 底盤平常淡到原本的幾成（按住時回到原本的透明度）。
-const BASE_IDLE_SCALE := 0.5
+## 2026-12-22 美術升級 B 版：目標畫面的按鈕是實心的，平常從 0.45 調到 0.8（還是比按住時淡一點）。
+const KNOB_ALPHA_IDLE := 0.8
+## 底盤平常淡到原本的幾成（按住時回到原本的透明度）。B 版從 0.5 調到 0.75。
+const BASE_IDLE_SCALE := 0.75
 ## 虛、實之間漸變幾秒。
 const FADE_TIME := 0.1
 ## 手指推不到螢幕最邊邊，留這麼多；靠邊按時推到底至少也要推這麼遠。
@@ -32,12 +27,16 @@ const MIN_REACH := 45.0
 
 ## 排除的按鈕範圍往外多留幾像素（要蓋得住道具鈕自己的觸控圓：半徑 × 1.2）。
 const EXCLUDED_GROW := 14.0
-## 跳斬存格的圓點（實驗規則）：半徑、兩顆的間距、離搖桿頭上緣多高，有格與正在回的顏色。
+## 跳斬存格的圓點（實驗規則）：半徑（不含描邊）、兩顆的間距、離搖桿頭上緣多高。
+## 有格是琥珀、空格是石板的厚度色、正在回的那一格裡面一顆越長越大的奶油白點。
 const CHARGE_DOT_RADIUS := 9.0
 const CHARGE_GAP := 30.0
 const CHARGE_RISE := 18.0
-const CHARGE_READY_COLOR := Color(1.0, 0.82, 0.25)
-const CHARGE_FILLING_COLOR := Color(1.0, 1.0, 1.0, 0.75)
+const CHARGE_READY_COLOR := UiStyle.PRIMARY
+const CHARGE_EMPTY_COLOR := UiStyle.SLAB_SHADE
+const CHARGE_FILLING_COLOR := UiStyle.TEXT_LIGHT
+## 冷卻中蓋在搖桿頭上的扇形。
+const COOLDOWN_SHADE := Color(UiStyle.INK, 0.62)
 
 @export var base_radius := 95.0
 @export var knob_radius := 42.0
@@ -48,10 +47,9 @@ const CHARGE_FILLING_COLOR := Color(1.0, 1.0, 1.0, 0.75)
 @export var travel := 0.0
 ## 手指落在「底盤半徑 × 這個倍數」以內都算按到。
 @export var activation_scale := 1.5
-@export var accent := Color(1.0, 1.0, 1.0)
 ## 畫在搖桿頭上的字（瞄準搖桿用）。
 @export var caption := ""
-## 跳斬搖桿：平塗模式握把換成琥珀色那張（卡通模式不受影響）。
+## 跳斬搖桿：搖桿頭是琥珀色（其他是石色）。
 @export var jump_knob := false
 ## 浮動範圍：螢幕寬的哪一段（0～1，左緣到右緣）。左搖桿 0～0.5、右搖桿 0.5～1。兩個都 0 = 不浮動。
 @export var float_from := 0.0
@@ -83,18 +81,11 @@ var _anchor := Vector2.ZERO
 var peak := 0.0
 ## 虛化程度：0 = 平常（半透明），1 = 按住（實）。
 var _presence := 0.0
-## 平塗跳斬搖桿的握把圖（_ready 時載好；其他情況是 null，用 Art.tex 的握把）。
-var _flat_jump_knob: Texture2D
 
 
 func _ready() -> void:
 	custom_minimum_size = Vector2.ONE * base_radius * 2.0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if jump_knob and Art.is_flat():
-		_flat_jump_knob = load(FLAT_JUMP_KNOB_PATH) as Texture2D
-		if _flat_jump_knob == null:
-			push_error("[TouchStick] 平塗跳斬握把載入失敗：%s" % FLAT_JUMP_KNOB_PATH)
-		assert(_flat_jump_knob != null, "平塗跳斬握把載入失敗：%s" % FLAT_JUMP_KNOB_PATH)
 
 
 func _process(delta: float) -> void:
@@ -186,26 +177,28 @@ func _update_value(point: Vector2) -> void:
 
 func _draw() -> void:
 	var center := size * 0.5 + _drawn_center() - _home_center()
-	var flat := Art.is_flat()
-	# 平塗的圖自己帶顏色，照原色畫（白色 = 不染色）；卡通的圖是灰色，用 accent 染。
-	var tint := Color.WHITE if flat else accent
-	if not flat:
-		# 底下先鋪一層淡淡的黑，環中間的洞在亮的地板上也看得出搖桿範圍。
-		draw_circle(center, base_radius, Color(0.0, 0.0, 0.0, 0.22 * lerpf(BASE_IDLE_SCALE, 1.0, _presence)))
-	var base_alpha := (FLAT_BASE_ALPHA if flat else BASE_ALPHA) * lerpf(BASE_IDLE_SCALE, 1.0, _presence)
-	draw_texture_rect(Art.tex(BASE_TEXTURE_PATH), _square(center, base_radius), false, Color(tint, base_alpha))
+	# 底盤：半透明深色底、淺色邊，平常再淡一點（BASE_IDLE_SCALE）。
+	var base_scale := lerpf(BASE_IDLE_SCALE, 1.0, _presence)
+	var edge := UiStyle.STICK_BASE_EDGE_WIDTH
+	draw_circle(center, base_radius - edge, _faded(UiStyle.STICK_BASE_FILL, base_scale), true, -1.0, true)
+	draw_arc(center, base_radius - edge * 0.5, 0.0, TAU, 64, _faded(UiStyle.STICK_BASE_EDGE, base_scale), edge, true)
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
 	var knob_alpha := lerpf(KNOB_ALPHA_IDLE, KNOB_ALPHA_PRESSED, _presence)
-	var knob_texture := _flat_jump_knob if _flat_jump_knob != null else Art.tex(KNOB_TEXTURE_PATH)
-	draw_texture_rect(knob_texture, _square(knob, knob_radius), false, Color(tint, knob_alpha))
+	var fill := UiStyle.PRIMARY if jump_knob else UiStyle.KNOB
+	var shade := UiStyle.PRIMARY_SHADE if jump_knob else UiStyle.SLAB_SHADE
+	UiStyle.draw_round_button(self, knob, knob_radius, fill, shade, knob_alpha)
 
 	var font := get_theme_default_font()
 	if cooldown_ratio > 0.0:
 		_draw_cooldown(knob, font)
 	elif caption != "":
-		_draw_centered_text(font, knob, caption, 24, Color(0.1, 0.1, 0.15, knob_alpha))
+		UiStyle.draw_centered_text(self, font, knob, caption, 24, Color(UiStyle.TEXT, knob_alpha))
 	if charge_slots > 1:
 		_draw_charges(knob)
+
+
+func _faded(color: Color, amount: float) -> Color:
+	return Color(color, color.a * amount)
 
 
 ## 往某一邊推到底要多遠：按下去的地方離螢幕邊太近、手指推不了那麼遠時，就用剩下的距離（最少留 MIN_REACH）。
@@ -219,32 +212,26 @@ func _square(center: Vector2, r: float) -> Rect2:
 	return Rect2(center - Vector2.ONE * r, Vector2.ONE * r * 2.0)
 
 
-## 冷卻中：搖桿頭蓋上一塊扇形陰影（越轉越小），中間寫剩餘秒數。
+## 冷卻中：搖桿頭的面蓋上一塊深色扇形（越轉越小，不蓋到描邊），中間寫剩餘秒數。
 func _draw_cooldown(knob: Vector2, font: Font) -> void:
 	var points := PackedVector2Array([knob])
 	var steps := 32
+	var face_radius := knob_radius - UiStyle.BORDER
 	for i in steps + 1:
 		var angle := -PI * 0.5 + TAU * cooldown_ratio * float(i) / float(steps)
-		points.append(knob + Vector2(cos(angle), sin(angle)) * knob_radius)
+		points.append(knob + Vector2(cos(angle), sin(angle)) * face_radius)
 	if points.size() >= 3:
-		draw_colored_polygon(points, Color(0.0, 0.0, 0.0, 0.62))
-	_draw_centered_text(font, knob, "%.1f" % cooldown_seconds, 28, Color.WHITE)
+		draw_colored_polygon(points, COOLDOWN_SHADE)
+	UiStyle.draw_centered_text(self, font, knob, "%.1f" % cooldown_seconds, 28, UiStyle.TEXT_LIGHT, 8)
 
 
-## 存格：搖桿頭上方一排圓點，有的那幾格實心，正在回的那一格是越長越大的白點，還沒輪到的空著。
+## 存格：搖桿頭上方一排圓點（深色描邊），有的那幾格琥珀，正在回的那一格裡面一顆越長越大的白點，還沒輪到的是空格。
 func _draw_charges(knob: Vector2) -> void:
 	var start := knob + Vector2(-CHARGE_GAP * float(charge_slots - 1) * 0.5, -knob_radius - CHARGE_RISE)
 	for i in charge_slots:
 		var at := start + Vector2(CHARGE_GAP * float(i), 0.0)
-		draw_circle(at, CHARGE_DOT_RADIUS + 3.0, Color(0.0, 0.0, 0.0, 0.7))
 		var fill := 1.0 if i < charges else (charge_progress if i == charges else 0.0)
-		if fill >= 1.0:
-			draw_circle(at, CHARGE_DOT_RADIUS, CHARGE_READY_COLOR)
-		elif fill > 0.0:
-			draw_circle(at, CHARGE_DOT_RADIUS * sqrt(fill), CHARGE_FILLING_COLOR)
-
-
-func _draw_centered_text(font: Font, center: Vector2, text: String, font_size: int, color: Color) -> void:
-	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
-	var origin := center + Vector2(-text_size.x * 0.5, font_size * 0.36)
-	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
+		draw_circle(at, CHARGE_DOT_RADIUS + UiStyle.BORDER, UiStyle.INK, true, -1.0, true)
+		draw_circle(at, CHARGE_DOT_RADIUS, CHARGE_READY_COLOR if fill >= 1.0 else CHARGE_EMPTY_COLOR, true, -1.0, true)
+		if fill > 0.0 and fill < 1.0:
+			draw_circle(at, CHARGE_DOT_RADIUS * sqrt(fill), CHARGE_FILLING_COLOR, true, -1.0, true)

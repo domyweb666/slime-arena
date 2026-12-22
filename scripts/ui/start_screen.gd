@@ -28,7 +28,7 @@ const SLIME_TEXTURES: Array[String] = [
 const TITLE_LETTER_BOX := Vector2(TITLE_SPACING, 260.0)
 ## 標題那一塊多高（含探出來的史萊姆）。
 const TITLE_HEIGHT := 280.0
-const DIM_COLOR := Color(FlatPalette.INK, 0.55)
+const DIM_COLOR := Color(UiStyle.INK, 0.55)
 const DIFFICULTY_SIZE := Vector2(180.0, 84.0)
 const DIFFICULTY_FONT_SIZE := 32
 const DIFFICULTY_GAP := 12.0
