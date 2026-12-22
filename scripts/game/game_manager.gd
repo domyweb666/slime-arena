@@ -58,7 +58,7 @@ var sudden_death: SuddenDeath
 var jelly: JellySystem
 ## 整場統計（賽後趣味獎用）。
 var match_stats: MatchStats
-## 擊殺播報（擊殺、雙殺…五殺的人聲）。
+## 連殺音效（一殺到五殺，越多越振奮）。
 var kill_announcer: KillAnnouncer
 var feedback: ImpactFeedback
 var haptics: Haptics

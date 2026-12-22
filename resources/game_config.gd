@@ -515,8 +515,8 @@ func items_enabled() -> bool:
 @export_group("擊殺播報")
 ## 連殺：同一隻角色在上一殺之後這麼多秒內再殺一隻就往上數（擊殺→雙殺→…→五殺），超過就從「擊殺」重算。
 ## （跟上面擊殺音效升半音的 kill_streak_window 是兩件事，各算各的。）
-@export var kill_voice_streak_window := 5.0
-## 擊殺人聲的音量（dB）。
-@export var kill_voice_volume_db := 0.0
+@export var streak_sound_window := 5.0
+## 連殺音效的音量（dB）。
+@export var streak_sound_volume_db := 0.0
 ## 電腦的擊殺再加這麼多 dB（負的＝小聲一點），四隻亂戰時才不會太吵。
-@export var kill_voice_ai_db := -6.0
+@export var streak_sound_ai_db := -6.0
