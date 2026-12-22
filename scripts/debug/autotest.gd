@@ -1,9 +1,10 @@
 extends Node
 ## 自動試玩（開發驗證用，正常遊玩不會載入）。
-## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、
+## 前三組驗的是原本的 11 殺，一定要加 --mode=classic（遊戲預設是搶果凍，沒加會直接報錯結束）。
+## 用法：godot --path . -- --mode=classic --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、
 ##                                                 撿取模式、問號箱與五個道具、打到 11 殺結束（這場用「書和道具都有」）
-##       godot --path . -- --autotest --aitest   → 只跑電腦對手那幾項（打法、難度、四種打法的行為），不截圖，可以加 --headless
-##       godot --path . -- --autotest --timeup   → 跑滿 180 秒、時間到同分進突然死亡、打到分出勝負
+##       godot --path . -- --mode=classic --autotest --aitest   → 只跑電腦對手那幾項（打法、難度、四種打法的行為），不截圖，可以加 --headless
+##       godot --path . -- --mode=classic --autotest --timeup   → 跑滿 180 秒、時間到同分進突然死亡、打到分出勝負
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
 ## 草叢預設不放，但上面三組都有用到草叢的段落，所以會自己把草叢開起來（prepare_config）；
 ## --sceneshot、--showcase 是截圖，照預設（沒有草）。
@@ -45,7 +46,13 @@ static func prepare_config() -> void:
 	var arguments := OS.get_cmdline_user_args()
 	if JELLYSHOT_FLAG in arguments:
 		return
-	if SCENESHOT_FLAG in arguments or SHOWCASE_FLAG in arguments or Cfg.NO_GRASS_FLAG in arguments:
+	if SCENESHOT_FLAG in arguments or SHOWCASE_FLAG in arguments:
+		return
+	if Cfg.data.jelly_mode:
+		push_error("[Autotest] 這組試玩驗的是原本的 11 殺，要加 %s=classic" % Cfg.MODE_FLAG)
+		Cfg.get_tree().quit(Cfg.BAD_ARGUMENT_EXIT_CODE)
+		return
+	if Cfg.NO_GRASS_FLAG in arguments:
 		return
 	Cfg.data.grass_enabled = true
 	print("[Autotest] 整組試玩：場上放草叢")

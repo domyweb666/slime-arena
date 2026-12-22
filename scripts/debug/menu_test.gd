@@ -2,6 +2,7 @@ extends Node
 ## 選單流程測試（正常遊玩不會載入）：開始畫面、暫停、結算、瀏海避讓、手指壓著搖桿時暫停。
 ## 用法：godot --path . --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
 ##       godot --path . --resolution 1280x720 -- --menutest --art=flat
+## 預設測搶果凍；加 --mode=classic 測原本的 11 殺。決勝特寫只有 11 殺有，搶果凍改測王冠撐滿跳結算。
 ## 全程送真的觸控事件（跟手指走同一條路），逐項檢查並截圖到 .autotest/menu_<notch|16x9>_*.png。
 ## 掛在整棵樹最上層，換場景不會跟著不見。難度與名字的存檔測完會還原成原本的樣子。
 
@@ -40,7 +41,11 @@ func _run() -> void:
 	await _test_restart()
 	await _test_auto_pause()
 	await _test_pause_to_home()
-	await _test_leave_mid_finale()
+	# 決勝特寫只有原本的 11 殺才會放。
+	if Cfg.data.jelly_mode:
+		await _test_enter_match_again()
+	else:
+		await _test_leave_mid_finale()
 	await _test_leave_before_result()
 	await _test_result_to_home()
 	_report()
@@ -221,6 +226,12 @@ func _test_pause_to_home() -> void:
 	await _tap(start.start_button)
 
 
+## 搶果凍：從主畫面再進一場，確認是搶果凍。
+func _test_enter_match_again() -> void:
+	var gm := await _wait_match()
+	_check(gm.jelly != null and gm.match_manager.time_left <= Cfg.data.jelly_match_duration, "從選單進去是搶果凍（剩 %.0f 秒）" % gm.match_manager.time_left)
+
+
 ## 決勝特寫播到一半：不能暫停；這時離開場景不能卡在慢動作。
 func _test_leave_mid_finale() -> void:
 	var gm := await _wait_match()
@@ -265,10 +276,13 @@ func _test_result_to_home() -> void:
 	await _frames(3)
 	_check_layout("對戰中（最長的名字）")
 	await _shot("4_battle_long_names")
-	gm.player.kills = Cfg.data.kill_target - 1
-	_kill(gm, gm.characters[1])
+	if Cfg.data.jelly_mode:
+		await _win_by_crown(gm)
+	else:
+		gm.player.kills = Cfg.data.kill_target - 1
+		_kill(gm, gm.characters[1])
 	await _until(func() -> bool: return gm.hud._result.visible, 15.0)
-	_check(gm.hud._result.visible, "特寫放完跳結算")
+	_check(gm.hud._result.visible, "分出勝負後跳結算")
 	_check(gm.hud.move_stick.value == Vector2.ZERO and not gm.hud.pause_button.visible, "結算：搖桿歸零、沒有暫停鈕")
 	await _wait(2.0)
 	_check(is_equal_approx(Engine.time_scale, 1.0), "結算：速度 1")
@@ -414,6 +428,21 @@ func _check_layout(where: String) -> void:
 
 func _gm() -> GameManager:
 	return get_tree().current_scene as GameManager
+
+
+## 搶果凍：玩家身上放滿果凍，走真的王冠流程撐到贏。途中不會挨打。
+func _win_by_crown(gm: GameManager) -> void:
+	gm.player.invuln_left = Cfg.data.jelly_crown_hold + 5.0
+	for character in gm.characters:
+		character.jelly = 0
+	gm.player.jelly = Cfg.data.jelly_crown_target
+	await _until(func() -> bool: return gm.jelly.crown_holder == gm.player, 2.0)
+	_check(gm.jelly.crown_holder == gm.player, "滿 %d 顆：戴上王冠" % Cfg.data.jelly_crown_target)
+	await _until(func() -> bool: return not gm.match_manager.is_running(), Cfg.data.jelly_crown_hold + 5.0)
+	_check(
+		not gm.match_manager.is_running() and gm.jelly.crown_left <= 0.0,
+		"王冠撐滿 %.0f 秒：贏了" % Cfg.data.jelly_crown_hold,
+	)
 
 
 ## 玩家一擊打死 victim。

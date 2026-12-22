@@ -1,11 +1,11 @@
 extends Node
 ## 設定入口（autoload 名稱：Cfg）。
 ## 數值本身在 resources/game_config.tres，這裡只負責載入一次給大家用。
-## 命令列可以覆寫撿取模式：godot --path . -- --pickup-mode=books|both|items
+## 命令列可以覆寫撿取模式（只有 --mode=classic 用得到）：godot --path . -- --mode=classic --pickup-mode=books|both|items
 ## 連斬、存兩格、連鎖碰撞（GameConfig「實驗：連斬與存兩格」）預設都開；-- --exp-off 三個都關＝舊規則。
 ## 關掉之後可以單獨開回來（寫在 --exp-off 後面）：-- --exp-chain、-- --exp-charges=1|2、-- --exp-crash
 ## 草叢預設不放；要放回來：-- --grass。-- --no-grass 是關掉（兩個都寫就照後面那個）。
-## 玩法：-- --mode=jelly 是搶果凍（GameConfig「搶果凍」），-- --mode=classic 是原本的 11 殺（預設）。
+## 玩法：-- --mode=jelly 是搶果凍（預設，GameConfig「搶果凍」），-- --mode=classic 是原本的 11 殺。兩個都寫就照後面那個。
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
 
 const CONFIG_PATH := "res://resources/game_config.tres"
@@ -94,21 +94,33 @@ func _apply_grass_arguments() -> void:
 			print("[Cfg] 場上不放草叢")
 
 
-## 找命令列的 --mode=jelly|classic。
+## 沒寫 --mode 就是搶果凍；--mode=classic 才是原本的 11 殺。
 func _apply_mode_argument() -> void:
+	var jelly := true
+	var has_pickup_mode := false
 	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with(PICKUP_MODE_FLAG):
+			has_pickup_mode = true
 		if argument.get_slice("=", 0) != MODE_FLAG:
 			continue
 		match argument:
 			MODE_FLAG + "=jelly":
-				use_jelly_mode()
-				print("[Cfg] 玩法：搶果凍")
+				jelly = true
 			MODE_FLAG + "=classic":
-				pass
+				jelly = false
 			_:
 				push_error("命令列參數不合法：%s（要寫成 %s=jelly 或 %s=classic）" % [argument, MODE_FLAG, MODE_FLAG])
 				get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
 				return
+	if not jelly:
+		print("[Cfg] 玩法：原本的 11 殺")
+		return
+	if has_pickup_mode:
+		push_error("%s 要跟 %s=classic 一起用，搶果凍沒有技能書" % [PICKUP_MODE_FLAG, MODE_FLAG])
+		get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
+		return
+	use_jelly_mode()
+	print("[Cfg] 玩法：搶果凍")
 
 
 ## 切到搶果凍：不出技能書，場長換成搶果凍的。要在建對戰場景之前呼叫。
