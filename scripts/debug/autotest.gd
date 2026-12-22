@@ -43,6 +43,10 @@ func _ready() -> void:
 	_run.call_deferred()
 
 
+## 切到舊規則時先記下設定檔的預設（連斬、存幾格、連鎖碰撞），切回來用。
+var _default_rules: Array = []
+
+
 func _process(delta: float) -> void:
 	_game_clock += delta
 
@@ -92,28 +96,37 @@ func _run() -> void:
 		_cfg.kill_target = 999
 		await _test_keyboard_move()
 		await _test_mouse_slash()
+		# 下面標「舊規則」的幾段是照一格、3 秒冷卻、打中不還格寫的，跑的時候把連斬、存兩格、連鎖碰撞關掉，跑完開回預設。
+		_set_classic_rules(true)
 		await _test_cooldown()
 		await _test_two_hits_kill()
 		await _test_combat_juice()
 		await _test_crowded_landing()
 		await _test_air_clash()
+		_set_classic_rules(false)
 		await _test_player_death()
 		await _test_touch_sticks()
 		await _test_touch_response()
 		await _test_respawn_invuln()
 		await _test_book_instant()
+		_set_classic_rules(true)
 		await _test_book_double()
+		_set_classic_rules(false)
 		await _test_slash_experiments()
 		await _test_crash_experiment()
 		await _test_book_shock()
 		await _test_book_lethal()
+		_set_classic_rules(true)
 		await _test_book_chain()
+		_set_classic_rules(false)
 		await _test_book_pickup()
 		await _test_safe_zone()
 		await _test_grass_stealth()
 		await _test_aim_color_invulnerable()
 		await _test_foot_rings()
+		_set_classic_rules(true)
 		await _test_aim_slingshot()
+		_set_classic_rules(false)
 		await _test_knockback_toward_edge()
 		await _test_knockback_hurt_scaling()
 		await _test_pickup_modes()
@@ -123,8 +136,10 @@ func _run() -> void:
 		_cfg.pickup_mode = GameConfig.PickupMode.BOTH
 		await _test_item_box_pickup()
 		await _test_item_shield()
+		_set_classic_rules(true)
 		await _test_item_spring()
 		await _test_item_mine()
+		_set_classic_rules(false)
 		await _test_item_quake()
 		await _test_item_grow()
 		await _test_item_button()
@@ -139,7 +154,9 @@ func _run() -> void:
 		_cfg.lives = saved_lives
 		_cfg.kill_target = saved_kill_target
 		_set_match_clock_enabled(true)
+		_set_classic_rules(true)
 		await _test_finisher_orb()
+		_set_classic_rules(false)
 		await _test_full_match()
 	_report()
 
@@ -1175,6 +1192,21 @@ func _test_book_double() -> void:
 
 
 ## 實驗規則（連斬、存兩格）：測完把開關關回去，後面的測試照原本的規則跑。
+## 舊規則（一格、打中不還格、沒有連鎖碰撞）開或關；關掉時回到設定檔的預設。
+func _set_classic_rules(on: bool) -> void:
+	if on:
+		_default_rules = [_cfg.exp_chain_on_hit, _cfg.exp_slash_charges, _cfg.exp_crash]
+		_cfg.exp_chain_on_hit = false
+		_cfg.exp_slash_charges = 1
+		_cfg.exp_crash = false
+		return
+	assert(_default_rules.size() == 3, "還沒切到舊規則就要切回來")
+	_cfg.exp_chain_on_hit = _default_rules[0]
+	_cfg.exp_slash_charges = _default_rules[1]
+	_cfg.exp_crash = _default_rules[2]
+	_default_rules = []
+
+
 func _test_slash_experiments() -> void:
 	var kept_chain := _cfg.exp_chain_on_hit
 	var kept_charges := _cfg.exp_slash_charges
