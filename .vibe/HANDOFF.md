@@ -1,7 +1,7 @@
-# Handoff：B 版畫面＋草拿掉＋顯示精簡＋英文擊殺人聲，等多米看與聽
+# Handoff：TestFlight 0.1.0（6）已上傳（tf-3），等多米真機回饋
 
 > 產出時間：2026-12-22（第三輪，下午）。上一份在 `.vibe/handoff/archive/2026-12-22-第一輪.md`；動畫面前先讀 `.vibe/handoff/archive/2026-12-20-上午.md`
-> 現在的分支是 `work/art-b-1222`（從 `work/feel-1222` 開，本機六筆提交，沒推、沒併 main、沒出 TestFlight）。`main` 與 `tf-2`（TestFlight 0.1.0（5））不含這些畫面改動。
+> 2026-12-22 多米說「出 tf-3」：`work/art-b-1222` 已快轉併進 main 並推上去，`tf-3` 標籤已推，雲端 run 50984522775 三個工作都成功，build 6 的測試說明已填。下一版是 `tf-4`，一樣要他說了才推。本機現在在 `main`。
 
 ## 第四輪：多米說畫面像原型（2026-12-22）
 
@@ -29,7 +29,7 @@
 - 擊殺人聲：`scripts/game/kill_announcer.gd`（聽 `MatchManager.death_resolved`），音檔 `assets/audio/voice/kill_1~5.ogg` 是英文 Kill／Double kill／Triple kill／Quadra kill／Penta kill（fal 的 ElevenLabs v4、聲音 Brian，約 0.07 美元含中文那批；中文版備份在 `.autotest/art_b/voice_zh/`）。同一隻 5 秒內再殺往上數（`kill_voice_streak_window`），電腦的擊殺 -6 dB，新的蓋舊的，決勝那一殺也播。沒人用耳朵聽過；fal／ElevenLabs 商用條款沒查，上架前要看
 - 驗證：平塗全組 435、時間到 48、電腦對手 10、選單兩種比例各 99，全過
 
-等多米：聽人聲、看精簡後的畫面與自己的標記；要不要併 main 出 `tf-3`。
+等多米：在手機上玩 0.1.0（6），聽人聲、看精簡後的畫面與自己的標記、卡不卡。
 
 
 跟計畫不一樣、替多米選了的（都好改回來）：
