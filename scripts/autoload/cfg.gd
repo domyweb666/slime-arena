@@ -116,18 +116,26 @@ func _apply_mode_argument() -> void:
 		print("[Cfg] 玩法：原本的 11 殺")
 		return
 	if has_pickup_mode:
-		push_error("%s 要跟 %s=classic 一起用，搶果凍沒有技能書" % [PICKUP_MODE_FLAG, MODE_FLAG])
+		push_error("%s 要跟 %s=classic 一起用，搶果凍固定出技能書與問號箱" % [PICKUP_MODE_FLAG, MODE_FLAG])
 		get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
 		return
 	use_jelly_mode()
 	print("[Cfg] 玩法：搶果凍")
 
 
-## 切到搶果凍：不出技能書，場長換成搶果凍的。要在建對戰場景之前呼叫。
+## 切到搶果凍：技能書與問號箱都出，場長與出書節奏換成搶果凍的。要在建對戰場景之前呼叫。
 func use_jelly_mode() -> void:
 	data.jelly_mode = true
-	data.pickup_mode = GameConfig.PickupMode.ITEMS_ONLY
+	data.pickup_mode = GameConfig.PickupMode.BOTH
+	copy_jelly_timings()
+
+
+## 搶果凍自己的場長與出書節奏抄到共用的欄位（模擬改了 jelly_ 開頭的數值要再抄一次）。
+func copy_jelly_timings() -> void:
 	data.match_duration = data.jelly_match_duration
+	data.book_first_spawn_delay = data.jelly_book_first_delay
+	data.book_spawn_interval = data.jelly_book_interval
+	data.book_max_on_field = data.jelly_book_max
 
 
 func _reject_argument(argument: String) -> void:

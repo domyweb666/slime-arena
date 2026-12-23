@@ -482,7 +482,7 @@ func items_enabled() -> bool:
 
 @export_group("搶果凍")
 ## 搶果凍玩法（遊戲預設，Cfg 開場時打開；命令列 --mode=classic 換回原本的 11 殺，所以這裡寫 false）：果凍就是分數，也是體型。
-## 開著的時候：沒有命數、不縮圈、沒有技能書、必殺球、場地事件、突然死亡。
+## 開著的時候：沒有命數、不縮圈、沒有必殺球、場地事件、突然死亡。技能書與問號箱都出。
 @export var jelly_mode := false
 ## 一場幾秒。時間到還沒人撐完王冠，果凍最多的人贏。
 @export var jelly_match_duration := 90.0
@@ -511,6 +511,11 @@ func items_enabled() -> bool:
 @export var jelly_body_scale := 1.5
 @export var jelly_slash_scale := 1.4
 @export var jelly_speed_scale := 0.85
+## 技能書：開場幾秒出第一本、之後每隔幾秒一本、場上最多同時幾本（0 = 整場不出）。
+## 一場只有 90 秒，所以比原本玩法（8 秒、12 秒）出得快。撿到一直有效，死掉清空。
+@export var jelly_book_first_delay := 3.0
+@export var jelly_book_interval := 4.5
+@export var jelly_book_max := 4
 
 @export_group("擊殺播報")
 ## 連殺：同一隻角色在上一殺之後這麼多秒內再殺一隻就往上數（擊殺→雙殺→…→五殺），超過就從「擊殺」重算。

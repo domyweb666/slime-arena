@@ -122,6 +122,7 @@ def report(records):
     print("最終顆數（第一到第四多）：" + "、".join("%.1f" % mean(f[k] for f in finals) for k in range(len(finals[0]))))
     print("每場命中 %.1f 下（命中率 %.0f%%）、擊殺 %.1f" % (
         mean(r["hit_landings"] for r in records), mean(r["hit_rate"] for r in records) * 100, mean(r["slash_kills"] for r in records)))
+    print("技能書：每場撿走 %.1f 本" % mean(r["books_picked"] for r in records))
     rows = [c for r in records for c in r["characters"]]
     parts = []
     for style in STYLES:

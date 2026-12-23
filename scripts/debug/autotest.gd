@@ -328,6 +328,8 @@ func _jelly_shots() -> void:
 	_check(system.crown_holder == _dummy, "搶果凍：玩家掉到目標以下，王冠換給湊滿的電腦")
 	await _shot("jelly/08_crown_ai")
 
+	await _jelly_books()
+
 	# 最大隻貼牆：上、左、右下。
 	_dummy.jelly = 0
 	system.set_process(false)
@@ -388,6 +390,57 @@ func _jelly_hit(amount: int, shot_name: String, lethal: bool) -> void:
 	await _wait(0.6)
 	await _shot("jelly/%s_c_after" % shot_name)
 	await _settle()
+
+
+## 搶果凍的技能書：照搶果凍的節奏自己會出、走過去撿得到、HUD 看得到、電腦會去撿、死掉清空。
+func _jelly_books() -> void:
+	await _jelly_clear()
+	_gm.jelly.set_process(false)
+	var spawner := _gm.book_spawner
+	_check(
+		_cfg.books_enabled() and is_equal_approx(_cfg.book_spawn_interval, _cfg.jelly_book_interval)
+		and _cfg.book_max_on_field == _cfg.jelly_book_max,
+		"搶果凍：會出技能書，用的是搶果凍的節奏",
+	)
+	_ready_fighter(_player, Vector3(-3, 0, 2))
+	_gm.camera_rig.snap_to_target()
+	spawner._spawn_left = 0.0
+	spawner.process_mode = Node.PROCESS_MODE_INHERIT
+	_gm.match_manager.process_mode = Node.PROCESS_MODE_INHERIT
+	await _frames(3)
+	_check(get_tree().get_nodes_in_group(BookPickup.GROUP).size() == 1, "搶果凍：時間到地上自己出一本技能書")
+	_set_match_clock_enabled(false)
+	await _clear_pickups()
+
+	var shock := SkillBook.Type.SHOCK
+	spawner.spawn_at(shock, Vector3(0, 0, 2))
+	spawner.spawn_at(SkillBook.Type.INSTANT, Vector3(2.5, 0, 0))
+	spawner.spawn_at(SkillBook.Type.LETHAL, Vector3(-2.5, 0, -1.5))
+	await _wait(0.5)
+	await _shot("jelly/13_books")
+	_key(KEY_D, true)
+	await _until(func() -> bool: return _player.inventory.has_book(shock), 2.0)
+	_key(KEY_D, false)
+	await _wait(0.3)
+	_check(_player.inventory.has_book(shock) and _hud_book_names().size() == 1, "搶果凍：走過去撿到技能書，HUD 看得到")
+	await _shot("jelly/14_book_picked")
+	await _clear_pickups()
+
+	# 電腦：附近沒有果凍，只有一本技能書，要自己走過去撿。
+	_ready_fighter(_dummy, Vector3(2, 0, -2))
+	_place(_player, Vector3(-7, 0, 7))
+	spawner.spawn_at(shock, Vector3(5, 0, -2))
+	_set_ai_enabled_for(_dummy, true)
+	await _until(func() -> bool: return _dummy.inventory.has_book(shock), 6.0)
+	_set_ai_enabled_for(_dummy, false)
+	_check(_dummy.inventory.has_book(shock), "搶果凍：電腦會走去撿技能書")
+
+	_player.invuln_left = 0.0
+	_player.receive_hit(_dummy, _cfg.max_hp, Vector3.LEFT)
+	_check(not _player.is_alive() and _player.inventory.list().is_empty(), "搶果凍：死掉技能書清空")
+	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
+	await _clear_pickups()
+	await _jelly_clear()
 
 
 ## 地上的果凍全部清掉，大家身上歸零、電腦站到角落。

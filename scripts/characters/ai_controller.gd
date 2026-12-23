@@ -10,7 +10,7 @@ extends Node
 ## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
 ## 前面有木箱就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
 ## 看不到躲在草叢裡的人（跟玩家一樣，同一叢草裡才看得到）、身上有道具就照簡單規則用掉。
-## 搶果凍玩法（jelly_mode）多幾件事：沒在出手時撿果凍、追果凍多的人、圍攻戴王冠的人、自己戴王冠就逃（檔案最後一段）。
+## 搶果凍玩法（jelly_mode）多幾件事：沒在出手時撿果凍與技能書、追果凍多的人、圍攻戴王冠的人、自己戴王冠就逃（檔案最後一段）。
 ## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
 ## 所以血量、傷害、冷卻跟玩家完全同一套規則。
 
@@ -612,6 +612,9 @@ func _spot_in_patch(patch: GrassPatch) -> Vector3:
 ## 或身上沒道具時的問號箱。沒有就回傳零向量。
 func _pickup_direction() -> Vector3:
 	if _cfg.jelly_mode:
+		var book_move := _jelly_book_direction()
+		if book_move != Vector3.ZERO:
+			return book_move
 		var jelly_move := _jelly_direction()
 		if jelly_move != Vector3.ZERO:
 			return jelly_move
@@ -1037,6 +1040,8 @@ const JELLY_SEEK := 5.5
 ## 這麼近的果凍算同一堆；一堆幾顆以上算「一地」，放著目標不打也先去搶（有破綻的目標就在射程內除外）。
 const JELLY_PILE_RADIUS := 1.6
 const JELLY_PILE_COUNT := 5
+## 一本技能書抵幾顆果凍（跟地上的果凍比哪個值得先去拿）。
+const JELLY_BOOK_WORTH := 4.0
 ## 有人比我近，這一堆當成只剩幾成（搶得到的機會比較小）。身上很多的人乾脆不去。
 const JELLY_CONTESTED := 0.5
 ## 追人的路上：果凍在這麼近、又在前方（方向內積超過這個值）就順路踩過去。
@@ -1076,6 +1081,8 @@ const CAREFUL_JUMP_MIN_TIME := 0.3
 ## 現在要去撿的那一堆（沒有就是 null）與它幾顆、幾秒後重看。
 var _jelly_goal: JellyBit
 var _jelly_goal_count := 0
+## 那一堆值多少（顆數 ÷ 距離，有人比我近再打折）。
+var _jelly_goal_worth := 0.0
 var _jelly_rescan_left := 0.0
 var _flee_move := Vector3.ZERO
 var _flee_rescan_left := 0.0
@@ -1159,6 +1166,7 @@ func _update_jelly_goal(delta: float) -> void:
 	_jelly_rescan_left = JELLY_RESCAN
 	_jelly_goal = null
 	_jelly_goal_count = 0
+	_jelly_goal_worth = 0.0
 	var seek := maxf(JELLY_SEEK, _profile.pickup_seek)
 	var bits: Array[JellyBit] = []
 	for node in get_tree().get_nodes_in_group(JellyBit.GROUP):
@@ -1183,6 +1191,7 @@ func _update_jelly_goal(delta: float) -> void:
 			best = worth
 			_jelly_goal = bit
 			_jelly_goal_count = count
+			_jelly_goal_worth = worth
 
 
 func _someone_closer(point: Vector3, distance: float) -> bool:
@@ -1201,6 +1210,28 @@ func _jelly_direction() -> Vector3:
 	var offset := _jelly_goal.landing_point() - _character.global_position
 	offset.y = 0.0
 	return offset.normalized()
+
+
+## 搆得到、自己還沒有、又比地上那堆果凍值得的技能書的方向。沒有就回傳零向量。
+func _jelly_book_direction() -> Vector3:
+	var best := _jelly_goal_worth if _jelly_direction() != Vector3.ZERO else 0.0
+	var seek := maxf(JELLY_SEEK, _profile.pickup_seek)
+	var direction := Vector3.ZERO
+	for node in get_tree().get_nodes_in_group(BookPickup.GROUP):
+		var pickup := node as BookPickup
+		if pickup.is_queued_for_deletion() or _character.inventory.has_book(pickup.book_type):
+			continue
+		var distance := _character.flat_distance_to(pickup.global_position)
+		if distance > seek:
+			continue
+		var worth := JELLY_BOOK_WORTH / (distance + 1.0)
+		if _someone_closer(pickup.global_position, distance):
+			worth *= JELLY_CONTESTED
+		if worth > best:
+			best = worth
+			direction = pickup.global_position - _character.global_position
+	direction.y = 0.0
+	return direction.normalized()
 
 
 ## 追人的路上順路踩過前面的果凍。

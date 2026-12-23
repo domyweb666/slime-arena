@@ -307,8 +307,8 @@ func _apply_overrides(text: String) -> String:
 		if current is int and not value.is_valid_int():
 			return "%s 要是整數，收到：%s" % [key, value]
 		Cfg.data.set(key, value.to_int() if current is int else value.to_float())
-	# 場長在切玩法時就抄過去了，改了要再抄一次。
-	Cfg.data.match_duration = Cfg.data.jelly_match_duration
+	# 場長與出書節奏在切玩法時就抄過去了，改了要再抄一次。
+	Cfg.copy_jelly_timings()
 	return ""
 
 
