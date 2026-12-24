@@ -178,7 +178,8 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var show_enemy_landing_marker := true
 ## ── 戰鬥表現力（2026-12-17，只改畫面聲音）──
 ## 起跳：離地那一下往上彈的力道（拉長多猛）、腳下塵土多寬（公尺）、腳下一圈奶油白擴到多大（公尺）與多久、風切聲音量（dB，相對主體）。
-@export var takeoff_stretch_kick := 12.0
+## 2026-12-24：12 → 8。蓄勢不再壓扁，改從原形起跳；12 會拉到 1.8 倍，8 跟以前一樣最長 1.65 倍，也不會跳一格。
+@export var takeoff_stretch_kick := 8.0
 @export var takeoff_dust_width := 3.0
 @export var takeoff_ring_radius := 1.5
 @export var takeoff_ring_time := 0.22
@@ -245,8 +246,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 彈簧硬度與阻尼：硬度越大回彈越快，阻尼越小晃越久。
 @export var squash_stiffness := 260.0
 @export var squash_damping := 9.0
-## 蓄勢時壓到多扁（1 = 原形）。
-@export var windup_squash := 0.42
 ## 空中拉到多長。
 @export var air_stretch := 1.45
 ## 落地瞬間壓到多扁。

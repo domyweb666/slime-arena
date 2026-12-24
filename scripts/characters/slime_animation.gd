@@ -4,7 +4,7 @@ extends Node3D
 ## 不用骨骼。身體的高矮用一條彈簧在追目標值，所以落地會自己晃幾下。
 ##
 ## 節點層級（由外到內）：
-##   HeightPivot（跳起高度）→ Pull（拉彈弓）→ Yaw（面向）→ Lean（前傾）→ Squash（擠壓拉伸，原點在腳底）
+##   HeightPivot（跳起高度）→ Yaw（面向）→ Lean（前傾）→ Squash（擠壓拉伸，原點在腳底）
 ##   → Spin（翻滾，原點在身體中心）→ 身體、頭上的配件、FaceTurn（臉轉回朝鏡頭的那半邊）→ 臉
 
 const SLIME_SHADER := preload("res://shaders/slime.gdshader")
@@ -45,19 +45,9 @@ const FOOT_PLAYER_FILL := Color(0.3, 0.88, 0.5)
 const FOOT_ENEMY_EDGE := Color(1.0, 0.32, 0.3)
 const FOOT_ENEMY_FILL := Color(0.9, 0.15, 0.18)
 const SPRING_STEP := 0.008
-## 瞄準時像拉彈弓（2026-12-22 多米選的）：身體往跳的反方向拉長，拉越遠越長。只有自己會拉，敵人看地上的影子。
-## 拉到最遠時：沿著跳的方向長幾倍、其他方向瘦幾成、往後退身體半徑的幾倍。
-const PULL_LONGER := 0.8
-const PULL_THINNER := 0.3
-const PULL_BACK := 0.9
-## 跟上手指、放掉彈回去的速度（每秒，越大越快）。
-const PULL_FOLLOW := 28.0
-const PULL_RETURN := 30.0
-## 放開後在蓄勢那一下彈過頭多少（0.25 = 反過來往前擠 1/4）。
-const PULL_OVERSHOOT := 0.25
-## 拉到最遠時微微發抖：幅度（占拉長的比例）、快慢。
-const PULL_TREMBLE := 0.04
-const PULL_TREMBLE_SPEED := 40.0
+## 蓄勢時身體收回原形的速度（每秒，越大越快）。2026-12-24 多米：預備跳的時候不要變形——
+## 瞄準不拉長、放開後不壓扁；連著跳時上一下落地的回彈也在這裡收乾淨，不會晃著起跳。
+const WINDUP_SETTLE := 30.0
 const STRETCH_MIN := 0.3
 const STRETCH_MAX := 1.9
 ## 垂直速度到這個值時拉伸到最長。
@@ -119,7 +109,6 @@ var _shadow: MeshInstance3D
 var _shadow_material: ShaderMaterial
 var _foot_ring: GroundRing
 var _height_pivot: Node3D
-var _pull_pivot: Node3D
 var _yaw: Node3D
 var _lean: Node3D
 var _squash: Node3D
@@ -151,10 +140,6 @@ var _flash := 0.0
 ## 被打方向果凍晃：往哪邊歪多少（x、z 是世界方向，長度是弧度）與角速度。
 var _wobble := Vector2.ZERO
 var _wobble_velocity := Vector2.ZERO
-## 彈弓現在往哪邊拉多滿：x、z 是跳的方向，長度 0～1（負的那段是放開後往前彈）。
-var _pull := Vector2.ZERO
-## 放開那一刻拉多滿。
-var _pull_released := Vector2.ZERO
 var _clock := 0.0
 var _last_height := 0.0
 ## 復活時從 0 長回 1。
@@ -207,8 +192,6 @@ func update_visual(delta: float) -> void:
 			lean_target = 0.22 * speed_ratio
 		SlimeCharacter.State.STUNNED:
 			stretch_target = 1.0 + sin(_clock * 32.0) * 0.07
-		SlimeCharacter.State.WINDUP:
-			stretch_target = _cfg.windup_squash
 		SlimeCharacter.State.AIRBORNE:
 			var vertical_speed := absf(height - _last_height) / maxf(delta, 0.0001)
 			var speed_ratio := clampf(vertical_speed / STRETCH_FULL_SPEED, 0.0, 1.0)
@@ -223,7 +206,10 @@ func update_visual(delta: float) -> void:
 			var remaining := 1.0 - _character.knockback.progress()
 			spin_angle = -TAU * _cfg.knockback_spin_turns * (1.0 - remaining * remaining)
 
-	_step_spring(stretch_target, delta)
+	if _character.state == SlimeCharacter.State.WINDUP:
+		_settle_shape(delta)
+	else:
+		_step_spring(stretch_target, delta)
 	_appear = move_toward(_appear, 1.0, delta * 4.0)
 	var grow_target := _character.body_scale()
 	_grow = move_toward(_grow, grow_target, delta * GROW_SPEED)
@@ -239,7 +225,6 @@ func update_visual(delta: float) -> void:
 	var yaw_target := atan2(facing.x, facing.z)
 	_yaw.rotation.y = lerp_angle(_yaw.rotation.y, yaw_target, 1.0 - exp(-16.0 * delta))
 	_step_face_turn(yaw_target, delta)
-	_step_pull(delta)
 	_lean.rotation.x = lerpf(_lean.rotation.x, lean_target, 1.0 - exp(-12.0 * delta))
 	_spin.rotation.x = spin_angle
 	if _pit_fall >= 0.0:
@@ -287,51 +272,7 @@ func update_frozen() -> void:
 	)
 
 
-## 彈弓現在拉多滿（0～1，自動試玩用）。
-func pull_amount() -> float:
-	return _pull.length()
-
-
-## 瞄準時跟著手指拉長，放不出來（冷卻中、復活無敵中）就不拉；放開後在蓄勢那一下彈回去、稍微過頭，離地就收掉。
-func _step_pull(delta: float) -> void:
-	var slash := _character.slash
-	if not _character.is_local_player:
-		return
-	if slash.is_aiming and _character.can_slash():
-		var offset := slash.aim_target - _character.global_position
-		var target := Vector2(offset.x, offset.z) / _cfg.slash_max_range
-		_pull = _pull.lerp(target.limit_length(1.0), 1.0 - exp(-PULL_FOLLOW * delta))
-		_pull_released = _pull
-	elif _character.state == SlimeCharacter.State.WINDUP:
-		_pull = _pull_released * (1.0 - (1.0 + PULL_OVERSHOOT) * slash.windup_progress())
-	else:
-		_pull = _pull.lerp(Vector2.ZERO, 1.0 - exp(-PULL_RETURN * delta))
-	var amount := _pull.length()
-	if amount < 0.01:
-		if _character.state != SlimeCharacter.State.WINDUP:
-			_pull_released = Vector2.ZERO
-		_pull_pivot.transform = Transform3D.IDENTITY
-		return
-	var along := Vector3(_pull.x, 0.0, _pull.y) / amount
-	# 蓄勢彈過頭時 _pull 會反向，方向還是以跳的方向為準，拉長變成擠短。
-	if _pull.dot(_pull_released) < 0.0:
-		along = -along
-		amount = -amount
-	elif slash.is_aiming:
-		amount *= 1.0 + PULL_TREMBLE * sin(_clock * PULL_TREMBLE_SPEED) * smoothstep(0.9, 1.0, amount)
-	var longer := 1.0 + PULL_LONGER * amount
-	var thinner := 1.0 - PULL_THINNER * amount
-	# 沿 along 放大 longer 倍、其他方向 thinner 倍（世界方向，跟身體轉向哪裡無關）。
-	var extra := longer - thinner
-	_pull_pivot.basis = Basis(
-		Vector3(thinner + extra * along.x * along.x, 0.0, extra * along.x * along.z),
-		Vector3(0.0, thinner, 0.0),
-		Vector3(extra * along.x * along.z, 0.0, thinner + extra * along.z * along.z),
-	)
-	_pull_pivot.position = -along * PULL_BACK * _radius * _grow * amount
-
-
-## 離地瞬間：往上彈一下（從蓄勢壓扁一下子拉長，力道 takeoff_stretch_kick）。
+## 離地瞬間：往上彈一下（從原形一路拉長，力道 takeoff_stretch_kick）。
 func on_takeoff() -> void:
 	_stretch_velocity += _cfg.takeoff_stretch_kick
 
@@ -460,9 +401,6 @@ func play_respawn() -> void:
 	_wobble_velocity = Vector2.ZERO
 	_height_pivot.basis = Basis.IDENTITY
 	_set_body_param(&"flash", 0.0)
-	_pull = Vector2.ZERO
-	_pull_released = Vector2.ZERO
-	_pull_pivot.transform = Transform3D.IDENTITY
 	_ghost_on = false
 	_ghost = 0.0
 	_apply_ghost()
@@ -626,6 +564,12 @@ func _step_wobble(delta: float) -> void:
 	_height_pivot.basis = Basis(Vector3.UP.cross(lean_dir).normalized(), _wobble.length())
 
 
+## 蓄勢：身體平順收回原形就停住，不走彈簧（彈簧會過頭、來回晃）。
+func _settle_shape(delta: float) -> void:
+	_stretch = lerpf(_stretch, 1.0, 1.0 - exp(-WINDUP_SETTLE * delta))
+	_stretch_velocity = 0.0
+
+
 ## 彈簧拆成小步算，慢動作或掉幀時才不會爆掉。
 func _step_spring(target: float, delta: float) -> void:
 	var steps := maxi(ceili(delta / SPRING_STEP), 1)
@@ -694,8 +638,7 @@ func foot_ring() -> GroundRing:
 
 func _build_body() -> void:
 	_height_pivot = _add_pivot(self, "HeightPivot")
-	_pull_pivot = _add_pivot(_height_pivot, "Pull")
-	_yaw = _add_pivot(_pull_pivot, "Yaw")
+	_yaw = _add_pivot(_height_pivot, "Yaw")
 	_lean = _add_pivot(_yaw, "Lean")
 	_squash = _add_pivot(_lean, "Squash")
 	_spin = _add_pivot(_squash, "Spin")
@@ -803,7 +746,7 @@ func _build_shield() -> void:
 	_shield.material_override = material
 	_shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_shield.visible = false
-	_pull_pivot.add_child(_shield)
+	_height_pivot.add_child(_shield)
 
 
 func _add_pivot(parent: Node3D, pivot_name: String) -> Node3D:

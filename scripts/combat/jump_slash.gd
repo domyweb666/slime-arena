@@ -145,11 +145,6 @@ func cast_progress() -> float:
 	return clampf(elapsed / total, 0.0, 1.0)
 
 
-## 蓄勢進度 0～1（彈弓彈回去用）。
-func windup_progress() -> float:
-	return clampf(_cast_time / _windup_time, 0.0, 1.0) if _windup_time > 0.0 else 1.0
-
-
 ## 滯空進度 0～1（翻滾動畫用）。
 func air_progress() -> float:
 	if _air_time <= 0.0:

@@ -22,7 +22,14 @@ const SCENESHOT_FLAG := "--sceneshot"
 const JELLYSHOT_FLAG := "--jellyshot"
 const FAST_FORWARD := 6.0
 ## 史萊姆身體（翻滾、無敵閃爍都作用在這個節點）在 SlimeVisual 底下的路徑。
-const SPIN_PATH := ^"HeightPivot/Pull/Yaw/Lean/Squash/Spin"
+const SPIN_PATH := ^"HeightPivot/Yaw/Lean/Squash/Spin"
+const SQUASH_PATH := ^"HeightPivot/Yaw/Lean/Squash"
+const YAW_PATH := ^"HeightPivot/Yaw"
+## 瞄準、蓄勢時身體的長寬高最多跟原形差幾成、身體中心最多偏離腳下幾公尺（待機的小彈動約 0.04，舊的拉彈弓與壓扁都在 0.5 以上）。
+const SHAPE_TOLERANCE := 0.09
+const SHAPE_SHIFT_TOLERANCE := 0.05
+## 起跳前後身體高矮每秒最多變幾倍（正常約 9；從壓扁直接跳到原形那種一格的跳動在 30 以上）。
+const SHAPE_MAX_RATE := 14.0
 
 ## 「再來一局」會重新載入場景，這個腳本也會跟著重生，所以結果要用 static 帶過去。
 static var _restarted := false
@@ -150,7 +157,7 @@ func _run() -> void:
 		await _test_aim_color_invulnerable()
 		await _test_foot_rings()
 		_set_classic_rules(true)
-		await _test_aim_slingshot()
+		await _test_aim_keeps_shape()
 		_set_classic_rules(false)
 		await _test_knockback_toward_edge()
 		await _test_knockback_hurt_scaling()
@@ -2432,9 +2439,9 @@ func _test_aim_color_invulnerable() -> void:
 	await _settle()
 
 
-## 瞄準（拉彈弓）：自己的史萊姆往跳的反方向拉長，拉越遠越長；地上只有落點圈，半徑等於攻擊圈；
-## 冷卻中不拉、圈變虛線；放開彈回去。敵人砸過來：地上整片紅、中間影子越來越大，敵人自己不拉長。
-func _test_aim_slingshot() -> void:
+## 預備跳（瞄準、蓄勢）：自己和敵人的身體都維持原本形狀，不拉長、不壓扁、不往後退；臉朝著要跳的方向；離地才開始拉長，中間不跳格。
+## 地上只有落點圈，半徑等於攻擊圈；冷卻中圈變虛線。敵人砸過來：地上整片紅、中間影子越來越大。
+func _test_aim_keeps_shape() -> void:
 	_park_enemies()
 	await _settle()
 	# 等上一項的落地震波散掉，截圖才乾淨。
@@ -2444,22 +2451,22 @@ func _test_aim_slingshot() -> void:
 	await _frames(3)
 	var indicator := _gm.get_node(^"AimIndicator") as AimIndicator
 	var ring := indicator.get_node(^"TargetRing") as GroundRing
-	var body := _player.visual.get_node(NodePath("%s/Body" % SPIN_PATH)) as Node3D
 	var start := _player.global_position
 
 	_mouse_button(true, _screen_of(start + Vector3(2.5, 0, 0)))
-	await _hold_mouse(start + Vector3(2.5, 0, 0), 2)
-	await _until(func() -> bool: return false, 0.25)
-	var near_pull := _player.visual.pull_amount()
+	var near := await _watch_aim_shape(start + Vector3(2.5, 0, 0), 0.3)
 	await _shot("60_aim_near")
-	await _hold_mouse(start + Vector3(12, 0, 0), 2)
-	await _until(func() -> bool: return false, 0.3)
-	var far_pull := _player.visual.pull_amount()
+	var far := await _watch_aim_shape(start + Vector3(12, 0, 0), 0.35)
 	_check(
-		_player.slash.is_aiming and near_pull > 0.2 and near_pull < 0.6 and far_pull > 0.95,
-		"拉彈弓：拉越遠越長（近 %.2f、拉到底 %.2f）" % [near_pull, far_pull],
+		_player.slash.is_aiming and maxf(near.x, far.x) < SHAPE_TOLERANCE and maxf(near.y, far.y) < SHAPE_SHIFT_TOLERANCE,
+		"瞄準時身體形狀不變：近的落點差 %.2f、拉到底差 %.2f，身體偏離腳下 %.2f 公尺" % [near.x, far.x, maxf(near.y, far.y)],
 	)
-	_check(body.global_position.x < start.x - 0.3, "往跳的反方向拉（身體往後 %.2f 公尺）" % (start.x - body.global_position.x))
+	var body_forward := (_player.visual.get_node(YAW_PATH) as Node3D).global_basis.z.normalized()
+	_check(body_forward.dot(Vector3.RIGHT) > 0.98, "瞄準時史萊姆朝著落點的方向（%.2f）" % body_forward.dot(Vector3.RIGHT))
+	_check(
+		absf(ring.global_position.x - (start.x + _cfg.slash_max_range)) < 0.05,
+		"落點圈跟著手指，拉到底停在最遠射程（離自己 %.2f 公尺）" % (ring.global_position.x - start.x),
+	)
 	_check(
 		ring.is_visible_in_tree() and is_equal_approx(ring.scale.x, _player.slash_radius()),
 		"落點圈半徑 %.2f 等於攻擊圈 %.2f" % [ring.scale.x, _player.slash_radius()],
@@ -2473,22 +2480,20 @@ func _test_aim_slingshot() -> void:
 		name_top = minf(name_top, overlay.bar_anchor(character).y - WorldOverlay.BAR_SIZE.y - 6.0 - WorldOverlay.NAME_FONT_SIZE)
 	_check(name_top >= 0.0, "頭上的名字都沒被畫面上緣切掉（最高的離上緣 %.0f 像素）" % name_top)
 
-	# 冷卻中：不拉、圈變虛線。
+	# 冷卻中：圈變虛線，身體一樣不變形。
 	_player.slash.cooldown_left = 2.0
-	await _until(func() -> bool: return _player.visual.pull_amount() < 0.05, 0.5)
+	var cooling := await _watch_aim_shape(start + Vector3(12, 0, 0), 0.2)
 	var dashes: float = ring.material.get_shader_parameter(&"dash_count")
-	_check(_player.visual.pull_amount() < 0.05 and dashes > 0.0, "冷卻中：史萊姆不拉長，落點圈變虛線")
+	_check(cooling.x < SHAPE_TOLERANCE and dashes > 0.0, "冷卻中：身體形狀不變，落點圈變虛線")
 	await _shot("61b_aim_cooldown")
 	_player.slash.cooldown_left = 0.0
 
-	# 放開：彈回去跳出去，地上只留自己的落點圈。
+	# 放開：蓄勢那一下也不變形，離地後才拉長；地上只留自己的落點圈。
 	await _hold_mouse(start + Vector3(5, 0, 0), 2)
-	await _until(func() -> bool: return _player.visual.pull_amount() > 0.6, 0.5)
 	_mouse_button(false, _screen_of(start + Vector3(5, 0, 0)))
-	await _until(func() -> bool: return _player.state == SlimeCharacter.State.AIRBORNE, 1.0)
+	await _until(func() -> bool: return _player.state == SlimeCharacter.State.WINDUP, 1.0)
+	_check_cast_shape("自己", await _watch_cast_shape(_player))
 	_check(not indicator.visible, "放開後瞄準提示收掉")
-	await _until(func() -> bool: return _player.visual.pull_amount() < 0.1, 0.3)
-	_check(_player.visual.pull_amount() < 0.1, "放開後身體彈回原狀")
 	await _settle()
 
 	# 敵人砸過來：影子先到。
@@ -2502,11 +2507,12 @@ func _test_aim_slingshot() -> void:
 	var marker: LandingMarker = null
 	for node in _gm.find_children("*", "LandingMarker", true, false):
 		marker = node as LandingMarker
-	_check(marker != null and _dummy.visual.pull_amount() == 0.0, "敵人出招：地上有落點警告，敵人自己不拉長")
+	_check(marker != null, "敵人出招：地上有落點警告")
 	if marker != null:
 		var shadow := marker.get_node(^"Shadow") as GroundRing
 		var area := marker.get_node(^"Area") as GroundRing
 		var small := shadow.scale.x
+		_check_cast_shape("敵人", await _watch_cast_shape(_dummy))
 		await _until(func() -> bool: return not is_instance_valid(marker) or _dummy.slash.cast_progress() > 0.6, 1.0)
 		_check(
 			is_instance_valid(marker) and is_equal_approx(area.scale.x, _dummy.slash.cast_radius()) and shadow.scale.x > small * 1.5,
@@ -2515,6 +2521,58 @@ func _test_aim_slingshot() -> void:
 		await _shot("62a_enemy_shadow")
 	await _settle()
 	_player.invuln_left = 0.0
+
+
+## 身體現在離原形多遠：x 是長寬高跟 1 倍差最多的那一個，y 是身體中心離腳下的水平距離（公尺）。
+func _shape_off(character: SlimeCharacter) -> Vector2:
+	var size := (character.visual.get_node(SQUASH_PATH) as Node3D).global_basis.get_scale()
+	var off := (size - Vector3.ONE).abs()
+	var shift := (character.visual.get_node(SPIN_PATH) as Node3D).global_position - character.global_position
+	return Vector2(maxf(off.x, maxf(off.y, off.z)), Vector2(shift.x, shift.z).length())
+
+
+## 滑鼠按著 world_point 幾秒，逐幀看自己的身體，回傳離原形最遠的時候（見 _shape_off）。
+func _watch_aim_shape(world_point: Vector3, seconds: float) -> Vector2:
+	var worst := Vector2.ZERO
+	var until := _game_clock + seconds
+	while _game_clock < until:
+		await _hold_mouse(world_point, 1)
+		worst = worst.max(_shape_off(_player))
+	return worst
+
+
+## 從蓄勢看到離地沒多久，逐幀記身體形狀。回傳：off 蓄勢時離原形最遠的時候（見 _shape_off）、frames 蓄勢看了幾幀、
+## rate 高矮變最快的時候（每秒幾倍）、tallest 離地後拉到多長。
+func _watch_cast_shape(character: SlimeCharacter) -> Dictionary:
+	var squash := character.visual.get_node(SQUASH_PATH) as Node3D
+	var result := {"off": Vector2.ZERO, "frames": 0, "rate": 0.0, "tallest": 0.0}
+	var last_tall := squash.global_basis.get_scale().y
+	var last_clock := _game_clock
+	while character.slash.is_casting() and (character.state == SlimeCharacter.State.WINDUP or character.slash.air_progress() < 0.4):
+		await get_tree().process_frame
+		var tall := squash.global_basis.get_scale().y
+		if _game_clock > last_clock:
+			result["rate"] = maxf(result["rate"], absf(tall - last_tall) / (_game_clock - last_clock))
+		last_tall = tall
+		last_clock = _game_clock
+		if character.state == SlimeCharacter.State.WINDUP:
+			result["off"] = (result["off"] as Vector2).max(_shape_off(character))
+			result["frames"] += 1
+		else:
+			result["tallest"] = maxf(result["tallest"], tall)
+	return result
+
+
+func _check_cast_shape(who: String, shape: Dictionary) -> void:
+	var off: Vector2 = shape["off"]
+	_check(
+		shape["frames"] > 0 and off.x < SHAPE_TOLERANCE and off.y < SHAPE_SHIFT_TOLERANCE,
+		"%s蓄勢時身體形狀不變（看了 %d 幀，最多差 %.2f、偏 %.2f 公尺）" % [who, shape["frames"], off.x, off.y],
+	)
+	_check(
+		shape["tallest"] > 1.25 and shape["rate"] < SHAPE_MAX_RATE,
+		"%s離地後才拉長（%.2f 倍），中間沒有跳格（最快每秒變 %.1f 倍）" % [who, shape["tallest"], shape["rate"]],
+	)
 
 
 ## 腳下的圈：只有自己有（奶油白圓盤加外環、深色描邊，不是四個角色色），貼在地上、比身體大一圈；跳起來時留在地上跟著走。
