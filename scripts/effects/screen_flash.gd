@@ -2,7 +2,7 @@ class_name ScreenFlash
 extends CanvasLayer
 ## 玩家有參與的擊殺：整個 3D 畫面先反相一瞬間（衝擊幀），再蓋一層奶油白快速淡掉。HUD 不受影響（這層在 HUD 底下）。
 ## 平塗畫風（手繪特效風）：奶油白不是整片淡掉，是從畫面四周蓋進來的一圈實心色塊，中間的洞（邊緣參差帶尖）
-## 一拍一拍變大，把奶油白撕到畫面外（見 shaders/screen_flash.gdshader 的 hard_edge）。
+## 一拍一拍變大，把奶油白撕到畫面外（見 shaders/screen_flash.gdshader 的 hard_edge；風格二改成整片柔光淡掉，不用）。
 ## 用真實時間算，擊殺慢動作時一樣快閃完。只有一個，ImpactFeedback 建。
 
 const SHADER := preload("res://shaders/screen_flash.gdshader")
@@ -28,7 +28,7 @@ func _ready() -> void:
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
 	_material.set_shader_parameter(&"flash_color", FlatPalette.CREAM)
-	_material.set_shader_parameter(&"hard_edge", Art.is_flat())
+	_material.set_shader_parameter(&"hard_edge", false)
 	_rect = ColorRect.new()
 	_rect.name = "Flash"
 	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)

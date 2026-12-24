@@ -1,18 +1,11 @@
 // 必殺球的球身：斜斜的彩色條紋（球自己轉，條紋就跟著轉），跟金色問號箱、扁扁的技能書一眼分得開。
-// flat_style（平塗）：四色硬邊條紋（色票 AMBER／PINK／PURPLE／TEAL）、左上光、暗面壓一階描邊色、左上一個奶油色亮點；
-// 外框另外用 outline_flat.gdshader（next_pass）。
+// flat_style：一顆會發光的水晶球——深藍的球心、裡面金白色的光一直捲、邊緣一圈青白的亮邊；不加外框。
 // 卡通：平滑的彩虹色＋邊緣一圈白光＋亮點，外框用 outline.gdshader。
 // flash：被打中時閃白（0～1）。
 shader_type spatial;
-render_mode unshaded;
+render_mode unshaded, fog_disabled;
 
 uniform bool flat_style = false;
-uniform vec3 color_0 : source_color = vec3(0.9765, 0.6392, 0.1059);
-uniform vec3 color_1 : source_color = vec3(0.7373, 0.2902, 0.6078);
-uniform vec3 color_2 : source_color = vec3(0.4745, 0.2275, 0.5020);
-uniform vec3 color_3 : source_color = vec3(0.1255, 0.8392, 0.7804);
-uniform vec3 ink_color : source_color = vec3(0.1333, 0.1098, 0.1020);
-uniform vec3 highlight_color : source_color = vec3(0.9961, 0.9529, 0.7529);
 uniform float flash : hint_range(0.0, 1.0) = 0.0;
 // 條紋幾圈（經度方向分幾組四色）。
 uniform float stripe_sets = 2.0;
@@ -21,18 +14,6 @@ varying vec3 local_normal;
 
 void vertex() {
 	local_normal = NORMAL;
-}
-
-vec3 hard_band(float t) {
-	float slot = floor(fract(t) * 4.0);
-	if (slot < 0.5) {
-		return color_0;
-	} else if (slot < 1.5) {
-		return color_1;
-	} else if (slot < 2.5) {
-		return color_2;
-	}
-	return color_3;
 }
 
 vec3 rainbow(float hue) {
@@ -49,13 +30,17 @@ void fragment() {
 	float lit = dot(view_normal, normalize(vec3(-0.45, 0.6, 0.65)));
 	vec3 color;
 	if (flat_style) {
-		color = hard_band(t);
-		if (lit < -0.05) {
-			color = mix(color, ink_color, 0.3);
-		}
-		if (lit > 0.9) {
-			color = highlight_color;
-		}
+		// 兩股光在球裡面互相捲，球轉的時候跟著轉。
+		vec3 q = n * 3.0 + vec3(0.0, TIME * 0.5, 0.0);
+		q += sin(q.yzx * 1.7 + TIME * 0.9) * 0.7;
+		q += sin(q.zxy * 2.9 - TIME * 0.7) * 0.35;
+		float vein = pow(1.0 - abs(sin(q.x + q.y * 0.7 + q.z)), 5.0);
+		float cloud = 0.5 + 0.5 * sin(q.x * 1.3 - q.z * 1.1);
+		float edge = pow(1.0 - clamp(view_normal.z, 0.0, 1.0), 2.2);
+		color = mix(vec3(0.006, 0.030, 0.13), vec3(0.03, 0.26, 0.70), cloud * cloud);
+		color += vec3(1.0, 0.72, 0.26) * vein * 1.1;
+		color += vec3(0.30, 0.80, 1.0) * edge * 1.3;
+		color += vec3(1.0, 0.98, 0.9) * pow(clamp(lit, 0.0, 1.0), 40.0) * 0.9;
 	} else {
 		color = rainbow(fract(t * 0.5 + TIME * 0.08));
 		color *= 0.78 + 0.3 * clamp(lit, 0.0, 1.0);

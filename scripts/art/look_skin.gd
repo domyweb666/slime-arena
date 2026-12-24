@@ -1,6 +1,6 @@
 class_name LookSkin
 extends RefCounted
-## 整套介面的顏色、尺寸、圓角都寫在這一個檔：羅馬競技場，深色木頭底、青銅邊、紅布、奶油色的字（2026-12-24 起只有這一套）。
+## 整套介面的顏色、尺寸、圓角都寫在這一個檔：羅馬競技場，深色石板、鐵框、亮銅線、紅布、奶油色的字（2026-12-25 起只有這一套）。
 ## 別的檔案問 UiStyle.skin()，不要自己寫死顏色，缺什麼就在這裡加一個欄位。
 
 const INK := Color("2a180e")
@@ -27,7 +27,7 @@ var accent := Color("ffd98a")
 var danger := Color("ff8a70")
 var link := Color("9fd0f0")
 ## 小膠囊（時間下面那行、獎項）：底、字、警告字、強調字、圓角（999 是兩頭全圓）。
-var chip_fill := Color(INK, 0.88)
+var chip_fill := Color("171420", 0.90)
 var chip_text := CREAM
 var chip_danger := Color("ff8a70")
 var chip_accent := Color("ffd98a")
@@ -36,7 +36,7 @@ var chip_corner := 999
 var chip_pad := Vector2(14.0, 2.0)
 ## 直接壓在場地上的字：本色與描邊色、描邊幾像素。
 var field_text := CREAM
-var field_halo := INK
+var field_halo := Color("1a1018")
 var field_outline := 6
 ## 頭上身上的數字；右上角「幾殺／目標」怎麼寫。
 var count_text := CREAM
@@ -85,7 +85,7 @@ var bar_enemy := FlatPalette.FX_RED
 var own_arrow := FlatPalette.CREAM
 var own_arrow_halo := INK
 ## 縮圈、必殺球那類提示的字（膠囊上）；「暈」與傷害數字；「隱身」。
-var chip_zone := Color("ffc48a")
+var chip_zone := Color("d9c2ff")
 var pop_text := FlatPalette.AMBER_LIGHT
 var stealth_text := FlatPalette.FOOT_PLAYER_EDGE
 ## 搖桿底盤與搖桿頭。

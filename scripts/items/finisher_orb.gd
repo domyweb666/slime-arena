@@ -253,10 +253,8 @@ func _build() -> void:
 	ring.position.y = RING_HEIGHT
 	ring.set_radius(_cfg.finisher_orb_hit_radius)
 	ring.set_ring_width(RING_WIDTH)
-	var ring_color: Color = FlatPalette.PINK if flat else CARTOON_RING_COLOR
+	var ring_color: Color = FlatPalette.ARCANE if flat else CARTOON_RING_COLOR
 	ring.set_colors(Color(ring_color, 0.95), Color(ring_color, 0.16))
-	# 平塗：手繪圈線。
-	ring.use_sketch()
 	add_child(ring)
 
 	_float = Node3D.new()
@@ -267,12 +265,8 @@ func _build() -> void:
 	_ball_material = ShaderMaterial.new()
 	_ball_material.shader = ORB_SHADER
 	_ball_material.set_shader_parameter(&"flat_style", flat)
-	for i in colors.size():
-		_ball_material.set_shader_parameter(StringName("color_%d" % i), colors[i])
-	if flat:
-		_ball_material.set_shader_parameter(&"ink_color", FlatPalette.INK)
-		_ball_material.set_shader_parameter(&"highlight_color", FlatPalette.CREAM)
-	_ball_material.next_pass = _outline_material(flat, OUTLINE_THICKNESS, 3.0)
+	if not flat:
+		_ball_material.next_pass = _outline_material(flat, OUTLINE_THICKNESS, 3.0)
 	var sphere := SphereMesh.new()
 	sphere.radius = BALL_RADIUS
 	sphere.height = BALL_RADIUS * 2.0
@@ -325,7 +319,8 @@ func _build() -> void:
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.albedo_color = satellite_color
 		ShaderKeeper.keep("unlit_plain", material)
-		material.next_pass = _outline_material(flat, 0.03, 2.0)
+		if not flat:
+			material.next_pass = _outline_material(flat, 0.03, 2.0)
 		var satellite := MeshInstance3D.new()
 		satellite.name = "Satellite"
 		satellite.mesh = satellite_mesh

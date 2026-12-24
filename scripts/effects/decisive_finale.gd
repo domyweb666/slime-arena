@@ -220,22 +220,22 @@ func _build() -> void:
 	_dim_material = ShaderMaterial.new()
 	_dim_material.shader = SPOTLIGHT_SHADER
 	_dim_material.set_shader_parameter(&"tint", FlatPalette.INK)
-	_dim_material.set_shader_parameter(&"hard_edge", Art.is_flat())
+	_dim_material.set_shader_parameter(&"hard_edge", false)
 	_dim.material = _dim_material
 	_root.add_child(_dim)
 
-	# 紅帶：上下各一條奶油白細邊，中間是紅。
+	# 橫帶：上下各一條亮銅細邊，中間是深色的鐵（紅色只留給警示）。
 	_band = Control.new()
 	_band.name = "Band"
 	_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_band)
 	var edge := ColorRect.new()
-	edge.color = FlatPalette.CREAM
+	edge.color = FlatPalette.GOLD
 	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_band.add_child(edge)
 	var fill := ColorRect.new()
-	fill.color = FlatPalette.CRIMSON
+	fill.color = Color("1c1a2a")
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fill.offset_top = BAND_EDGE

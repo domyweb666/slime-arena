@@ -186,7 +186,7 @@ func _build_aura() -> void:
 	_ground_ring.position.y = GROUND_RING_HEIGHT
 	_ground_ring.set_ring_width(GROUND_RING_WIDTH)
 	_ground_ring.set_dashes(10.0)
-	var ring_color: Color = FlatPalette.AMBER if flat else CARTOON_COLORS[0]
+	var ring_color: Color = FlatPalette.ARCANE if flat else CARTOON_COLORS[0]
 	_ground_ring.set_colors(Color(ring_color, 0.95), Color(ring_color, 0.18))
 	_aura.add_child(_ground_ring)
 
@@ -247,7 +247,8 @@ func _make_spark(color: Color, flat: bool) -> MeshInstance3D:
 	else:
 		outline.shader = OUTLINE_SHADER
 		outline.set_shader_parameter(&"thickness", 0.03)
-	material.next_pass = outline
+	if not flat:
+		material.next_pass = outline
 	var sphere := SphereMesh.new()
 	sphere.radius = SPARK_RADIUS
 	sphere.height = SPARK_RADIUS * 2.0

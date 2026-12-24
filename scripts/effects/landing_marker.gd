@@ -6,9 +6,11 @@ extends Node3D
 
 const MARKER_HEIGHT := 0.07
 const SHADOW_HEIGHT := 0.075
-## 卡通模式敵人的紅（平塗模式用 FlatPalette.FX_RED）。
+## 卡通模式敵人的紅（平塗模式用 FlatPalette.WARN_RED）。
 const ENEMY_COLOR := Color(1.0, 0.25, 0.2)
-const ENEMY_ALPHA := 0.55
+const ENEMY_ALPHA := 0.42
+## 紅片外緣的亮線占半徑幾成（外側剛好在攻擊圈上）。
+const ENEMY_RING_WIDTH := 0.07
 const SHADOW_ALPHA := 0.6
 ## 影子的半徑占攻擊圈的幾成：剛起跳、落地前。
 const SHADOW_FROM := 0.17
@@ -31,9 +33,9 @@ func _ready() -> void:
 	if _character.is_local_player:
 		AimIndicator.style_ring(ring, true)
 		return
-	var red := FlatPalette.FX_RED if Art.is_flat() else ENEMY_COLOR
-	ring.set_ring_width(0.0)
-	ring.set_colors(Color(red, 0.0), Color(red, ENEMY_ALPHA))
+	var red := FlatPalette.WARN_RED if Art.is_flat() else ENEMY_COLOR
+	ring.set_ring_width(ENEMY_RING_WIDTH)
+	ring.set_colors(red, Color(red, ENEMY_ALPHA))
 	_shadow = _add_disc("Shadow", SHADOW_HEIGHT, 3)
 	_shadow.set_ring_width(0.0)
 	_shadow.set_colors(Color(FlatPalette.INK, 0.0), Color(FlatPalette.INK, SHADOW_ALPHA))

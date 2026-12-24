@@ -9,6 +9,7 @@ render_mode unshaded;
 
 // 平塗模式的明暗照共用的 flat_common（跟史萊姆、樹石同一顆光、同一階暗面）。
 #include "res://shaders/flat_common.gdshaderinc"
+#include "res://shaders/style2/hero_light.gdshaderinc"
 // 毒圈裁切：材質把 zone_clip_on 打開，圈外的部分就不畫（見 zone_clip.gdshaderinc）。
 #include "res://shaders/zone_clip.gdshaderinc"
 
@@ -82,11 +83,9 @@ void fragment() {
 		// 明暗照 flat_common 的那顆光（世界法線，木箱轉了也對）；朝上的面判斷照舊用鏡頭座標。
 		vec3 flat_normal = normalize(NORMAL);
 		bool faces_up = flat_normal.y > flat_side_threshold && flat_normal.y >= flat_normal.x;
-		band = flat_band(world_normal);
-		if (faces_up && flat_top_lighten > 0.0) {
-			vec3 srgb = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
-			color = pow(mix(srgb, vec3(1.0), flat_top_lighten), vec3(2.2));
-		}
+		// 風格二：跟角色吃同一套光（冷暗面、暖亮面）。
+		band = 1.0;
+		color = hero_light(color, 0.0, flat_normal, VIEW, INV_VIEW_MATRIX) * (faces_up ? 1.0 + flat_top_lighten * 0.4 : 1.0);
 	} else {
 		vec3 light_dir = normalize((VIEW_MATRIX * vec4(light_dir_world, 0.0)).xyz);
 		float lit = dot(face_normal, light_dir);

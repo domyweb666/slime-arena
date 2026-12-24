@@ -1,6 +1,8 @@
 shader_type spatial;
-// 菁英的隊伍色：遮罩 R＝隊伍色，G＝會反光的金屬；發光圖直接加上去。
-render_mode cull_disabled, diffuse_burley, specular_disabled;
+// 菁英的隊伍色：遮罩 R＝隊伍色，G＝會反光的金屬；發光圖直接加上去。光在 hero_light 裡算，跟大劍客同一套。
+render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
+
+#include "res://shaders/style2/hero_light.gdshaderinc"
 
 uniform sampler2D base_tex : source_color, filter_linear_mipmap;
 uniform sampler2D mask_tex : filter_linear_mipmap;
@@ -10,8 +12,7 @@ uniform float glow_power = 1.6;
 
 void fragment() {
 	vec3 base = texture(base_tex, UV).rgb;
-	float mask = texture(mask_tex, UV).r;
-	ALBEDO = base * mix(vec3(1.0), team_color, mask);
-	EMISSION = texture(glow_tex, UV).rgb * glow_power;
-	ROUGHNESS = 0.9;
+	vec3 mask = texture(mask_tex, UV).rgb;
+	vec3 albedo = base * mix(vec3(1.0), team_color, mask.r);
+	ALBEDO = hero_light(albedo, max(mask.g - mask.b, 0.0), NORMAL, VIEW, INV_VIEW_MATRIX) + texture(glow_tex, UV).rgb * glow_power;
 }

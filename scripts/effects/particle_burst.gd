@@ -43,8 +43,9 @@ static func spawn(parent: Node3D, origin: Vector3, spec: Spec) -> void:
 	if flat_chips != null:
 		# 手繪特效風：面向鏡頭的硬邊尖片，四種形狀隨機挑、隨機轉一個角度，一階一階變小。
 		material.albedo_texture = flat_chips
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		material.alpha_scissor_threshold = 0.5
+		# 發光的火星：亮度相加，邊緣自然淡掉。
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 		material.billboard_keep_scale = true

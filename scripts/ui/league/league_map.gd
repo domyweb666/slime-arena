@@ -126,7 +126,8 @@ func _make_venue(index: int) -> PanelContainer:
 	words.mouse_filter = MOUSE_FILTER_IGNORE
 	words.alignment = BoxContainer.ALIGNMENT_CENTER
 	words.size_flags_horizontal = SIZE_EXPAND_FILL
-	words.add_theme_constant_override(&"separation", 2)
+	# 三行收緊一點，頭尾才不會壓到銅邊。
+	words.add_theme_constant_override(&"separation", -2)
 	row.add_child(words)
 	words.add_child(LeagueStyle.label(venue["name"], 28, LeagueStyle.INK if here else LeagueStyle.CREAM, true))
 	words.add_child(LeagueStyle.label(

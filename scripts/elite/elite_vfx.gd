@@ -1,14 +1,21 @@
 class_name EliteVfx
 extends MeshInstance3D
-## 成名技的警示與特效，全部集中在這裡（簡單版，之後畫風包換成發光版只改這支）。
+## 成名技的警示與特效，全部集中在這裡。發光的畫法在 shaders/style2/elite_glow.gdshader，這支只管形狀。
+## 紅色只給「要躲的地方」；鐵白是兵器的殘影，金是菁英自己的護身。
 ## 每幀看 SignatureMove 現在的樣子重畫，自己不記時間，所以暫停、定格、被打斷都自動跟著。
 
 const HEIGHT := 0.09
 const EDGE := 0.1
-const RED := Color(0.93, 0.1, 0.08)
+const RED := Color(1.0, 0.045, 0.02)
+## 界線、光帶畫出來比亮線寬幾倍（多的是兩側的光；著色器的 CORE 是它的倒數）。
+const HALO := 4.0
+## 三角形的畫法（著色器 UV2.x）。
+const AREA := 0.0
+const GLOW := 1.0
+const BORDER := 2.0
 const IRON := Color(0.95, 0.97, 1.0)
 const GOLD := Color(1.0, 0.82, 0.25)
-const EARTH := Color(0.16, 0.09, 0.07)
+const EARTH := Color(1.0, 0.16, 0.03)
 
 var _move: SignatureMove
 var _character: SlimeCharacter
@@ -25,11 +32,8 @@ static func create(move: SignatureMove, character: SlimeCharacter) -> EliteVfx:
 func _ready() -> void:
 	mesh = _draw
 	cast_shadow = SHADOW_CASTING_SETTING_OFF
-	var look := StandardMaterial3D.new()
-	look.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	look.vertex_color_use_as_albedo = true
-	look.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var look := ShaderMaterial.new()
+	look.shader = preload("res://shaders/style2/elite_glow.gdshader")
 	look.render_priority = 4
 	material_override = look
 
@@ -58,7 +62,7 @@ func _draw_warning() -> void:
 	if _move.phase == SignatureMove.Phase.WARN:
 		_fill(_move.area.outline(_move.progress()), Color(RED, 0.35))
 	for i in points.size():
-		_line(_ground(points[i]), _ground(points[(i + 1) % points.size()]), EDGE, Color(RED, 0.95))
+		_line(_ground(points[i]), _ground(points[(i + 1) % points.size()]), EDGE, Color(RED, 0.95), BORDER)
 
 
 func _draw_action() -> void:
@@ -95,12 +99,12 @@ func _draw_action() -> void:
 			for i in 10:
 				var from := _character.facing.rotated(Vector3.UP, deg_to_rad(-70.0 + 14.0 * i)) * 1.1
 				var to := _character.facing.rotated(Vector3.UP, deg_to_rad(-56.0 + 14.0 * i)) * 1.1
-				_quad(here + from + Vector3.UP * 0.2, here + to + Vector3.UP * 0.2, here + to + Vector3.UP * 1.9, here + from + Vector3.UP * 1.9, Color(GOLD, 0.55))
+				_wall_piece(here + from, here + to, absf(i - 4.5) / 4.5)
 		"champion" when active and _move.get(&"wave") >= 0.0:
 			var size: float = _move.get(&"wave")
 			var ring := MoveArea.circle(_move.area.origin, size).outline()
 			for i in ring.size():
-				_line(_ground(ring[i]) + Vector3.UP * 0.15, _ground(ring[(i + 1) % ring.size()]) + Vector3.UP * 0.15, 0.5, GOLD)
+				_line(_ground(ring[i]) + Vector3.UP * 0.15, _ground(ring[(i + 1) % ring.size()]) + Vector3.UP * 0.15, 0.5, RED, BORDER)
 
 
 func _front_point() -> Vector3:
@@ -116,24 +120,44 @@ func _ground(point: Vector2) -> Vector3:
 
 
 func _fill(points: PackedVector2Array, color: Color) -> void:
-	for i in range(1, points.size() - 1):
-		_triangle(_ground(points[0]), _ground(points[i]), _ground(points[i + 1]), color)
+	# 從正中間往外攤開：中間淡、靠邊濃（著色器看 UV.x）。
+	var middle := Vector2.ZERO
+	for point in points:
+		middle += point / points.size()
+	var uvs: Array[Vector2] = [Vector2.ZERO, Vector2.RIGHT, Vector2.RIGHT]
+	for i in points.size():
+		_triangle(_ground(middle), _ground(points[i]), _ground(points[(i + 1) % points.size()]), color, AREA, uvs)
 
 
-## 一段線：直的那種面向鏡頭這一側，其他的平躺。
-func _line(from: Vector3, to: Vector3, width: float, color: Color) -> void:
+## 盾牆的一片光：上下淡掉、越靠兩端越淡。
+func _wall_piece(from: Vector3, to: Vector3, side: float) -> void:
+	var low := Vector3.UP * 0.05
+	var high := Vector3.UP * 2.05
+	_quad(from + low, from + high, to + high, to + low, Color(GOLD, 0.75 - side * 0.45))
+	for level: Vector3 in [Vector3.UP * 0.2, Vector3.UP * 1.9]:
+		_line(from + level, to + level, 0.05, Color(GOLD, 0.95 - side * 0.5))
+
+
+## 一段線：直的那種面向鏡頭這一側，其他的平躺。width 是亮線多寬，兩側的光另外往外加。
+func _line(from: Vector3, to: Vector3, width: float, color: Color, look := GLOW) -> void:
 	var along := (to - from).normalized()
 	var side := Vector3.RIGHT if absf(along.y) > 0.9 else Vector3(-along.z, 0.0, along.x)
-	side *= width * 0.5
-	_quad(from - side, from + side, to + side, to - side, color)
+	side *= width * 0.5 * (HALO if width < 0.3 else HALO * 0.6 if look == GLOW else HALO)
+	_quad(from - side, from + side, to + side, to - side, color, look)
 
 
-func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
-	_triangle(a, b, c, color)
-	_triangle(a, c, d, color)
+## a 到 b 橫跨光帶（UV.x 從 -1 到 1），d、c 是另一頭。
+func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color, look := GLOW) -> void:
+	var first: Array[Vector2] = [Vector2.LEFT, Vector2.RIGHT, Vector2.RIGHT]
+	var second: Array[Vector2] = [Vector2.LEFT, Vector2.RIGHT, Vector2.LEFT]
+	_triangle(a, b, c, color, look, first)
+	_triangle(a, c, d, color, look, second)
 
 
-func _triangle(a: Vector3, b: Vector3, c: Vector3, color: Color) -> void:
-	for point: Vector3 in [a, b, c]:
+func _triangle(a: Vector3, b: Vector3, c: Vector3, color: Color, look := AREA, uvs: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]) -> void:
+	var points: Array[Vector3] = [a, b, c]
+	for i in 3:
 		_draw.surface_set_color(color)
-		_draw.surface_add_vertex(point)
+		_draw.surface_set_uv(uvs[i])
+		_draw.surface_set_uv2(Vector2(look, 0.0))
+		_draw.surface_add_vertex(points[i])

@@ -5,7 +5,7 @@ extends Node3D
 
 ## 自己沒參與的戰鬥，音量降這麼多（dB）。
 const BYSTANDER_VOLUME_DB := -9.0
-## 死在圈外（被圈溶解）：卡通畫風用的紫紅（平塗用 FlatPalette.PINK），跟縮圈的圈同一個色系。
+## 死在圈外（被圈溶解）：卡通畫風用的紫紅（平塗用 FlatPalette.ZONE_EDGE），跟縮圈的圈同一個色系。
 const ZONE_DEATH_CARTOON_COLOR := Color(0.85, 0.25, 0.62)
 ## 死在圈外：一道光柱收成腳下光環（復活光借來用）的寬、被打出圈時爆擊星的寬（公尺）。
 const ZONE_DEATH_SHIMMER_WIDTH := 2.4
@@ -406,7 +406,7 @@ func _on_zone_killed(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 		Sfx.play(&"kill", volume - 2.0, _kill_pitch(killer, 1), 0.0)
 	if not _stealth.visible_to_local(victim):
 		return
-	var color := FlatPalette.PINK if Art.is_flat() else ZONE_DEATH_CARTOON_COLOR
+	var color := FlatPalette.ZONE_EDGE if Art.is_flat() else ZONE_DEATH_CARTOON_COLOR
 	var at := victim.global_position
 	var origin := at + Vector3.UP * _cfg.body_radius
 	for chunk_color: Color in [victim.body_color, color]:

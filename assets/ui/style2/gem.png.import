@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://u5mpbexnx20k"
-path="res://.godot/imported/sprite-sheet.png-a8352c2d9eb9685c609f32267fdb7a7b.ctex"
+uid="uid://brmkqhw61syi0"
+path="res://.godot/imported/gem.png-15d71c6cef331a56bb3ac94cc1b61456.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/flat/vfx/ground-sketch/sprite-sheet.png"
-dest_files=["res://.godot/imported/sprite-sheet.png-a8352c2d9eb9685c609f32267fdb7a7b.ctex"]
+source_file="res://assets/ui/style2/gem.png"
+dest_files=["res://.godot/imported/gem.png-15d71c6cef331a56bb3ac94cc1b61456.ctex"]
 
 [params]
 
@@ -37,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

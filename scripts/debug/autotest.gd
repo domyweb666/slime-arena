@@ -2522,7 +2522,7 @@ func _shown_alpha(item: CanvasItem) -> float:
 	return alpha
 
 
-## 腳下的圈：只有自己有（奶油白圓盤加外環、深色描邊，不是四個角色色），貼在地上、比身體大一圈；跳起來時留在地上跟著走。
+## 腳下的圈：只有自己有（風格二：隊伍色提亮的發光圈，不用深色描邊），貼在地上、比身體大一圈；跳起來時留在地上跟著走。
 ## 敵人的圈節點還在但不顯示（2026-12-22 多米：顯示再精簡、自己要找得到）。
 func _test_foot_rings() -> void:
 	_park_enemies()
@@ -2540,9 +2540,9 @@ func _test_foot_rings() -> void:
 	for color in TeamPalette.COLORS:
 		not_body_color = not_body_color and color != own_color
 	var own_ok := (
-		own.is_visible_in_tree() and own_color == FlatPalette.CREAM and not_body_color
+		own.is_visible_in_tree() and own_color == _player.body_color.lightened(0.15) and not_body_color
 		and own_fill.a > 0.2 and own_fill.a < 0.5
-		and own_outline != null and own_outline.is_visible_in_tree() and outline_color == FlatPalette.INK
+		and own_outline != null and not own_outline.visible and outline_color == FlatPalette.INK
 	)
 	var enemies_ok := true
 	for character in _gm.characters:

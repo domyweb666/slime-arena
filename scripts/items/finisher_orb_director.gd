@@ -168,8 +168,7 @@ func _announce() -> void:
 	warning.set_ring_width(0.1)
 	warning.set_dashes(WARNING_DASHES)
 	# 平塗：手繪圈線（斷口照手繪圖，虛線段數不用）。
-	warning.use_sketch()
-	var color: Color = FlatPalette.PINK if Art.is_flat() else CARTOON_WARNING_COLOR
+	var color: Color = FlatPalette.ARCANE if Art.is_flat() else CARTOON_WARNING_COLOR
 	warning.set_colors(Color(color, 0.95), Color(color, 0.3))
 	warning.set_fill_ratio(0.0)
 	warning.finished.connect(_on_warning_finished)
@@ -225,7 +224,6 @@ func _play_finisher_wave(attacker: SlimeCharacter, center: Vector3) -> void:
 	wave.position = Vector3(center.x, WARNING_HEIGHT + 0.01, center.z)
 	wave.set_ring_width(FINISHER_WAVE_WIDTH)
 	# 平塗：手繪圈線。
-	wave.use_sketch()
 	wave.set_colors(Color(color, 1.0), Color(color, 0.12))
 	wave.set_radius(radius * FINISHER_WAVE_FROM)
 	add_child(wave)

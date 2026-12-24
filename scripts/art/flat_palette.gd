@@ -24,6 +24,17 @@ const CRIMSON := Color("b4202a")
 const PINK := Color("bc4a9b")
 ## 戰鬥特效的紅（FX_RED[0]）：擊殺的地上紅圈、爆開放射線。比小紅、深紅都更飽和，場景色都壓低，特效靠它跳出來。
 const FX_RED := Color("df3e23")
+## 風格二的顏色分工（多米 2026-12-25），一眼分得開：
+## 紅 WARN_RED：只給對手的警示，看到就要躲（對手的落點、炸彈預告、菁英的招、對手放的地雷）。
+## 奶油白 CREAM、金 GOLD：自己的落點、打中人的那一圈、撿得到的東西。
+## 青藍 ARCANE：必殺球與它的光。
+const WARN_RED := Color("ff2214")
+const GOLD := Color("ffbe32")
+const ARCANE := Color("38b8ff")
+## 縮圈：圈外整片（純色、不透明）、圈邊亮線與死在圈外的溶解色。多米 2026-12-19 定深紅。
+## 要改成深紫只動這兩行：Color("231346")、Color("9b66ff")。
+const ZONE_OUTSIDE := Color("73172d")
+const ZONE_EDGE := Color("df3e23")
 ## 琥珀的亮面（AMBER[2]）：頭上跳的傷害數字、「暈」字。
 const AMBER_LIGHT := Color("ffd541")
 ## 腳下的圈（GladiatorVisual 畫）：只用角色色既有的色階，不另加新色。

@@ -16,7 +16,6 @@ const WARNING_BLINK_SPEED := 5.0
 const WARNING_INK_WIDTH := 0.08
 ## 炸彈本體：半徑、上面亮點、引信、火花（公尺）。
 const BOMB_RADIUS := 0.45
-const SHINE_RADIUS := 0.12
 const FUSE_SIZE := Vector3(0.1, 0.22, 0.1)
 const SPARK_RADIUS := 0.12
 ## 爆炸：碎屑幾顆、煙多寬、火光多寬（公尺），音效。
@@ -147,22 +146,27 @@ func _build() -> void:
 	_ring.position.y = WARNING_HEIGHT
 	_ring.material.render_priority = WARNING_PRIORITY + 1
 	_ring.set_radius(radius)
-	_ring.set_colors(FlatPalette.FX_RED, Color(FlatPalette.FX_RED, WARNING_FILL_ALPHA))
+	_ring.set_colors(FlatPalette.WARN_RED, Color(FlatPalette.WARN_RED, WARNING_FILL_ALPHA))
 	_ring.set_ring_width(WARNING_RING_WIDTH)
 	_ring.set_fill_ratio(0.0)
 	add_child(_ring)
 	if Art.is_flat():
-		# 平塗：預告圈換成手繪圈線；手繪風全套不描邊，底下那圈深色描邊藏起來。
-		_ring.use_sketch()
+		# 平塗：圈線自己會壓暗底下的地，深色描邊藏起來。
 		_ink.visible = false
 
-	# 炸彈：深色圓球＋左上一顆奶油白亮點＋頂上的引信與琥珀色火花。掉下來之前藏著。
+	# 炸彈：敲出來的鐵球（邊緣燒紅）＋頂上的引信與火花。掉下來之前藏著。
 	_bomb = Node3D.new()
 	_bomb.name = "BombBody"
 	_bomb.visible = false
 	add_child(_bomb)
-	_bomb.add_child(_sphere(BOMB_RADIUS, FlatPalette.INK, Vector3.ZERO))
-	_bomb.add_child(_sphere(SHINE_RADIUS, FlatPalette.CREAM, Vector3(-0.2, 0.22, 0.25)))
+	var ball := _sphere(BOMB_RADIUS, FlatPalette.INK, Vector3.ZERO)
+	var iron := ShaderMaterial.new()
+	iron.shader = preload("res://shaders/style2/hero_prop.gdshader")
+	iron.set_shader_parameter(&"albedo", Color("20222e"))
+	iron.set_shader_parameter(&"gloss", 0.7)
+	iron.set_shader_parameter(&"heat", 0.22)
+	ball.material_override = iron
+	_bomb.add_child(ball)
 	var fuse := MeshInstance3D.new()
 	var fuse_mesh := BoxMesh.new()
 	fuse_mesh.size = FUSE_SIZE

@@ -93,11 +93,13 @@ func _ready() -> void:
 	_ribbon_material = StandardMaterial3D.new()
 	_ribbon_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ribbon_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ribbon_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_ribbon_material.vertex_color_use_as_albedo = true
 	_ribbon_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if Art.is_flat():
 		# 手繪特效風：不透明的硬邊色塊；色票是 sRGB 的顏色，照實畫出來。
-		_ribbon_material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		# 風格二：光帶一律亮度相加，不改成不透明。
+		pass
 		_ribbon_material.vertex_color_is_srgb = true
 	_ribbon = MeshInstance3D.new()
 	_ribbon.name = "Ribbon"

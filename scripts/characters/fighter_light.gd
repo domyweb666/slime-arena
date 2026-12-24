@@ -9,9 +9,7 @@ const LAYER := 1 << 9
 func _ready() -> void:
 	name = "FighterLight"
 	top_level = true
-	_add_light(Vector3(-50.0, -35.0, 0.0), Color("fff1d6"), 2.3)
-	_add_light(Vector3(-25.0, 120.0, 0.0), Color("b9cdf0"), 0.9)
-	_add_light(Vector3(-20.0, 30.0, 0.0), Color("e8dccb"), 0.8)
+	# 風格二：角色的光在 shaders/style2/hero_light.gdshaderinc 裡算，不放即時燈。要退回舊材質時把三盞燈加回來。
 
 
 func _add_light(degrees: Vector3, color: Color, energy: float) -> void:

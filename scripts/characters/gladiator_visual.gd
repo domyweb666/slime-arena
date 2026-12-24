@@ -83,12 +83,11 @@ const OWN_MARK_FILL_ALPHA := 0.35
 const OWN_MARK_OUTLINE := 0.09
 ## 護盾泡泡：半徑是身高的幾倍、顏色、快沒了開始閃的秒數。
 const SHIELD_RADIUS_RATIO := 0.62
-const SHIELD_ALPHA := 0.3
 const SHIELD_BLINK_TIME := 1.0
 ## 閃白與殘血變紅蓋上去多濃。
-const FLASH_ALPHA := 0.85
+const FLASH_ALPHA := 0.55
 ## 自己被打時閃得淡一點，才一直認得出自己在哪。
-const OWN_FLASH_ALPHA := 0.45
+const OWN_FLASH_ALPHA := 0.35
 const HURT_ALPHA := 0.4
 
 ## 結算舞台（ResultStage）指定的：身體幾倍大（0 = 沒上台，照平常）、開心還是難過。
@@ -916,17 +915,21 @@ func _build_foot_ring() -> void:
 	if not _character.elite_id.is_empty():
 		_foot_ring.set_ring_width(0.12)
 		_foot_ring.set_colors(EliteVfx.GOLD, Color(EliteVfx.GOLD, 0.12))
+		_foot_ring.material.shader = preload("res://shaders/style2/glow_ring.gdshader")
 		return
 	if not _character.is_local_player:
 		_foot_ring.visible = false
 		return
 	_foot_ring.set_ring_width(OWN_MARK_RING_WIDTH)
-	_foot_ring.set_colors(FlatPalette.CREAM, Color(FlatPalette.CREAM, OWN_MARK_FILL_ALPHA))
+	_foot_ring.material.shader = preload("res://shaders/style2/glow_ring.gdshader")
+	_foot_ring.set_colors(_character.body_color.lightened(0.15), Color(FlatPalette.CREAM, OWN_MARK_FILL_ALPHA))
 	# 影子是預設的 0；描邊畫在影子上面，奶油白再畫在描邊上面。
 	_foot_ring.material.render_priority = 2
 	var outline := GroundRing.new()
 	outline.name = "Outline"
 	outline.set_radius(1.0 + OWN_MARK_OUTLINE)
+	# 風格二：柔光圈不用深色描邊，節點留著給測試找。
+	outline.visible = false
 	outline.set_ring_width((OWN_MARK_RING_WIDTH + OWN_MARK_OUTLINE * 2.0) / (1.0 + OWN_MARK_OUTLINE))
 	outline.set_colors(FlatPalette.INK, Color(FlatPalette.INK, 0.0))
 	outline.material.render_priority = 1
@@ -938,10 +941,9 @@ func _foot_ring_ratio() -> float:
 
 
 func _build_shield() -> void:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(FlatPalette.TEAL, SHIELD_ALPHA)
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/style2/bubble.gdshader")
+	material.set_shader_parameter(&"albedo", FlatPalette.ARCANE)
 	var sphere := SphereMesh.new()
 	sphere.radius = _height * SHIELD_RADIUS_RATIO
 	sphere.height = sphere.radius * 2.0

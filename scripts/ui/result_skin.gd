@@ -15,8 +15,8 @@ var own := Color("ffd98a")
 var bar := Color("d8912c")
 var bar_back := Color("fbeccb", 0.2)
 ## 成就圖案亮著、還沒亮的顏色；沒亮的名字。
-var icon_on := Color("4a2410")
-var icon_off := Color("b79a74")
+var icon_on := Color("fff4d2")
+var icon_off := Color("8f96ab")
 var name_off := Color("cbb38c")
 
 static var _current: ResultSkin

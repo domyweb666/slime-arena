@@ -54,6 +54,17 @@
 - 光的顏色由裡到外：白 → 淡黃 → 橘 → 暗紅，最外圈一定淡到 0，不能有硬邊
 - 蓋在人身上的部分 alpha 不超過 0.35
 
+### 顏色分工（程式裡在 `FlatPalette`）
+
+| 顏色 | 名稱 | 用在哪 |
+|---|---|---|
+| 紅 `#ff2214` | `WARN_RED` | 只給對手的警示：對手的落點、炸彈預告、菁英的招、對手放的地雷 |
+| 奶油白、金 `#ffbe32` | `CREAM`、`GOLD` | 自己的落點、打中人的那一圈、撿得到的東西、自己放的地雷 |
+| 深紅 `#73172d`、亮紅 `#df3e23` | `ZONE_OUTSIDE`、`ZONE_EDGE` | 縮圈的圈外（純色）；圈邊的線與死在圈外的溶解色 |
+| 青藍 `#38b8ff` | `ARCANE` | 必殺球、護盾 |
+
+地上的圈都用 `shaders/style2/glow_mark.gdshader`（`GroundRing`）：亮線外側剛好在半徑上。菁英的招用 `elite_glow.gdshader`。
+
 ## 檔案與重做順序
 
 `STYLE2_WORK`、`GLAD_WORK` 放中間檔，`STYLE2_OUT` 可改輸出位置（預設 `payload/`）。
@@ -67,7 +78,10 @@
 | 5 | `python 5_fighter.py` | 大劍客 glb、貼圖、遮罩（要先跑 `gladiator/` 的 1、2 步） |
 | 6 | `python 6_vfx.py` | 14 組特效序列圖與火星碎片 |
 | 7 | `python 7_ui.py` | 石牌、鐵框、寶石 |
-| 8 | `python imports.py` | 新圖的匯入設定 |
+| 8 | `python 8_icons.py` | 聯賽的板子、按鈕、全部圖示、書、問號箱、捕獸夾（形狀沿用 `league/make_ui.py`） |
+| 9 | `python imports.py` | 新圖的匯入設定 |
+
+2026-12-25 全面套用後，特效與介面的圖以 `assets/` 裡的為準，`payload/` 與 `code.patch` 是樣張那一版。重畫直接寫進遊戲：`STYLE2_OUT=<專案根目錄>`。
 
 ## 套進遊戲
 

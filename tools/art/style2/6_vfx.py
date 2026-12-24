@@ -6,8 +6,10 @@ from s2 import *
 
 SRC = os.path.join(REPO, "assets/flat/vfx")
 FIRE = [(0, 0, 0), (60, 8, 4), (170, 34, 6), (246, 104, 16), (255, 190, 70), (255, 240, 180), (255, 255, 246)]
-RED = [(0, 0, 0), (60, 2, 10), (160, 8, 18), (240, 40, 26), (255, 120, 60), (255, 220, 170), (255, 255, 246)]
 HOLY = [(0, 0, 0), (6, 34, 30), (10, 96, 84), (40, 190, 150), (130, 240, 190), (220, 255, 226), (255, 255, 250)]
+# 打中人、擊殺的那一圈：白 → 淡金 → 琥珀，不能偏紅（紅色只留給對手的警示）
+GOLD = [(0, 0, 0), (34, 20, 6), (112, 72, 14), (206, 150, 38), (255, 214, 104), (255, 244, 196), (255, 255, 248)]
+ARCANE = [(0, 0, 0), (4, 16, 52), (8, 54, 140), (30, 130, 230), (110, 206, 255), (214, 244, 255), (255, 255, 255)]
 WHITE = [(0, 0, 0), (30, 26, 34), (92, 80, 74), (176, 152, 118), (240, 214, 164), (255, 244, 214), (255, 255, 255)]
 N = Noise(77)
 SOFT = [N.fbm(512, 512, 6, 6, 4) for _ in range(3)]
@@ -83,8 +85,8 @@ def shockwave(c, t, i):
     rad = .22 + .66 * k
     n = tex(1, c.a / 6.283 * 3, c.q * .9 - t)
     c.puffs([(np.cos(a) * rad * .98, np.sin(a) * rad * .98, .11 + .13 * k, .52 * f) for a in np.arange(16) * .3927 + .2], "dirt", .66, 1)
-    c.light(c.ring(rad, .055 + .05 * f, 1) * f * (.55 + .7 * n), FIRE, .05)
-    c.light(c.ring(rad * .72, .18, 2) * f ** 2 * .42, FIRE)
+    c.light(c.ring(rad, .055 + .05 * f, 1) * f * (.40 + .5 * n), GOLD, .05)
+    c.light(c.ring(rad * .72, .18, 2) * f ** 2 * .30, GOLD)
 
 
 def slam(c, t, i):
@@ -98,10 +100,10 @@ def slam(c, t, i):
         L = (.55 + .35 * np.sin(j * 1.3) ** 2) * (.45 + .55 * k)
         cr = np.maximum(cr, np.exp(-(w * c.q / (.017 * np.clip(1 - c.q / L, 0, 1) + 1e-4)) ** 2) * (c.q < L) * st(.03, .10, c.q))
     c.smoke(gaussian_filter(cr, 4) * .8 * min(1, 2.2 * (1 - t)), [(12, 6, 10), (26, 12, 12)], cr)
-    c.light(cr * (.45 + .6 * f), FIRE)
-    c.light(gaussian_filter(cr, 7) * 1.1 * f, FIRE)
-    c.light(np.exp(-(c.q / (.10 + .30 * k)) ** 2) * f * .72, FIRE)
-    c.light(c.rays(18, .16 + .4 * k, .5 + .45 * k, .012, 5) * f * .85, FIRE)
+    c.light(cr * (.45 + .6 * f), GOLD)
+    c.light(gaussian_filter(cr, 7) * 1.1 * f, GOLD)
+    c.light(np.exp(-(c.q / (.10 + .30 * k)) ** 2) * f * .72, GOLD)
+    c.light(c.rays(18, .16 + .4 * k, .5 + .45 * k, .012, 5) * f * .85, GOLD)
 
 
 def thin_ring(pal, power):
@@ -186,8 +188,40 @@ def pickup(c, t, i):
     spark([(0, 0, 0), (40, 26, 4), (120, 86, 10), (230, 180, 30), (255, 226, 110), (255, 248, 200), (255, 255, 250)], 9, .85, 12)(c, t, i)
 
 
-JOBS = {"shockwave-ring": shockwave, "slam-burst": slam, "ring-cream": thin_ring(WHITE, .85), "ring-amber": thin_ring(FIRE, 1.0), "ring-red": thin_ring(RED, 1.1),
-        "halo-amber": halo(FIRE), "halo-red": halo(RED), "hit-spark": spark(FIRE, 13, .88, 1), "crit-hit": spark(RED, 17, .92, 2), "kill-burst": spark(RED, 24, .95, 4),
+def blast(c, t, i):
+    """炸彈：先是一團火球，再被捲起來的黑煙蓋過去，火星往外飛"""
+    k = 1 - (1 - t) ** 2.4
+    f = (1 - t) ** 1.2
+    ang = np.arange(9) * .698
+    c.puffs([(np.cos(a) * .46 * k, np.sin(a) * .30 * k - .34 * t, .20 + .20 * k, .80 * min(1, 2.6 * (1 - t)) * st(.02, .30, t)) for a in ang], [(14, 9, 14), (34, 24, 28), (66, 50, 48), (104, 82, 70), (150, 122, 96)], .46, 5)
+    n = tex(1, c.x * .6, c.y * .6 + t * .5)
+    ball = st(1.05, .1, c.q / (.20 + .42 * k) + (n - .5) * 1.1)
+    c.light(ball * (1 - t) ** 1.7 * 1.15, FIRE, .25)
+    c.light(np.exp(-(c.q / .55) ** 2) * (1 - t) ** 2.5 * .55, FIRE)
+    c.light(c.rays(16, .16 + .4 * k, .45 + .45 * k, .018, 21) * f * .9, FIRE)
+    g = np.random.default_rng(22)
+    for j in range(18):
+        a, v = g.uniform(0, 6.28), g.uniform(.4, .95)
+        x, y = np.cos(a) * v * k, np.sin(a) * v * k * .8 + .35 * t * t - .15 * k
+        c.light(np.exp(-(((c.x - x) ** 2 + (c.y - y) ** 2) / (.016 * (1.3 - t)) ** 2)) * f, FIRE)
+
+
+def fuse(c, t, i):
+    c.light(np.exp(-(c.q / .42) ** 2) * .55, FIRE)
+    c.light(c.rays(7, .05, .85, .06, 40 + i) * .9, GOLD)
+    c.light(np.exp(-(c.q / .16) ** 2), WHITE)
+
+
+def orb(c, t, i):
+    """必殺球後面的光：青藍的光暈加慢慢變長變短的光芒，頭尾接得起來"""
+    c.light(np.exp(-((c.q - .52) / .20) ** 2) * .55, ARCANE)
+    c.light(np.exp(-((c.q - .66) / .030) ** 2) * (.55 + .3 * np.sin(c.a * 5 + 2 * np.pi * t)), ARCANE)
+    ray = np.maximum(np.cos(c.a * 6 + .4 * np.sin(c.a * 3)), 0) ** 26 * (.72 + .28 * np.sin(c.a * 3 + 2 * np.pi * t))
+    c.light(ray * st(.98, .45, c.q) * st(.30, .5, c.q) * .8, ARCANE)
+
+
+JOBS = {"bomb-blast": blast, "fuse-spark": fuse, "orb-halo": orb, "shockwave-ring": shockwave, "slam-burst": slam, "ring-cream": thin_ring(WHITE, .85), "ring-amber": thin_ring(GOLD, 1.0), "ring-red": thin_ring(WHITE, 1.15),
+        "halo-amber": halo(GOLD), "halo-red": halo(WHITE), "hit-spark": spark(GOLD, 13, .88, 1), "crit-hit": spark(GOLD, 17, .92, 2), "kill-burst": spark(WHITE, 24, .95, 4),
         "dust-puff": dust, "death-poof": poof, "respawn-shimmer": respawn, "star-burst-pickup": pickup}
 for name, fn in JOBS.items():
     m = json.load(open("%s/%s/manifest.json" % (SRC, name), encoding="utf8"))

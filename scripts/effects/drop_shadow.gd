@@ -9,9 +9,9 @@ extends RefCounted
 ##   add_child(shadow)   # 掛在那個東西的節點底下，那個節點的原點要在地面、不能有旋轉與縮放
 ## 之後大小要變（變大、跳起來）再呼叫 DropShadow.place(shadow, 半徑, 伸出去多遠)。東西不見時自己把 shadow.visible 關掉。
 
-const RING_SHADER := preload("res://shaders/ring.gdshader")
+const RING_SHADER := preload("res://shaders/style2/soft_shadow.gdshader")
 ## 影子在地上的方向（世界座標、單位長）：畫面往右是世界 +X、往下是世界 +Z（鏡頭不會轉，見 CameraRig），比例 1 : 0.6。
-const DIRECTION := Vector3(0.8575, 0.0, 0.5145)
+const DIRECTION := Vector3(0.8976, 0.0, 0.4407)
 ## 影子的不透明度（平塗：描邊色；卡通：黑色，照原本腳下圓影的 0.38）。
 const ALPHA := 0.26
 const CARTOON_ALPHA := 0.38
@@ -39,7 +39,9 @@ static func create(radius: float, reach: float) -> MeshInstance3D:
 ## 擺位置與大小：橢圓的一頭包住腳底的圓，另一頭朝 DIRECTION 伸出 reach 公尺。
 static func place(shadow: MeshInstance3D, radius: float, reach: float) -> void:
 	assert(radius > 0.0 and reach >= 0.0, "DropShadow：半徑要大於 0、伸出去的長度不能是負的（%.2f、%.2f）" % [radius, reach])
-	var half_reach := reach * 0.5
+	# 影子伸長一點、寬一點，邊緣是淡掉的，看起來大小跟原本差不多。
+	radius *= 1.25
+	var half_reach := reach * 0.95
 	shadow.position = Vector3(DIRECTION.x * half_reach, HEIGHT, DIRECTION.z * half_reach)
 	# 平面的 X 軸轉到影子的方向。
 	shadow.rotation.y = atan2(-DIRECTION.z, DIRECTION.x)

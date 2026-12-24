@@ -34,6 +34,8 @@ class Sheet:
 	## 貼地時縱向拉長幾倍（manifest 的 ground_stretch；0 = 沒寫，照呼叫的人給的）。
 	## 平塗的手繪貼地特效是從正上方畫的，寫 1；卡通版素材是斜看的橢圓，沒寫。
 	var ground_stretch := 0.0
+	## 圖存的是預乘顏色（manifest 的 blend 寫 premultiplied）：光相加、煙塵蓋上去，一張圖兩種都有。
+	var premultiplied := false
 
 
 static var _sheets: Dictionary = {}
@@ -102,7 +104,10 @@ static func make(
 
 ## 變淡（1 = 原本）。只有平塗的圖是半透明混合，卡通版用剪裁、淡不了。
 func soften(opacity: float) -> void:
-	if _material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+	if _sheet.premultiplied:
+		# 預乘的圖要連顏色一起降，光才會跟著變淡。
+		_material.albedo_color *= Color(opacity, opacity, opacity, opacity)
+	elif _material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
 		_material.albedo_color.a *= opacity
 
 
@@ -171,6 +176,9 @@ func _setup(sheet: Sheet, width: float, facing: Facing, ground_stretch: float) -
 		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		_material.alpha_scissor_threshold = 0.5
 		_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	if sheet.premultiplied:
+		_material.blend_mode = BaseMaterial3D.BLEND_MODE_PREMULT_ALPHA
+		_material.disable_fog = true
 	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_material.albedo_texture = sheet.texture
 	_material.uv1_scale = Vector3(
@@ -183,7 +191,7 @@ func _setup(sheet: Sheet, width: float, facing: Facing, ground_stretch: float) -
 	else:
 		# QuadMesh 原本面向 +Z；往後倒 90 度平躺，圖的上方朝 -Z（畫面上方）。
 		rotation.x = -PI * 0.5
-	ShaderKeeper.keep("vfx/%s/%s" % ["flat" if Art.is_flat() else "cartoon", Facing.keys()[facing]], _material)
+	ShaderKeeper.keep("vfx/%s/%s/%s" % ["flat" if Art.is_flat() else "cartoon", Facing.keys()[facing], sheet.premultiplied], _material)
 	material_override = _material
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
@@ -298,6 +306,7 @@ static func _load_sheet(dir: String) -> Sheet:
 			return null
 		sheet.ground_stretch = stretch
 	sheet.texture = texture
+	sheet.premultiplied = manifest.get("blend", "") == "premultiplied"
 	sheet.texture_size = texture_size
 	sheet.cell_size = cell_size
 	sheet.pivot = pivot

@@ -1,7 +1,7 @@
 class_name UiStyle
 extends RefCounted
 ## 介面共用樣式：對戰 HUD、結算、開始、暫停、授權頁的面板、按鈕、膠囊底、圓形按鈕都從這裡拿，別的檔不要自己另寫一份。
-## 深色木頭底、青銅邊、圓角、底下一條實心的「厚度」（不是模糊陰影）。數值都在 LookSkin。
+## 石牌、鐵框、亮銅內線（圖在 assets/ui/style2/ 與 assets/league/，tools/art/style2/ 畫的）。顏色與尺寸在 LookSkin。
 ##
 ## 用法：
 ##   面板、資訊牌：panel.add_theme_stylebox_override(&"panel", UiStyle.slab())
@@ -72,16 +72,20 @@ static func dim() -> Color:
 
 ## 牌子（排名板、時間、右上兩顆、技能書的底）。
 ## corner 給正數就換圓角（小塊的底用），最多到這個風格原本的圓角。
-static func slab(corner := 0) -> StyleBoxFlat:
-	var look := skin()
-	var rounded := mini(corner, look.panel_corner) if corner > 0 else look.panel_corner
-	return _box(look.panel_fill, look.panel_edge, look.panel_border, rounded, look.panel_shade, look.panel_depth)
+static func slab(corner := 0) -> StyleBox:
+	# 風格二：戰鬥中的牌子用石板加鐵框的九宮格；小牌子（corner 有給）的邊縮細一點。
+	var stone := StyleBoxTexture.new()
+	stone.texture = preload("res://assets/ui/style2/slab.png")
+	stone.set_texture_margin_all(22.0 if corner == 0 else 18.0)
+	stone.set_expand_margin_all(4.0)
+	# 字離邊多遠跟以前一樣，鐵框往外長，不擠字也不撐高牌子。
+	stone.set_content_margin_all(skin().panel_border)
+	return stone
 
 
 ## 大面板（結算、暫停、授權頁）：石板大一號，pad 是字離面板外緣多遠。
-static func panel(pad_x: float, pad_y: float) -> StyleBoxFlat:
-	var look := skin()
-	var style := _box(look.big_fill, look.panel_edge, look.big_border, look.big_corner, look.panel_shade, look.big_depth)
+static func panel(pad_x: float, pad_y: float) -> StyleBox:
+	var style := LeagueStyle.board()
 	style.content_margin_left = pad_x
 	style.content_margin_right = pad_x
 	style.content_margin_top = pad_y
@@ -90,21 +94,15 @@ static func panel(pad_x: float, pad_y: float) -> StyleBoxFlat:
 
 
 ## 長方按鈕的底。
-static func button(kind: Kind) -> StyleBoxFlat:
-	var look := skin()
-	var fill := look.secondary
-	var shade := look.secondary_shade
-	var edge := look.secondary_edge
-	match kind:
-		Kind.PRIMARY:
-			fill = look.primary
-			shade = look.primary_shade
-			edge = look.primary_edge
-		Kind.OWN:
-			fill = look.own
-			shade = look.own_shade
-			edge = look.own_edge
-	return _box(fill, edge, look.button_border, look.button_corner, shade, look.button_depth)
+## 主要的是紅布，其他是皮革，都包鐵框；選到的偏綠。
+static func button(kind: Kind) -> StyleBox:
+	var style := StyleBoxTexture.new()
+	style.texture = LeagueStyle.texture("button_red" if kind == Kind.PRIMARY else "button_wood")
+	style.set_texture_margin_all(14.0)
+	style.set_content_margin_all(skin().button_border)
+	if kind == Kind.OWN:
+		style.modulate_color = Color(0.72, 1.15, 0.62)
+	return style
 
 
 ## 長方按鈕上的字。
@@ -188,16 +186,16 @@ static func style_line_edit(edit: LineEdit) -> void:
 	edit.add_theme_color_override(&"selection_color", look.primary)
 
 
-## 圓形按鈕：底色的圓、描邊、旁邊一彎實心厚度。圓心 center、半徑 radius 是按鈕面（含描邊）；
-## 厚度畫在面的下面、錯開 depth。三塊互不重疊，所以整顆半透明（alpha < 1）時不會有疊色。
+## 圓形按鈕：鐵框加寶石，寶石乘上 fill。圓心 center、半徑 radius 是按鈕面。
 static func draw_round_button(
-	canvas: CanvasItem, center: Vector2, radius: float, fill: Color, shade: Color, edge: Color, alpha := 1.0,
-	depth := skin().round_depth,
+	canvas: CanvasItem, center: Vector2, radius: float, fill: Color, _shade: Color, _edge: Color, alpha := 1.0,
+	_depth := Vector2.ZERO,
 ) -> void:
-	var border := skin().round_border
-	draw_round_depth(canvas, center, radius, shade, alpha, depth)
-	canvas.draw_circle(center, radius - border + 0.5, Color(fill, fill.a * alpha), true, -1.0, true)
-	canvas.draw_arc(center, radius - border * 0.5, 0.0, TAU, ROUND_STEPS, Color(edge, edge.a * alpha), border, true)
+	# 風格二：鐵框加寶石。外框比原本的圓多出一點點，看起來才有厚度；碰得到的範圍不變。
+	var box := Rect2(center - Vector2.ONE * radius * 1.12, Vector2.ONE * radius * 2.24)
+	canvas.draw_circle(center + Vector2(1.5, 3.0), radius * 1.10, Color(0.02, 0.01, 0.03, 0.45 * alpha), true, -1.0, true)
+	canvas.draw_texture_rect(preload("res://assets/ui/style2/gem.png"), box, false, Color(fill.lightened(0.12), alpha))
+	canvas.draw_texture_rect(preload("res://assets/ui/style2/frame.png"), box, false, Color(1.0, 1.0, 1.0, alpha))
 
 
 ## 圓形按鈕旁邊那一彎厚度（按鈕面是貼圖時單獨用）。

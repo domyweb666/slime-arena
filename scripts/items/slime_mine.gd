@@ -7,7 +7,7 @@ extends Node3D
 const GROUP := &"slime_mines"
 ## 從上往下看的一灘冒泡綠黏液（256x256，置中、背景透明）。
 const MINE_TEXTURE_PATH := "props/mine.png"
-## 地上的圈的顏色（平塗模式用 FlatPalette.PURPLE）。
+## 地上的圈的顏色（平塗模式：自己放的是金色，對手放的是警示的紅）。
 const MINE_COLOR := Color(0.45, 1.0, 0.35)
 const RING_HEIGHT := 0.04
 ## 黏液本體：平貼地上的貼圖，半徑占判定半徑的比例；再放大一點，整灘才看得清楚。
@@ -94,7 +94,7 @@ func _build() -> void:
 	_ring.set_radius(_cfg.mine_trigger_radius)
 	_ring.set_ring_width(0.12)
 	_ring.set_dashes(12.0)
-	var color := FlatPalette.PURPLE if Art.is_flat() else MINE_COLOR
+	var color := (FlatPalette.GOLD if placer.is_local_player else FlatPalette.WARN_RED) if Art.is_flat() else MINE_COLOR
 	_ring.set_colors(Color(color, 0.9), Color(color, 0.25))
 	add_child(_ring)
 
