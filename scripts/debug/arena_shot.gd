@@ -4,6 +4,7 @@ extends Node
 ## 加 --sizes=16,28 只拍那幾種。存到 .autotest/arena/<直徑>_<名字>.png。
 ## 參數用 --autotest 開頭，成就才會寫到測試用的存檔。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--autotest-arena-shot"
 const SIZES_FLAG := "--sizes="
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
@@ -81,11 +82,11 @@ func _measure_height(diameter: int) -> void:
 	_gm.player.visual._shadow.visible = false
 	await _wait(0.3)
 	get_tree().paused = true
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	var with := get_viewport().get_texture().get_image()
 	_gm.player.visual.visible = false
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
+	await DrawnFrame.wait(get_tree())
 	var without := get_viewport().get_texture().get_image()
 	get_tree().paused = false
 	var top := with.get_height()
@@ -118,7 +119,7 @@ func _place(point: Vector3) -> void:
 
 func _shot(shot_name: String) -> void:
 	await _wait(0.35)
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	var path := ProjectSettings.globalize_path(SHOT_DIR + shot_name + ".png")
 	var error := get_viewport().get_texture().get_image().save_png(path)
 	assert(error == OK, "[arenashot] 存不了 %s" % path)

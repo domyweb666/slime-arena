@@ -3,6 +3,7 @@ extends Node
 ## 用法：godot --path . res://scenes/debug/LeagueShot.tscn --resolution 1559x720 -- --menutest-leagueshot --safe-area=108,0,108,38
 ##       後面加 --shots=map_mid,pick 只拍那幾張（名字見 SHOTS）。用測試的存檔，不會動到真的。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--menutest-leagueshot"
 const DIR := "res://.autotest/polish/"
 const LEAGUE := "res://scenes/main/League.tscn"
@@ -36,7 +37,7 @@ func _run() -> void:
 	for shot in _wanted:
 		_set_up(shot)
 		await _open(shot)
-		await RenderingServer.frame_post_draw
+		await DrawnFrame.wait(get_tree())
 		var ratio := "19x9" if SafeArea.canvas_size.x > 1400.0 else "16x9"
 		get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("%s%s_%s.png" % [DIR, ratio, shot]))
 	DirAccess.remove_absolute(LeagueProgress.TEST_PATH)

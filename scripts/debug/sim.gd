@@ -19,6 +19,7 @@ extends Node
 ## 結果改寫到 .autotest/sim_<模式>_windowed.json（不蓋掉 headless 的結果）。
 ## 這裡只聽 GameEvents、讀狀態，不改任何戰鬥、道具、AI 的行為。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const OUT_DIR := "res://.autotest/"
 const SIM_FLAG := "--sim"
 const MATCHES_FLAG := "--sim-matches"
@@ -948,7 +949,7 @@ func _track_pickups_on_field() -> void:
 
 
 func _shoot(second: int) -> void:
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	var image := get_viewport().get_texture().get_image()
 	var path := ProjectSettings.globalize_path(OUT_DIR + "sim_%s_%d.png" % [_mode_name(), second])
 	var error := image.save_png(path)

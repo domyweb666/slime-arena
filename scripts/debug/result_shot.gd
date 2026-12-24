@@ -4,6 +4,7 @@ extends Node
 ##       後面加 --shots=win,page 只拍那幾張（名字見 SHOTS）。
 ## 成就存檔用測試那一份（AchievementProgress.TEST_PATH），不會動到真的。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--resultshot"
 const DIR := "res://.autotest/result/"
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
@@ -102,7 +103,7 @@ func _wait(seconds: float) -> void:
 
 
 func _shot(shot_name: String) -> void:
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	var ratio := "19x9" if SafeArea.canvas_size.x > 1400.0 else "16x9"
 	var path := "%s%s_%s.png" % [DIR, ratio, shot_name]
 	var error := get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(path))

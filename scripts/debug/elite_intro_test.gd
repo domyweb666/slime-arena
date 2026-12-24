@@ -3,6 +3,7 @@ extends Node
 ## 用法：godot --headless --fixed-fps 60 --path . res://scenes/debug/EliteIntroTest.tscn -- --autotest-eliteintro --elite-intro
 ## 加 --autotest-shots（不要 headless）：截圖到 .autotest/elite_intro/。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--autotest-eliteintro"
 const SHOTS_FLAG := "--autotest-shots"
 const SHOT_DIR := "res://.autotest/elite_intro/"
@@ -241,7 +242,7 @@ func _test_marks() -> void:
 func _shot(shot_name: String) -> void:
 	if not _shots:
 		return
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("%s%s.png" % [SHOT_DIR, shot_name]))
 
 

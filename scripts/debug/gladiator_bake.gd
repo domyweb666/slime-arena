@@ -3,6 +3,7 @@ extends Node
 ## 模型、貼圖或 TeamPalette 的顏色改了就重跑一次，再跑 --headless --import：
 ## godot --path . res://scenes/debug/GladiatorBake.tscn -- --bake（要開視窗，--headless 畫不出頭像）
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--bake"
 const AVATAR_SIZE := 160
 ## 殘影的姿勢：[檔案, 動作, 第幾秒]。
@@ -98,7 +99,7 @@ func _bake_avatar(index: int) -> void:
 	viewport.add_child(world)
 	for i in 4:
 		await get_tree().process_frame
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	var head := viewport.get_texture().get_image()
 	head.convert(Image.FORMAT_RGBA8)
 	var picture := _disc(color)

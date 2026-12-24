@@ -3,6 +3,7 @@ extends Node
 ## 用法：godot --headless --fixed-fps 60 --path . res://scenes/debug/EliteTest.tscn -- --autotest-elite
 ## 加 --autotest-shots（不要 headless）：每招警示、出招、破綻各截一張到 .autotest/elite/。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--autotest-elite"
 const SHOTS_FLAG := "--autotest-shots"
 const SHOT_DIR := "res://.autotest/elite/"
@@ -213,7 +214,7 @@ func _test_score() -> void:
 func _shot(id: String, moment: String) -> void:
 	if not _shots:
 		return
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	get_viewport().get_texture().get_image().save_png(SHOT_DIR + "%s_%s.png" % [id, moment])
 
 

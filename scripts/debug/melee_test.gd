@@ -1,9 +1,11 @@
 extends Node
 ## 普攻與大劍客外觀的測試（正常遊玩不會載入）。
-## 測試：godot --headless --path . res://scenes/debug/MeleeTest.tscn -- --autotest-melee
+## 測試：godot --headless --path . --fixed-fps 60 res://scenes/debug/MeleeTest.tscn -- --autotest-melee
 ## 截圖：godot --path . --resolution 1559x720 res://scenes/debug/MeleeTest.tscn -- --autotest-melee --shots（存到 .autotest/gladiator/）
 ## 參數用 --autotest 開頭，成就才會寫到測試用的存檔。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
+const FrameClock := preload("res://scripts/debug/frame_clock.gd")
 const FLAG := "--autotest-melee"
 const SHOTS_FLAG := "--shots"
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
@@ -32,6 +34,10 @@ func _run() -> void:
 	if SHOTS_FLAG in OS.get_cmdline_user_args():
 		await _take_shots()
 		get_tree().quit()
+		return
+	if not await FrameClock.is_fixed(get_tree()):
+		push_error("普攻測試要加 --fixed-fps 60，照真實時間跑結果會跟著機器忙不忙變")
+		get_tree().quit(Cfg.BAD_ARGUMENT_EXIT_CODE)
 		return
 	await _open_match(4, 6)
 	await _test_damage_and_combo()
@@ -408,7 +414,7 @@ func _take_shots() -> void:
 
 
 func _shot(shot_name: String) -> void:
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SHOT_DIR))
 	var error := get_viewport().get_texture().get_image().save_png("%s%s.png" % [SHOT_DIR, shot_name])
 	if error != OK:
@@ -503,6 +509,6 @@ func _wait(seconds: float) -> void:
 
 
 func _until(condition: Callable, timeout: float) -> void:
-	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
-	while not condition.call() and Time.get_ticks_msec() < deadline:
+	var deadline := FrameClock.usec() + int(timeout * 1000000.0)
+	while not condition.call() and FrameClock.usec() < deadline:
 		await get_tree().process_frame

@@ -1,13 +1,15 @@
 extends Node
 ## 自動試玩（開發驗證用，正常遊玩不會載入）。
-## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、
+## 用法：godot --path . --fixed-fps 60 -- --autotest → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、
 ##                                                 撿取模式、問號箱與五個道具、打到目標殺數結束（這場用「書和道具都有」）
-##       godot --path . -- --autotest --aitest   → 只跑電腦對手那幾項（打法、難度、四種打法的行為），不截圖，可以加 --headless
-##       godot --path . -- --autotest --timeup   → 跑滿 180 秒、時間到同分進突然死亡、打到分出勝負
+##       godot --path . --fixed-fps 60 -- --autotest --aitest   → 只跑電腦對手那幾項（打法、難度、四種打法的行為），不截圖，可以加 --headless
+##       godot --path . --fixed-fps 60 -- --autotest --timeup   → 跑滿 180 秒、時間到同分進突然死亡、打到分出勝負
+## --fixed-fps 60：每一幀都算六十分之一秒，量的是遊戲時間。照真實時間跑的話，機器一忙一幀就跳過好幾步，煙尾、拖尾會少量到幾個。
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
 ## 草叢預設不放，但上面三組都有用到草叢的段落，所以會自己把草叢開起來（prepare_config）；
 ## --sceneshot、--showcase 是截圖，照預設（沒有草）。
 
+const FrameClock := preload("res://scripts/debug/frame_clock.gd")
 const SHOT_DIR := "res://.autotest/"
 ## 截圖最多等畫面多久（毫秒）。
 const SHOT_TIMEOUT_MSEC := 10000
@@ -75,6 +77,7 @@ func _run() -> void:
 	_player = _gm.player
 	_dummy = _gm.characters[1]
 	await _frames(10)
+	_gm.finale.clock = FrameClock.usec
 	if _restarted:
 		await _test_after_restart()
 	elif SCENESHOT_FLAG in OS.get_cmdline_user_args():
@@ -85,6 +88,8 @@ func _run() -> void:
 		_set_ai_enabled(false)
 		_set_match_clock_enabled(false)
 		await _showcase_combat("showcase_")
+	elif not await FrameClock.is_fixed(get_tree()):
+		_check(false, "要加 --fixed-fps 60，照真實時間跑結果會跟著機器忙不忙變")
 	elif AITEST_FLAG in OS.get_cmdline_user_args():
 		_set_ai_enabled(false)
 		_set_match_clock_enabled(false)
@@ -389,6 +394,8 @@ func _test_two_hits_kill() -> void:
 	# 第一下打完剩半血，受傷倍率讓他飛 1.5 倍遠（約 10.5 公尺），所以起點放左邊一點，飛完不會撞到牆。
 	_place(_player, Vector3(-6, 0, 0))
 	_place(_dummy, Vector3(-2.5, 0, 0))
+	# 鏡頭先到定位：還在滑過去的話，滑鼠按住那幾格指到的地方會跟著跑，落點偏一點就打歪。
+	_gm.camera_rig.snap_to_target()
 	_player.slash.reset()
 	_player.kills = 0
 	await _frames(3)
@@ -413,16 +420,17 @@ func _test_two_hits_kill() -> void:
 		"果凍晃：停頓期間還沒開始晃（晚一拍）",
 	)
 	await _until(func() -> bool: return not _dummy.hit_stop.is_active(), 1.0)
-	var trail_before := _count_vfx(_gm.feedback)
+	# 數新冒出來的：命中的火花這時候剛好在收，用「現在幾個減剛才幾個」會少算。
+	var puffs := [0]
+	var count_puff := func(node: Node) -> void: puffs[0] += int(node is SpriteVfx)
+	_gm.feedback.child_entered_tree.connect(count_puff)
 	await _wait(0.06)
 	var tilt := _dummy.visual.wobble_tilt()
 	_check(tilt.x > 0.05, "果凍晃：停頓結束後往擊飛方向（右邊）歪（%.2f, %.2f）" % [tilt.x, tilt.y])
 	await _wait(0.14)
 	_check(_dummy.state == SlimeCharacter.State.KNOCKBACK, "停頓結束後進入擊飛")
-	_check(
-		_count_vfx(_gm.feedback) - trail_before >= 2,
-		"擊飛煙尾：飛的路上冒煙（%d 團）" % (_count_vfx(_gm.feedback) - trail_before),
-	)
+	_gm.feedback.child_entered_tree.disconnect(count_puff)
+	_check(puffs[0] >= 2, "擊飛煙尾：飛的路上冒煙（%d 團）" % puffs[0])
 	var tint := _dummy.visual.hurt_tint()
 	_check(
 		tint > 0.1 and _player.visual.hurt_tint() == 0.0,
@@ -1088,8 +1096,8 @@ func _test_respawn_invuln() -> void:
 	# 等無敵結束，期間看身體有沒有在閃。
 	var spin := _dummy.visual.get_node(MODEL_PATH) as Node3D
 	var seen_hidden := false
-	var guard := Time.get_ticks_msec() + 4000
-	while _dummy.is_invulnerable() and Time.get_ticks_msec() < guard:
+	var guard := FrameClock.usec() + 4000000
+	while _dummy.is_invulnerable() and FrameClock.usec() < guard:
 		seen_hidden = seen_hidden or not spin.visible
 		await get_tree().process_frame
 	var invuln_time := _game_clock - respawned_at
@@ -1142,8 +1150,8 @@ func _test_book_instant() -> void:
 	var most_upright := 1.0
 	var max_height := 0.0
 	var shot_taken := false
-	var guard := Time.get_ticks_msec() + 5000
-	while _player.state == SlimeCharacter.State.AIRBORNE and Time.get_ticks_msec() < guard:
+	var guard := FrameClock.usec() + 5000000
+	while _player.state == SlimeCharacter.State.AIRBORNE and FrameClock.usec() < guard:
 		most_upright = minf(most_upright, body.global_basis.y.normalized().dot(Vector3.UP))
 		max_height = maxf(max_height, _player.visual_height)
 		if not shot_taken and _player.slash.air_progress() > 0.4:
@@ -3824,8 +3832,8 @@ func _test_finisher_orb() -> void:
 	director.orb_struck.connect(on_ai_struck)
 	_set_ai_enabled(true)
 	var most_chasers := 0
-	var deadline := Time.get_ticks_msec() + 20000
-	while is_instance_valid(ai_orb) and not ai_orb.is_broken() and Time.get_ticks_msec() < deadline:
+	var deadline := FrameClock.usec() + 20000000
+	while is_instance_valid(ai_orb) and not ai_orb.is_broken() and FrameClock.usec() < deadline:
 		await get_tree().process_frame
 		# 有人躲進草叢時，別人只記得最後看到他的位置，可能暫時多一隻去搶：那幾格不算。
 		if _gm.characters.any(func(c: SlimeCharacter) -> bool: return _gm.stealth.is_concealed(c)):
@@ -3940,11 +3948,18 @@ func _test_full_match() -> void:
 	_gm.safe_zone.shrink_started.connect(func() -> void: saw_shrink[0] = true)
 	var zone_shot_at: float = _cfg.zone_round_shrink_end_at[0] + 2.0
 	var zone_shot_taken := false
+	# 有的場打得快，還沒到縮圈的時間就有人殺滿：縮圈之前目標一直比最多的那個人高一截，圈開始縮才放回原本的。
+	# 那時已經有人超過的話，改成再多一殺就贏，贏的才會是殺最多的那個。
+	var kill_target := mm.rules.kill_target
 	var shot_taken := false
 	var saw_concealed := false
 	var saw_flattened := false
-	var deadline := Time.get_ticks_msec() + 150000
-	while _gm.match_manager.is_running() and Time.get_ticks_msec() < deadline:
+	var deadline := FrameClock.usec() + 150000000
+	while _gm.match_manager.is_running() and FrameClock.usec() < deadline:
+		if not saw_shrink[0]:
+			mm.rules.kill_target = maxi(kill_target, mm.get_ranking()[0].kills + _gm.characters.size())
+		elif mm.rules.kill_target > mm.get_ranking()[0].kills + 1:
+			mm.rules.kill_target = maxi(kill_target, mm.get_ranking()[0].kills + 1)
 		await get_tree().process_frame
 		for character in _gm.characters:
 			saw_concealed = saw_concealed or _gm.stealth.is_concealed(character)
@@ -4039,8 +4054,8 @@ func _test_time_up() -> void:
 	var truce := false
 	var tied_kills := -1
 	var odd_deaths := -1
-	var deadline := Time.get_ticks_msec() + 240000
-	while mm.state == MatchManager.State.PLAYING and Time.get_ticks_msec() < deadline:
+	var deadline := FrameClock.usec() + 240000000
+	while mm.state == MatchManager.State.PLAYING and FrameClock.usec() < deadline:
 		await get_tree().process_frame
 		boxes_seen = boxes_seen or not get_tree().get_nodes_in_group(ItemBox.GROUP).is_empty()
 		button_seen = button_seen or _gm.hud.item_button.visible
@@ -4364,10 +4379,10 @@ func _real_wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds, true, false, true).timeout
 
 
-## 等到條件成立，最多等 timeout 秒（真實時間）。
+## 等到條件成立，最多等 timeout 秒（照幀數算，不受慢動作影響）。
 func _until(condition: Callable, timeout: float) -> void:
-	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
-	while not condition.call() and Time.get_ticks_msec() < deadline:
+	var deadline := FrameClock.usec() + int(timeout * 1000000.0)
+	while not condition.call() and FrameClock.usec() < deadline:
 		await get_tree().process_frame
 
 

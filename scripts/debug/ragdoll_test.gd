@@ -6,6 +6,8 @@ extends Node
 ## 效能：godot --path . --resolution 1280x720 --disable-vsync res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll --perf（十人混戰，開與關各量一段）
 ## 參數用 --autotest 開頭，成就才會寫到測試用的存檔。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
+const FrameClock := preload("res://scripts/debug/frame_clock.gd")
 const FLAG := "--autotest-ragdoll"
 const SHOTS_FLAG := "--shots"
 const MOVIE_FLAG := "--movie"
@@ -48,8 +50,6 @@ var _gm: GameManager
 var _me: SlimeCharacter
 var _foe: SlimeCharacter
 var _config: RagdollConfig
-var _capturing := false
-var _finale_frames := 0
 
 
 func _ready() -> void:
@@ -65,7 +65,6 @@ func _ready() -> void:
 
 func _run() -> void:
 	var arguments := OS.get_cmdline_user_args()
-	_capturing = SHOTS_FLAG in arguments or MOVIE_FLAG in arguments
 	if SHOTS_FLAG in arguments:
 		await _take_shots()
 		get_tree().quit()
@@ -218,7 +217,9 @@ func _test_death() -> void:
 		_foe.receive_hit(_me, 999, direction)
 		var worst := _new_worst()
 		var last := Vector3.ZERO
+		# 劍離手最遠多少：掉下來剛好躺在手邊也算脫手，不能只看最後那一刻；最後要還是放開的。
 		var sword := 0.0
+		var loose := false
 		var shown := 0
 		var stopped_at := -1
 		for i in 130:
@@ -226,7 +227,8 @@ func _test_death() -> void:
 			if _foe.visual.is_corpse_shown():
 				shown += 1
 				last = _bone_at(_foe, &"hips")
-				sword = _bone_at(_foe, &"handslot.r").distance_to(_bone_at(_foe, &"hand.r"))
+				sword = maxf(sword, _sword_gap(_foe))
+				loose = _foe.visual.ragdoll()._sword_loose
 				_note_worst(worst, _foe)
 				if stopped_at < 0 and _foe.visual.ragdoll().rested_for() >= 0.0:
 					stopped_at = shown
@@ -234,7 +236,7 @@ func _test_death() -> void:
 		moved.y = 0.0
 		if direction != Vector3.ZERO:
 			_check(moved.length() > 1.5 and moved.normalized().dot(direction.normalized()) > 0.8, "第三級：往受力方向飛出去（%.1f 公尺）" % moved.length())
-			_check(sword > 0.3, "第三級：大劍脫手（離手 %.1f 公尺）" % sword)
+			_check(sword > 0.3 and loose, "第三級：大劍脫手（離手最遠 %.1f 公尺）" % sword)
 		else:
 			_check(moved.length() < 1.2, "沒有方向就原地癱下去（%.1f 公尺）" % moved.length())
 		_check(last.y < 0.55, "第三級：最後躺在地上（腰離地 %.2f）" % last.y)
@@ -564,7 +566,6 @@ func _test_armor() -> void:
 ## 決勝那一下：名額全被佔滿也一定用完整布娃娃；特寫的長度不變、落地在特寫結束之前。
 func _test_finale() -> void:
 	var lengths: Array[float] = []
-	_capturing = true
 	for on: bool in [true, false]:
 		_config.finale_enabled = on
 		await _open_match(10)
@@ -576,9 +577,11 @@ func _test_finale() -> void:
 		_gm.finale.play(_foe, _me, _me)
 		var seconds := 0
 		var landed := -1
+		var sword := 0.0
 		while _gm.finale.is_playing() and seconds < 400:
 			await _frames(1)
 			seconds += 1
+			sword = maxf(sword, _sword_gap(_foe))
 			if landed < 0 and _foe.visual.ragdoll().is_loose() and _bone_at(_foe, &"hips").y < 0.4:
 				landed = seconds
 		lengths.append(seconds)
@@ -588,12 +591,11 @@ func _test_finale() -> void:
 			_check(_foe.visual.ragdoll().is_loose(), "決勝：名額滿了也用完整布娃娃")
 			_check(landed > 0 and landed < seconds - 6, "決勝：第 %d 幀落地，特寫第 %d 幀結束" % [landed, seconds])
 			_check(Vector2(body.x - focus.x, body.z - focus.z).length() < 2.0, "決勝：鏡頭跟到他落地的地方")
-			_check(_bone_at(_foe, &"handslot.r").distance_to(_bone_at(_foe, &"hand.r")) > 0.3, "決勝：大劍脫手")
+			_check(sword > 0.3 and _foe.visual.ragdoll()._sword_loose, "決勝：大劍脫手（離手最遠 %.1f 公尺）" % sword)
 			_check(Ragdoll.running_count() <= _config.max_active + 1, "決勝：只多這一具")
 		else:
 			_check(not _foe.visual._is_finale, "決勝開關關掉：跟一般打倒一樣")
 	_check(absf(lengths[0] - lengths[1]) <= 1.0, "決勝：特寫長度不變（%d／%d 幀）" % [lengths[0], lengths[1]])
-	_capturing = false
 	_config.finale_enabled = true
 	await _open_match(4)
 
@@ -704,6 +706,10 @@ func _bone_at(character: SlimeCharacter, bone: StringName) -> Vector3:
 	return skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(bone)).origin
 
 
+func _sword_gap(character: SlimeCharacter) -> float:
+	return _bone_at(character, &"handslot.r").distance_to(_bone_at(character, &"hand.r"))
+
+
 func _skeleton_of(character: SlimeCharacter) -> Skeleton3D:
 	return character.visual.ragdoll()._skeleton
 
@@ -785,8 +791,7 @@ func _strip(shot: Array) -> void:
 		var focus := _bone_at(_me if shot[3] == &"crowd" else _foe, &"hips")
 		focus.y = 0.9
 		lens.look_at_from_position(focus + Vector3(0.0, 4.0, 5.6), focus)
-		await RenderingServer.frame_post_draw
-		_pace_finale()
+		await DrawnFrame.wait(get_tree())
 		var picture := get_viewport().get_texture().get_image()
 		if live:
 			# 實際大小，只裁出那個人附近。
@@ -916,6 +921,8 @@ func _open_match(fighters: int, elites: Array[String] = []) -> void:
 	while not get_tree().current_scene is GameManager:
 		await get_tree().process_frame
 	_gm = get_tree().current_scene as GameManager
+	# 決勝特寫照真實時間走；這裡一幀不是真的六十分之一秒，改成照幀數走，結果才跟玩的時候一樣。
+	_gm.finale.clock = FrameClock.usec
 	_me = _gm.player
 	_foe = _gm.characters[1]
 	for character in _gm.characters:
@@ -982,13 +989,3 @@ func _check(condition: bool, label: String) -> void:
 func _frames(count: int) -> void:
 	for i in count:
 		await get_tree().process_frame
-		_pace_finale()
-
-
-## 決勝特寫照真實時間走；截圖、錄影時一幀不是真的六十分之一秒，改成照幀數走，拍出來才跟玩的時候一樣。
-func _pace_finale() -> void:
-	if not _capturing or not is_instance_valid(_gm) or _gm.finale == null or not _gm.finale.is_playing():
-		_finale_frames = 0
-		return
-	_finale_frames += 1
-	_gm.finale._start_usec = Time.get_ticks_usec() - roundi(_finale_frames * 1000000.0 / 60.0)

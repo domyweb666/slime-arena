@@ -6,6 +6,7 @@ extends Node
 ## 全程送真的觸控事件（跟手指走同一條路），逐項檢查並截圖到 .autotest/menu_<notch|16x9>_*.png。
 ## 掛在整棵樹最上層，換場景不會跟著不見。難度與名字的存檔測完會還原成原本的樣子。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const SHOT_DIR := "res://.autotest/"
 const STICK_FINGER := 0
 const TAP_FINGER := 1
@@ -627,7 +628,9 @@ func _until(condition: Callable, timeout: float) -> void:
 
 
 func _shot(shot_name: String) -> void:
-	await RenderingServer.frame_post_draw
+	if not await DrawnFrame.wait(get_tree()):
+		_check(false, "截圖等不到畫面（視窗沒有在畫）：%s" % shot_name)
+		return
 	var image := get_viewport().get_texture().get_image()
 	var path := ProjectSettings.globalize_path("%smenu_%s_%s.png" % [SHOT_DIR, _tag, shot_name])
 	if image.save_png(path) != OK:

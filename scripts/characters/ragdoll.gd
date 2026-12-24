@@ -101,6 +101,8 @@ const FLY_RISE_PULL := 0.3
 const LAY_TOUCH := 0.08
 const LAY_LATEST := 0.6
 const LAY_DAMP := 5.0
+## 身體已經翻到另一面超過這麼多，就改成往那一面攤。
+const LAY_TURN := 0.1
 const LAY_DONE := 0.15
 ## 攤平時離牆多留多少（公尺）：腳掌比腳踝多伸出去這麼長。
 const LAY_WALL_ROOM := 0.15
@@ -766,10 +768,14 @@ func _start_laying(delta: float) -> void:
 	if not touched:
 		return
 	_lay_time = 0.0
-	var facing_up := _chest_basis(_points).z.y + _pelvis_basis(_points).z.y
-	_lay_side = 1.0 if facing_up + _random.randf_range(-0.3, 0.3) >= 0.0 else -1.0
+	_lay_side = 1.0 if _facing_up() + _random.randf_range(-0.3, 0.3) >= 0.0 else -1.0
 	_lay_heading = _fly_heading()
 	_pick_lay_spots()
+
+
+## 胸口和骨盆朝上多少：正的是仰、負的是趴。
+func _facing_up() -> float:
+	return _chest_basis(_points).z.y + _pelvis_basis(_points).z.y
 
 
 ## 頭現在朝哪（水平）；上半身直直立著看不出來，就用上一次的。
@@ -804,6 +810,9 @@ func _pick_lay_spots() -> void:
 
 ## 這一步每個身體質點往攤平的位置挪多少：身體現在在哪、朝哪就在那裡攤開，慢慢用力，不會跳過去。
 func _lay_shifts() -> PackedVector3Array:
+	# 側著落地的人選好面之後還可能滾到另一面：照舊往原本那面拉，兩肩兩腰要互相穿過去，會卡成側身、手壓在身體下面。
+	if _facing_up() * _lay_side < -LAY_TURN:
+		_lay_side = -_lay_side
 	_lay_heading = _lay_heading.slerp(_fly_heading(), 0.05) if _lay_heading.dot(_fly_heading()) > -0.9 else _lay_heading
 	var left := _lay_heading.cross(Vector3.UP * _lay_side)
 	var middle := (_points[HIP_L] + _points[HIP_R] + _points[SHOULDER_L] + _points[SHOULDER_R]) * 0.25

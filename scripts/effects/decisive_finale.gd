@@ -39,6 +39,9 @@ const FADE_OUT_TIME := 0.25
 const FLAT_DIM_STEPS := 4.0
 const FLAT_REDRAW_RATE := 10.0
 
+## 真實時間從哪讀（微秒）。測試換成照幀數走的，機器一忙特寫才不會少放幾幀。
+var clock := Time.get_ticks_usec
+
 var _camera_rig: CameraRig
 var _feedback: ImpactFeedback
 var _cfg: GameConfig
@@ -90,7 +93,7 @@ func play(victim: SlimeCharacter, killer: SlimeCharacter, _winner: SlimeCharacte
 	_killer = killer
 	victim.visual.mark_finale(killer.global_position.direction_to(victim.global_position))
 	_focus_point = _aim_focus()
-	_start_usec = Time.get_ticks_usec()
+	_start_usec = clock.call()
 	_playing = true
 	_title_shown = false
 	_fade_start_usec = -1
@@ -149,7 +152,7 @@ func _update_playing(t: float) -> void:
 	if t >= slow_end + _cfg.finale_hold_time:
 		_playing = false
 		_feedback.finale_time_scale = 1.0
-		_fade_start_usec = Time.get_ticks_usec()
+		_fade_start_usec = clock.call()
 		finished.emit()
 
 
@@ -276,7 +279,7 @@ func _layout() -> void:
 
 
 func _seconds_since(start_usec: int) -> float:
-	return float(Time.get_ticks_usec() - start_usec) / 1000000.0
+	return float(clock.call() - start_usec) / 1000000.0
 
 
 ## 回彈緩動：衝過頭一點再回來。

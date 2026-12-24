@@ -3,6 +3,7 @@ extends Node
 ## 用法：godot --headless --fixed-fps 60 --path . res://scenes/debug/EliteLookTest.tscn -- --autotest-elitelook
 ## 加 --autotest-shots（不要 headless）：每人警示、出招、破綻、倒下各拍一張到 .autotest/elite_ui/。--only=net,spear 只跑那幾個。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--autotest-elitelook"
 const SHOT_DIR := "res://.autotest/elite_ui/"
 
@@ -139,7 +140,7 @@ func _shoot_basics(id: String) -> void:
 func _shot(id: String, moment: String) -> void:
 	if not _shots:
 		return
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("%s%s_%s.png" % [SHOT_DIR, id, moment]))
 
 

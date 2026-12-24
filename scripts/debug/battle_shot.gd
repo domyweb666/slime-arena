@@ -4,6 +4,7 @@ extends Node
 ## 用法：godot --path . res://scenes/debug/BattleShot.tscn --resolution 1559x720 -- --autotest-battleshot --safe-area=108,0,108,38
 ##       後面加 --shots=lineup,crowd 只拍那幾組（名字見 SHOTS）。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--autotest-battleshot"
 const DIR := "res://.autotest/polish/"
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
@@ -156,7 +157,7 @@ func _until(done: Callable, limit: float) -> void:
 
 ## crop 是只留畫面的哪一塊（0～1）。
 func _save(shot: String, crop := Rect2(0.0, 0.0, 1.0, 1.0)) -> void:
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	var image := get_viewport().get_texture().get_image()
 	var size := Vector2(image.get_size())
 	image = image.get_region(Rect2i(crop.position * size, crop.size * size))

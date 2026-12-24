@@ -3,6 +3,7 @@ extends Node
 ## 用法：godot --path . res://scenes/debug/EliteLeagueShot.tscn --resolution 1280x720 -- --menutest-eliteleague
 ## 用測試的存檔，不會動到真的。
 
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--menutest-eliteleague"
 const DIR := "res://.autotest/elite_league/"
 const LEAGUE := "res://scenes/main/League.tscn"
@@ -71,6 +72,6 @@ func _open(path: String) -> void:
 
 func _save(shot: String) -> void:
 	await get_tree().create_timer(0.3, true, false, true).timeout
-	await RenderingServer.frame_post_draw
+	await DrawnFrame.wait(get_tree())
 	var image := get_viewport().get_texture().get_image()
 	image.save_png(ProjectSettings.globalize_path("%s%dx%d_%s.png" % [DIR, image.get_width(), image.get_height(), shot]))
