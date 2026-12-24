@@ -82,6 +82,8 @@ const RANK_NAME_MIN_FONT_SIZE := 16
 const RANK_AVATAR_SIZE := 30.0
 const RANK_HEART_SIZE := 20.0
 const RANK_NAME_WIDTH := 146.0
+## 排名板最多幾行；人更多時列前幾名，自己沒排進去就佔最後一行。
+const RANK_MAX_ROWS := 5
 const RANK_OUT_ALPHA := 0.45
 ## 時間的底板多大、字多大。
 const TIMER_SIZE := Vector2(130.0, 46.0)
@@ -177,6 +179,7 @@ func setup(
 	_player = player
 	_zone = safe_zone
 	_overlay.setup(camera, characters, player, stealth)
+	_show_notice(GOAL_TEXT % _match.rules.kill_target, UiStyle.chip_text(), GOAL_TIME)
 	_match.match_ended.connect(_on_match_ended)
 	_zone.shrink_started.connect(_on_zone_shrink_started)
 	_zone.next_zone_announced.connect(_on_next_zone_announced)
@@ -213,7 +216,7 @@ func _update_timer() -> void:
 
 
 func _update_player_info() -> void:
-	_kills_label.text = UiStyle.skin().score_format % [_player.kills, _cfg.kill_target]
+	_kills_label.text = UiStyle.skin().score_format % [_player.kills, _match.rules.kill_target]
 	var lives := _lives_shown(_player)
 	_lives_label.text = str(lives)
 	# 剩最後一條命變紅。
@@ -242,6 +245,8 @@ func _update_books() -> void:
 
 func _update_ranking() -> void:
 	var ranking := _match.get_ranking()
+	if ranking.size() > RANK_MAX_ROWS and ranking.find(_player) >= RANK_MAX_ROWS:
+		ranking[RANK_MAX_ROWS - 1] = _player
 	for i in _rank_rows.size():
 		var row := _rank_rows[i]
 		row.visible = i < ranking.size()
@@ -262,8 +267,8 @@ func _update_cooldown() -> void:
 	# 存兩格（實驗規則）：手上還有一格就照樣顯示可用，格數畫在搖桿頭上方。
 	var waiting := 0.0 if slash.has_followup() else slash.ready_in()
 	aim_stick.cooldown_seconds = waiting
-	aim_stick.cooldown_ratio = waiting / _cfg.slash_charge_time()
-	aim_stick.charge_slots = _cfg.exp_slash_charges
+	aim_stick.cooldown_ratio = waiting / _player.stats.slash_charge_time
+	aim_stick.charge_slots = _player.stats.slash_charges
 	aim_stick.charges = slash.charges()
 	aim_stick.charge_progress = slash.charge_progress()
 
@@ -442,7 +447,6 @@ func _build_top_center() -> void:
 		label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		line.add_child(label)
-	_show_notice(GOAL_TEXT % _cfg.kill_target, UiStyle.chip_text(), GOAL_TIME)
 
 
 ## 左上排名板：米色石板，一人一行。
@@ -458,7 +462,7 @@ func _build_ranking() -> void:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_theme_constant_override(&"separation", 0)
 	panel.add_child(column)
-	for i in _cfg.ai_count + 1:
+	for i in RANK_MAX_ROWS:
 		var row := RankRow.new()
 		row.name = "Rank%d" % (i + 1)
 		column.add_child(row)

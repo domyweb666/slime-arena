@@ -4,8 +4,8 @@ extends Node
 ## 四種打法（AIProfile.style）在這個底上各有各的：
 ## 獵人專追殘血（挑目標時血越少越優先）；埋伏躲進草叢等人靠近再出手；搶寶先去拿技能書和問號箱，拿完再打；
 ## 穩健守在圈心附近，等對手跳斬完、冷卻中才反擊。參數都在 AIProfile。
-## 只用玩家也看得到的東西：落點圈、血條、看得到的人在哪、誰剛剛出手過（自己記著算他冷卻好了沒）。
-## 看不到的人（草叢）只記得最後看到他在哪；別人正在瞄哪裡、放不放得出來都不看。
+## 只用玩家也看得到的東西：落點圈、血條、看得到的人在哪、對手還有沒有跳斬可以放。
+## 看不到的人（草叢）只記得最後看到他在哪；別人正在瞄哪裡不看。
 ## 另外會：快出安全區就往圓心走（圈外即死：縮圈中照幾秒後的圈算、快開始縮就先進白線、跳斬不跳到圈外）、
 ## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
 ## 前面有木箱就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
@@ -191,7 +191,7 @@ func _process(delta: float) -> void:
 	else:
 		_character.slash.cancel_aim()
 		# 冷卻中（或復活無敵還放不出來、還在等對手露出破綻）：太近就退開，其餘時間繞著目標走。
-		var keep_distance := _cfg.slash_max_range * _profile.keep_distance_ratio
+		var keep_distance := _character.stats.slash_range * _profile.keep_distance_ratio
 		move = sideways
 		if distance < keep_distance:
 			move = (sideways * 0.6 - toward).normalized()
@@ -234,7 +234,7 @@ func _should_engage() -> bool:
 	return _is_open(_target)
 
 
-## 有破綻：看到他剛出手過（算起來還在冷卻）、暈著、或血剩一擊。
+## 有破綻：跳斬用光了還在冷卻、暈著、或血剩一擊。
 func _is_open(other: SlimeCharacter) -> bool:
 	return (
 		_is_cooling_down(other) or other.state == SlimeCharacter.State.STUNNED
@@ -242,9 +242,9 @@ func _is_open(other: SlimeCharacter) -> bool:
 	)
 
 
-## 照看到他最後一次出手的時間算，他的跳斬還在冷卻。額外出手（二段、連鎖、三連斬）看不出來，會猜錯，跟人一樣。
+## 他現在一格跳斬都沒有，放不出來（照他自己的存幾格、幾秒回一格算）。
 func _is_cooling_down(other: SlimeCharacter) -> bool:
-	return _clock - float(_last_slash_at.get(other, -INF)) < _cfg.slash_cooldown
+	return not other.slash.is_ready()
 
 
 ## 穩健：離圈心太遠就往圈心靠；其他打法照原本的方向。
@@ -262,7 +262,7 @@ func _stay_home(move: Vector3) -> Vector3:
 ## 冷卻好了：不在射程就衝過去；在射程內就瞄準一小段時間後出手。回傳這一幀要往哪走。
 func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Vector3) -> Vector3:
 	var slash := _character.slash
-	var attack_range := _cfg.slash_max_range * _attack_range_ratio()
+	var attack_range := _character.stats.slash_range * _attack_range_ratio()
 	if not slash.is_aiming:
 		if distance > attack_range:
 			return toward
@@ -396,7 +396,7 @@ func _dodge_direction(delta: float) -> Vector3:
 ## 存兩格（實驗規則）：決定要閃、手上又有格子，就直接往圈外跳走（比用走的快），跟人留一格逃命一樣。
 ## 落點有坑、火、炸彈就不跳，照舊用走的。回傳這一幀有沒有跳出去。
 func _jump_out_of_danger(dodge_move: Vector3) -> bool:
-	if _cfg.exp_slash_charges <= 1 or dodge_move == Vector3.ZERO or not _character.can_slash():
+	if _character.stats.slash_charges <= 1 or dodge_move == Vector3.ZERO or not _character.can_slash():
 		return false
 	var landing := _landing_inside_zone(_character.global_position + dodge_move * ESCAPE_JUMP_DISTANCE)
 	if _landing_is_deadly(landing):
@@ -499,7 +499,7 @@ func _lie_in_ambush(delta: float, zone_move: Vector3, dodge_move: Vector3) -> bo
 	var hidden := _stealth.is_concealed(_character)
 	if _target != null and _character.can_slash():
 		var ratio := _profile.attack_range_ratio if hidden else AMBUSH_EXPOSED_RANGE_RATIO
-		if _character.flat_distance_to(_target.global_position) <= _cfg.slash_max_range * ratio:
+		if _character.flat_distance_to(_target.global_position) <= _character.stats.slash_range * ratio:
 			_ambush_waited = 0.0
 			return false
 	_character.slash.cancel_aim()
@@ -612,8 +612,8 @@ func _use_item_if_useful() -> void:
 		PowerItem.Type.SPRING:
 			should_use = (
 				_target != null
-				and _character.slash.ready_in() > _cfg.slash_charge_time() * SPRING_COOLDOWN_RATIO
-				and _character.flat_distance_to(_target.global_position) < _cfg.slash_max_range * SPRING_RANGE_RATIO
+				and _character.slash.ready_in() > _character.stats.slash_charge_time * SPRING_COOLDOWN_RATIO
+				and _character.flat_distance_to(_target.global_position) < _character.stats.slash_range * SPRING_RANGE_RATIO
 			)
 		PowerItem.Type.MINE:
 			should_use = _being_chased()
@@ -623,7 +623,7 @@ func _use_item_if_useful() -> void:
 			# 要出手前變大：冷卻好了、目標在出手距離內。
 			should_use = (
 				_target != null and _character.can_slash()
-				and _character.flat_distance_to(_target.global_position) <= _cfg.slash_max_range * _profile.attack_range_ratio
+				and _character.flat_distance_to(_target.global_position) <= _character.stats.slash_range * _profile.attack_range_ratio
 			)
 	if should_use:
 		items.use()
@@ -702,7 +702,7 @@ func _crate_to_smash() -> Crate:
 		return null
 	if not _cfg.items_enabled() or _character.items.has_item():
 		return null
-	var reach := _cfg.slash_max_range * _profile.attack_range_ratio
+	var reach := _character.stats.slash_range * _profile.attack_range_ratio
 	var best: Crate = null
 	for node in get_tree().get_nodes_in_group(Crate.GROUP):
 		var crate := node as Crate
@@ -818,7 +818,7 @@ func _chase_orb(delta: float, zone_move: Vector3, dodge_move: Vector3) -> bool:
 	to_orb.y = 0.0
 	var distance := to_orb.length()
 	var move := Vector3.ZERO
-	if _character.can_slash() and distance <= _cfg.slash_max_range * ORB_ATTACK_RANGE_RATIO:
+	if _character.can_slash() and distance <= _character.stats.slash_range * ORB_ATTACK_RANGE_RATIO:
 		_aim_at_orb(delta, orb, distance)
 	else:
 		_character.slash.cancel_aim()

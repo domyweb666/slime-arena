@@ -204,7 +204,7 @@ func prepare_match() -> bool:
 	seed(_match_seed())
 	if _lineups.is_empty():
 		AIProfile.sim_lineup = []
-		AIProfile.sim_lineup = AIProfile.pick_for_match(Cfg.data.ai_count + 1, _difficulty)
+		AIProfile.sim_lineup = AIProfile.pick_for_match(MatchRules.for_match().fighter_count, _difficulty)
 	else:
 		AIProfile.sim_lineup.assign(_lineups[(_index - 1) % _lineups.size()])
 	return true
@@ -279,7 +279,7 @@ func _load_lineups(path: String) -> String:
 	var root: Variant = json.data
 	if not root is Dictionary or not root.get("matches") is Array or root["matches"].is_empty():
 		return "最外層要是 {\"matches\": [[四格], …]}，而且至少一組"
-	var seats := Cfg.data.ai_count + 1
+	var seats := MatchRules.for_match().fighter_count
 	for m: int in root["matches"].size():
 		var lineup: Variant = root["matches"][m]
 		if not lineup is Array or lineup.size() != seats:

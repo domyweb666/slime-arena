@@ -11,17 +11,22 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 一場的秒數。
 @export var match_duration := 180.0
 ## 兩種贏法：先拿到幾殺的人直接獲勝；都沒人拿到，就靠縮圈與命數，活到最後的人獲勝。
-@export var kill_target := 11
+## 每場可以自己指定（MatchRules.next），這是沒指定時的預設。
+@export var kill_target := 6
 ## 每人幾條命：死滿就出局，不再復活。
 ## 時間到還有好幾個人活著，就比活著的人誰擊殺多，一樣多的人進突然死亡（看「突然死亡」那組）。
 @export var lives := 5
 ## 第幾圈開始縮之後，死了就不再復活（不管還剩幾條命）。對照縮圈時刻表。
 @export var no_respawn_from_round := 3
-## AI 對手數量。
-@export var ai_count := 3
+## 一場幾個人（含玩家），4～10。每場可以自己指定（MatchRules.next），這是沒指定時的預設。
+@export var fighter_count := 4
 
 @export_group("角色")
 @export var max_hp := 100
+## 打倒一個人回多少血（0 = 不回）。
+@export var kill_heal := 0
+## 普攻傷害（預留，普攻還沒做）。
+@export var attack_damage := 20
 ## 地面移動速度（公尺／秒）。2026-12-19 多米：要能靠走位躲開別人的攻擊，6.0 提高到 7.5。
 @export var move_speed := 7.5
 ## 加減速快慢，越大越跟手。跟著移動速度等比調（45 → 56），從站著到全速一樣是 0.13 秒。

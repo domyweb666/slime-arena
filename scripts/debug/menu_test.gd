@@ -235,7 +235,7 @@ func _test_pause_to_home() -> void:
 ## 決勝特寫播到一半：不能暫停；這時離開場景不能卡在慢動作。
 func _test_leave_mid_finale() -> void:
 	var gm := await _wait_match()
-	gm.player.kills = Cfg.data.kill_target - 1
+	gm.player.kills = gm.match_manager.rules.kill_target - 1
 	_kill(gm, gm.characters[1])
 	await _until(func() -> bool: return gm.finale.is_playing() and Engine.time_scale < 1.0, 2.0)
 	_check(gm.finale.is_playing(), "決勝特寫播放中")
@@ -276,7 +276,7 @@ func _test_result_to_home() -> void:
 	await _frames(3)
 	_check_layout("對戰中（最長的名字）")
 	await _shot("4_battle_long_names")
-	gm.player.kills = Cfg.data.kill_target - 1
+	gm.player.kills = gm.match_manager.rules.kill_target - 1
 	_kill(gm, gm.characters[1])
 	await _until(func() -> bool: return gm.hud._result.visible, 15.0)
 	var result := gm.hud._result
@@ -312,7 +312,7 @@ func _check_stage(gm: GameManager, result: GameResult) -> void:
 			crowned.append(character)
 	_check(crowned.size() == 1 and crowned[0] == gm.player, "結算：只有贏家戴王冠")
 	_check(gm.player.visual.stage_face == &"happy" and result._title.text == "你贏了！", "贏：大字「你贏了！」、自己是開心的臉")
-	var reason := "第一個打倒 %d 隻" % Cfg.data.kill_target
+	var reason := "第一個打倒 %d 隻" % gm.match_manager.rules.kill_target
 	_check(result._reason.text == reason, "贏：寫怎麼贏的（%s）" % result._reason.text)
 	_check(gm.achievements.fresh.size() >= 1 and _column_text(result).contains("拿到 %d 個成就" % gm.achievements.fresh.size()), "結算：列出這局拿到的成就")
 	_check_tags(result, "結算")
@@ -362,8 +362,8 @@ func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
 	var rival := gm.characters[1]
 	var order: Array[SlimeCharacter] = [rival, gm.characters[2], gm.player, gm.characters[3]]
 	var kills := gm.player.kills
-	gm.player.kills = 8
-	_check(result._reason_text(rival, order) == "再打倒 %d 隻就贏了" % (Cfg.data.kill_target - 8), "輸：寫還差幾隻")
+	gm.player.kills = 4
+	_check(result._reason_text(rival, order) == "再打倒 %d 隻就贏了" % (gm.match_manager.rules.kill_target - 4), "輸：寫還差幾隻")
 	gm.player.kills = kills
 
 

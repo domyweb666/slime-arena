@@ -69,7 +69,6 @@ var pause_menu: PauseMenu
 
 func _ready() -> void:
 	randomize()
-	var cfg := Cfg.data
 	# 模擬模式：先驗參數、固定這一場的亂數種子，才開始建場景。
 	var sim := _prepare_sim()
 	# 自動試玩要的設定（整組試玩要有草叢）得在建場地之前改好。
@@ -78,20 +77,22 @@ func _ready() -> void:
 
 	arena = ARENA_SCENE.instantiate() as Arena
 	add_child(arena)
-	var spawn_points := arena.get_spawn_points()
+	var rules := MatchRules.for_match()
+	var ai_count := rules.fighter_count - 1
+	var spawn_points := arena.spawn_points_for(rules.fighter_count)
 
 	# 模擬時玩家那一格也換成 AI，而且不算本機玩家（不觸發擊殺慢動作）。
 	var player_scene := AI_SCENE if sim != null else PLAYER_SCENE
 	# 模擬不讀也不寫玩家的存檔，那一格也從名字庫抽。
-	var names := PlayerNames.pick_ai_names(cfg.ai_count + 1, "")
-	var player_name := names[cfg.ai_count] if sim != null else PlayerNames.player_name()
+	var names := PlayerNames.pick_ai_names(ai_count + 1, "")
+	var player_name := names[ai_count] if sim != null else PlayerNames.player_name()
 	if sim == null:
-		names = PlayerNames.pick_ai_names(cfg.ai_count, player_name)
+		names = PlayerNames.pick_ai_names(ai_count, player_name)
 	player = _spawn_character(player_scene, player_name, player_color(), spawn_points[0], sim == null)
 	var ai_look_colors := ai_colors()
-	for i in cfg.ai_count:
+	for i in ai_count:
 		var look := i % ai_look_colors.size()
-		var spawn_point := spawn_points[(i + 1) % spawn_points.size()]
+		var spawn_point := spawn_points[i + 1]
 		_spawn_character(AI_SCENE, names[i], ai_look_colors[look], spawn_point, false)
 
 	camera_rig = CameraRig.new()
@@ -125,7 +126,7 @@ func _ready() -> void:
 
 	match_manager = MatchManager.new()
 	match_manager.name = "MatchManager"
-	match_manager.setup(characters)
+	match_manager.setup(characters, rules)
 	add_child(match_manager)
 
 	if sim == null:

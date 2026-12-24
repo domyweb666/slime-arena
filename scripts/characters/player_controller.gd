@@ -102,7 +102,7 @@ func _update_aim() -> void:
 		slash.begin_aim()
 	if _aim_stick.is_pressed:
 		var stick: Vector2 = _aim_stick.raw_value
-		var offset := Vector3(stick.x, 0.0, stick.y) * _cfg.slash_max_range
+		var offset := Vector3(stick.x, 0.0, stick.y) * _character.stats.slash_range
 		slash.update_aim(_character.global_position + offset)
 	else:
 		slash.update_aim(_mouse_ground_point())
@@ -111,7 +111,7 @@ func _update_aim() -> void:
 func _on_aim_stick_released(final_value: Vector2) -> void:
 	var slash := _character.slash
 	if final_value.length() >= AIM_CANCEL_THRESHOLD:
-		slash.release_toward(Vector3(final_value.x, 0.0, final_value.y) * _cfg.slash_max_range)
+		slash.release_toward(Vector3(final_value.x, 0.0, final_value.y) * _character.stats.slash_range)
 	elif _aim_stick.peak < AIM_CANCEL_THRESHOLD:
 		slash.release_toward(_tap_offset())
 	else:
@@ -121,7 +121,7 @@ func _on_aim_stick_released(final_value: Vector2) -> void:
 ## 點一下要跳去哪（相對於自己的位移）：射程內看得到、落點安全的最近敵人；沒有就往面前跳一小段，面前不安全就原地跳。
 func _tap_offset() -> Vector3:
 	var best := Vector3.ZERO
-	var best_distance := _cfg.slash_max_range
+	var best_distance := _character.stats.slash_range
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
 		if other == _character or not other.is_alive() or other.is_invulnerable():
@@ -133,7 +133,7 @@ func _tap_offset() -> Vector3:
 		best = other.global_position - _character.global_position
 	if best != Vector3.ZERO:
 		return best
-	var forward := _character.facing * _cfg.slash_max_range * TAP_FORWARD_RATIO
+	var forward := _character.facing * _character.stats.slash_range * TAP_FORWARD_RATIO
 	return forward if _is_safe_landing(_character.global_position + forward) else Vector3.ZERO
 
 

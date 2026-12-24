@@ -207,7 +207,7 @@ func update_visual(delta: float) -> void:
 
 	match _character.state:
 		SlimeCharacter.State.FREE:
-			var speed_ratio := clampf(_character.velocity.length() / _cfg.move_speed, 0.0, 1.0)
+			var speed_ratio := clampf(_character.velocity.length() / _character.stats.move_speed, 0.0, 1.0)
 			var idle_bob := sin(_clock * 2.6) * 0.035
 			var run_bob := sin(_clock * 13.0) * 0.1
 			stretch_target = 1.0 + lerpf(idle_bob, run_bob, speed_ratio)

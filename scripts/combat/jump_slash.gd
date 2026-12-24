@@ -21,7 +21,7 @@ const FALL_KICK := 0.35
 const INSTANT_RISE_RATIO := 0.58
 const INSTANT_FALL_POWER := 2.4
 
-## 還沒回來的格子加起來還要幾秒（一格回來要 GameConfig.slash_charge_time() 秒，一格一格回）。
+## 還沒回來的格子加起來還要幾秒（一格回來要 FighterStats.slash_charge_time 秒，一格一格回）。
 ## 只有一格時就是原本的冷卻秒數；歸零＝全部回滿。
 var cooldown_left := 0.0
 var is_aiming := false
@@ -77,19 +77,19 @@ func is_ready() -> bool:
 
 ## 再過幾秒手上才有一格可以跳（0 = 現在就有）。只有一格時等於 cooldown_left。
 func ready_in() -> float:
-	return maxf(cooldown_left - float(_cfg.exp_slash_charges - 1) * _cfg.slash_charge_time(), 0.0)
+	return maxf(cooldown_left - float(_character.stats.slash_charges - 1) * _character.stats.slash_charge_time, 0.0)
 
 
 ## 手上現在有幾格（HUD 用）。
 func charges() -> int:
-	return maxi(_cfg.exp_slash_charges - ceili(cooldown_left / _cfg.slash_charge_time()), 0)
+	return maxi(_character.stats.slash_charges - ceili(cooldown_left / _character.stats.slash_charge_time), 0)
 
 
 ## 正在回的那一格回了幾成（0～1；全部回滿時是 1。HUD 用）。
 func charge_progress() -> float:
 	if cooldown_left <= 0.0:
 		return 1.0
-	var charge_time := _cfg.slash_charge_time()
+	var charge_time := _character.stats.slash_charge_time
 	var left := fmod(cooldown_left, charge_time)
 	return 1.0 - (left if left > 0.0 else charge_time) / charge_time
 
@@ -282,7 +282,7 @@ func clamp_target(world_point: Vector3) -> Vector3:
 	var origin := _character.global_position
 	var offset := world_point - origin
 	offset.y = 0.0
-	offset = offset.limit_length(_cfg.slash_max_range)
+	offset = offset.limit_length(_character.stats.slash_range)
 	var limit := _cfg.arena_half_size - _cfg.body_radius
 	return Vector3(
 		clampf(origin.x + offset.x, -limit, limit),
@@ -333,7 +333,7 @@ func _start_cast(target: Vector3) -> void:
 	_cast_is_followup = ready_in() > 0.0
 	_followup_ready = false
 	if not _cast_is_followup:
-		cooldown_left += _cfg.slash_charge_time()
+		cooldown_left += _character.stats.slash_charge_time
 	if _cast_is_finisher:
 		cooldown_left = kept_cooldown
 		_followup_ready = kept_followup
@@ -360,7 +360,7 @@ func _land() -> void:
 
 func _resolve_landing() -> void:
 	var result := DamageSystem.circle_attack(
-		_character, cast_target, _cast_radius, _cfg.slash_damage
+		_character, cast_target, _cast_radius, _character.stats.slash_damage
 	)
 	var books := _character.inventory
 	# 二段跳斬：冷卻好的那一下落地後，送一次額外出手（額外那一下、三連斬那幾下都不再送）。
@@ -371,7 +371,7 @@ func _resolve_landing() -> void:
 		_followup_ready = true
 	# 實驗規則「連斬」：花了一格的這一下有打中人，那一格還回來。
 	if _cfg.exp_chain_on_hit and _cast_used_charge and not result.victims.is_empty():
-		cooldown_left = maxf(cooldown_left - _cfg.slash_charge_time(), 0.0)
+		cooldown_left = maxf(cooldown_left - _character.stats.slash_charge_time, 0.0)
 	GameEvents.slash_landed.emit(_character, cast_target, result.victims, result.kills)
 
 

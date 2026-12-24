@@ -35,6 +35,8 @@ var zone_death := false
 ## 這條命是不是掉進地洞死的（HUD 與特效用來分辨死因）。復活時清掉。
 var pit_death := false
 
+## 這個角色自己的屬性。加進場景之前可以先給；沒給就用 GameConfig 的預設。
+var stats: FighterStats
 var health: HealthComponent
 var inventory: SkillInventory
 var items: ItemSlot
@@ -59,6 +61,8 @@ var _pit_sink_started := false
 
 func _ready() -> void:
 	_cfg = Cfg.data
+	if stats == null:
+		stats = FighterStats.from_config(_cfg)
 	add_to_group(GROUP)
 	motion_mode = CharacterBody3D.MOTION_MODE_FLOATING
 	collision_layer = SLIME_LAYER
@@ -73,7 +77,7 @@ func _ready() -> void:
 
 	health = HealthComponent.new()
 	health.name = "Health"
-	health.setup(_cfg.max_hp)
+	health.setup(stats.max_hp)
 	add_child(health)
 
 	hit_stop = HitStop.new()
@@ -211,7 +215,7 @@ func body_scale() -> float:
 
 ## 走路最快幾公尺／秒。
 func current_move_speed() -> float:
-	return _cfg.move_speed
+	return stats.move_speed
 
 
 ## 現在的身體半徑（空中互撞、連鎖碰撞的判定用）。
@@ -221,7 +225,7 @@ func current_body_radius() -> float:
 
 ## 現在的跳斬攻擊圈半徑：吃了「變大」時放大。
 func slash_radius() -> float:
-	var radius := _cfg.slash_radius
+	var radius := stats.slash_radius
 	if items.is_grown():
 		radius *= _cfg.grow_slash_radius_scale
 	return radius
@@ -392,6 +396,8 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
 	inventory.clear()
 	items.clear()
 	deaths += 1
+	if killer != null and killer.is_alive():
+		killer.health.heal(killer.stats.kill_heal)
 	GameEvents.character_died.emit(self, killer)
 
 

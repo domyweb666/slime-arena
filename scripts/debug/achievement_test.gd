@@ -192,7 +192,7 @@ func _test_match() -> void:
 
 	# 分出勝負：馬上存檔，而且只發一次。
 	_ready_all(gm)
-	me.kills = Cfg.data.kill_target - 1
+	me.kills = gm.match_manager.rules.kill_target - 1
 	b.receive_hit(me, Cfg.data.max_hp, Vector3.RIGHT)
 	_check(gm.achievements.fresh.is_empty(), "決勝特寫播完才算一場")
 	await _until(func() -> bool: return gm.achievements.progress.plays > 0)

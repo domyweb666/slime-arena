@@ -5,7 +5,8 @@ extends Node
 ## 連斬、存兩格、連鎖碰撞（GameConfig「實驗：連斬與存兩格」）預設都開；-- --exp-off 三個都關＝舊規則。
 ## 關掉之後可以單獨開回來（寫在 --exp-off 後面）：-- --exp-chain、-- --exp-charges=1|2、-- --exp-crash
 ## 草叢預設不放；要放回來：-- --grass。-- --no-grass 是關掉（兩個都寫就照後面那個）。
-## 玩法只有一種（先拿 11 殺）。舊指令裡的 -- --mode=classic 照收，其他的 --mode 報錯。
+## 玩法只有一種（先拿到目標殺數）。舊指令裡的 -- --mode=classic 照收，其他的 --mode 報錯。
+## 人數與目標殺數（沒指定 MatchRules.next 時的預設）：-- --fighters=4～10、-- --kills=1～99
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
 
 const CONFIG_PATH := "res://resources/game_config.tres"
@@ -23,6 +24,9 @@ const CHARGES_VALUES := ["1", "2"]
 const CRASH_FLAG := "--exp-crash"
 const OFF_FLAG := "--exp-off"
 const MODE_FLAG := "--mode"
+const FIGHTERS_FLAG := "--fighters"
+const KILLS_FLAG := "--kills"
+const MAX_KILLS := 99
 const NO_GRASS_FLAG := "--no-grass"
 const GRASS_FLAG := "--grass"
 ## 命令列參數不合法時的結束代碼。
@@ -38,6 +42,8 @@ func _enter_tree() -> void:
 	_apply_experiment_arguments()
 	_apply_grass_arguments()
 	_check_mode_argument()
+	data.fighter_count = _int_argument(FIGHTERS_FLAG, data.fighter_count, MatchRules.MIN_FIGHTERS, MatchRules.MAX_FIGHTERS)
+	data.kill_target = _int_argument(KILLS_FLAG, data.kill_target, 1, MAX_KILLS)
 
 
 ## 找命令列的 --pickup-mode=xxx，有就覆寫 data.pickup_mode。
@@ -94,13 +100,28 @@ func _apply_grass_arguments() -> void:
 			print("[Cfg] 場上不放草叢")
 
 
-## 玩法只剩 classic（先拿 11 殺）：--mode=classic 照收，寫別的就報錯。
+## 玩法只剩 classic（先拿到目標殺數）：--mode=classic 照收，寫別的就報錯。
 func _check_mode_argument() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.get_slice("=", 0) == MODE_FLAG and argument != MODE_FLAG + "=classic":
 			push_error("命令列參數不合法：%s（只有 %s=classic）" % [argument, MODE_FLAG])
 			get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
 			return
+
+
+## 找命令列的 flag=整數，沒寫就回傳 fallback；不是範圍內的整數就報錯並結束程式。
+func _int_argument(flag: String, fallback: int, least: int, most: int) -> int:
+	var value := fallback
+	for argument in OS.get_cmdline_user_args():
+		if argument.get_slice("=", 0) != flag:
+			continue
+		var text := argument.trim_prefix(flag).trim_prefix("=")
+		if not text.is_valid_int() or text.to_int() < least or text.to_int() > most:
+			push_error("命令列參數不合法：%s（要寫成 %s=%d～%d 的整數）" % [argument, flag, least, most])
+			get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
+			return fallback
+		value = text.to_int()
+	return value
 
 
 func _reject_argument(argument: String) -> void:

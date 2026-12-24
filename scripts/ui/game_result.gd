@@ -194,14 +194,14 @@ func _reason_text(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> Str
 	var match_manager := _game.match_manager
 	var won := winner == own
 	if won:
-		if own.kills >= Cfg.data.kill_target:
-			return "第一個打倒 %d 隻" % Cfg.data.kill_target
+		if own.kills >= match_manager.rules.kill_target:
+			return "第一個打倒 %d 隻" % match_manager.rules.kill_target
 		if match_manager.survivors().size() <= 1:
 			return "最後只剩你還站著"
 		return "時間到，你打倒的最多"
 	if match_manager.is_eliminated(own):
 		return "你的命用完了"
-	return "再打倒 %d 隻就贏了" % (Cfg.data.kill_target - own.kills)
+	return "再打倒 %d 隻就贏了" % (match_manager.rules.kill_target - own.kills)
 
 
 # ---------- 右欄 ----------

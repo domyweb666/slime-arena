@@ -26,6 +26,13 @@ func take_damage(amount: int) -> bool:
 	return hp == 0
 
 
+## 回血，不超過上限。突然死亡（一擊就倒）時不回。
+func heal(amount: int) -> void:
+	assert(amount >= 0, "回血不可以是負數")
+	if not one_hit:
+		hp = mini(hp + amount, max_hp)
+
+
 func reset() -> void:
 	hp = max_hp
 	one_hit = false

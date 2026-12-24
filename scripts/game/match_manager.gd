@@ -20,6 +20,8 @@ signal respawn_closed
 ## 特寫開始播的那一刻發出；特寫播完才發 match_ended。沒接特寫（模擬模式）就不發，直接 match_ended。
 signal decisive_kill(victim: SlimeCharacter, killer: SlimeCharacter, winner: SlimeCharacter)
 
+## 這一場的設定（目標殺數在這裡）。
+var rules: MatchRules
 var state := State.PLAYING
 var time_left := 0.0
 var winner: SlimeCharacter
@@ -35,7 +37,8 @@ var _eliminated: Array[SlimeCharacter] = []
 var _respawn_was_open := true
 
 
-func setup(characters: Array[SlimeCharacter]) -> void:
+func setup(characters: Array[SlimeCharacter], match_rules: MatchRules) -> void:
+	rules = match_rules
 	_characters = characters
 
 
@@ -43,7 +46,7 @@ func _ready() -> void:
 	assert(not _characters.is_empty(), "MatchManager 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
 	assert(_cfg.lives >= 1, "lives 至少要 1")
-	assert(_cfg.kill_target >= 1, "kill_target 至少要 1")
+	assert(rules.kill_target >= 1, "kill_target 至少要 1")
 	assert(
 		_cfg.no_respawn_from_round >= 1 and _cfg.no_respawn_from_round <= _cfg.zone_round_shrink_at.size(),
 		"no_respawn_from_round 要是縮圈時刻表裡的其中一圈（1～%d）" % _cfg.zone_round_shrink_at.size(),
@@ -133,7 +136,7 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 		_eliminated.append(victim)
 	death_resolved.emit(victim, killer, eliminated)
 
-	if killer != null and killer.kills >= _cfg.kill_target:
+	if killer != null and killer.kills >= rules.kill_target:
 		_finish(killer, victim, killer)
 		return
 	# 突然死亡裡先打死人的人直接贏（同分的人裡他多了這一殺，排名也是第一）。

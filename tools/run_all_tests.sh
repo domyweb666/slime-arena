@@ -9,6 +9,7 @@ one main 520 -- --autotest --art=flat --scene=old
 one timeup 480 -- --autotest --timeup --art=flat --scene=old
 one aitest 300 --headless -- --autotest --aitest --art=flat --scene=old
 one ach 300 --headless res://scenes/debug/AchievementTest.tscn -- --achievementtest
+one rules 200 --headless res://scenes/debug/RulesTest.tscn -- --autotest-rules
 one menu16 400 --resolution 1280x720 -- --menutest --art=flat
 one menunotch 400 --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
 one menunight 400 --resolution 1559x720 -- --menutest --art=flat --look=night --safe-area=108,0,108,38

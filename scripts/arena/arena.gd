@@ -170,6 +170,21 @@ func get_spawn_points() -> Array[Vector3]:
 	return points
 
 
+## count 個人的開場出生點：四個人站四個角，更多人就平均站成一圈（第一個是玩家，在左下）。
+## 剛好在木箱上就往場中央挪，挪到放得下為止。
+func spawn_points_for(count: int) -> Array[Vector3]:
+	if count <= 4:
+		return get_spawn_points().slice(0, count)
+	var points: Array[Vector3] = []
+	for i in count:
+		var direction := Vector3(-1.0, 0.0, 1.0).normalized().rotated(Vector3.UP, TAU * i / count)
+		var distance := _half * SPAWN_RATIO
+		while distance > _half * 0.4 and Crate.blocks(get_tree(), direction * distance, Cfg.data.body_radius):
+			distance -= 0.25
+		points.append(direction * distance)
+	return points
+
+
 ## 一格多寬（公尺）。
 func cell_size() -> float:
 	return _half * 2.0 / GRID_CELLS

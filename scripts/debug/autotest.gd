@@ -1,7 +1,7 @@
 extends Node
 ## 自動試玩（開發驗證用，正常遊玩不會載入）。
 ## 用法：godot --path . -- --autotest            → 操作、戰鬥、搖桿、無敵、技能書、縮圈、草叢、
-##                                                 撿取模式、問號箱與五個道具、打到 11 殺結束（這場用「書和道具都有」）
+##                                                 撿取模式、問號箱與五個道具、打到目標殺數結束（這場用「書和道具都有」）
 ##       godot --path . -- --autotest --aitest   → 只跑電腦對手那幾項（打法、難度、四種打法的行為），不截圖，可以加 --headless
 ##       godot --path . -- --autotest --timeup   → 跑滿 180 秒、時間到同分進突然死亡、打到分出勝負
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
@@ -112,9 +112,9 @@ func _run() -> void:
 		# 單項測試會讓假人死很多次、玩家殺很多次，先把命數與目標殺數調到用不完；
 		# 命數與出局有自己的測試，目標殺數在「再來一局」之後測。
 		var saved_lives := _cfg.lives
-		var saved_kill_target := _cfg.kill_target
+		var saved_kill_target := _gm.match_manager.rules.kill_target
 		_cfg.lives = 999
-		_cfg.kill_target = 999
+		_gm.match_manager.rules.kill_target = 999
 		await _test_keyboard_move()
 		await _test_mouse_slash()
 		# 下面標「舊規則」的幾段是照一格、3 秒冷卻、打中不還格寫的，跑的時候把連斬、存兩格、連鎖碰撞關掉，跑完開回預設。
@@ -175,7 +175,7 @@ func _run() -> void:
 		_cfg.pickup_mode = saved_mode
 		await _test_lives_and_elimination()
 		_cfg.lives = saved_lives
-		_cfg.kill_target = saved_kill_target
+		_gm.match_manager.rules.kill_target = saved_kill_target
 		_set_match_clock_enabled(true)
 		_set_classic_rules(true)
 		await _test_finisher_orb()
@@ -1222,13 +1222,21 @@ func _set_classic_rules(on: bool) -> void:
 		_default_rules = [_cfg.exp_chain_on_hit, _cfg.exp_slash_charges, _cfg.exp_crash]
 		_cfg.exp_chain_on_hit = false
 		_cfg.exp_slash_charges = 1
+		_sync_stats()
 		_cfg.exp_crash = false
 		return
 	assert(_default_rules.size() == 3, "還沒切到舊規則就要切回來")
 	_cfg.exp_chain_on_hit = _default_rules[0]
 	_cfg.exp_slash_charges = _default_rules[1]
+	_sync_stats()
 	_cfg.exp_crash = _default_rules[2]
 	_default_rules = []
+
+
+## 測試中途改了設定檔的數值：重新抄一份給每個角色。
+func _sync_stats() -> void:
+	for character in _gm.characters:
+		character.stats = FighterStats.from_config(_cfg)
 
 
 func _test_slash_experiments() -> void:
@@ -1237,6 +1245,7 @@ func _test_slash_experiments() -> void:
 	# 連斬：打中還一格，打空照常冷卻。
 	_cfg.exp_chain_on_hit = true
 	_cfg.exp_slash_charges = 1
+	_sync_stats()
 	_park_enemies()
 	await _settle()
 	_ready_fighter(_player, Vector3(-3, 0, 0))
@@ -1261,6 +1270,7 @@ func _test_slash_experiments() -> void:
 	# 存兩格：可以連跳兩下，第三下放不出來；一格一格回。
 	_cfg.exp_chain_on_hit = false
 	_cfg.exp_slash_charges = 2
+	_sync_stats()
 	await _settle()
 	_ready_fighter(_player, Vector3(-4, 0, 0))
 	await _frames(2)
@@ -1301,6 +1311,7 @@ func _test_slash_experiments() -> void:
 	)
 	_cfg.exp_chain_on_hit = kept_chain
 	_cfg.exp_slash_charges = kept_charges
+	_sync_stats()
 	await _settle()
 	_ready_fighter(_player, Vector3(-4, 0, 0))
 	_ready_fighter(_dummy, Vector3(0.5, 0, 0))
@@ -2454,7 +2465,7 @@ func _test_notice_fade() -> void:
 	_park_enemies()
 	await _settle()
 	var top := -(_cfg.arena_half_size - _cfg.body_radius)
-	var goal := GameHUD.GOAL_TEXT % _cfg.kill_target
+	var goal := GameHUD.GOAL_TEXT % _gm.match_manager.rules.kill_target
 	_gm.hud._show_notice(goal, UiStyle.TEXT_LIGHT, 30.0)
 	_ready_fighter(_player, Vector3(0, 0, 3))
 	_place(_dummy, Vector3(0, 0, top))
@@ -2605,11 +2616,13 @@ func _test_knockback_toward_edge() -> void:
 func _test_knockback_hurt_scaling() -> void:
 	var saved_damage := _cfg.slash_damage
 	_cfg.slash_damage = 0
+	_sync_stats()
 	_park_enemies()
 	await _settle()
 	var full := await _knockback_travel(_cfg.max_hp, "")
 	var half := await _knockback_travel(_cfg.max_hp / 2, "63_knockback_half_hp")
 	_cfg.slash_damage = saved_damage
+	_sync_stats()
 	var expected := Knockback.hurt_multiplier(0.5)
 	var ratio := half / maxf(full, 0.001)
 	_check(
@@ -3126,11 +3139,11 @@ func _test_ai_profiles() -> void:
 	var repeated := false
 	for i in 40:
 		var picked := {}
-		for profile in AIProfile.pick_for_match(_cfg.ai_count, MatchSetup.Difficulty.NORMAL):
+		for profile in AIProfile.pick_for_match((_gm.characters.size() - 1), MatchSetup.Difficulty.NORMAL):
 			picked[profile.style] = true
 			seen[profile.style] = true
-		repeated = repeated or picked.size() != _cfg.ai_count
-	_check(not repeated and seen.size() == AIProfile.Style.size(), "電腦打法：每場 %d 隻不重複，抽 40 場四種都出現過" % _cfg.ai_count)
+		repeated = repeated or picked.size() != (_gm.characters.size() - 1)
+	_check(not repeated and seen.size() == AIProfile.Style.size(), "電腦打法：每場 %d 隻不重複，抽 40 場四種都出現過" % (_gm.characters.size() - 1))
 
 
 func _joined(problems: Array[String]) -> String:
@@ -3954,13 +3967,13 @@ func _test_full_match() -> void:
 	_check(saw_concealed, "完整對戰：有人躲進草叢隱身過")
 	_check(saw_flattened, "完整對戰：有草叢被跳斬壓平過")
 	var survivors := mm.survivors()
-	var by_kills := winner != null and winner.kills >= _cfg.kill_target
+	var by_kills := winner != null and winner.kills >= _gm.match_manager.rules.kill_target
 	var last_one := winner != null and survivors.size() == 1 and survivors[0] == winner
 	var by_time := (
 		winner != null and is_zero_approx(mm.time_left) and not mm.is_eliminated(winner)
 		and winner == mm.get_ranking()[0]
 	)
-	var how := "先拿到 %d 殺" % _cfg.kill_target if by_kills else ("最後活著的人" if last_one else "時間到，活著的人裡擊殺最多")
+	var how := "先拿到 %d 殺" % _gm.match_manager.rules.kill_target if by_kills else ("最後活著的人" if last_one else "時間到，活著的人裡擊殺最多")
 	_check(by_kills or last_one or by_time, "勝負判定正確：%s 獲勝（%d 殺，剩 %.0f 秒，%s）" % [
 		winner.display_name if winner else "沒有人", winner.kills if winner else 0, mm.time_left, how,
 	])
@@ -3998,9 +4011,9 @@ func _mid_match_shot(shot_name: String) -> void:
 ## 時間快到時把擊殺數調成前三個人同分、第四個人少一殺，時間到就進突然死亡，由 _test_sudden_death 接著檢查。
 func _test_time_up() -> void:
 	var saved_lives := _cfg.lives
-	var saved_kill_target := _cfg.kill_target
+	var saved_kill_target := _gm.match_manager.rules.kill_target
 	_cfg.lives = 999
-	_cfg.kill_target = 999
+	_gm.match_manager.rules.kill_target = 999
 	var mm := _gm.match_manager
 	var cutoff: float = _cfg.zone_round_shrink_at[_cfg.no_respawn_from_round - 1]
 	_gm.feedback.base_time_scale = FAST_FORWARD
@@ -4043,7 +4056,7 @@ func _test_time_up() -> void:
 	)
 	await _test_sudden_death(tied_kills, odd_deaths)
 	_cfg.lives = saved_lives
-	_cfg.kill_target = saved_kill_target
+	_gm.match_manager.rules.kill_target = saved_kill_target
 
 
 ## 突然死亡：時間到前三個人同分（tied_kills 殺），第四個人少一殺（調分數那時死過 odd_deaths 次）。
@@ -4251,14 +4264,14 @@ func _test_after_restart() -> void:
 
 	# 另一種贏法：還有好幾個人活著，誰先拿到目標殺數就直接贏。
 	var mm := _gm.match_manager
-	_player.kills = _cfg.kill_target - 1
+	_player.kills = _gm.match_manager.rules.kill_target - 1
 	_dummy.invuln_left = 0.0
 	_dummy.receive_hit(_player, _cfg.max_hp, Vector3.RIGHT)
 	_check(
 		not mm.is_running() and mm.winner == _player and mm.survivors().size() == _gm.characters.size(),
-		"先拿到 %d 殺直接獲勝（場上 %d 人都還沒出局）" % [_cfg.kill_target, mm.survivors().size()],
+		"先拿到 %d 殺直接獲勝（場上 %d 人都還沒出局）" % [_gm.match_manager.rules.kill_target, mm.survivors().size()],
 	)
-	_check(mm.ended_by_finale, "先拿到 %d 殺：這一殺是決勝一擊，放特寫" % _cfg.kill_target)
+	_check(mm.ended_by_finale, "先拿到 %d 殺：這一殺是決勝一擊，放特寫" % _gm.match_manager.rules.kill_target)
 	await _check_finale("64_decisive_finale_kill_target")
 
 
