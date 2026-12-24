@@ -107,6 +107,8 @@ func _ready() -> void:
 
 
 func _build_background() -> void:
+	# 上一場可能是大場地：開始畫面一律用預設的大小。
+	ArenaBounds.set_diameter(Cfg.data.arena_diameter)
 	add_child(ARENA_SCENE.instantiate())
 	var camera_rig := CameraRig.new()
 	camera_rig.name = "CameraRig"

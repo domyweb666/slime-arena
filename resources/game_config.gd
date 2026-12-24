@@ -332,9 +332,8 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var zone_round_announce_at: Array[float] = [30.0, 75.0, 120.0]
 @export var zone_round_shrink_at: Array[float] = [45.0, 90.0, 130.0]
 @export var zone_round_shrink_end_at: Array[float] = [60.0, 105.0, 145.0]
-## 每一圈縮完的半徑（公尺）。
-## 2026-12-17 場地從 22 縮到 16 公尺（手機節奏要緊湊），三圈跟著等比例縮（原本 8.5／6／4）。
-@export var zone_round_radius: Array[float] = [6.0, 4.3, 3.0]
+## 每一圈縮完的半徑，占場地半徑的比例（16 公尺的場地是 6、4.3、3 公尺；場地越大圈越大）。
+@export var zone_round_ratio: Array[float] = [0.75, 0.5375, 0.375]
 ## 圈外即死：站在圈外（包含被縮進來的圈邊掃到）立刻死一次、扣一條命。人在空中（跳斬、被擊飛）不判，落地還在圈外才死。
 ## 圈不認復活無敵。被人打飛後，擊飛中或落地後這麼多秒內死在圈外，算打飛他的人的擊殺；超過就不算任何人的。
 ## 掉進地洞（地板塌陷的坑）的擊殺也照這個時窗算。
@@ -411,25 +410,35 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var fire_damage := 8
 
 @export_group("場地與鏡頭")
-## 場地半邊長（場地是正方形，邊長 = 這個值 × 2）。2026-12-17 多米：手機上場地太大，22 公尺縮成 16 公尺。
-@export var arena_half_size := 8.0
-## 鏡頭看著的那一點，畫面高度涵蓋幾公尺。越小角色越大。
-@export var camera_size := 15.0
+## 圓形場地的直徑（公尺）。每場可以自己指定（MatchRules.next），這是沒指定時的預設。
+@export var arena_diameter := 16.0
+## 現在這一場的場地半徑（唯讀）：真正的值在 ArenaBounds，要改大小改 MatchRules.arena_diameter。
+var arena_half_size: float:
+	get:
+		return ArenaBounds.radius
+## 角色在畫面上多大就調這個：鏡頭看著的那一點，畫面高度涵蓋幾公尺。越小鏡頭越近、角色越大，四種場地都一樣。
+## 2026-12-24 多米看過樣張要人物放大：15 → 12（大 25%）。再小的話，往上往下跳 7 公尺的落點會跑出畫面（ArenaTest 會抓到）。
+@export var camera_size := 12.0
 ## 鏡頭俯角（90 = 正上方）。
 @export_range(30.0, 90.0) var camera_pitch_deg := 55.0
 ## 鏡頭垂直視角（度）。越小越接近平行投影，越大遠近感越強。
 @export_range(20.0, 70.0) var camera_fov_deg := 30.0
-## 鏡頭稍微跟著玩家（2026-12-24 多米：不要固定的）：玩家貼到牆邊時，畫面中心往那邊偏幾公尺。
-## 左右一個數，往上、往下各一個；越大跟得越明顯，但對面角落的人越容易出畫面。0 = 那個方向不跟。
-## 左右 3.5：16:9 的手機上，調到 3 以下人站在右下角會被道具鈕蓋住半個身體。
-@export var camera_follow_side := 3.5
-@export var camera_follow_up := 1.6
-@export var camera_follow_down := 1.0
-## 離場中央這麼近（公尺，左右、上下分開算）鏡頭不動，在中間小碎步時畫面才不會晃。
-@export var camera_follow_dead_zone := 1.0
-## 鏡頭跟上去的速度（每秒，越大越緊；7 大約 0.3 秒跟到九成）。
-@export var camera_follow_speed := 7.0
-## 鏡頭每秒最多移幾公尺。走路、跳斬都到不了這麼快；復活換到對面角落時才會碰到，畫面是滑過去不是甩過去。
+## 鏡頭跟著玩家：玩家貼到牆邊時，離畫面中心最多多遠。越小鏡頭跟得越緊、牆外露出越多。
+## 左右寫成半個畫面寬的比例（寬的手機看得比較遠，可以晚一點跟）；往上、往下是公尺。
+## 0.48：站在左邊牆時，名字不會被左上的排名板蓋住。
+## 往上 4 公尺：站在場地上緣時，人在時間牌下面。往下 4.2 公尺：站在下緣時，腳邊的牆剛好還看得到。
+@export var camera_wall_side_ratio := 0.48
+@export var camera_wall_up := 4.0
+@export var camera_wall_down := 4.2
+## 往前跑時，畫面往前方多偏幾公尺（左右、上下），還有偏過去的速度（每秒，越小越慢、轉向時越不晃）。
+@export var camera_lead_side := 1.6
+## 上下只能留一點點：畫面上下看得到的剛好比跳斬射程多半公尺，偏多了另一頭的落點會出畫面。
+@export var camera_lead_depth := 0.5
+@export var camera_lead_speed := 2.5
+## 鏡頭跟上去的速度（每秒，越大越緊；9 大約 0.25 秒跟到九成）。
+@export var camera_follow_speed := 9.0
+## 鏡頭每秒最多移幾公尺（16 公尺的場地；場地越大照比例越快，滑過整個場地的時間才一樣）。
+## 走路、跳斬都到不了這麼快；復活換到對面時才會碰到，畫面是滑過去不是甩過去。
 @export var camera_follow_max_speed := 14.0
 
 @export_group("突然死亡")

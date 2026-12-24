@@ -157,6 +157,7 @@ func _ready() -> void:
 	_root.add_child(_safe)
 
 	_build_top_center()
+	_overlay.top_plate = _timer_label
 	_build_ranking()
 	_build_score()
 	_build_sticks()

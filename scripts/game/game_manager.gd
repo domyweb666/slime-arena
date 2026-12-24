@@ -71,9 +71,11 @@ func _ready() -> void:
 
 	if LeagueProgress.playing and sim == null:
 		league = LeagueProgress.current()
+	var rules := MatchRules.for_match()
+	# 場地多大要最先定：場地、鏡頭、縮圈、角色都照 ArenaBounds 算。
+	ArenaBounds.set_diameter(rules.arena_diameter)
 	arena = ARENA_SCENE.instantiate() as Arena
 	add_child(arena)
-	var rules := MatchRules.for_match()
 	var ai_count := rules.fighter_count - 1
 	var spawn_points := arena.spawn_points_for(rules.fighter_count)
 
@@ -126,6 +128,7 @@ func _ready() -> void:
 	match_manager.name = "MatchManager"
 	match_manager.setup(characters, rules)
 	add_child(match_manager)
+	match_manager.death_resolved.connect(_on_death_resolved)
 	if league != null:
 		# 勝負一定就記，不等決勝特寫播完：這時關掉遊戲也算贏。
 		match_manager.decisive_kill.connect(func(_victim, _killer, winner: SlimeCharacter) -> void: _record_league(winner))
@@ -208,6 +211,10 @@ func _ready() -> void:
 	stage_event_hud.name = "StageEventHud"
 	stage_event_hud.setup(stage_events, camera_rig.camera, match_manager)
 	hud.add_child(stage_event_hud)
+	# 畫面外的對手、縮圈往哪走的箭頭掛在 HUD 底下。
+	var edge_arrows := EdgeArrows.new()
+	edge_arrows.setup(self)
+	hud.add_child(edge_arrows)
 	# 突然死亡的預告大字掛在 HUD 底下。
 	var sudden_death_hud := SuddenDeathHud.new()
 	sudden_death_hud.setup(sudden_death)
@@ -227,6 +234,14 @@ func _ready() -> void:
 		_start_autotest()
 	if sim != null:
 		add_child(sim)
+
+
+## 自己出局之後鏡頭改跟還沒出局的人（排名最前面的），那個人也出局就換下一個：大場地停在原地會看不到比賽。
+func _on_death_resolved(victim: SlimeCharacter, _killer: SlimeCharacter, eliminated: bool) -> void:
+	if not eliminated or victim != camera_rig.target:
+		return
+	if not match_manager.survivors().is_empty():
+		camera_rig.target = match_manager.get_ranking()[0]
 
 
 ## 聯賽的電腦多強看場地，單場練習看開始畫面選的。

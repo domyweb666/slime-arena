@@ -22,6 +22,11 @@ const OWN_ARROW_HALF_WIDTH := 13.0
 const OWN_ARROW_OUTLINE := 3.0
 ## 箭頭在名字上方占掉的高度：自己的技能書色點、「暈」、「隱身」往上讓這麼多；在場地最上緣時血條也多往下讓這麼多。
 const OWN_ARROW_ROOM := OWN_ARROW_GAP + OWN_ARROW_HEIGHT + OWN_ARROW_OUTLINE + 1.0
+## 名牌跟時間牌至少隔幾像素；名牌橫向靠近時間牌這麼近（像素）就開始慢慢往下讓，走過去時才不會突然跳一下。
+const PLATE_GAP := 6.0
+const PLATE_APPROACH := 40.0
+## 角色的身體中心離畫面邊不到這麼近（像素），就當成在畫面外。
+const VIEW_MARGIN := 8.0
 const DAMAGE_FONT_SIZE := 40
 const DAMAGE_LIFETIME := 0.8
 const DAMAGE_RISE := 70.0
@@ -41,6 +46,9 @@ const STUN_COLOR := Color(1.0, 0.9, 0.35)
 ## 玩家自己躲在草叢裡時頭上寫的字（放在「暈」的位置）。
 const STEALTH_TEXT := "隱身"
 const STEALTH_COLOR := Color(0.62, 1.0, 0.66)
+
+## 畫面上緣中間的時間牌（GameHUD 給）：站在場地上緣時，名牌讓到它下面。
+var top_plate: Control
 
 var _camera: Camera3D
 var _characters: Array[SlimeCharacter] = []
@@ -85,7 +93,8 @@ func _draw() -> void:
 	var font := get_theme_default_font()
 	for character in _characters:
 		# 躲在草叢裡、玩家看不到的人：血條、名字、色點都不畫。自己的留到最後畫，擠在一起時才不會被別人的名字蓋住。
-		if character != _player and character.is_alive() and _stealth.can_see(_player, character):
+		# 身體在畫面外的人也不畫（邊緣箭頭會指他），不然名字會卡在畫面上緣。
+		if character != _player and character.is_alive() and is_on_screen(character) and _stealth.can_see(_player, character):
 			_draw_health_bar(font, character)
 	if _characters.has(_player) and _player.is_alive():
 		_draw_health_bar(font, _player)
@@ -103,7 +112,31 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 		head = character.visual.name_point()
 	var anchor := _camera.unproject_position(head)
 	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + (OWN_ARROW_ROOM if character.is_local_player else 0.0))
+	if top_plate != null and top_plate.is_visible_in_tree():
+		var plate := top_plate.get_global_rect()
+		var tag := _tag_rect_at(character, anchor)
+		var gap := maxf(plate.position.x - tag.end.x, tag.position.x - plate.end.x)
+		var covered := plate.end.y + PLATE_GAP - tag.position.y
+		if covered > 0.0:
+			anchor.y += covered * clampf(1.0 - gap / PLATE_APPROACH, 0.0, 1.0)
 	return anchor
+
+
+## 身體中心在不在畫面裡（離邊不到 VIEW_MARGIN 像素就算看不到了）。
+func is_on_screen(character: SlimeCharacter) -> bool:
+	return get_viewport_rect().grow(-VIEW_MARGIN).has_point(_camera.unproject_position(character.visual.middle_point()))
+
+
+## 頭上的名牌（自己的箭頭、名字、血條）在畫面上占的一塊。
+func tag_rect(character: SlimeCharacter) -> Rect2:
+	return _tag_rect_at(character, bar_anchor(character))
+
+
+func _tag_rect_at(character: SlimeCharacter, anchor: Vector2) -> Rect2:
+	var name_width := get_theme_default_font().get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, NAME_FONT_SIZE).x
+	var side := maxf(name_width, BAR_SIZE.x + BAR_BORDER * 2.0) * 0.5
+	var above := BAR_SIZE.y + 6.0 + NAME_FONT_SIZE + (OWN_ARROW_ROOM if character.is_local_player else 0.0)
+	return Rect2(anchor.x - side, anchor.y - above, side * 2.0, above + BAR_BORDER)
 
 
 ## 自己在畫面上占的兩塊：身體、頭上的名牌（箭頭、名字、血條）。
@@ -117,12 +150,7 @@ func own_rects() -> Array[Rect2]:
 	var center := _camera.unproject_position(middle)
 	var pixels := center.distance_to(_camera.unproject_position(middle + _camera.global_basis.x * radius))
 	var body := Rect2(center - Vector2.ONE * pixels, Vector2.ONE * pixels * 2.0)
-	var anchor := bar_anchor(_player)
-	var name_width := get_theme_default_font().get_string_size(_player.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, NAME_FONT_SIZE).x
-	var side := maxf(name_width, BAR_SIZE.x + BAR_BORDER * 2.0) * 0.5
-	var tag := Rect2(anchor.x - side, anchor.y - BAR_SIZE.y - 6.0 - NAME_FONT_SIZE - OWN_ARROW_ROOM, side * 2.0, 0.0)
-	tag.end.y = anchor.y + BAR_BORDER
-	return [body, tag]
+	return [body, tag_rect(_player)]
 
 
 func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:

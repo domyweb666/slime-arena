@@ -6,7 +6,7 @@ extends Node
 ## 關掉之後可以單獨開回來（寫在 --exp-off 後面）：-- --exp-chain、-- --exp-charges=1|2、-- --exp-crash
 ## 草叢預設不放；要放回來：-- --grass。-- --no-grass 是關掉（兩個都寫就照後面那個）。
 ## 玩法只有一種（先拿到目標殺數）。舊指令裡的 -- --mode=classic 照收，其他的 --mode 報錯。
-## 人數與目標殺數（沒指定 MatchRules.next 時的預設）：-- --fighters=4～10、-- --kills=1～99
+## 人數、目標殺數、場地直徑（沒指定 MatchRules.next 時的預設）：-- --fighters=4～10、-- --kills=1～99、-- --arena=12～40（公尺）
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
 
 const CONFIG_PATH := "res://resources/game_config.tres"
@@ -26,6 +26,7 @@ const OFF_FLAG := "--exp-off"
 const MODE_FLAG := "--mode"
 const FIGHTERS_FLAG := "--fighters"
 const KILLS_FLAG := "--kills"
+const ARENA_FLAG := "--arena"
 const MAX_KILLS := 99
 const NO_GRASS_FLAG := "--no-grass"
 const GRASS_FLAG := "--grass"
@@ -44,6 +45,9 @@ func _enter_tree() -> void:
 	_check_mode_argument()
 	data.fighter_count = _int_argument(FIGHTERS_FLAG, data.fighter_count, MatchRules.MIN_FIGHTERS, MatchRules.MAX_FIGHTERS)
 	data.kill_target = _int_argument(KILLS_FLAG, data.kill_target, 1, MAX_KILLS)
+	data.arena_diameter = _int_argument(
+		ARENA_FLAG, roundi(data.arena_diameter), int(MatchRules.MIN_ARENA_DIAMETER), int(MatchRules.MAX_ARENA_DIAMETER)
+	)
 
 
 ## 找命令列的 --pickup-mode=xxx，有就覆寫 data.pickup_mode。

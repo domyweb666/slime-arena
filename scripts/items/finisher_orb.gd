@@ -58,6 +58,9 @@ const CARTOON_COLORS: Array[Color] = [
 const CARTOON_RING_COLOR := Color(1.0, 0.5, 0.85)
 const CARTOON_SATELLITE_COLOR := Color(1.0, 0.95, 0.7)
 
+## 離牆至少多遠（公尺）。
+const WALL_MARGIN := 1.0
+
 ## 還要再打幾下才破。
 var hits_left := 0
 
@@ -190,10 +193,7 @@ func _drift(delta: float) -> void:
 		_drift_velocity = direction.normalized() * speed
 	global_position += (_drift_velocity + _push_velocity) * delta
 	_push_velocity *= exp(-PUSH_DECAY * delta)
-	var limit := _cfg.arena_half_size - 1.0
-	global_position = Vector3(
-		clampf(global_position.x, -limit, limit), 0.0, clampf(global_position.z, -limit, limit)
-	)
+	global_position = ArenaBounds.clamp_point(global_position, WALL_MARGIN)
 
 
 func _animate(delta: float) -> void:

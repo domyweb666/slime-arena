@@ -199,5 +199,4 @@ func _pick_drop_point() -> Vector3:
 	var reach := maxf(_zone.radius - DROP_MARGIN, 0.0)
 	if from_center.length() > reach:
 		point = _zone.center + from_center.normalized() * reach
-	var limit := _cfg.arena_half_size - DROP_MARGIN
-	return Vector3(clampf(point.x, -limit, limit), 0.0, clampf(point.z, -limit, limit))
+	return ArenaBounds.clamp_point(point, DROP_MARGIN)

@@ -21,6 +21,8 @@ const HEIGHT_MAX := 2.6
 ## 線飛出場地這麼遠（公尺）就從另一頭再進來。
 const WRAP_MARGIN := 3.0
 const FADE_TIME := 0.4
+## 下面的條數是半徑這麼大（公尺）的場地用的，場地越大照比例多放。
+const BASE_RADIUS := 8.0
 const STREAK_COLOR := Color(FlatPalette.CREAM, 0.85)
 ## 平塗：手繪風線三種、幾條（一條比卡通的粗，少放一點）、多長（公尺；寬是長的四分之一，圖裡的線只佔中間一小條）。
 const FLAT_STREAKS: Array[String] = ["wind-streak-a", "wind-streak-b", "wind-streak-c"]
@@ -30,6 +32,7 @@ const FLAT_LENGTH_MAX := 3.4
 
 var _direction := Vector3.RIGHT
 var _reach := 11.0
+var _count_scale := 1.0
 var _material: ShaderMaterial
 var _streaks: Array[Node3D] = []
 var _fade := 0.0
@@ -37,19 +40,20 @@ var _speeds: Array[float] = []
 var _fade_tween: Tween
 
 
-## 加進場景前呼叫：風往哪吹（水平、會正規化）、場地半邊長。
-func setup(direction: Vector3, arena_half_size: float) -> void:
+## 加進場景前呼叫：風往哪吹（水平、會正規化）、場地半徑。
+func setup(direction: Vector3, arena_radius: float) -> void:
 	var flat := Vector3(direction.x, 0.0, direction.z)
 	assert(flat.length() > 0.001, "風向不能是零向量")
 	_direction = flat.normalized()
-	_reach = arena_half_size + WRAP_MARGIN
+	_reach = arena_radius + WRAP_MARGIN
+	_count_scale = maxf(arena_radius / BASE_RADIUS, 1.0)
 
 
 func _ready() -> void:
 	# PlaneMesh／手繪圖的長邊都沿著自己的 X；繞直立軸轉到風向。
 	var flat_yaw := atan2(-_direction.z, _direction.x)
 	if Art.is_flat():
-		for i in FLAT_COUNT:
+		for i in roundi(FLAT_COUNT * _count_scale):
 			var sprite := SpriteVfx.make(
 				FLAT_STREAKS[i % FLAT_STREAKS.size()], randf_range(FLAT_LENGTH_MIN, FLAT_LENGTH_MAX), SpriteVfx.Facing.GROUND
 			)
@@ -76,7 +80,7 @@ func _ready() -> void:
 	_material.set_shader_parameter(&"fade", 0.0)
 	# PlaneMesh 的長邊沿著自己的 X；繞直立軸轉到風向。
 	var yaw := atan2(-_direction.z, _direction.x)
-	for i in COUNT:
+	for i in roundi(COUNT * _count_scale):
 		var mesh := PlaneMesh.new()
 		mesh.size = Vector2(randf_range(LENGTH_MIN, LENGTH_MAX), randf_range(WIDTH_MIN, WIDTH_MAX))
 		var streak := MeshInstance3D.new()

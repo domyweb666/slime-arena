@@ -1,12 +1,15 @@
 class_name CameraRig
 extends Node3D
-## 斜俯視的透視鏡頭（參考荒野亂鬥）：角度固定，稍微跟著目標偏過去，並負責畫面震動。
-## 2026-12-24 多米：鏡頭不要固定的，稍微跟著史萊姆。目標離場中央越遠偏越多，貼到牆邊剛好偏到上限（camera_follow_* 那幾個數），
-## 場地大半都還在畫面裡，看得到對面的人；站在場中央附近（camera_follow_dead_zone）鏡頭不動。
+## 斜俯視的透視鏡頭（參考荒野亂鬥）：角度固定，跟著目標走，並負責畫面震動。
+## 目標一直在畫面中央，往上下左右跳滿射程的落點都在畫面裡；快到牆邊時鏡頭停在上限（_follow_limit），所以靠牆時不會露出大片場外。
+## 角色在畫面上多大只看 GameConfig.camera_size，跟場地大小無關。往前跑時往前方多偏一點（camera_lead_*），一樣不超過上限。
+## 目標倒地、等復活時鏡頭停在原地，復活後才滑過去。
 ## 透視讓跳起來的角色靠近鏡頭變大，跳斬看得出高度。
 ## 玩家不能旋轉鏡頭。畫面往上 = 世界 -Z，畫面往右 = 世界 +X。
 
 const SHAKE_NOISE_SPEED := 38.0
+## camera_follow_max_speed 是半徑這麼大（公尺）的場地用的。
+const BASE_RADIUS := 8.0
 
 var camera: Camera3D
 var target: Node3D
@@ -17,8 +20,10 @@ var _noise := FastNoiseLite.new()
 var _noise_clock := 0.0
 ## 鏡頭離看著的那一點多遠（不含拉近）。
 var _base_distance := 0.0
-## 目標站在場中央時，鏡頭看著的那一點的 Z（場地上下兩邊離畫面邊緣一樣遠）。
+## 鏡頭看著的那一點比目標往下（+Z）多少：這樣目標往上、往下看得到的地面一樣遠。
 var _rest_z := 0.0
+## 前方多留的視野現在偏多少（世界座標）。
+var _lead := Vector3.ZERO
 ## 平滑跟隨走到哪（不含決勝特寫的推近，特寫從這裡出發、結束也回到這裡）。
 var _follow := Vector3.ZERO
 ## 擊殺拉近：還剩幾秒、總長、往哪偏（世界座標，已經算好上限）。
@@ -69,8 +74,10 @@ func _process(delta: float) -> void:
 		_update_shake(real_delta)
 		return
 	if target != null:
-		var step := (_focus_for(target.global_position) - _follow) * (1.0 - exp(-_cfg.camera_follow_speed * real_delta))
-		_follow += step.limit_length(_cfg.camera_follow_max_speed * real_delta)
+		if not _target_is_down():
+			_update_lead(real_delta)
+			var step := (_focus_for(target.global_position) - _follow) * (1.0 - exp(-_cfg.camera_follow_speed * real_delta))
+			_follow += step.limit_length(max_follow_speed() * real_delta)
 		# 決勝特寫：從現在跟到的地方往擊殺點推過去（weight 0 = 沒有特寫）。
 		position = _follow.lerp(_finale_point, _finale_weight)
 	_update_shake(real_delta)
@@ -141,27 +148,51 @@ func add_shake(amount: float) -> void:
 ## 直接把鏡頭擺到目標位置（開場用）。
 func snap_to_target() -> void:
 	if target != null:
+		_lead = Vector3.ZERO
 		_follow = _focus_for(target.global_position)
 		position = _follow
 
 
-## 目標站在 point 時，鏡頭該看著哪一點。
+## 鏡頭每秒最多移幾公尺：場地越大越快。
+func max_follow_speed() -> float:
+	return _cfg.camera_follow_max_speed * maxf(ArenaBounds.radius / BASE_RADIUS, 1.0)
+
+
+## 目標倒地、還沒復活。
+func _target_is_down() -> bool:
+	var character := target as SlimeCharacter
+	return character != null and not character.is_alive()
+
+
+## 往前跑就慢慢往前方偏；停下來慢慢收回。跳斬、被打飛、暈眩時維持原本偏的，畫面才不會跟著甩。
+func _update_lead(real_delta: float) -> void:
+	var character := target as SlimeCharacter
+	if character == null or character.state != SlimeCharacter.State.FREE:
+		return
+	var heading := (character.velocity / maxf(character.current_move_speed(), 0.001)).limit_length(1.0)
+	var wanted := Vector3(heading.x * _cfg.camera_lead_side, 0.0, heading.z * _cfg.camera_lead_depth)
+	_lead = _lead.lerp(wanted, 1.0 - exp(-_cfg.camera_lead_speed * real_delta))
+
+
+## 目標站在 point 時，鏡頭該看著哪一點（含往前方偏的那一點）。
 func _focus_for(point: Vector3) -> Vector3:
+	var limit := _follow_limit()
 	return Vector3(
-		_follow_shift(point.x, _cfg.camera_follow_side, _cfg.camera_follow_side),
+		clampf(point.x + _lead.x, limit.position.x, limit.end.x),
 		0.0,
-		_rest_z + _follow_shift(point.z, _cfg.camera_follow_up, _cfg.camera_follow_down),
+		clampf(point.z + _rest_z + _lead.z, limit.position.y, limit.end.y),
 	)
 
 
-## 一個方向要偏多少：場中央 camera_follow_dead_zone 公尺內不偏，再往外照比例加，貼到牆邊剛好偏到上限
-## （往負的那邊最多 negative_max 公尺，往正的那邊最多 positive_max 公尺）。
-func _follow_shift(at: float, negative_max: float, positive_max: float) -> float:
-	var dead_zone := _cfg.camera_follow_dead_zone
-	var wall := _cfg.arena_half_size - _cfg.body_radius
-	assert(dead_zone < wall, "camera_follow_dead_zone %.1f 不能大於場中央到牆邊的距離 %.1f" % [dead_zone, wall])
-	var ratio := clampf((absf(at) - dead_zone) / (wall - dead_zone), 0.0, 1.0)
-	return -negative_max * ratio if at < 0.0 else positive_max * ratio
+## 鏡頭看著的那一點可以走的範圍（XZ）：目標貼在牆邊時，離畫面中心不超過 camera_wall_* 那幾個數。
+func _follow_limit() -> Rect2:
+	var wall := ArenaBounds.reach(_cfg.body_radius)
+	var view := get_viewport().get_visible_rect().size
+	var half_width := _cfg.camera_size * 0.5 * view.x / view.y
+	var side := maxf(wall - half_width * _cfg.camera_wall_side_ratio, 0.0)
+	var top := minf(_cfg.camera_wall_up - wall, _rest_z)
+	var bottom := maxf(wall - _cfg.camera_wall_down, _rest_z)
+	return Rect2(-side, top, side * 2.0, bottom - top)
 
 
 ## 透視鏡頭的畫面在地上是梯形，上緣看得比較遠：看著的點要往下（+Z）挪這麼多，場地上下兩邊才會離畫面邊緣一樣遠。

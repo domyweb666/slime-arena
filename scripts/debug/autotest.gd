@@ -254,7 +254,7 @@ func _scene_shots_pit_and_zone(prefix: String) -> void:
 	await _shot(prefix + "8_zone_shrinking")
 	await _set_match_elapsed(_cfg.zone_round_announce_at[1] + 0.5)
 	# 假人從圈邊被打飛到圈外：還在空中，要看得到。
-	var edge := first + Vector3(-(_cfg.zone_round_radius[0] - 0.8), 0, 0)
+	var edge := first + Vector3(-(_gm.safe_zone.radius_of_round(0) - 0.8), 0, 0)
 	_place(_player, first + Vector3(-1.5, 0, 1.0))
 	_place(_dummy, edge)
 	_gm.camera_rig.snap_to_target()
@@ -1081,10 +1081,9 @@ func _test_respawn_invuln() -> void:
 	await _until(func() -> bool: return _dummy.is_alive(), _cfg.respawn_delay + 2.0)
 	var respawned_at := _game_clock
 	var spot := _dummy.global_position
-	var edge := _cfg.arena_half_size - RespawnManager.EDGE_MARGIN + 0.01
 	_check(_dummy.is_invulnerable(), "復活後進入無敵（剩 %.2f 秒）" % _dummy.invuln_left)
 	_check(
-		_gm.safe_zone.is_inside(spot) and absf(spot.x) <= edge and absf(spot.z) <= edge,
+		_gm.safe_zone.is_inside(spot) and ArenaBounds.contains(spot, RespawnManager.EDGE_MARGIN - 0.01),
 		"隨機復活點在安全區與場地內（%.1f, %.1f）" % [spot.x, spot.z],
 	)
 	_check(
@@ -1566,9 +1565,9 @@ func _test_safe_zone() -> void:
 		var previous_radius := full
 		for k in rounds:
 			var c := zone.round_center(k)
-			var r := _cfg.zone_round_radius[k]
+			var r := zone.radius_of_round(k)
 			nested = nested and c.distance_to(previous_center) + r <= previous_radius + 0.001
-			on_floor = on_floor and absf(c.x) + r <= half + 0.001 and absf(c.z) + r <= half + 0.001
+			on_floor = on_floor and c.length() + r <= half + 0.001
 			previous_center = c
 			previous_radius = r
 	_check(nested, "抽 50 次圓心：每一圈都整圈落在上一圈裡")
@@ -1581,7 +1580,7 @@ func _test_safe_zone() -> void:
 	for attempt in 200:
 		for patch in _gm.arena.get_grass_patches():
 			var at := Vector3(patch.global_position.x, 0.0, patch.global_position.z)
-			if zone.round_center(hide_round).distance_to(at) > _cfg.zone_round_radius[hide_round] + patch.reach() + 0.3:
+			if zone.round_center(hide_round).distance_to(at) > zone.radius_of_round(hide_round) + patch.reach() + 0.3:
 				hide_plan_ok = true
 		if hide_plan_ok:
 			break
@@ -1591,7 +1590,7 @@ func _test_safe_zone() -> void:
 	for k in rounds:
 		centers.append(zone.round_center(k))
 	var final_center: Vector3 = centers[rounds - 1]
-	var last: float = _cfg.zone_round_radius[rounds - 1]
+	var last := zone.radius_of_round(rounds - 1)
 	var moved := false
 	for k in rounds:
 		moved = moved or centers[k].distance_to(Vector3.ZERO) > 0.5
@@ -1620,16 +1619,15 @@ func _test_safe_zone() -> void:
 	var first_shrink: float = _cfg.zone_round_shrink_at[0]
 
 	await _check_zone(0.0, full, Vector3.ZERO, "開場涵蓋全場、圓心在場地中心")
-	var corner := half
-	_check(zone.is_inside(Vector3(corner, 0, corner)), "開場時場地最角落也在安全區內")
+	_check(zone.is_inside(Vector3(half, 0, 0)) and zone.is_inside(Vector3(0, 0, half)), "開場時場地最邊邊也在安全區內")
 	await _check_zone(first_announce - 1.0, full, Vector3.ZERO, "第一次預告之前不變")
 	_check(not plane.visible and not zone.has_next, "第一次預告之前不畫圈、沒有下一圈")
 	_check(announced[0] == 0 and started[0] == 0, "第一次預告之前不會跳提示")
-	var corner_box := _gm.item_spawner.spawn_at(Vector3(corner - 1.0, 0, -(corner - 1.0)))
+	var corner_box := _gm.item_spawner.spawn_at(Vector3(1, 0, -1).normalized() * (half - 1.0))
 
 	await _set_match_elapsed(first_announce + 0.2)
 	_check(
-		plane.visible and zone.has_next and absf(zone.next_radius - _cfg.zone_round_radius[0]) < 0.01
+		plane.visible and zone.has_next and absf(zone.next_radius - zone.radius_of_round(0)) < 0.01
 		and zone.next_center.distance_to(centers[0]) < 0.01,
 		"預告：地上畫出下一圈（半徑 %.1f）" % zone.next_radius,
 	)
@@ -1651,7 +1649,7 @@ func _test_safe_zone() -> void:
 	for k in rounds:
 		var shrink_at: float = _cfg.zone_round_shrink_at[k]
 		var shrink_end: float = _cfg.zone_round_shrink_end_at[k]
-		var r: float = _cfg.zone_round_radius[k]
+		var r := zone.radius_of_round(k)
 		var label := "第 %d 圈" % (k + 1)
 		if k > 0:
 			await _check_zone(_cfg.zone_round_announce_at[k] - 0.5, previous_radius, previous_center, label + "預告前停在上一圈")
@@ -1675,8 +1673,8 @@ func _test_safe_zone() -> void:
 
 	# 第一圈開始縮之前圈都蓋住整個場地：場上不可能有人一開場就在圈外。
 	_check(
-		zone.radius_at(first_shrink - 0.01) >= half * sqrt(2.0) and zone.center_at(first_shrink - 0.01).length() < 0.01,
-		"第一圈開始縮之前，圈蓋住整個場地（連角落）",
+		zone.radius_at(first_shrink - 0.01) >= half and zone.center_at(first_shrink - 0.01).length() < 0.01,
+		"第一圈開始縮之前，圈蓋住整個場地",
 	)
 
 	# 最後一圈：圈外的書和箱子要收掉，圈內的留著。
@@ -1809,8 +1807,12 @@ func _test_safe_zone() -> void:
 	await _frames(2)
 	var player_kills := _player.kills
 	zone_kills.clear()
+	# 這項只看擊殺算誰的：關掉撞牆反彈，不然圓牆離圈邊近的時候人會彈回圈內。
+	var saved_crash := _cfg.exp_crash
+	_cfg.exp_crash = false
 	_cast(_player, rim - out_dir * 0.6)
 	await _until(func() -> bool: return not _dummy.is_alive(), 4.0)
+	_cfg.exp_crash = saved_crash
 	await _frames(2)
 	_check(
 		not _dummy.is_alive() and _dummy.zone_death and zone_kills.size() == 1 and zone_kills[0][1] == _player,
@@ -2415,32 +2417,51 @@ func _test_camera_follow() -> void:
 	_ready_fighter(_player, Vector3.ZERO)
 	rig.snap_to_target()
 	var rest := rig.position
-	var drift := 0.0
-	for step: Vector3 in [Vector3(0.8, 0, 0), Vector3(-0.8, 0, 0.8), Vector3(0, 0, -0.8), Vector3.ZERO]:
-		_place(_player, step)
-		await _wait(0.15)
-		drift = maxf(drift, rig.position.distance_to(rest))
-	_check(drift < 0.01, "場中央附近小碎步：鏡頭不動（最多動 %.3f 公尺）" % drift)
 
-	var wall := _cfg.arena_half_size - _cfg.body_radius
+	var wall := ArenaBounds.reach(_cfg.body_radius)
 	var view := get_viewport().get_visible_rect()
-	var reaches_limit := true
+	var limit := rig._follow_limit()
+	var in_limit := true
 	var in_view := true
-	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-		_place(_player, Vector3(corner.x * wall, 0, corner.y * wall))
+	for side: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+		_place(_player, side * wall)
 		await _wait(1.0)
-		var depth := _cfg.camera_follow_down if corner.y > 0.0 else _cfg.camera_follow_up
-		var wanted := rest + Vector3(corner.x * _cfg.camera_follow_side, 0, corner.y * depth)
-		reaches_limit = reaches_limit and rig.position.distance_to(wanted) < 0.05
+		var wanted := Vector3(signf(side.x) * limit.end.x, 0.0, rest.z)
+		if side.z != 0.0:
+			wanted = Vector3(0.0, 0.0, limit.position.y if side.z < 0.0 else limit.end.y)
+		in_limit = in_limit and rig.position.distance_to(wanted) < 0.05
 		var middle := _player.global_position + Vector3.UP * _cfg.body_radius
 		for offset: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
 			in_view = in_view and view.has_point(rig.camera.unproject_position(middle + rig.camera.global_basis * offset * _cfg.body_radius))
-	_check(reaches_limit, "走到四個角：鏡頭偏到上限（左右 %.1f、上 %.1f、下 %.1f 公尺）" % [_cfg.camera_follow_side, _cfg.camera_follow_up, _cfg.camera_follow_down])
-	_check(in_view, "站在四個角：自己整隻都在畫面裡")
+	_check(in_limit, "走到四個邊：鏡頭偏到上限（左右 %.1f、上 %.1f、下 %.1f）" % [limit.end.x, limit.position.y, limit.end.y])
+	_check(in_view, "站在四個邊：自己整隻都在畫面裡")
+
+	# 往右跑：畫面往右多偏一點；停下來收回。
+	_place(_player, Vector3.ZERO)
+	rig.snap_to_target()
+	_key(KEY_D, true)
+	await _wait(0.7)
+	var ahead := rig._lead.x
+	_key(KEY_D, false)
+	_check(ahead > _cfg.camera_lead_side * 0.4, "往右跑：前方多留視野（%.2f 公尺）" % ahead)
+	await _wait(2.0)
+	_check(absf(rig._lead.x) < 0.1, "停下來：多留的視野收回（%.2f 公尺）" % rig._lead.x)
+
+	# 倒地等復活：鏡頭不動。
+	_ready_fighter(_player, Vector3(3, 0, 2))
+	await _wait(0.8)
+	_player.receive_hit(_dummy, _cfg.max_hp, Vector3.RIGHT)
+	await _wait(0.2)
+	var down_at := rig._follow
+	await _wait(_cfg.respawn_delay * 0.5)
+	_check(not _player.is_alive() and rig._follow.is_equal_approx(down_at), "倒地等復活：鏡頭停在原地")
+	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
+	_ready_fighter(_player, Vector3(1, 0, 1).normalized() * wall)
+	await _wait(1.0)
 
 	# 從右下角一下子換到左上角（復活就是這樣），鏡頭滑過去，不超過最快速度。
 	var from := rig.position
-	_place(_player, Vector3(-wall, 0, -wall))
+	_place(_player, Vector3(-1, 0, -1).normalized() * wall)
 	var fastest := 0.0
 	var last := from
 	var last_clock := _game_clock
@@ -2453,19 +2474,19 @@ func _test_camera_follow() -> void:
 		last_clock = _game_clock
 	var whole := from.distance_to(rig.position)
 	_check(
-		whole > 5.0 and fastest < _cfg.camera_follow_max_speed * 1.1,
+		whole > 4.0 and fastest < rig.max_follow_speed() * 1.1,
 		"換到對面角落：鏡頭滑過去，沒有瞬間跳（全程 %.1f 公尺，最快每秒 %.1f 公尺）" % [whole, fastest],
 	)
 
 	# 鏡頭還在半路上就開始決勝特寫。
-	_place(_player, Vector3(wall, 0, wall))
+	_place(_player, Vector3(1, 0, 1).normalized() * wall)
 	await _wait(0.1)
 	last = rig.position
 	last_clock = _game_clock
 	rig.set_finale_focus(Vector3.ZERO, 0.001, _cfg.finale_zoom)
 	await _frames(2)
 	var speed := rig.position.distance_to(last) / maxf(_game_clock - last_clock, 0.0001)
-	_check(speed < _cfg.camera_follow_max_speed * 1.1, "鏡頭還在移動時開始決勝特寫：從現在的位置推出去（每秒 %.1f 公尺）" % speed)
+	_check(speed < rig.max_follow_speed() * 1.1, "鏡頭還在移動時開始決勝特寫：從現在的位置推出去（每秒 %.1f 公尺）" % speed)
 	rig.set_finale_focus(Vector3.ZERO, 0.0, 1.0)
 	await _settle()
 
@@ -2484,7 +2505,8 @@ func _test_notice_fade() -> void:
 	_check(_notice_alpha() > 0.99, "提示那行：只有敵人在下面時不淡（%.2f）" % _notice_alpha())
 
 	_place(_dummy, Vector3(6, 0, 6))
-	for spot: Array in [["上緣中間", 0.0], ["左上角", top], ["右上角", -top]]:
+	# 圓形場地只有上緣中間會走到提示那行下面。
+	for spot: Array in [["上緣中間", 0.0]]:
 		_place(_player, Vector3(spot[1], 0, top))
 		_gm.camera_rig.snap_to_target()
 		await _frames(2)
@@ -3211,14 +3233,15 @@ func _test_ai_styles() -> void:
 	var grass := patch.global_position
 	_ready_fighter(ai, grass + Vector3(0, 0, 3.2))
 	for character in [_player, near, far]:
-		_ready_fighter(character, Vector3(7, 0, 7))
+		# 離每一叢草都最遠的牆邊：太近的話他會躲進旁邊那叢、直接跳出來打。
+		_ready_fighter(character, _edge_spot(Vector3(7.3, 0, -1), 0.7))
 	_use_style(ai, AIProfile.Style.AMBUSHER)
 	controller._ambush_rest_left = 0.0
 	casts[0] = 0
 	_set_ai_enabled_for(ai, true)
-	await _until(func() -> bool: return _gm.stealth.is_concealed(ai), 4.0)
+	await _until(func() -> bool: return _gm.stealth.is_concealed(ai), 8.0)
 	await _wait(0.5)
-	_check(_gm.stealth.is_concealed(ai) and casts[0] == 0, "埋伏：躲進草叢，遠處有人也先不出手")
+	_check(_gm.stealth.is_concealed(ai) and casts[0] == 0, "埋伏：躲進草叢，遠處有人也先不出手（躲著 %s、出手 %d 次、離草叢中心 %.1f）" % [_gm.stealth.is_concealed(ai), casts[0], ai.flat_distance_to(grass)])
 	_ready_fighter(near, ai.global_position + Vector3(3.5, 0, 0.8))
 	await _until(func() -> bool: return casts[0] > 0, 3.0)
 	_check(casts[0] > 0, "埋伏：有人走近就從草裡跳出來打")
@@ -3466,17 +3489,15 @@ func _has_vfx_named(key: String) -> bool:
 ## 從安全區圓心往外、離牆最遠（圈邊到牆空間最大）的方向，被打出圈的人才不會撞牆滑回圈內。
 func _roomiest_outward() -> Vector3:
 	var zone := _gm.safe_zone
-	var limit := _cfg.arena_half_size - 0.8
 	var best := Vector3.RIGHT
 	var best_room := -INF
 	for i in 16:
 		var angle := TAU * i / 16.0
 		var direction := Vector3(cos(angle), 0.0, sin(angle))
-		var reach := INF
-		if absf(direction.x) > 0.001:
-			reach = minf(reach, (limit - zone.center.x * signf(direction.x)) / absf(direction.x))
-		if absf(direction.z) > 0.001:
-			reach = minf(reach, (limit - zone.center.z * signf(direction.z)) / absf(direction.z))
+		# 從圓心往這個方向走多遠會碰到（內縮 0.8 公尺的）圓牆。
+		var along := zone.center.dot(direction)
+		var limit := ArenaBounds.reach(0.8)
+		var reach := -along + sqrt(maxf(along * along + limit * limit - zone.center.length_squared(), 0.0))
 		if reach - zone.radius > best_room:
 			best_room = reach - zone.radius
 			best = direction
@@ -3486,13 +3507,12 @@ func _roomiest_outward() -> Vector3:
 ## 圈外、地板上、不在任何草叢裡的一點（站在這裡的人玩家看得到），盡量靠 out_dir 那一側。
 func _outside_spot(out_dir: Vector3) -> Vector3:
 	var zone := _gm.safe_zone
-	var limit := _cfg.arena_half_size - 0.8
 	for step in 16:
 		var angle := floorf((step + 1) / 2.0) * 0.3 * (1.0 if step % 2 == 0 else -1.0)
 		var direction := out_dir.rotated(Vector3.UP, angle)
 		for extra: float in [1.4, 1.0, 1.8]:
 			var point := zone.center + direction * (zone.radius + extra)
-			if absf(point.x) > limit or absf(point.z) > limit:
+			if not ArenaBounds.contains(point, 0.8):
 				continue
 			var in_grass := false
 			for patch in _gm.arena.get_grass_patches():
@@ -3661,7 +3681,7 @@ func _test_finisher_orb() -> void:
 	await _settle()
 
 	# 第三下：玩家打破，玩家拿到三連斬。
-	_place(_dummy, Vector3(_cfg.arena_half_size - 1.5, 0, _cfg.arena_half_size - 1.5))
+	_place(_dummy, _edge_spot(Vector3(1, 0, 1), 1.5))
 	orb.global_position = center
 	_ready_fighter(_player, center + Vector3(-4, 0, 0))
 	_gm.camera_rig.snap_to_target()
@@ -3725,7 +3745,7 @@ func _test_finisher_orb() -> void:
 	)
 	_check(waves > 0, "三連斬：落地多一圈震波")
 	await _settle()
-	_place(_dummy, Vector3(_cfg.arena_half_size - 1.5, 0, _cfg.arena_half_size - 1.5))
+	_place(_dummy, _edge_spot(Vector3(1, 0, 1), 1.5))
 	var second := _cast(_player, _player.global_position + Vector3(3, 0, 0))
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 1.0)
@@ -3803,7 +3823,7 @@ func _test_finisher_orb() -> void:
 	# ---- 7. AI 會去搶，最多兩隻同時搶，有 AI 打中 ----
 	for character in _gm.characters:
 		character.health.reset()
-	_place(_player, Vector3(-_cfg.arena_half_size + 1.5, 0, -_cfg.arena_half_size + 1.5))
+	_place(_player, _edge_spot(Vector3(-1, 0, -1), 1.5))
 	var ai_orb := director.spawn_at(center)
 	var ai_spots: Array[Vector3] = [center + Vector3(6, 0, 0), center + Vector3(0, 0, 6), center + Vector3(0, 0, -6)]
 	var spot_index := 0
@@ -4058,7 +4078,7 @@ func _test_time_up() -> void:
 	_gm.feedback.base_time_scale = 1.0
 	_check(is_zero_approx(mm.time_left), "180 秒時間到，計時器歸零")
 	_check(
-		absf(_gm.safe_zone.radius - _cfg.zone_round_radius.back()) < 0.01,
+		absf(_gm.safe_zone.radius - _gm.safe_zone.radius_of_round(_gm.safe_zone.round_count() - 1)) < 0.01,
 		"跑滿時間後安全區停在最後一圈的半徑（%.1f）" % _gm.safe_zone.radius,
 	)
 	_check(
@@ -4867,13 +4887,12 @@ func _check_zone(elapsed: float, expected_radius: float, expected_center: Vector
 
 ## 離 around 剛好 reach 公尺、又在場地地板上（離牆至少 0.8 公尺）的點，從八個方向挑。
 func _floor_points_outside(around: Vector3, reach: float) -> Array[Vector3]:
-	var limit := _cfg.arena_half_size - 0.8
 	var points: Array[Vector3] = []
 	for i in 8:
 		var angle := TAU * i / 8.0
 		var point := around + Vector3(cos(angle), 0.0, sin(angle)) * reach
 		point.y = 0.0
-		if absf(point.x) <= limit and absf(point.z) <= limit:
+		if ArenaBounds.contains(point, 0.8):
 			points.append(point)
 	return points
 
@@ -4969,10 +4988,16 @@ func _place(character: SlimeCharacter, point: Vector3) -> void:
 	character.velocity = Vector3.ZERO
 
 
+## 場地邊、離牆 inset 公尺的一點，direction 是從圓心往哪邊。
+func _edge_spot(direction: Vector3, inset: float) -> Vector3:
+	return direction.normalized() * ArenaBounds.reach(inset)
+
+
 ## 把所有 AI 移到遠處角落，不干擾單項測試。
 func _park_enemies() -> void:
-	var corner := _cfg.arena_half_size - 1.5
-	var spots: Array[Vector3] = [Vector3(corner, 0, corner), Vector3(-corner, 0, corner), Vector3(corner, 0, -corner)]
+	var spots: Array[Vector3] = [
+		_edge_spot(Vector3(1, 0, 1), 0.7), _edge_spot(Vector3(-1, 0, 1), 0.7), _edge_spot(Vector3(1, 0, -1), 0.7),
+	]
 	var index := 0
 	for character in _gm.characters:
 		if character.is_local_player:

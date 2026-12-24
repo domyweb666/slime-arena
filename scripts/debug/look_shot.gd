@@ -271,7 +271,8 @@ func _everyone_free() -> bool:
 
 
 func _place(character: SlimeCharacter, point: Vector3) -> void:
-	character.global_position = point
+	# 場面是照 16 公尺方形場地擺的：角落的點拉回圓牆邊。
+	character.global_position = ArenaBounds.clamp_point(point, _cfg.body_radius)
 	character.velocity = Vector3.ZERO
 
 

@@ -4,7 +4,8 @@ extends Node3D
 ## 時間到了，圈就從現在的位置與大小一路移動並縮成下一圈。下一圈的圓心每場隨機，
 ## 整圈落在上一圈裡、也整圈落在場地地板上。
 ## 圈外即死：落地時人在圈外（包含被縮進來的圈邊掃到）就立刻死一次，圈不認復活無敵；人在空中不判。
-## 開場的圈蓋住整個場地（連角落都在裡面），第一圈開始縮之前場上不可能有人在圈外。
+## 每一圈多大是場地半徑的比例（GameConfig.zone_round_ratio），場地越大圈越大，時間不變。
+## 開場的圈蓋住整個場地，第一圈開始縮之前場上不可能有人在圈外。
 ## 技能書、問號箱與復活點都只出在圈內。
 ## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（沒人撿得到，去撿就死）。
 
@@ -25,7 +26,7 @@ const OUTSIDE_COLOR := Color("73172d")
 const EDGE_COLOR := Color("df3e23")
 ## 全域 shader 參數（project.godot 的 shader_globals）：立著的草叢與木箱照它裁掉圈外的部分（shaders/zone_clip.gdshaderinc）。
 const CLIP_GLOBAL := &"zone_clip"
-## 開場的半徑要蓋住正方形場地的角落：半邊長 × 1.42 再多 0.5 公尺。
+## 開場的圈比場地大一截（場地半徑 × 1.42 再多 0.5 公尺）：第一圈開始縮之後要過一會兒，圈邊才會進到場內。
 const FULL_RADIUS_RATIO := 1.42
 const FULL_RADIUS_EXTRA := 0.5
 ## 隨機取點最多試幾次。
@@ -92,8 +93,8 @@ func plan_rounds() -> void:
 	_round_centers.clear()
 	var previous_center := Vector3.ZERO
 	var previous_radius := _full_radius()
-	for k in _cfg.zone_round_radius.size():
-		var round_radius := _cfg.zone_round_radius[k]
+	for k in round_count():
+		var round_radius := radius_of_round(k)
 		var chosen := _pick_round_center(previous_center, previous_radius - round_radius, round_radius)
 		_round_centers.append(chosen)
 		previous_center = chosen
@@ -102,7 +103,7 @@ func plan_rounds() -> void:
 
 ## 縮圈時刻表有幾圈。
 func round_count() -> int:
-	return _cfg.zone_round_radius.size()
+	return _cfg.zone_round_ratio.size()
 
 
 ## 第 k 圈縮完的圓心（世界座標）。
@@ -116,7 +117,7 @@ func radius_at(elapsed: float) -> float:
 	if started == 0:
 		return _full_radius()
 	var k := started - 1
-	return lerpf(_round_radius(k - 1), _cfg.zone_round_radius[k], _shrink_progress(k, elapsed))
+	return lerpf(radius_of_round(k - 1), radius_of_round(k), _shrink_progress(k, elapsed))
 
 
 ## 對戰過了 elapsed 秒時，安全區圓心在哪（世界座標）。
@@ -162,7 +163,6 @@ func random_point_safe(margin: float) -> Vector3:
 
 
 func _random_point_in(circle_center: Vector3, circle_radius: float, margin: float) -> Vector3:
-	var limit := maxf(_cfg.arena_half_size - margin, 0.0)
 	var reach := maxf(circle_radius - margin, 0.0)
 	var local_center := circle_center - global_position
 	var point := local_center
@@ -170,7 +170,7 @@ func _random_point_in(circle_center: Vector3, circle_radius: float, margin: floa
 		var angle := randf() * TAU
 		var distance := sqrt(randf()) * reach
 		point = local_center + Vector3(cos(angle) * distance, 0.0, sin(angle) * distance)
-		if absf(point.x) <= limit and absf(point.z) <= limit and not Crate.blocks(get_tree(), global_position + point, CRATE_CLEARANCE):
+		if ArenaBounds.contains(point, margin) and not Crate.blocks(get_tree(), global_position + point, CRATE_CLEARANCE):
 			return global_position + point
 	# 試了這麼多次都落在場地外：退回圓心（圓心一定在地板上，也一定在圈內）。
 	return circle_center
@@ -182,12 +182,12 @@ func _elapsed() -> float:
 
 
 func _full_radius() -> float:
-	return _cfg.arena_half_size * FULL_RADIUS_RATIO + FULL_RADIUS_EXTRA
+	return ArenaBounds.radius * FULL_RADIUS_RATIO + FULL_RADIUS_EXTRA
 
 
-## 第 k 圈縮完的半徑；k = -1 是開場的全場圈。
-func _round_radius(k: int) -> float:
-	return _full_radius() if k < 0 else _cfg.zone_round_radius[k]
+## 第 k 圈縮完的半徑（公尺）；k = -1 是開場的全場圈。
+func radius_of_round(k: int) -> float:
+	return _full_radius() if k < 0 else ArenaBounds.radius * _cfg.zone_round_ratio[k]
 
 
 ## 第 k 圈縮完的圓心（相對於本節點）；k = -1 是場地中心。
@@ -212,16 +212,14 @@ func _rounds_reached(times: Array[float], elapsed: float) -> int:
 
 
 ## 下一圈的圓心：離上一圈圓心不超過 reach（整圈落在上一圈裡），
-## 而且離場地中心每個軸不超過「半邊長 − 半徑」（整圈落在地板上）。在兩者交集裡均勻亂抽。
+## 而且離場地中心不超過「場地半徑 − 這一圈的半徑」（整圈落在地板上）。在兩者交集裡均勻亂抽。
 func _pick_round_center(previous_center: Vector3, reach: float, round_radius: float) -> Vector3:
-	var floor_limit := _cfg.arena_half_size - round_radius
-	var min_x := maxf(previous_center.x - reach, -floor_limit)
-	var max_x := minf(previous_center.x + reach, floor_limit)
-	var min_z := maxf(previous_center.z - reach, -floor_limit)
-	var max_z := minf(previous_center.z + reach, floor_limit)
+	# 比這更遠的點一定出場地，不用抽。
+	var spread := minf(reach, previous_center.length() + ArenaBounds.reach(round_radius))
 	for i in RANDOM_POINT_TRIES:
-		var candidate := Vector3(randf_range(min_x, max_x), 0.0, randf_range(min_z, max_z))
-		if candidate.distance_to(previous_center) <= reach:
+		var angle := randf() * TAU
+		var candidate := previous_center + Vector3(cos(angle), 0.0, sin(angle)) * sqrt(randf()) * spread
+		if ArenaBounds.contains(candidate, round_radius):
 			return candidate
 	# 抽不到（交集很窄）就沿用上一圈的圓心：它本來就在地板範圍內，也一定在上一圈裡。
 	return previous_center
@@ -233,7 +231,7 @@ func _update_circle(elapsed: float) -> void:
 	var pending := _pending_round(elapsed)
 	has_next = pending >= 0
 	if has_next:
-		next_radius = _cfg.zone_round_radius[pending]
+		next_radius = radius_of_round(pending)
 		next_center = round_center(pending)
 	# 第一次預告之前整個場地都安全，圈不用畫出來。
 	_plane.visible = _rounds_reached(_cfg.zone_round_announce_at, elapsed) > 0
@@ -280,8 +278,8 @@ func _validate_schedule() -> void:
 		"縮圈時刻表每一欄的圈數要一樣",
 	)
 	assert(_cfg.zone_kill_credit_window >= 0.0, "zone_kill_credit_window 不能是負的")
-	# 開場的圈要蓋住整個場地（連角落），第一圈開始縮之前才不會有人一開場就在圈外。
-	assert(_full_radius() > _cfg.arena_half_size * sqrt(2.0), "開場的圈要蓋住場地角落")
+	# 開場的圈要蓋住整個場地，第一圈開始縮之前才不會有人一開場就在圈外。
+	assert(_full_radius() > ArenaBounds.radius, "開場的圈要蓋住整個場地")
 	var previous_end := 0.0
 	var previous_radius := _full_radius()
 	for k in count:
@@ -292,10 +290,10 @@ func _validate_schedule() -> void:
 			announce >= previous_end and announce <= shrink_at and shrink_at < shrink_end,
 			"縮圈時刻表第 %d 圈：要照「預告 ≤ 開始縮 < 縮完 ≤ 下一圈預告」排" % (k + 1),
 		)
-		var round_radius := _cfg.zone_round_radius[k]
+		var round_radius := radius_of_round(k)
 		assert(
-			round_radius > 0.0 and round_radius < previous_radius and round_radius <= _cfg.arena_half_size,
-			"縮圈時刻表第 %d 圈：半徑要大於 0、比上一圈小、不超過場地半邊長" % (k + 1),
+			round_radius > 0.0 and round_radius < previous_radius and round_radius <= ArenaBounds.radius,
+			"縮圈時刻表第 %d 圈：半徑要大於 0、比上一圈小、不超過場地半徑" % (k + 1),
 		)
 		previous_end = shrink_end
 		previous_radius = round_radius
@@ -336,10 +334,8 @@ func _build_plane() -> void:
 	_material = ShaderMaterial.new()
 	_material.shader = ZONE_SHADER
 	_material.set_shader_parameter(&"outside_color", look.zone_outside)
-	# 平面只蓋場地的地板：牆外的場外區域不蓋，維持原本的樣子。
-	var floor_size := _cfg.arena_half_size * 2.0
-	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(floor_size, floor_size)
+	# 圓盤只蓋場地的地板：牆外的場外區域不蓋，維持原本的樣子。
+	var mesh := ArenaBounds.disc_mesh(ArenaBounds.radius)
 	_plane = MeshInstance3D.new()
 	_plane.name = "ZonePlane"
 	_plane.mesh = mesh

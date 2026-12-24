@@ -238,12 +238,12 @@ func start_pits(cells: Array[Vector2i] = []) -> void:
 		push_error("[場地事件] 地板塌陷：安全區裡挑不到可以塌的格子，這次不塌")
 	for cell in cells:
 		assert(
-			cell.x >= 0 and cell.x < Arena.GRID_CELLS and cell.y >= 0 and cell.y < Arena.GRID_CELLS,
+			_arena.has_cell(cell),
 			"坑的格子超出場地：%s" % cell,
 		)
 		var pit := StagePit.new()
 		pit.name = "StagePit"
-		pit.setup(_arena.cell_size(), _cfg.pit_crack_time, _cfg.pit_open_time, _arena, cell)
+		pit.setup(_arena.cell_size(), _cfg.pit_crack_time, _cfg.pit_open_time)
 		pit.position = _arena.cell_center(cell)
 		add_child(pit)
 		_pits.append(pit)
@@ -260,7 +260,7 @@ func start_wind(direction := Vector3.ZERO) -> void:
 		_wind_lines.queue_free()
 	_wind_lines = WindLines.new()
 	_wind_lines.name = "WindLines"
-	_wind_lines.setup(wind_direction, _cfg.arena_half_size)
+	_wind_lines.setup(wind_direction, ArenaBounds.radius)
 	add_child(_wind_lines)
 	_wind_left = _cfg.wind_duration
 	Sfx.play(WIND_SOUND, 0.0, WIND_PITCH)
@@ -408,8 +408,8 @@ func _pick_pit_cells() -> Array[Vector2i]:
 	var cell_area := _arena.cell_size() * _arena.cell_size()
 	var max_cells := floori(_cfg.pit_max_zone_ratio * PI * zone_radius * zone_radius / cell_area)
 	var candidates: Array[Vector2i] = []
-	for x in range(1, Arena.GRID_CELLS - 1):
-		for y in range(1, Arena.GRID_CELLS - 1):
+	for x in _arena.grid_cells():
+		for y in _arena.grid_cells():
 			var cell := Vector2i(x, y)
 			if _pit_cell_ok(cell, zone_center, zone_radius):
 				candidates.append(cell)
@@ -444,8 +444,11 @@ func _pick_pit_cells() -> Array[Vector2i]:
 	return chosen
 
 
-## 這格能不能塌：整格在安全區裡、不在草叢／木箱格上、離出生點與地上的撿取物夠遠。（靠牆一圈在呼叫前已經排除。）
+## 這格能不能塌：整格在安全區裡、不在草叢／木箱格上、離出生點與地上的撿取物夠遠。離牆至少一個人寬。
 func _pit_cell_ok(cell: Vector2i, zone_center: Vector3, zone_radius: float) -> bool:
+	# 靠牆那一圈不塌，坑跟牆之間才走得過去。
+	if not _arena.has_cell(cell, _cfg.body_radius * 2.0):
+		return false
 	var center := _arena.cell_center(cell)
 	var flat_offset := Vector2(center.x - zone_center.x, center.z - zone_center.z)
 	if flat_offset.length() > zone_radius - _arena.cell_size() * 0.75:
@@ -514,7 +517,6 @@ func _on_death_burst(victim: SlimeCharacter, _direction: Vector3) -> void:
 ## 離每個坑都至少身體半徑＋一點、不在木箱上、在場地裡；在安全區裡的優先。都不行就在安全區裡隨機挑一點。
 func _pit_exit_point(from: Vector3) -> Vector3:
 	var clearance := _cfg.body_radius + PIT_EXIT_CLEARANCE
-	var limit := _cfg.arena_half_size - _cfg.body_radius
 	var best := Vector3.ZERO
 	var best_score := INF
 	for pit in _pits:
@@ -531,7 +533,7 @@ func _pit_exit_point(from: Vector3) -> Vector3:
 			Vector3(c.x + reach, 0.0, c.z - reach), Vector3(c.x - reach, 0.0, c.z - reach),
 		]
 		for candidate in candidates:
-			if absf(candidate.x) > limit or absf(candidate.z) > limit:
+			if not ArenaBounds.contains(candidate, _cfg.body_radius):
 				continue
 			if _near_any_pit(candidate, clearance - 0.01) or Crate.blocks(get_tree(), candidate, _cfg.body_radius):
 				continue

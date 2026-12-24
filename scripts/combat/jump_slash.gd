@@ -298,12 +298,7 @@ func clamp_target(world_point: Vector3) -> Vector3:
 	var offset := world_point - origin
 	offset.y = 0.0
 	offset = offset.limit_length(_character.stats.slash_range)
-	var limit := _cfg.arena_half_size - _cfg.body_radius
-	return Vector3(
-		clampf(origin.x + offset.x, -limit, limit),
-		0.0,
-		clampf(origin.z + offset.z, -limit, limit),
-	)
+	return ArenaBounds.clamp_point(origin + offset, _cfg.body_radius)
 
 
 ## 蓄勢、飛行、硬直三段的推進，由角色每幀呼叫。

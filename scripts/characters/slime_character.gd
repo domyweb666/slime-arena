@@ -349,12 +349,7 @@ func respawn(spawn_position: Vector3) -> void:
 
 
 func keep_in_arena() -> void:
-	var limit := _cfg.arena_half_size - _cfg.body_radius
-	global_position = Vector3(
-		clampf(global_position.x, -limit, limit),
-		0.0,
-		clampf(global_position.z, -limit, limit),
-	)
+	global_position = ArenaBounds.clamp_point(global_position, _cfg.body_radius)
 
 
 func _update_free(delta: float) -> void:

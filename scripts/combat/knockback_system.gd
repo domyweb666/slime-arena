@@ -102,17 +102,12 @@ func update(delta: float) -> bool:
 
 ## 撞牆反彈：貼到圓牆、而且還在往外飛，就照那一點的法線彈開，剩下的距離打折。
 func _bounce_off_walls() -> void:
-	var limit := _cfg.arena_half_size - _cfg.body_radius - WALL_TOUCH_MARGIN
 	var at := _character.global_position
-	var bounced := false
-	if absf(at.x) >= limit and _direction.x * at.x > 0.0 and absf(_direction.x) > WALL_MIN_HEADING:
-		_direction.x = -_direction.x
-		bounced = true
-	if absf(at.z) >= limit and _direction.z * at.z > 0.0 and absf(_direction.z) > WALL_MIN_HEADING:
-		_direction.z = -_direction.z
-		bounced = true
-	if not bounced:
+	if ArenaBounds.contains(at, _cfg.body_radius + WALL_TOUCH_MARGIN):
 		return
+	if _direction.dot(ArenaBounds.inward(at)) > -WALL_MIN_HEADING:
+		return
+	_direction = ArenaBounds.bounce(_direction, at)
 	_distance *= _cfg.exp_wall_bounce_keep
 	_character.visual.hit_wobble(_direction, false)
 	GameEvents.wall_bounced.emit(_character)
