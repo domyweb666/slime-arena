@@ -25,6 +25,11 @@ const VFX_KILL_BURST := "kill-burst"
 ## 各特效一格畫布在世界裡的寬（公尺）。角色直徑約 1.2 公尺。
 ## 起跳塵土、命中火花的寬度在 game_config「打擊感」（takeoff_dust_width、hit_spark_width、lethal_spark_width）。
 const LAND_DUST_WIDTH := 3.4
+## 沙塵與殘影從幾個人開始減、幾個人減到底；減到底時別人的與自己的各剩幾成。
+const CROWD_FROM := 4
+const CROWD_FULL := 10
+const CROWD_AMOUNT := 0.5
+const CROWD_OWN_AMOUNT := 0.85
 ## 連鎖碰撞（實驗規則）：定格是一般命中的幾成、命中聲的音高；撞牆反彈的落地聲音高。
 ## 普攻的聲音：風切小聲一點、一下比一下低；打中的聲音比跳斬輕、高一點。
 const MELEE_SWING_DB := -9.0
@@ -149,7 +154,7 @@ func _on_slash_started(character: SlimeCharacter, target: Vector3) -> void:
 func _on_slash_jumped(character: SlimeCharacter) -> void:
 	if not _stealth.visible_to_local(character):
 		return
-	SpriteVfx.spawn(self, VFX_DUST, character.global_position, _cfg.takeoff_dust_width)
+	_spawn_dust(character.global_position, _cfg.takeoff_dust_width, character.is_local_player)
 	var ring := ImpactRing.Spec.new()
 	ring.radius_from = _cfg.body_radius * 0.6
 	ring.radius_to = _cfg.takeoff_ring_radius
@@ -174,7 +179,7 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 	var has_hit := not victims.is_empty()
 
 	_spawn_land_ring(center, attacker.slash.cast_radius(), has_hit, attacker.body_color)
-	SpriteVfx.spawn(self, VFX_DUST, center, LAND_DUST_WIDTH)
+	_spawn_dust(center, LAND_DUST_WIDTH, attacker.is_local_player)
 	_spawn_impact_rings(center, attacker.slash.cast_radius(), has_hit, attacker.body_color)
 	Sfx.play(&"land", volume)
 
@@ -226,7 +231,7 @@ func _on_crash_hit(flyer: SlimeCharacter, victim: SlimeCharacter, attacker: Slim
 func _on_wall_bounced(character: SlimeCharacter) -> void:
 	if not _stealth.visible_to_local(character):
 		return
-	SpriteVfx.spawn(self, VFX_DUST, character.global_position, LAND_DUST_WIDTH)
+	_spawn_dust(character.global_position, LAND_DUST_WIDTH, character.is_local_player)
 	Sfx.play(&"land", _volume_for(character.is_local_player), WALL_BOUNCE_PITCH)
 	_camera_rig.add_shake(_cfg.shake_land * (1.0 if character.is_local_player else _cfg.bystander_shake_scale))
 
@@ -342,7 +347,7 @@ func _dust_when_down(victim: SlimeCharacter) -> void:
 	await get_tree().create_timer(FALL_CONTACT_TIME, false).timeout
 	if not is_instance_valid(victim) or victim.is_alive() or not _stealth.visible_to_local(victim):
 		return
-	SpriteVfx.spawn(self, VFX_DUST, victim.global_position - victim.facing * 0.7, LAND_DUST_WIDTH)
+	_spawn_dust(victim.global_position - victim.facing * 0.7, LAND_DUST_WIDTH, victim.is_local_player)
 	Sfx.play(&"land", _volume_for(victim.is_local_player) - 4.0, 0.8)
 
 
@@ -618,6 +623,17 @@ func _spawn_kill_burst(origin: Vector3, width: float) -> void:
 		SpriteVfx.spawn(self, VFX_LETHAL_HIT, origin, width * 0.85)
 
 
+## 人越多，沙塵與殘影越少（1 = 照原本的量）：四個人以下不減，十個人時別人剩一半、自己的剩八成五。
+func effect_amount(own: bool) -> float:
+	var crowd := clampf(float(get_tree().get_node_count_in_group(SlimeCharacter.GROUP) - CROWD_FROM) / (CROWD_FULL - CROWD_FROM), 0.0, 1.0)
+	return lerpf(1.0, CROWD_OWN_AMOUNT if own else CROWD_AMOUNT, crowd)
+
+
+## 一團沙塵。面積照 effect_amount 縮小。
+func _spawn_dust(at: Vector3, width: float, own: bool) -> void:
+	SpriteVfx.spawn(self, VFX_DUST, at, width * sqrt(effect_amount(own)))
+
+
 ## 每隻角色一條拖尾，第一次看到就建（角色數固定，之後不會再建）。
 func _ensure_trails() -> void:
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
@@ -626,6 +642,7 @@ func _ensure_trails() -> void:
 			continue
 		var trail := CombatTrail.new()
 		trail.setup(character, _stealth)
+		trail.amount = effect_amount(character.is_local_player)
 		add_child(trail)
 		_trails[character] = trail
 
@@ -685,10 +702,10 @@ func _update_knockback_trails(delta: float) -> void:
 			continue
 		var left: float = _trail_clock.get(character, 0.0) - delta
 		if left <= 0.0:
-			left += _cfg.knockback_trail_interval
+			left += _cfg.knockback_trail_interval / effect_amount(character.is_local_player)
 			if _stealth.visible_to_local(character):
 				var at := character.global_position + Vector3.UP * (character.visual_height + _cfg.body_radius * 0.5)
-				SpriteVfx.spawn(self, VFX_DUST, at, _cfg.knockback_trail_width)
+				_spawn_dust(at, _cfg.knockback_trail_width, character.is_local_player)
 		_trail_clock[character] = left
 
 

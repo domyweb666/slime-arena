@@ -358,7 +358,7 @@ func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
 	result._fill_column()
 	result.skip()
 	await _frames(3)
-	_check(_column_text(result).contains("下次試試看") and _column_text(result).contains("快拿到了"), "結算：沒有新成就時右欄放還沒拿到的與進度")
+	_check(_column_text(result).contains("這場名次") and _column_text(result).contains("快拿到了"), "結算：沒有新成就時右欄放名次表與快拿到的")
 	_check_column(result, "結算（沒有新成就）")
 	await _shot("5c_result_none")
 	gm.achievements.fresh = fresh

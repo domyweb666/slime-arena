@@ -1,19 +1,20 @@
 class_name TeamPalette
 extends RefCounted
 ## 十個人的隊伍色：羽冠、圍巾、布片、肩甲下緣、頭像與 HUD 都用同一個。
-## 挑過的：在沙地（約 d9b77e）上跳得出來，兩兩也分得開。第 0 個是玩家自己。
+## 挑過的：兩兩之間、跟四個場地的沙色（9e654a、96684c、a4674e、a35d46）、青銅盔甲（a8662c、c98a45）、皮膚都分得開。
+## 算出來的色差（CIEDE2000）：兩兩最少 27，跟沙色、青銅最少 18。橘色跟青銅只差 12，所以不用。第 0 個是玩家自己。
 ## 頭像是照這份顏色烘好的圖，改了顏色要重跑 scenes/debug/GladiatorBake.tscn。
 
 const COLORS: Array[Color] = [
 	Color("2ecc40"),  # 綠（自己）
-	Color("d7191c"),  # 紅
-	Color("1f5fe0"),  # 藍
-	Color("ff7a00"),  # 橘
-	Color("8e2fd0"),  # 紫
+	Color("b00d3a"),  # 深紅
+	Color("0a7ade"),  # 藍
+	Color("efe02a"),  # 檸檬黃
+	Color("7a2bd0"),  # 紫
 	Color("f7f4ee"),  # 白
 	Color("26262e"),  # 黑
 	Color("12c4cf"),  # 青
-	Color("ff4fa8"),  # 桃紅
+	Color("ff4fb4"),  # 桃紅
 	Color("1d5c3a"),  # 墨綠
 ]
 const AVATAR_PATH := "res://assets/gladiator_baked/avatar_%d.png"

@@ -81,15 +81,17 @@ const SCORE_FONT_SIZE := 34
 const SCORE_PAD := 12.0
 const SCORE_GAP := 12.0
 ## 左上排名板：一行多寬多高、板子四邊留多少、字與頭像多大、名字最多佔多寬（太長就縮小字）。
-const RANK_ROW_SIZE := Vector2(226.0, 35.0)
-const RANK_PADDING := 6.0
-const RANK_FONT_SIZE := 22
-const RANK_NAME_MIN_FONT_SIZE := 16
-const RANK_AVATAR_SIZE := 30.0
+const RANK_ROW_SIZE := Vector2(196.0, 28.0)
+const RANK_PADDING := 4.0
+const RANK_FONT_SIZE := 20
+const RANK_NAME_MIN_FONT_SIZE := 15
+const RANK_AVATAR_SIZE := 24.0
 const RANK_HEART_SIZE := 20.0
-const RANK_NAME_WIDTH := 146.0
-## 排名板最多幾行；人更多時列前幾名，自己沒排進去就佔最後一行。
-const RANK_MAX_ROWS := 5
+const RANK_NAME_WIDTH := 112.0
+## 排名板只列前三名；自己沒排進去就多一行放自己。底下有人時整塊變淡。
+const RANK_TOP_ROWS := 3
+const RANK_MAX_ROWS := RANK_TOP_ROWS + 1
+const RANK_OVERLAP_ALPHA := 0.35
 const RANK_OUT_ALPHA := 0.45
 ## 時間的底板多大、字多大。
 const TIMER_SIZE := Vector2(130.0, 46.0)
@@ -124,6 +126,7 @@ var _lives_label: Label
 var _book_row: HBoxContainer
 var _book_icons: Array[TextureRect] = []
 var _rank_rows: Array[RankRow] = []
+var _rank_board: PanelContainer
 var _notice: Label
 ## 時間下面那一行（提示、復活倒數共用這一格，淡掉時一起淡）。
 var _notice_line: Control
@@ -206,6 +209,7 @@ func _process(delta: float) -> void:
 	_update_timer()
 	_update_player_info()
 	_update_ranking()
+	_fade_ranking(delta)
 	_update_cooldown()
 	_update_item_button()
 	_update_respawn()
@@ -253,9 +257,10 @@ func _update_books() -> void:
 
 
 func _update_ranking() -> void:
-	var ranking := _match.get_ranking()
-	if ranking.size() > RANK_MAX_ROWS and ranking.find(_player) >= RANK_MAX_ROWS:
-		ranking[RANK_MAX_ROWS - 1] = _player
+	var places := _match.get_ranking()
+	var ranking: Array[SlimeCharacter] = places.slice(0, RANK_TOP_ROWS)
+	if not ranking.has(_player):
+		ranking.append(_player)
 	for i in _rank_rows.size():
 		var row := _rank_rows[i]
 		row.visible = i < ranking.size()
@@ -263,11 +268,18 @@ func _update_ranking() -> void:
 			continue
 		var character := ranking[i]
 		var lives := _lives_shown(character)
-		var stamp := "%s|%d|%d" % [character.display_name, character.kills, lives]
+		var place := places.find(character) + 1
+		var stamp := "%d|%s|%d|%d" % [place, character.display_name, character.kills, lives]
 		if _shown_ranks[i] == stamp:
 			continue
 		_shown_ranks[i] = stamp
-		row.show_character(character, lives)
+		row.show_character(character, lives, place)
+
+
+## 有人走到排名板底下：變淡，看得到他的名字與血條。
+func _fade_ranking(delta: float) -> void:
+	var wanted := RANK_OVERLAP_ALPHA if _overlay.covers_someone(_rank_board.get_global_rect()) else 1.0
+	_rank_board.modulate.a = move_toward(_rank_board.modulate.a, wanted, delta * (1.0 - RANK_OVERLAP_ALPHA) / NOTICE_FADE_TIME)
 
 
 func _update_cooldown() -> void:
@@ -460,10 +472,11 @@ func _build_top_center() -> void:
 		line.add_child(label)
 
 
-## 左上排名板：米色石板，一人一行。
+## 左上排名板：一人一行，前面的數字是第幾名。
 func _build_ranking() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "Ranking"
+	_rank_board = panel
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := UiStyle.slab()
 	style.set_content_margin_all(RANK_PADDING + UiStyle.skin().panel_border)
@@ -477,7 +490,7 @@ func _build_ranking() -> void:
 		var row := RankRow.new()
 		row.name = "Rank%d" % (i + 1)
 		column.add_child(row)
-		row.build(self, i + 1)
+		row.build(self)
 		_rank_rows.append(row)
 		_shown_ranks.append("")
 
@@ -773,6 +786,7 @@ func _on_bomb_damaged(victim: SlimeCharacter, _damage: int) -> void:
 ## 頭像、名字、擊殺，都是深色字。自己那行綠底，出局的人整行變淡。
 	## 名次、愛心、命數那三格還在（Place、_heart、Lives，內容照樣更新）但不顯示：2026-12-22 多米說對戰中的顯示再精簡。
 class RankRow extends Control:
+	var place_label: Label
 	var name_label: Label
 	var kills_label: Label
 	var lives_label: Label
@@ -780,27 +794,26 @@ class RankRow extends Control:
 	var _avatar: TextureRect
 	var _heart: TextureRect
 
-	func build(hud: GameHUD, place: int) -> void:
+	func build(hud: GameHUD) -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = RANK_ROW_SIZE
 		_own_back = Panel.new()
 		_own_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_own_back.add_theme_stylebox_override(&"panel", UiStyle.own_row())
 		_put(_own_back, 0.0, RANK_ROW_SIZE.x)
-		var place_label := _add_label(hud, "Place", 6.0, 24.0, HORIZONTAL_ALIGNMENT_CENTER)
-		place_label.text = str(place)
-		place_label.hide()
+		place_label = _add_label(hud, "Place", 2.0, 24.0, HORIZONTAL_ALIGNMENT_CENTER)
 		_avatar = hud._make_picture(null, RANK_AVATAR_SIZE)
-		_put(_avatar, 6.0, RANK_AVATAR_SIZE)
-		name_label = _add_label(hud, "Name", 44.0, RANK_NAME_WIDTH, HORIZONTAL_ALIGNMENT_LEFT)
-		kills_label = _add_label(hud, "Kills", 190.0, 30.0, HORIZONTAL_ALIGNMENT_RIGHT)
+		_put(_avatar, 26.0, RANK_AVATAR_SIZE)
+		name_label = _add_label(hud, "Name", 56.0, RANK_NAME_WIDTH, HORIZONTAL_ALIGNMENT_LEFT)
+		kills_label = _add_label(hud, "Kills", 166.0, 26.0, HORIZONTAL_ALIGNMENT_RIGHT)
 		_heart = hud._make_picture(Art.tex(LIFE_ICON_PATH), RANK_HEART_SIZE)
 		_put(_heart, 264.0, RANK_HEART_SIZE)
 		_heart.hide()
 		lives_label = _add_label(hud, "Lives", 288.0, 22.0, HORIZONTAL_ALIGNMENT_LEFT)
 		lives_label.hide()
 
-	func show_character(character: SlimeCharacter, lives: int) -> void:
+	func show_character(character: SlimeCharacter, lives: int, place: int) -> void:
+		place_label.text = str(place)
 		var out := lives == 0
 		_own_back.visible = character.is_local_player
 		_avatar.texture = GameResult.avatar_of(character)
@@ -812,7 +825,7 @@ class RankRow extends Control:
 		name_label.add_theme_font_size_override(&"font_size", font_size)
 		kills_label.text = str(character.kills)
 		var color := UiStyle.row_text() if character.is_local_player else UiStyle.text()
-		for label: Label in [name_label, kills_label, lives_label]:
+		for label: Label in [place_label, name_label, kills_label, lives_label]:
 			label.add_theme_color_override(&"font_color", color)
 		lives_label.text = "出局" if out else str(lives)
 		modulate.a = RANK_OUT_ALPHA if out else 1.0

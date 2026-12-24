@@ -27,9 +27,22 @@ const PLATE_GAP := 6.0
 const PLATE_APPROACH := 40.0
 ## 角色的身體中心離畫面邊不到這麼近（像素），就當成在畫面外。
 const VIEW_MARGIN := 8.0
+## 傷害數字：自己打的、自己挨的大一點，別人打別人的小一點。同時跳好幾個就往旁邊散開（DAMAGE_SLOTS 是試的順序，單位是字的寬高）。
 const DAMAGE_FONT_SIZE := 40
-const DAMAGE_LIFETIME := 0.8
-const DAMAGE_RISE := 70.0
+const DAMAGE_OTHER_FONT_SIZE := 26
+const DAMAGE_LIFETIME := 0.5
+const DAMAGE_RISE := 46.0
+const DAMAGE_MERGE_TIME := 0.2
+const DAMAGE_SLOTS: Array[Vector2] = [
+	Vector2.ZERO, Vector2(0.9, -0.2), Vector2(-0.9, -0.2), Vector2(0.5, -0.9), Vector2(-0.5, -0.9), Vector2(1.6, -0.6), Vector2(-1.6, -0.6),
+]
+## 十個人擠在一起時：離自己近的先排，血條撞到別人的就往上或往下挪幾像素；還是撞到就變淡。名字沒地方放就收起來。
+const CROWD_LIFTS: Array[float] = [0.0, -15.0, 15.0, -30.0, 30.0]
+const CROWD_LIFT_SPEED := 160.0
+const CROWD_BAR_ALPHA := 0.45
+## 名字淡出淡回每秒多少；收起來的名字旁邊要多空幾像素才放回來，不會一直閃。
+const NAME_FADE_SPEED := 7.0
+const NAME_CLEARANCE := 8.0
 const PLAYER_BAR_COLOR := Color(0.35, 0.95, 0.45)
 const ENEMY_BAR_COLOR := Color(1.0, 0.35, 0.3)
 const DAMAGE_COLOR := Color(1.0, 0.92, 0.3)
@@ -55,7 +68,11 @@ var _characters: Array[SlimeCharacter] = []
 var _player: SlimeCharacter
 var _stealth: StealthSystem
 var _cfg: GameConfig
-## 每筆：{ "position": Vector3, "text": String, "color": Color, "age": float }
+## 每個人的名牌現在往下挪幾像素、血條多濃、名字多濃。
+var _tag_lifts: Dictionary[SlimeCharacter, float] = {}
+var _bar_alphas: Dictionary[SlimeCharacter, float] = {}
+var _name_alphas: Dictionary[SlimeCharacter, float] = {}
+## 每筆：{ "victim": 被打的人的編號, "damage": int, "position": Vector3, "slot": Vector2, "text": String, "size": int, "color": Color, "age": float }
 var _damage_texts: Array[Dictionary] = []
 ## 圓角血條的樣式盒：畫的當下就記進畫面，同一個改顏色重複用。
 var _bar_box := StyleBoxFlat.new()
@@ -84,22 +101,88 @@ func _process(delta: float) -> void:
 		if entry["age"] < DAMAGE_LIFETIME:
 			remaining.append(entry)
 	_damage_texts = remaining
+	if _camera != null:
+		_lay_out_tags(delta)
 	queue_redraw()
+
+
+## 看得到的對手，離自己近的在前面。
+func _shown_others() -> Array[SlimeCharacter]:
+	var shown: Array[SlimeCharacter] = []
+	for character in _characters:
+		# 躲在草叢裡、玩家看不到的人：血條、名字、色點都不畫。
+		# 身體在畫面外的人也不畫（邊緣箭頭會指他），不然名字會卡在畫面上緣。
+		if character != _player and character.is_alive() and is_on_screen(character) and _stealth.can_see(_player, character):
+			shown.append(character)
+	shown.sort_custom(func(a: SlimeCharacter, b: SlimeCharacter) -> bool:
+		return _player.flat_distance_to(a.global_position) < _player.flat_distance_to(b.global_position)
+	)
+	return shown
+
+
+## 排名牌：自己的不動，其他人由近到遠一個一個放。先放所有的血條，再看名字有沒有地方放。
+func _lay_out_tags(delta: float) -> void:
+	var shown := _shown_others()
+	var taken: Array[Rect2] = []
+	if _characters.has(_player) and _player.is_alive():
+		taken.append(tag_rect(_player))
+	for character in shown:
+		var bar := _bar_rect(bar_anchor(character))
+		var wanted := 0.0
+		var free := false
+		for lift in CROWD_LIFTS:
+			if not _hits_any(Rect2(bar.position + Vector2(0.0, lift), bar.size), taken):
+				wanted = lift
+				free = true
+				break
+		_tag_lifts[character] = move_toward(_tag_lifts.get(character, wanted), wanted, CROWD_LIFT_SPEED * delta)
+		_bar_alphas[character] = move_toward(_bar_alphas.get(character, 1.0), 1.0 if free else CROWD_BAR_ALPHA, NAME_FADE_SPEED * delta)
+		if free:
+			bar.position.y += wanted
+			taken.append(bar)
+	for character in shown:
+		var anchor := bar_anchor(character) + Vector2(0.0, _tag_lifts[character])
+		var words := _tag_rect_at(character, anchor)
+		words.size.y -= BAR_SIZE.y + BAR_BORDER * 2.0 + 1.0
+		var alpha: float = _name_alphas.get(character, 1.0)
+		var fits := not _hits_any(words if alpha > 0.5 else words.grow_individual(NAME_CLEARANCE, NAME_CLEARANCE, NAME_CLEARANCE, 0.0), taken)
+		_name_alphas[character] = move_toward(alpha, 1.0 if fits else 0.0, NAME_FADE_SPEED * delta)
+		if fits:
+			taken.append(words)
+
+
+func _bar_rect(anchor: Vector2) -> Rect2:
+	return Rect2(anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y), BAR_SIZE).grow(BAR_BORDER)
+
+
+func _hits_any(rect: Rect2, taken: Array[Rect2]) -> bool:
+	for other in taken:
+		if rect.intersects(other):
+			return true
+	return false
+
+
+## 有沒有人的名牌或身體在這塊牌子底下（排名板用，有就變淡）。
+func covers_someone(plate: Rect2) -> bool:
+	for character in _shown_others():
+		if plate.intersects(tag_rect(character)) or plate.has_point(_camera.unproject_position(character.visual.middle_point())):
+			return true
+	return _player.is_alive() and own_rects().any(func(own: Rect2) -> bool: return plate.intersects(own))
 
 
 func _draw() -> void:
 	if _camera == null:
 		return
 	var font := get_theme_default_font()
-	for character in _characters:
-		# 躲在草叢裡、玩家看不到的人：血條、名字、色點都不畫。自己的留到最後畫，擠在一起時才不會被別人的名字蓋住。
-		# 身體在畫面外的人也不畫（邊緣箭頭會指他），不然名字會卡在畫面上緣。
-		if character != _player and character.is_alive() and is_on_screen(character) and _stealth.can_see(_player, character):
-			_draw_health_bar(font, character)
-	if _characters.has(_player) and _player.is_alive():
-		_draw_health_bar(font, _player)
+	# 遠的先畫、近的蓋在上面，自己的留到最後，擠在一起時才不會被別人的蓋住。
+	var shown := _shown_others()
+	shown.reverse()
+	for character in shown:
+		_draw_health_bar(font, character)
 	for entry in _damage_texts:
 		_draw_damage_text(font, entry)
+	if _characters.has(_player) and _player.is_alive():
+		_draw_health_bar(font, _player)
 
 
 ## 血條底邊的中點在畫面上的位置（名字畫在血條上方）。
@@ -155,10 +238,12 @@ func own_rects() -> Array[Rect2]:
 
 func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	var look := UiStyle.skin()
-	var anchor := bar_anchor(character)
+	var bar_alpha := 1.0 if character == _player else _bar_alphas.get(character, 1.0) as float
+	var name_alpha := 1.0 if character == _player else _name_alphas.get(character, 1.0) as float
+	var anchor := bar_anchor(character) + Vector2(0.0, 0.0 if character == _player else _tag_lifts.get(character, 0.0) as float)
 	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)
 	var border := Vector2.ONE * BAR_BORDER
-	_draw_bar(Rect2(top_left - border, BAR_SIZE + border * 2.0), look.bar_back if Art.is_flat() else Color(0.05, 0.05, 0.08, 0.9), look.bar_corner + int(BAR_BORDER))
+	_draw_bar(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(look.bar_back if Art.is_flat() else Color(0.05, 0.05, 0.08), 0.9 * bar_alpha), look.bar_corner + int(BAR_BORDER))
 	var fill_color := PLAYER_BAR_COLOR if character.is_local_player else ENEMY_BAR_COLOR
 	if Art.is_flat():
 		# 平塗：自己用玩家綠本色、敵人用特效紅（AAP-64 色盤）。
@@ -168,11 +253,12 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	if character.health.one_hit:
 		fill_size.x = maxf(fill_size.x, BAR_SIZE.x * HealthComponent.ONE_HIT_BAR_RATIO)
 		fill_color = fill_color.lerp(FlatPalette.CREAM, HealthComponent.one_hit_blink())
-	_draw_bar(Rect2(top_left, fill_size), fill_color, look.bar_corner)
-	_draw_outlined_text(
-		font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
-		NAME_FONT_SIZE, look.field_text
-	)
+	_draw_bar(Rect2(top_left, fill_size), Color(fill_color, fill_color.a * bar_alpha), look.bar_corner)
+	if name_alpha > 0.0:
+		_draw_outlined_text(
+			font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
+			NAME_FONT_SIZE, Color(look.field_text, name_alpha)
+		)
 	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」或「隱身」。自己的先畫箭頭，其他的往上讓。
 	var top_center := top_left + Vector2(BAR_SIZE.x * 0.5, 0.0)
 	if character.is_local_player:
@@ -229,12 +315,12 @@ func _draw_damage_text(font: Font, entry: Dictionary) -> void:
 	var ratio: float = entry["age"] / DAMAGE_LIFETIME
 	var anchor := _camera.unproject_position(entry["position"])
 	# 先彈大再縮回，同時往上飄、最後淡出。
-	var pop := 1.0 + 0.6 * maxf(1.0 - ratio * 5.0, 0.0)
-	var font_size := int(DAMAGE_FONT_SIZE * pop)
+	var pop := 1.0 + 0.5 * maxf(1.0 - ratio * 5.0, 0.0)
+	var font_size := int(entry["size"] * pop)
 	var base_color: Color = entry["color"]
 	var color := Color(base_color, clampf((1.0 - ratio) * 2.5, 0.0, 1.0))
 	var rise := DAMAGE_RISE * (1.0 - pow(1.0 - ratio, 2.0))
-	_draw_outlined_text(font, anchor - Vector2(0.0, rise), entry["text"], font_size, color)
+	_draw_outlined_text(font, anchor + entry["slot"] - Vector2(0.0, rise), entry["text"], font_size, color)
 
 
 ## 以 center_bottom 為底部中心畫一行有黑邊的字。
@@ -250,12 +336,41 @@ func _draw_outlined_text(
 
 
 func _on_character_hit(
-	victim: SlimeCharacter, _attacker: SlimeCharacter, damage: int, _lethal: bool
+	victim: SlimeCharacter, attacker: SlimeCharacter, damage: int, _lethal: bool
 ) -> void:
-	_add_damage_text(victim, damage, UiStyle.skin().pop_text if Art.is_flat() else DAMAGE_COLOR)
+	var own := victim == _player or attacker == _player
+	_add_damage_text(victim, damage, UiStyle.skin().pop_text if Art.is_flat() else DAMAGE_COLOR, own)
 
 
-func _add_damage_text(victim: SlimeCharacter, damage: int, color: Color) -> void:
+func _add_damage_text(victim: SlimeCharacter, damage: int, color: Color, own: bool) -> void:
 	var head := victim.global_position
 	head.y = victim.visual_height + _cfg.body_radius * 2.0
-	_damage_texts.append({"position": head, "text": "-%d" % damage, "color": color, "age": 0.0})
+	var font_size := DAMAGE_FONT_SIZE if own else DAMAGE_OTHER_FONT_SIZE
+	# 同一個人連著挨好幾下：加進同一個數字，不要疊一堆。
+	for entry in _damage_texts:
+		if entry["victim"] == victim.get_instance_id() and entry["size"] == font_size and entry["age"] < DAMAGE_MERGE_TIME:
+			entry["damage"] += damage
+			entry["text"] = "-%d" % entry["damage"]
+			entry["age"] = 0.0
+			return
+	_damage_texts.append({
+		"victim": victim.get_instance_id(), "damage": damage,
+		"position": head, "slot": _free_damage_slot(head, font_size), "text": "-%d" % damage, "size": font_size, "color": color, "age": 0.0,
+	})
+
+
+## 還在畫面上的數字會擋到的話，換旁邊的空位；都有人就照順序輪。
+func _free_damage_slot(head: Vector3, font_size: int) -> Vector2:
+	if _camera == null:
+		return Vector2.ZERO
+	var at := _camera.unproject_position(head)
+	for slot in DAMAGE_SLOTS:
+		var offset := slot * font_size * Vector2(1.7, 1.0)
+		var free := true
+		for entry in _damage_texts:
+			var apart: Vector2 = (at + offset - _camera.unproject_position(entry["position"]) - entry["slot"]).abs()
+			var room := (font_size + int(entry["size"])) * 0.5
+			free = free and (apart.x > room * 1.6 or apart.y > room * 0.9)
+		if free:
+			return offset
+	return DAMAGE_SLOTS[_damage_texts.size() % DAMAGE_SLOTS.size()] * font_size * Vector2(1.7, 1.0)

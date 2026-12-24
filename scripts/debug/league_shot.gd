@@ -1,16 +1,16 @@
 extends Node
-## 聯賽畫面截圖（開發用，正常遊玩不會載入）。存到 .autotest/league/<19x9 或 16x9>_<名字>.png。
+## 聯賽畫面截圖（開發用，正常遊玩不會載入）。存到 .autotest/polish/<19x9 或 16x9>_<名字>.png。
 ## 用法：godot --path . res://scenes/debug/LeagueShot.tscn --resolution 1559x720 -- --menutest-leagueshot --safe-area=108,0,108,38
 ##       後面加 --shots=map_mid,pick 只拍那幾張（名字見 SHOTS）。用測試的存檔，不會動到真的。
 
 const FLAG := "--menutest-leagueshot"
-const DIR := "res://.autotest/league/"
+const DIR := "res://.autotest/polish/"
 const LEAGUE := "res://scenes/main/League.tscn"
 const START := "res://scenes/main/Start.tscn"
 const MAIN := "res://scenes/main/Main.tscn"
 const SHOTS: Array[String] = [
-	"start", "practice", "story_start", "story_wood", "story_end", "map_new", "map_mid", "map_end", "map_broken", "confirm",
-	"pick", "pick_on", "gear_sword", "gear_helmet", "gear_armor", "battle", "result_win", "result_up", "result_lose", "result_end", "result_practice",
+	"start", "practice", "story_start", "story_wood", "story_stone", "story_rome", "story_end", "map_new", "map_mid", "map_end", "map_broken", "confirm",
+	"pick", "pick_on", "gear_sword", "gear_helmet", "gear_armor", "battle", "result_win", "result_up", "result_lose", "result_end", "result_practice", "result_ten",
 ]
 const MANY: Array[String] = ["hp", "hp", "slash_damage", "slash_range", "slash_wait", "speed", "double"]
 
@@ -57,6 +57,12 @@ func _set_up(shot: String) -> void:
 		"story_wood":
 			_give(progress, 1, 0, [], ["sword_heavy"])
 			progress.seen.erase("wood")
+		"story_stone":
+			_give(progress, 2, 0, [], ["sword_heavy", "helmet_wing"])
+			progress.seen.erase("stone")
+		"story_rome":
+			_give(progress, 3, 0, [], ["sword_heavy", "helmet_wing", "armor_plate"])
+			progress.seen.erase("rome")
 		"story_end":
 			_give(progress, 3, 1, MANY, ["sword_heavy", "helmet_wing", "armor_plate"])
 			progress.finished = true
@@ -92,8 +98,8 @@ func _give(progress: LeagueProgress, venue: int, wins: int, cards: Array, gear: 
 
 func _open(shot: String) -> void:
 	if shot == "battle" or shot.begins_with("result"):
-		LeagueProgress.playing = shot != "result_practice"
-		MatchRules.next = LeagueProgress.current().match_rules()
+		LeagueProgress.playing = not shot in ["result_practice", "result_ten"]
+		MatchRules.next = LeagueProgress.current().match_rules() if shot != "result_ten" else MatchRules.create(10, 12, 28.0)
 		get_tree().change_scene_to_file(MAIN)
 		await _wait(4.0 if shot == "battle" else 1.2)
 		if shot == "battle":
@@ -101,7 +107,7 @@ func _open(shot: String) -> void:
 		var gm := get_tree().current_scene as GameManager
 		for i in gm.characters.size():
 			gm.characters[i].kills = maxi(gm.match_manager.rules.kill_target - 1 - i, 0)
-		var winner := gm.characters[1] if shot == "result_lose" else gm.player
+		var winner := gm.characters[1] if shot in ["result_lose", "result_ten"] else gm.player
 		winner.kills = gm.match_manager.rules.kill_target
 		gm.match_manager._finish(winner)
 		await _wait(2.0)

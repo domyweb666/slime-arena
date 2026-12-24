@@ -4,7 +4,7 @@ extends Control
 ## 外觀是聯賽那一套（LeagueStyle）：紅布標題、木板右欄。聯賽的場次左邊多一行「還要贏幾場」，
 ## 贏了大按鈕是去選卡，輸了是再打一次、旁邊可以回聯賽。
 ## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、還差多少；每隻腳下一塊名牌（名字、擊殺數）；
-## 右邊這局拿到的成就、快拿到的、「再來一局」「成就」「回主畫面」。
+## 右邊木板：這場的名次表、這局拿到的成就（沒有就放一個快拿到的），高度跟著內容走；下面是「再來一局」「成就」「回主畫面」。
 ## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。版面照設計稿 .uiux/風格與結算-2026-12-24/results.py。
 
 signal restart_requested
@@ -28,21 +28,24 @@ const WIN_SIDE := 36.0
 const BOARD_PAD := Vector2(26.0, 28.0)
 const REASON_SIZE := 26
 const TEXT_OUTLINE := 8
-## 右欄：寬、上緣；小標題與內文多大。
+## 右欄：寬、木板離畫面上緣至少多遠；小標題與內文多大。
 const COLUMN_WIDTH := 386.0
-const COLUMN_Y := 46.0
+const BOARD_TOP := 18.0
 const COLUMN_GAP := 12
 const SECTION_GAP := 16.0
 const HEAD_SIZE := 22
-const GOT_NAME_SIZE := 30
-const GOT_BADGE_SIDE := 104.0
-const NEXT_BADGE_SIDE := 74.0
+const GOT_NAME_SIZE := 24
+const GOT_BADGE_SIDE := 64.0
+const NEXT_BADGE_SIDE := 60.0
 const BAR_HEIGHT := 14.0
-## 一次最多列幾個新成就；列了兩個就只放一條「快拿到了」，不然放兩條。
+## 一次最多列幾個新成就。
 const MAX_GOT := 2
-const AGAIN_Y := 500.0
+## 名次表：一行多高、最多幾行（人多時前幾名，自己沒排進去就佔最後一行；有新成就要列時少兩行）、數字那兩欄多寬。
+const PLACE_ROW_HEIGHT := 34.0
+const PLACE_ROWS := 6
+const PLACE_ROWS_WITH_GOT := 4
+const PLACE_COUNT_WIDTH := 56.0
 const AGAIN_HEIGHT := 80.0
-const SMALL_Y := 600.0
 const SMALL_HEIGHT := 60.0
 const SMALL_GAP := 16.0
 ## 左右壓暗：左邊從邊緣往右淡掉多寬；右邊從右欄往左多寬開始變暗。
@@ -83,6 +86,7 @@ var _left_shade: TextureRect
 var _right_shade: TextureRect
 var _dot: Control
 var _clock := 0.0
+var _ranking: Array[SlimeCharacter] = []
 ## 一個一個出來的東西：{"control", "at", "sound"}。
 var _steps: Array[Dictionary] = []
 
@@ -138,6 +142,11 @@ func _ready() -> void:
 	home_button = _make_button("回主畫面", TouchButton.Look.NORMAL, small, 24, "HomeButton")
 	home_button.pressed.connect(func() -> void: (league_requested if _game.league != null and not _league_won() else home_requested).emit())
 	SafeArea.changed.connect(_on_area_changed)
+	# 成就說明折成兩行時內容會變高，木板跟著變。
+	_column.minimum_size_changed.connect(func() -> void:
+		if _game != null:
+			_place()
+	)
 	hide()
 
 
@@ -149,6 +158,7 @@ func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[Slime
 		ranking = ranking.duplicate()
 		ranking.erase(winner)
 		ranking.push_front(winner)
+	_ranking = ranking
 	var skin := ResultSkin.current()
 	var won := winner == game.player
 	_title.text = "你贏了！" if won else "第 %d 名" % (ranking.find(game.player) + 1)
@@ -257,17 +267,12 @@ func _fill_column() -> void:
 		child.queue_free()
 	var fresh := _game.achievements.fresh
 	var at := COLUMN_AT
-	if fresh.is_empty():
-		# 沒有新的：右欄不空著，改放一個還沒拿到的，讓人知道下次可以試什麼。
-		var idea := _idea()
-		if idea.is_empty():
-			_add_row(_make_head("15 個成就都拿到了"), at)
-			for i in MAX_GOT:
-				_add_row(_make_badge_row(Achievements.LIST[i], true), at)
-		else:
-			_add_row(_make_head("下次試試看"), at)
-			_add_row(_make_badge_row(idea, false), at)
-	else:
+	_add_places(PLACE_ROWS if fresh.is_empty() else PLACE_ROWS_WITH_GOT, at)
+	at += COLUMN_EVERY
+	var gap := Control.new()
+	gap.custom_minimum_size.y = maxf(SECTION_GAP - COLUMN_GAP, 0.0)
+	_column.add_child(gap)
+	if not fresh.is_empty():
 		var head := HBoxContainer.new()
 		var got := _make_head("拿到 %d 個成就" % fresh.size())
 		got.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -278,17 +283,68 @@ func _fill_column() -> void:
 		for entry in fresh.slice(0, MAX_GOT):
 			_add_row(_make_badge_row(entry, true), at, &"pickup")
 			at += COLUMN_EVERY
-	at += COLUMN_EVERY
-	var next := Achievements.nearest(_progress(), 1 if fresh.size() >= MAX_GOT else 2)
-	if next.is_empty():
 		return
-	var gap := Control.new()
-	gap.custom_minimum_size.y = maxf(SECTION_GAP - COLUMN_GAP, 0.0)
-	_column.add_child(gap)
-	_add_row(_make_head("快拿到了"), at)
-	for entry in next:
-		_add_row(_make_next_row(entry), at)
-		at += COLUMN_EVERY * 0.5
+	var next := Achievements.nearest(_progress(), 1)
+	if not next.is_empty():
+		_add_row(_make_head("快拿到了"), at)
+		_add_row(_make_next_row(next[0]), at)
+		return
+	# 還沒有開始累積的：放一個還沒拿到的，讓人知道下次可以試什麼。
+	var idea := _idea()
+	if idea.is_empty():
+		_add_row(_make_head("%d 個成就都拿到了" % Achievements.LIST.size()), at)
+	else:
+		_add_row(_make_head("下次試試看"), at)
+		_add_row(_make_badge_row(idea, false), at)
+
+
+## 名次表：第幾名、頭像、名字、打倒幾個、倒下幾次。
+func _add_places(most: int, at: float) -> void:
+	var table := VBoxContainer.new()
+	table.name = "Places"
+	table.add_theme_constant_override(&"separation", 0)
+	_add_row(table, at)
+	var head := _make_place_row(null, false)
+	head.add_child(_place_words("這場名次", HEAD_SIZE, ResultSkin.current().head, 0.0))
+	for words: String in ["打倒", "倒下"]:
+		head.add_child(_place_words(words, HEAD_SIZE, ResultSkin.current().head, PLACE_COUNT_WIDTH))
+	table.add_child(head)
+	var shown := _ranking.slice(0, most)
+	if not shown.has(_game.player):
+		shown[most - 1] = _game.player
+	for character: SlimeCharacter in shown:
+		var own := character == _game.player
+		var color := UiStyle.row_text() if own else ResultSkin.current().text
+		var row := _make_place_row(character, own)
+		row.add_child(_place_words(str(_ranking.find(character) + 1), HEAD_SIZE, color, 26.0))
+		row.add_child(LeagueStyle.picture(avatar_of(character), Vector2.ONE * 28.0))
+		row.add_child(_place_words(character.display_name, HEAD_SIZE, color, 0.0))
+		for count: int in [character.kills, character.deaths]:
+			row.add_child(_place_words(str(count), HEAD_SIZE, color, PLACE_COUNT_WIDTH))
+		table.add_child(row)
+
+
+func _make_place_row(character: SlimeCharacter, own: bool) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = "Place_%s" % ("head" if character == null else character.name)
+	row.custom_minimum_size.y = PLACE_ROW_HEIGHT
+	row.add_theme_constant_override(&"separation", LeagueStyle.GAP_SMALL)
+	if own:
+		row.draw.connect(func() -> void: row.draw_style_box(UiStyle.own_row(), Rect2(Vector2(-6.0, 0.0), row.size + Vector2(12.0, 0.0))))
+	return row
+
+
+## 名次表的一格字；width 是 0 就把剩下的寬度佔滿、靠左，太長就切掉。
+func _place_words(text: String, font_size: int, color: Color, width: float) -> Label:
+	var label := _make_label(text, font_size, color)
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	label.custom_minimum_size.x = width
+	if width > 0.0:
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	else:
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.clip_text = true
+	return label
 
 
 ## 一場就拿得到、還沒拿到的，照玩過幾場輪流；都拿到了就給累積的；全部拿到是空的。
@@ -486,12 +542,19 @@ func _place() -> void:
 	_reason.reset_size()
 	_reason.position = Vector2(left + 4.0, _title.position.y + _title.size.y + LINE_GAP)
 	_league_line.position = Vector2(left + 4.0, _reason.position.y + _reason.size.y + LINE_GAP)
-	_board.position = Vector2(column_x, COLUMN_Y) - BOARD_PAD
-	_board.size = Vector2(COLUMN_WIDTH, AGAIN_Y - LeagueStyle.GAP_LARGE - COLUMN_Y - BOARD_PAD.y) + BOARD_PAD * Vector2(2.0, 2.0)
-	_column.position = Vector2(column_x, COLUMN_Y)
-	again_button.position = Vector2(column_x, AGAIN_Y)
-	achievements_button.position = Vector2(column_x, SMALL_Y)
-	home_button.position = Vector2(column_x + (COLUMN_WIDTH + SMALL_GAP) * 0.5, SMALL_Y)
+	# 木板跟著內容長高，連同下面的按鈕整疊放在畫面中間。
+	_column.size = Vector2(COLUMN_WIDTH, 0.0)
+	var board_height := _column.get_combined_minimum_size().y + BOARD_PAD.y * 2.0
+	var buttons_height := AGAIN_HEIGHT + LeagueStyle.GAP_LARGE + SMALL_HEIGHT
+	var top := maxf((canvas.y - board_height - LeagueStyle.GAP_LARGE - buttons_height) * 0.5, BOARD_TOP)
+	_board.position = Vector2(column_x - BOARD_PAD.x, top)
+	_board.size = Vector2(COLUMN_WIDTH + BOARD_PAD.x * 2.0, board_height)
+	_column.position = Vector2(column_x, top + BOARD_PAD.y)
+	var again_y := top + board_height + LeagueStyle.GAP_LARGE
+	var small_y := again_y + AGAIN_HEIGHT + LeagueStyle.GAP_LARGE
+	again_button.position = Vector2(column_x, again_y)
+	achievements_button.position = Vector2(column_x, small_y)
+	home_button.position = Vector2(column_x + (COLUMN_WIDTH + SMALL_GAP) * 0.5, small_y)
 	_left_shade.position = Vector2.ZERO
 	_left_shade.modulate.a = SHADE_NARROW if is_narrow() else 1.0
 	_left_shade.size = Vector2(left - 112.0 + LEFT_SHADE, canvas.y)

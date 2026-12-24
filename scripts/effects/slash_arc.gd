@@ -7,15 +7,17 @@ const STEPS := 28
 const INNER_RATIO := 0.35
 ## 弧比判定的扇形往兩邊各多幾度。
 const EXTRA_ANGLE_DEG := 18.0
-## 三下各自：從哪邊掃到哪邊（1 = 右往左，-1 = 左往右）、弧面往側邊歪幾度、離地幾公尺。
+## 三下各自：從哪邊掃到哪邊（1 = 右往左，-1 = 左往右）、弧面往側邊歪幾度、離地幾公尺、月牙多厚。
+## 第三下是斜劈：歪太多半片會埋進地裡，從上面也只看得到一條線，所以只歪一點、改成厚一倍。
 const SIDES: Array[float] = [1.0, -1.0, 1.0]
-const ROLLS_DEG: Array[float] = [-8.0, 8.0, -38.0]
-const HEIGHTS: Array[float] = [1.0, 1.0, 0.95]
+const ROLLS_DEG: Array[float] = [-8.0, 8.0, -14.0]
+const HEIGHTS: Array[float] = [1.0, 1.0, 1.05]
+const THICKNESS: Array[float] = [0.42, 0.42, 0.62]
 ## 打到人之前多久開始掃、掃完整片花幾秒、尾巴收掉花幾秒。
 const LEAD := 0.09
 const SWEEP_TIME := 0.13
-const FADE_TIME := 0.12
-const TAIL := 0.6
+const FADE_TIME := 0.15
+const TAIL := 0.75
 
 static var _shared_mesh: ArrayMesh
 static var _shared_key := Vector2.ZERO
@@ -39,8 +41,9 @@ func _ready() -> void:
 	mesh = _arc_mesh(_character.stats.attack_range, _character.stats.attack_angle_deg)
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
-	_material.set_shader_parameter(&"head_color", Color.WHITE)
-	_material.set_shader_parameter(&"tail_color", _character.body_color.lerp(FlatPalette.CREAM, 0.15))
+	_material.set_shader_parameter(&"edge_color", FlatPalette.CREAM)
+	_material.set_shader_parameter(&"body_color", _character.body_color)
+	_material.set_shader_parameter(&"thickness", THICKNESS[_step])
 	_material.set_shader_parameter(&"tail", TAIL)
 	material_override = _material
 	visible = false

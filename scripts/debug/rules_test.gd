@@ -88,7 +88,7 @@ func _test_hud(gm: GameManager, tag: String) -> void:
 		if row.visible:
 			shown += 1
 			own = own or row.name_label.text == gm.player.display_name
-	_check(shown == mini(gm.characters.size(), GameHUD.RANK_MAX_ROWS) and own, "%s：排名板 %d 行，有自己" % [tag, shown])
+	_check(shown == GameHUD.RANK_MAX_ROWS and own, "%s：排名板 %d 行，有自己" % [tag, shown])
 	gm.hud._update_player_info()
 	_check(gm.hud._kills_label.text.contains(str(gm.match_manager.rules.kill_target)), "%s：右上目標是設定的殺數（%s）" % [tag, gm.hud._kills_label.text])
 

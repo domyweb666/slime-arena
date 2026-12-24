@@ -35,6 +35,9 @@ const FLAT_BREAK_CHANCE := 0.4
 const FLAT_CORE_FROM := 0.45
 const FLAT_CORE_WIDTH := 0.42
 
+## 殘影與光帶留多少（1 = 照原本的量）：人多時 ImpactFeedback 會調低。
+var amount := 1.0
+
 var _character: SlimeCharacter
 var _stealth: StealthSystem
 var _cfg: GameConfig
@@ -149,7 +152,7 @@ func _process(delta: float) -> void:
 		_add_point(_core.global_position)
 		_ghost_clock -= delta
 		if _ghost_clock <= 0.0:
-			_ghost_clock += _cfg.trail_ghost_interval
+			_ghost_clock += _cfg.trail_ghost_interval / amount
 			_spawn_ghost()
 	if not frozen:
 		_age_points(delta)
@@ -218,7 +221,7 @@ func _age_points(delta: float) -> void:
 
 func _trail_life() -> float:
 	var life := _cfg.trail_knockback_life if _last_mode == Mode.KNOCKBACK else _cfg.trail_slash_life
-	return life if _look == null else life * _look.trail_life_scale
+	return life * amount if _look == null else life * _look.trail_life_scale
 
 
 ## 光帶：每個點往「跟移動方向、視線都垂直」的方向撐開，所以從鏡頭看永遠是一條帶子；
