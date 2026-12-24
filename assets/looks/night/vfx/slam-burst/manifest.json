@@ -1,0 +1,139 @@
+{
+ "schema": "pvfx.fx.export-manifest/1",
+ "program": "tools/art/looks/draw_look_fx.py:slam-burst",
+ "tier": "strict",
+ "loop_mode": "none",
+ "source_size": [
+  400,
+  400
+ ],
+ "pivot": [
+  200.0,
+  200.0
+ ],
+ "width_scale": 1.349,
+ "ground_stretch": 1,
+ "tint": "light",
+ "frames": [
+  {
+   "frame": 0,
+   "duration": {
+    "numerator_ms": 45,
+    "denominator": 1
+   },
+   "sheet": {
+    "image": "sprite-sheet.png",
+    "x": 0,
+    "y": 0,
+    "width": 400,
+    "height": 400,
+    "scale": 1
+   }
+  },
+  {
+   "frame": 1,
+   "duration": {
+    "numerator_ms": 45,
+    "denominator": 1
+   },
+   "sheet": {
+    "image": "sprite-sheet.png",
+    "x": 400,
+    "y": 0,
+    "width": 400,
+    "height": 400,
+    "scale": 1
+   }
+  },
+  {
+   "frame": 2,
+   "duration": {
+    "numerator_ms": 45,
+    "denominator": 1
+   },
+   "sheet": {
+    "image": "sprite-sheet.png",
+    "x": 800,
+    "y": 0,
+    "width": 400,
+    "height": 400,
+    "scale": 1
+   }
+  },
+  {
+   "frame": 3,
+   "duration": {
+    "numerator_ms": 45,
+    "denominator": 1
+   },
+   "sheet": {
+    "image": "sprite-sheet.png",
+    "x": 1200,
+    "y": 0,
+    "width": 400,
+    "height": 400,
+    "scale": 1
+   }
+  },
+  {
+   "frame": 4,
+   "duration": {
+    "numerator_ms": 45,
+    "denominator": 1
+   },
+   "sheet": {
+    "image": "sprite-sheet.png",
+    "x": 0,
+    "y": 400,
+    "width": 400,
+    "height": 400,
+    "scale": 1
+   }
+  },
+  {
+   "frame": 5,
+   "duration": {
+    "numerator_ms": 45,
+    "denominator": 1
+   },
+   "sheet": {
+    "image": "sprite-sheet.png",
+    "x": 400,
+    "y": 400,
+    "width": 400,
+    "height": 400,
+    "scale": 1
+   }
+  },
+  {
+   "frame": 6,
+   "duration": {
+    "numerator_ms": 45,
+    "denominator": 1
+   },
+   "sheet": {
+    "image": "sprite-sheet.png",
+    "x": 800,
+    "y": 400,
+    "width": 400,
+    "height": 400,
+    "scale": 1
+   }
+  },
+  {
+   "frame": 7,
+   "duration": {
+    "numerator_ms": 45,
+    "denominator": 1
+   },
+   "sheet": {
+    "image": "sprite-sheet.png",
+    "x": 1200,
+    "y": 400,
+    "width": 400,
+    "height": 400,
+    "scale": 1
+   }
+  }
+ ]
+}
