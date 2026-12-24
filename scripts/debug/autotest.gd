@@ -3370,7 +3370,7 @@ func _test_lives_and_elimination() -> void:
 	var ranking := mm.get_ranking()
 	_check(ranking[ranking.size() - 1] == _dummy, "出局的人排名掉到最後")
 	dummy_rank = _rank_label_of(_dummy)
-	_check(dummy_rank != null and dummy_rank.text == "出局", "排名欄標出局（%s）" % (dummy_rank.text if dummy_rank else "找不到"))
+	_check(dummy_rank == null, "出局的人掉到第四名：排名板只列前三名加自己，不列他")
 	_check(mm.is_running(), "還有好幾個人沒出局，比賽繼續")
 	_revive(_dummy, Vector3(-3, 0, -2))
 
