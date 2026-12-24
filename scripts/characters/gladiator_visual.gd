@@ -28,7 +28,7 @@ const ELITE_SHADER := EliteData.ART_DIR + "elite_team.gdshader"
 const ELITE_TEXTURES: Dictionary[StringName, String] = {
 	&"base_tex": EliteData.ART_DIR + "elite_base.png", &"mask_tex": EliteData.ART_DIR + "elite_mask.png", &"glow_tex": EliteData.ART_DIR + "elite_glow.png",
 }
-const ELITE_LOOPING: Array[StringName] = [&"bull_ready", &"bull_charge", &"spin_loop", &"wall_hold", &"spear_empty"]
+const ELITE_LOOPING: Array[StringName] = [&"bull_ready", &"bull_charge", &"spin_loop", &"wall_hold", &"spear_empty", &"spear_empty_idle"]
 ## 成名技播哪幾段：warn 警示、active 出招中、rest 破綻，照那一段幾秒縮放。
 ## strike 是打出去的那一下，播到第 hit 秒打中，所以警示剩 hit 秒就開始播，一路播過出招那一刻。跳起來的部分用一般跳斬的動作。
 const MOVE_CLIPS: Dictionary[String, Dictionary] = {
@@ -43,7 +43,6 @@ const MOVE_CLIPS: Dictionary[String, Dictionary] = {
 }
 ## wall_hold 的腳步對應每秒走幾公尺（一般體型）。
 const WALL_WALK_SPEED := 0.6
-const EMPTY_STAND_SPEED := 0.15
 ## 倒下時留在身上的：身體、手上的武器、布做的與掛在腰上的。其他的都會噴飛（盾、頭盔、肩甲、胸甲、護腿）。
 const KEPT_PARTS: Array[StringName] = [&"Body", &"Sword", &"Sword_L", &"Cape", &"Ribbons", &"NetHip", &"RopeCoil"]
 const BLEND := 0.12
@@ -371,8 +370,11 @@ func _pick_free_clip() -> void:
 	# 菁英的模型比較大，一步也比較長。
 	var stride := RUN_CLIP_SPEED * (_baked_scale if _is_elite_model else 1.0)
 	if _has_move_clips and _character.elite_id == "spear" and _character.limits.has(StatusLimits.Kind.UNARMED):
-		# 長矛還沒撿回來。沒有空手站著的動作，站著就把空手跑放得很慢。
-		_play(&"spear_empty", BLEND, maxf(_ground_speed() / stride, EMPTY_STAND_SPEED))
+		# 長矛還沒撿回來：空手跑、空手站。
+		if _ground_speed() > RUN_MIN_SPEED:
+			_play(&"spear_empty", BLEND, _ground_speed() / stride)
+		else:
+			_play(&"spear_empty_idle", BLEND)
 		return
 	if _ground_speed() > RUN_MIN_SPEED:
 		if not _is_playing(&"run"):
@@ -938,6 +940,7 @@ func _set_up_elite_model() -> void:
 		wanted.append(&"wall_up")
 	elif id == "spear":
 		wanted.append(&"spear_empty")
+		wanted.append(&"spear_empty_idle")
 	var missing := wanted.filter(func(clip: StringName) -> bool: return not _player.has_animation(clip))
 	_has_move_clips = missing.is_empty()
 	if not _has_move_clips and not _reported.has(id):

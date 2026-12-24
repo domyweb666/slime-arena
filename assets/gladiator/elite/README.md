@@ -56,7 +56,7 @@
 
 ## 動作（30 fps，原地）
 
-共用的十一段，名稱、長度、打擊時間都跟 `gladiator.glb` 一樣，八個人都有。`net`、`spear`、`spin`、`wall`、`triple` 是專用版；`bull`、`crack`、`champion` 沿用雙手大劍的姿勢。
+共用的十一段，名稱、長度、打擊時間都跟 `gladiator.glb` 一樣，八個人都有。`net`、`spear`、`spin`、`wall`、`triple` 是專用版；`bull`、`crack`、`champion` 沿用雙手大劍的動作，握把往外推、待機與舉起的角度各自改過。
 `spin` 的 `attack_1`、`attack_2` 是整個人轉一圈，轉在 `root` 骨頭上。
 
 | 動作 | 秒 | 循環 | 時間點 |
@@ -80,6 +80,7 @@
 | `spear_throw` | 0.3 | 否 | 0.133 秒出手：藏 `Sword`，生出 `spear_flying` |
 | `spear_pull` | 0.5 | 否 | 空手，0.225 秒拉到底 |
 | `spear_empty` | 0.667 | 是 | 空手跑，`Sword` 要藏著 |
+| `spear_empty_idle` | 2.0 | 是 | 空手站著，`Sword` 要藏著 |
 | `champion_roar` | 1.0 | 否 | 0.38 秒張開雙臂 |
 | `champion_wave` | 0.6 | 否 | 0.3 秒插進地裡，放震波 |
 | `champion_rest` | 1.5 | 否 | 接在 `champion_wave` 後面，約 1.2 秒拔劍 |
@@ -87,7 +88,7 @@
 
 glb 不帶循環設定，要循環的由程式設 `loop_mode`。
 `spin.glb.import` 的 `nodes/use_name_suffixes` 一定要關，不然 Godot 會把 `spin_loop` 的 `_loop` 吃掉。
-獵人沒有空手站著的動作，停下來時用 `spear_empty` 放慢，或用 `idle` 配上藏起來的 `Sword`。
+獵人撿回長矛之前，跑用 `spear_empty`、站著用 `spear_empty_idle`。
 
 ## 重做
 
@@ -100,6 +101,15 @@ python 2_paint.py
 bash run_anims.sh
 blender --background --python 4_shots.py -- icons   # 也可以給 lineup、game、seq <id>、base <id>
 ```
+
+量握把、手腕、腳、穿模（逐格讀 glb，寫成一張表）：
+
+```
+blender --background --python 5_check.py -- <glb 資料夾> <輸出.csv> [id ...]
+```
+
+哪幾格本來就單手，看 `elite_grips.json`，由 `run_anims.sh` 自動更新。修前修後的表在 `.uiux/羅馬競技場-2026-12-24/菁英/量測_*.csv`。
+修後雙手握的格子，左手離握柄最多 1.5 公分；腳最多陷地 0.2 公分。快動作的過場格還有武器擦過身體與肩甲，表裡查得到。
 
 驗收：`godot --path . res://tools/art/elite/elite_test.tscn -- --out=<資料夾>`
 

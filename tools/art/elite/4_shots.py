@@ -14,7 +14,7 @@ TEAMC = dict(bull="d7191c", net="1f5fe0", spin="8e2fd0", wall="2ecc40", triple="
 hexc = lambda s: tuple(int(s[i:i + 2], 16) / 255 for i in (0, 2, 4))
 BASE = ["idle", "run", "attack_1", "attack_2", "attack_3", "leap_start", "leap_air", "leap_slam", "hit", "death", "victory"]
 SKILL = dict(bull=["bull_ready", "bull_charge", "bull_crash"], net=["net_throw", "net_pull"], spin=["spin_ready", "spin_loop", "spin_dizzy"], wall=["wall_up", "wall_hold", "wall_bash"],
-             triple=["triple_tired"], crack=["crack_ready", "crack_slam", "crack_stuck"], spear=["spear_ready", "spear_throw", "spear_pull", "spear_empty"], champion=["champion_roar", "champion_wave", "champion_rest"])
+             triple=["triple_tired"], crack=["crack_ready", "crack_slam", "crack_stuck"], spear=["spear_ready", "spear_throw", "spear_pull", "spear_empty", "spear_empty_idle"], champion=["champion_roar", "champion_wave", "champion_rest"])
 
 
 def seq(e, clips, out, cols=8, yaw=28, pitch=38):
@@ -32,7 +32,7 @@ def seq(e, clips, out, cols=8, yaw=28, pitch=38):
     m = elite_material("m", hexc(TEAMC[e]))
     for i, p in enumerate(poses):
         r, c = divmod(i, cols)
-        hide = ("Sword",) if clips[r] in ("spear_empty", "spear_pull") or (clips[r] == "spear_throw" and jobs[i][1] > 4) else ("NetHip",) if clips[r] == "net_pull" else ()
+        hide = ("Sword",) if clips[r] in ("spear_empty", "spear_empty_idle", "spear_pull") or (clips[r] == "spear_throw" and jobs[i][1] > 4) else ("NetHip",) if clips[r] == "net_pull" else ()
         place(p, m, ((c - (cols - 1) / 2) * dx, ((len(clips) - 1) / 2 - r) * dy, 0), yaw, skip=hide)
     cam = camera()
     a = math.radians(pitch)

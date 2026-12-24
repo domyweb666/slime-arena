@@ -35,3 +35,6 @@ E_MATS = ["iron", "blackP", "goldP", "goldR", "teamP", "bronzeE", "wood", "leath
           "netE", "bladeE", "teamC", "featherE", "eagle", "glowE", "chainE", "laurel", "wrapE", "shieldF", "rune", "bodyS", "faceE", "bladeC"]
 for _i, _n in enumerate(E_MATS):
     MATS[_n] = 60 + _i
+
+# 武器握柄的範圍（掛點座標的 y，沒乘倍率）：左手只能在這裡面，5_check.py 也用它量手有沒有貼住
+SHAFT = dict(bull=(-.42, .62), net=(-.62, .94), spin=(-.42, .42), wall=(-.11, .07), triple=(-.12, .08), crack=(-.38, .78), spear=(-.72, .96), champion=(-.34, .10))

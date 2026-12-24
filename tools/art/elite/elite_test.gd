@@ -8,7 +8,7 @@ const OWN := {
 	"bull": {&"bull_ready": 0.8, &"bull_charge": 0.4667, &"bull_crash": 1.5}, "net": {&"net_throw": 0.6, &"net_pull": 1.0},
 	"spin": {&"spin_ready": 0.7, &"spin_loop": 0.5, &"spin_dizzy": 1.5}, "wall": {&"wall_up": 0.3, &"wall_hold": 1.0, &"wall_bash": 0.5},
 	"triple": {&"triple_tired": 1.2}, "crack": {&"crack_ready": 0.8, &"crack_slam": 0.4, &"crack_stuck": 1.2},
-	"spear": {&"spear_ready": 0.6, &"spear_throw": 0.3, &"spear_pull": 0.5, &"spear_empty": 0.6667},
+	"spear": {&"spear_ready": 0.6, &"spear_throw": 0.3, &"spear_pull": 0.5, &"spear_empty": 0.6667, &"spear_empty_idle": 2.0},
 	"champion": {&"champion_roar": 1.0, &"champion_wave": 0.6, &"champion_rest": 1.5},
 }
 const TEAMS := ["d7191c", "1f5fe0", "8e2fd0", "2ecc40", "ff7a00", "12c4cf", "1d5c3a", "ff4fa8"]

@@ -117,6 +117,14 @@ for o in [o for o in bpy.data.objects if o.type == "MESH"]:
     o.name = o.data.name = nm
     clean(o)
     meshes.append(o)
+# 腳底的點：解腳的時候量有沒有陷進地面。右手武器的握柄範圍：左手只能在這裡面滑
+FOOT_PTS = {".l": [], ".r": []}
+vg = {g.index: g.name for g in body.vertex_groups}
+for q in body.data.vertices:
+    b = vg[max(q.groups, key=lambda g: g.weight).group]
+    if b.startswith(("foot", "toes")) and q.co.z < .06:
+        FOOT_PTS[b[-2:]].append((b, q.co.copy()))
+SLIDE = SHAFT[ID]
 for o in meshes:
     o.modifiers.clear()
     o.parent = None
@@ -135,8 +143,10 @@ for o in meshes:
     o.parent = rig
 ORDER2 = ["idle", "run", "attack_1", "attack_2", "attack_3", "leap_start", "leap_air", "leap_slam", "hit", "death", "victory"]
 ORDER2 += [n for n in C2 if n not in ORDER2]
-for n in ORDER2:
+for n in sorted(ORDER2, key=lambda n: (n != "idle", n != "leap_air")):  # 這兩段先解，別段的頭尾要接它們
     bake(rig, n, C2[n], K_)
+# 左手每格握著武器的程度，給 5_check.py 分辨哪些格子本來就單手
+json.dump({n: GRIP_W[n] for n in ORDER2}, open(EW + "/grip_%s.json" % ID, "w"))
 print("CLIPS", ID, json.dumps({n: [round(C2[n]["n"] / 30, 3), bool(C2[n].get("loop"))] for n in ORDER2}))
 print("WARN（搆不到，公尺）", ID, {k: round(a, 3) for k, a in WARN.items()})
 rig.animation_data.action = bpy.data.actions["idle"]
