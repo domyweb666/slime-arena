@@ -210,7 +210,7 @@ func _check_match(gm: GameManager, venue: Dictionary, progress: LeagueProgress, 
 	_check(gm.characters.size() == venue["fighters"] and gm.match_manager.rules.kill_target == venue["kills"] and is_equal_approx(ArenaBounds.radius * 2.0, venue["diameter"]), "%s：人數、殺數、場地大小對" % tag)
 	var foes_right := true
 	for foe in gm.characters.slice(1):
-		foes_right = foes_right and foe.health.max_hp == venue["opponent_hp"] and foe.stats.slash_damage == Cfg.data.slash_damage and foe.inventory.list().is_empty()
+		foes_right = foes_right and foe.health.max_hp == roundi(venue["opponent_hp"] * float(EliteData.entry(foe.elite_id).get("hp", 1.0))) and foe.stats.slash_damage == Cfg.data.slash_damage and foe.inventory.list().is_empty()
 	_check(foes_right, "%s：對手都是 %d 血，沒吃到玩家的卡" % [tag, venue["opponent_hp"]])
 	var wanted := LeagueData.player_stats(progress.cards, progress.gear)
 	var same := gm.player.health.max_hp == wanted.max_hp
@@ -374,9 +374,12 @@ func _test_practice() -> void:
 		var plain := FighterStats.from_config(Cfg.data)
 		var clean := gm.league == null and gm.player.inventory.list().is_empty()
 		for character in gm.characters:
+			# 菁英的血、體型本來就不一樣（EliteTest 在查）。
+			if not character.elite_id.is_empty():
+				continue
 			for stat in plain.stat_names():
 				clean = clean and character.stats.get(stat) == plain.get(stat)
-		_check(clean, "%s：沒吃聯賽的卡片與裝備，大家都是基本數字" % tag)
+		_check(clean, "%s：沒吃聯賽的卡片與裝備，一般人都是基本數字" % tag)
 		_check(gm.characters.size() == venue["fighters"] and gm.match_manager.rules.kill_target == venue["kills"], "%s：人數與殺數對" % tag)
 		gm.match_manager._finish(gm.player)
 		await _until(func() -> bool: return gm.hud._result.visible)

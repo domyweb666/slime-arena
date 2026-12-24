@@ -20,6 +20,10 @@ signal character_hit(victim: SlimeCharacter, attacker: SlimeCharacter, damage: i
 signal character_died(victim: SlimeCharacter, killer: SlimeCharacter)
 ## 死亡停頓結束、身體爆開的那一刻（特效用）。
 signal death_burst(victim: SlimeCharacter, direction: Vector3)
+## 開始用成名技；結束（收招、被打斷、死掉）；打中一個人。
+signal move_started(character: SlimeCharacter)
+signal move_ended(character: SlimeCharacter)
+signal move_hit(attacker: SlimeCharacter, victim: SlimeCharacter, damage: int, lethal: bool)
 signal character_respawned(character: SlimeCharacter)
 ## 撿到技能書。book_type 是 SkillBook.Type。
 signal book_acquired(character: SlimeCharacter, book_type: int)

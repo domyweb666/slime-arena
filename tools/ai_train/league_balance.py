@@ -67,6 +67,24 @@ def summarize(records):
     }
 
 
+def print_elites(records):
+    """菁英與一般對手的第一名機率、每場被打倒幾次；每招出幾次、打中率、一次平均傷害。"""
+    n = len(records)
+    rows = collections.defaultdict(list)
+    moves = collections.defaultdict(collections.Counter)
+    for record in records:
+        for row in record["characters"][1:]:
+            rows[row["elite"] or "一般"].append(row)
+        for name, move in record["moves"].items():
+            moves[name].update(move)
+    for name, group in rows.items():
+        text = "  %s：第一 %.2f　倒下 %.1f" % (name, mean(row["place"] == 1 for row in group), mean(row["deaths"] for row in group))
+        if moves[name]["casts"]:
+            move = moves[name]
+            text += "　每場出招 %.1f　打中率 %.2f　一次傷害 %.0f" % (move["casts"] / n, move["hits"] / move["casts"], move["damage"] / move["casts"])
+        print(text, flush=True)
+
+
 def print_cards(records):
     base = mean(record["characters"][0]["place"] == 1 for record in records)
     held = collections.defaultdict(list)
@@ -102,6 +120,7 @@ def main():
             records = [record for job in jobs[venue] for record in job.result()]
             results[venue] = summarize(records)
             print(venue + "  " + "  ".join("%s %s" % (key, "%.2f" % value if isinstance(value, float) else value) for key, value in results[venue].items()), flush=True)
+            print_elites(records)
             if args.cards:
                 print_cards(records)
     print("共 %.0f 秒" % (time.time() - started))

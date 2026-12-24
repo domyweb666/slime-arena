@@ -135,7 +135,8 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	if state == State.ENDED:
 		return
 	if killer != null:
-		killer.kills += 1
+		killer.kills += victim.kill_worth
+		killer.takedowns += 1
 	var eliminated := not can_respawn(victim)
 	if eliminated:
 		_eliminated.append(victim)

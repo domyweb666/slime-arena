@@ -51,7 +51,7 @@ func request_attack() -> bool:
 
 ## 可以普攻的狀態：能自由行動，而且不是復活無敵（跟跳斬同一條規則）。跳斬蓄勢、滯空、落地硬直都不行。
 func can_attack() -> bool:
-	return _character.can_act() and not _character.is_invulnerable()
+	return _character.can_act() and not _character.is_invulnerable() and not _character.limits.has(StatusLimits.Kind.UNARMED)
 
 
 ## 正在揮。
@@ -156,7 +156,7 @@ func _nearest_target() -> SlimeCharacter:
 func _is_target(other: SlimeCharacter, reach: float) -> bool:
 	if other == _character or not other.is_alive() or other.is_invulnerable():
 		return false
-	if _character.flat_distance_to(other.global_position) > reach:
+	if _character.flat_distance_to(other.global_position) > reach + other.extra_radius():
 		return false
 	return not can_see.is_valid() or can_see.call(other)
 

@@ -31,9 +31,9 @@ static func circle_attack(
 		var victim := node as SlimeCharacter
 		if victim == attacker or not victim.is_alive() or victim.is_invulnerable():
 			continue
-		if victim.flat_distance_to(center) > reach:
+		if victim.flat_distance_to(center) > reach + victim.extra_radius():
 			continue
-		if _blocked_by_shield(attacker, victim):
+		if _blocked(attacker, victim, center):
 			blocked_by = victim
 			continue
 		var push_direction := _push_direction(attacker, victim, center, cfg.knockback_edge_bias)
@@ -63,9 +63,9 @@ static func cone_attack(attacker: SlimeCharacter, direction: Vector3, push_dista
 		var victim := node as SlimeCharacter
 		if victim == attacker or not victim.is_alive() or victim.is_invulnerable():
 			continue
-		if victim.visual_height > Cfg.data.attack_reach_height or not in_cone(attacker, direction, victim.global_position):
+		if victim.visual_height > Cfg.data.attack_reach_height or not in_cone(attacker, direction, victim.global_position, victim.extra_radius()):
 			continue
-		if _blocked_by_shield(attacker, victim):
+		if _blocked(attacker, victim, attacker.global_position):
 			blocked_by = victim
 			continue
 		var push := victim.global_position - attacker.global_position
@@ -79,10 +79,10 @@ static func cone_attack(attacker: SlimeCharacter, direction: Vector3, push_dista
 
 
 ## point 在不在 attacker 朝 direction 的普攻扇形裡（只看地面上的位置）。
-static func in_cone(attacker: SlimeCharacter, direction: Vector3, point: Vector3) -> bool:
+static func in_cone(attacker: SlimeCharacter, direction: Vector3, point: Vector3, extra := 0.0) -> bool:
 	var offset := point - attacker.global_position
 	offset.y = 0.0
-	if offset.length() > attacker.stats.attack_range:
+	if offset.length() > attacker.stats.attack_range + extra:
 		return false
 	# 疊在一起沒有方向可言，算打得到。
 	if offset.length() < 0.05:
@@ -90,8 +90,23 @@ static func in_cone(attacker: SlimeCharacter, direction: Vector3, point: Vector3
 	return offset.angle_to(direction) <= deg_to_rad(attacker.stats.attack_angle_deg * 0.5)
 
 
-## 護盾：這一下對他無效，護盾用掉。
-static func _blocked_by_shield(attacker: SlimeCharacter, victim: SlimeCharacter) -> bool:
+## 成名技打中一個人（打不打得到的範圍由招式自己算）。push_distance 是 0 就只扣血。
+## 復活無敵、被護盾或舉著的盾擋下就沒打中，回傳 false；出招的人不會被彈開。
+static func move_attack(attacker: SlimeCharacter, victim: SlimeCharacter, damage: int, push_direction: Vector3, push_distance: float) -> bool:
+	if not victim.is_alive() or victim.is_invulnerable() or _blocked(attacker, victim, attacker.global_position):
+		return false
+	if push_distance > 0.0:
+		victim.receive_hit(attacker, damage, push_direction, push_distance)
+	else:
+		victim.receive_melee(attacker, damage, push_direction, 0.0)
+	return true
+
+
+## 這一下被擋掉：正面舉著盾（盾不會破），或身上有護盾（用掉）。from 是從哪裡打過來的。
+static func _blocked(attacker: SlimeCharacter, victim: SlimeCharacter, from: Vector3) -> bool:
+	if victim.blocks_from(from):
+		GameEvents.shield_blocked.emit(victim, attacker)
+		return true
 	if not victim.items.absorb_hit():
 		return false
 	GameEvents.shield_blocked.emit(victim, attacker)

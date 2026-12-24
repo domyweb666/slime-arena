@@ -179,6 +179,8 @@ func setup(safe_zone: SafeZone, stealth: StealthSystem, profile: AIProfile) -> v
 	_profile = profile
 	_character.melee.can_see = func(other: SlimeCharacter) -> bool: return _stealth.can_see(_character, other)
 	_retarget_left = randf() * _profile.retarget_interval
+	if _character.signature != null:
+		_character.signature.keep_safe = _landing_inside_zone
 	_plan_daze()
 	var manager := _character.get_parent() as GameManager
 	assert(manager != null, "AI 角色要直接放在 GameManager 底下（埋伏要問場地有哪些草叢）")
@@ -211,6 +213,8 @@ func _process(delta: float) -> void:
 	if _jump_out_of_danger(dodge_move) or _jump_out_of_crowd():
 		return
 	_use_item_if_useful()
+	if dodge_move == Vector3.ZERO and _use_signature():
+		return
 	var zone_move := _zone_return_direction()
 	# 必殺球出現時，離球最近的幾隻去搶（其他照常打人）。
 	if _chase_orb(delta, zone_move, dodge_move):
@@ -266,6 +270,58 @@ func _cooldown_move(distance: float, toward: Vector3, sideways: Vector3) -> Vect
 	if distance < keep_distance:
 		return _stay_home((sideways * 0.6 - toward).normalized())
 	return _stay_home(sideways)
+
+
+# ---------- 成名技 ----------
+
+## 躲紅區時多跑出幾公尺；躲紅區比躲落點圈容易看懂，機率加這麼多；震波到之前幾秒起跳。
+const MOVE_DODGE_MARGIN := 0.6
+const MOVE_DODGE_BONUS := 0.35
+const WAVE_JUMP_AHEAD := 0.28
+## 挑目標：算兩殺、三殺的人每多一殺近幾公尺；露出破綻近幾公尺；正面舉著盾遠幾公尺。
+const WORTH_PULL := 1.0
+const EXPOSED_PULL := 3.0
+const BLOCKING_PENALTY := 3.0
+## 盾牌後面多遠是好落點。
+const BEHIND_SHIELD := 1.2
+
+var _dodging_move: SignatureMove
+var _dodging_cast := 0
+var _will_dodge_move := false
+var _move_dodge_delay := 0.0
+
+
+## 自己有成名技、時機又對，就出招。
+func _use_signature() -> bool:
+	var move := _character.signature
+	if move == null or not move.can_start():
+		return false
+	var at := move.opening(_enemies.filter(_can_be_hit))
+	return at != null and move.start(at)
+
+
+## 紅區罩到我：每一招擲一次骰子，反應時間過後往外跑；震波要等快掃到才跳起來。
+func _dodge_move_direction(delta: float) -> Vector3:
+	var here := _character.global_position
+	for node in get_tree().get_nodes_in_group(SignatureMove.GROUP):
+		var move := node as SignatureMove
+		if move == _character.signature or not move.is_threatening() or move.area == null or not move.area.contains(here, MOVE_DODGE_MARGIN):
+			continue
+		if move != _dodging_move or move.casts != _dodging_cast:
+			_dodging_move = move
+			_dodging_cast = move.casts
+			_will_dodge_move = randf() < _profile.dodge_chance + MOVE_DODGE_BONUS
+			_move_dodge_delay = _profile.dodge_reaction
+		_move_dodge_delay -= delta
+		if not _will_dodge_move or _move_dodge_delay > 0.0:
+			return Vector3.ZERO
+		var wave_in := move.wave_reaches_in(here)
+		if wave_in < INF and _character.can_slash():
+			if wave_in <= WAVE_JUMP_AHEAD:
+				_character.slash.release_toward(_landing_inside_zone(here + move.area.way_out(here) * 2.0) - here)
+			return Vector3.ZERO
+		return move.area.way_out(here)
+	return Vector3.ZERO
 
 
 # ---------- 普攻 ----------
@@ -434,9 +490,13 @@ func _should_engage() -> bool:
 ## 有破綻：跳斬用光了還在冷卻、暈著、或血剩一擊。
 func _is_open(other: SlimeCharacter) -> bool:
 	return (
-		_is_cooling_down(other) or other.state == SlimeCharacter.State.STUNNED
+		_is_cooling_down(other) or other.state == SlimeCharacter.State.STUNNED or _is_exposed(other)
 		or other.health.ratio() <= LOW_HP_RATIO
 	)
+
+
+func _is_exposed(other: SlimeCharacter) -> bool:
+	return other.signature != null and other.signature.is_exposed()
 
 
 ## 他現在一格跳斬都沒有，放不出來（照他自己的存幾格、幾秒回一格算）。
@@ -491,6 +551,8 @@ func _landing_is_deadly(point: Vector3) -> bool:
 ## 預判：目標現在的位置＋他的速度 × 我跳過去要花的時間 × 預判程度。
 ## 目標正在跳斬：地上看得到他的落點圈，看到（反應時間）之後就瞄他會落下來的地方。
 func _predicted_position(distance: float) -> Vector3:
+	if _target.blocks_from(_character.global_position):
+		return _target.global_position - _target.facing * BEHIND_SHIELD
 	var lead_time := _character.slash.lead_time_for(distance)
 	if _target.slash.is_casting() and _clock - float(_last_slash_at.get(_target, _clock)) >= _profile.dodge_reaction:
 		return _target.global_position.lerp(_target.slash.cast_target, _profile.lead_factor)
@@ -539,6 +601,11 @@ func _target_score(other: SlimeCharacter, previous: SlimeCharacter) -> float:
 	if other == previous:
 		score += FOCUS_PENALTY if _same_target_time > FOCUS_SAME_TIME else -STICKY_BONUS
 	score += CROWD_PENALTY * _neighbors_of(other)
+	score -= WORTH_PULL * (other.kill_worth - 1)
+	if _is_exposed(other):
+		score -= EXPOSED_PULL
+	if other.blocks_from(_character.global_position):
+		score += BLOCKING_PENALTY
 	var attackers: Dictionary = _attacked_by.get(other, {})
 	for attacker: SlimeCharacter in attackers:
 		if attacker != _character and _clock - float(attackers[attacker]) < FOCUS_WINDOW:
@@ -601,6 +668,9 @@ func _update_strafe(delta: float) -> void:
 
 ## 有人的落點圈罩到我：擲一次骰子決定閃不閃，反應時間過後往圈外跑。不閃就回傳零向量。
 func _dodge_direction(delta: float) -> Vector3:
+	var move_away := _dodge_move_direction(delta)
+	if move_away != Vector3.ZERO:
+		return move_away
 	var threat := _find_threat()
 	if threat == null:
 		_threat = null

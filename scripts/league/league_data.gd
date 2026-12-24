@@ -7,19 +7,19 @@ extends RefCounted
 ## difficulty 是這個場地的電腦多強（AIProfile.DIFFICULTY_TUNING 的哪一格），調 AI 的人改這一欄。
 const VENUES: Array[Dictionary] = [
 	{
-		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 6, "diameter": 16.0, "lives": 5, "win_goal": 2, "opponent_hp": 100,
+		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 6, "diameter": 16.0, "lives": 5, "win_goal": 2, "opponent_hp": 100, "elites": ["bull"],
 		"difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
-		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 8, "diameter": 20.0, "lives": 7, "win_goal": 2, "opponent_hp": 120,
+		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 8, "diameter": 20.0, "lives": 7, "win_goal": 2, "opponent_hp": 120, "elites": ["net", "spin"],
 		"difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
-		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 10, "diameter": 24.0, "lives": 8, "win_goal": 3, "opponent_hp": 140,
+		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 10, "diameter": 24.0, "lives": 8, "win_goal": 3, "opponent_hp": 140, "elites": ["wall", "triple"],
 		"difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
-		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 12, "diameter": 28.0, "lives": 9, "win_goal": 1, "opponent_hp": 160,
+		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 12, "diameter": 28.0, "lives": 9, "win_goal": 1, "opponent_hp": 160, "elites": ["crack", "spear", "champion"],
 		"difficulty": MatchSetup.Difficulty.FINAL,
 	},
 ]
@@ -109,7 +109,9 @@ static func player_stats(cards: Array[String], gear_ids: Array[String]) -> Fight
 
 
 static func match_rules(venue: Dictionary) -> MatchRules:
-	return MatchRules.create(venue["fighters"], venue["kills"], venue["diameter"], venue["lives"])
+	var rules := MatchRules.create(venue["fighters"], venue["kills"], venue["diameter"], venue["lives"])
+	rules.elites.assign(venue["elites"])
+	return rules
 
 
 static func opponent_stats(venue: Dictionary) -> FighterStats:

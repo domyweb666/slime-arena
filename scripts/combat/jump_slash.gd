@@ -206,6 +206,12 @@ func cancel_aim() -> void:
 	is_aiming = false
 
 
+## 成名技的跳躍落地也用跳斬的落地特效：告訴特效這一圈多大。
+func show_landing(radius: float) -> void:
+	_cast_radius = radius
+	_cast_is_finisher = false
+
+
 ## 放開：冷卻好了就施放，回傳是否真的跳出去。
 ## 本機玩家放開時差一點點才能跳（冷卻快好、剛落地、無敵快結束）就先記住，slash_input_buffer 秒內一能跳就自動跳（tick_cooldown 裡）。
 func release() -> bool:
@@ -298,7 +304,7 @@ func clamp_target(world_point: Vector3) -> Vector3:
 	var offset := world_point - origin
 	offset.y = 0.0
 	offset = offset.limit_length(_character.stats.slash_range)
-	return ArenaBounds.clamp_point(origin + offset, _cfg.body_radius)
+	return ArenaBounds.clamp_point(origin + offset, _character.solid_radius())
 
 
 ## 蓄勢、飛行、硬直三段的推進，由角色每幀呼叫。

@@ -91,7 +91,7 @@ func _ready() -> void:
 	for i in ai_count:
 		var look := i % ai_look_colors.size()
 		var spawn_point := spawn_points[i + 1]
-		_spawn_character(AI_SCENE, names[i], ai_look_colors[look], spawn_point, false)
+		_spawn_character(AI_SCENE, names[i], ai_look_colors[look], spawn_point, false, rules.elites[i] if i < rules.elites.size() else "")
 
 	camera_rig = CameraRig.new()
 	camera_rig.name = "CameraRig"
@@ -268,7 +268,7 @@ func _limit_render_size() -> void:
 
 
 func _spawn_character(
-	scene: PackedScene, display_name: String, color: Color, spawn_point: Vector3, is_local: bool
+	scene: PackedScene, display_name: String, color: Color, spawn_point: Vector3, is_local: bool, elite := ""
 ) -> SlimeCharacter:
 	var character := scene.instantiate() as SlimeCharacter
 	character.display_name = display_name
@@ -279,6 +279,14 @@ func _spawn_character(
 	character.facing = (-spawn_point).normalized()
 	if league != null:
 		character.stats = league.player_stats() if is_local else LeagueData.opponent_stats(league.venue_data())
+	if not elite.is_empty():
+		var entry := EliteData.entry(elite)
+		if character.stats == null:
+			character.stats = FighterStats.from_config(Cfg.data)
+		EliteData.apply_stats(character.stats, elite)
+		character.elite_id = elite
+		character.display_name = entry["name"]
+		character.kill_worth = entry["worth"]
 	add_child(character)
 	if league != null and is_local:
 		character.inventory.keep_for_match(league.skill_books())

@@ -231,6 +231,29 @@ func _pick_clip() -> void:
 			_play(&"idle", BLEND)
 		SlimeCharacter.State.FREE:
 			_pick_free_clip()
+		SlimeCharacter.State.SKILL:
+			_pick_move_clip()
+
+
+## 成名技的動作，造型包還沒好之前先用一般大劍客的頂著：警示舉劍、衝撞用跑的、轉圈連著揮、跳起來照跳斬。
+func _pick_move_clip() -> void:
+	var move := _character.signature
+	match move.phase:
+		SignatureMove.Phase.WARN:
+			_play(&"idle" if move.id == "wall" else &"leap_start", FAST_BLEND, _clip_length(&"leap_start") / maxf(move.phase_length, 0.01))
+		SignatureMove.Phase.ACTIVE:
+			if move.is_airborne():
+				_play(&"leap_air" if move.time_left() > SLAM_CONTACT else &"leap_slam", FAST_BLEND)
+			elif move.id == "bull":
+				_play(&"run", FAST_BLEND, 2.0)
+			elif move.id == "spin":
+				_play(&"attack_2", FAST_BLEND, 0.0)
+				_yaw.rotation.y = -move.phase_time * 16.0
+			elif not _is_playing(&"leap_slam"):
+				_play(&"leap_slam", FAST_BLEND)
+		SignatureMove.Phase.REST:
+			if not _is_playing(&"leap_slam"):
+				_play(&"idle", BLEND)
 
 
 func _pick_free_clip() -> void:
@@ -600,7 +623,7 @@ func play_respawn() -> void:
 	_height_pivot.transform = Transform3D.IDENTITY
 	_height_pivot.visible = true
 	_shadow.visible = true
-	_foot_ring.visible = _character.is_local_player
+	_foot_ring.visible = _character.is_local_player or not _character.elite_id.is_empty()
 	_flash = 0.0
 	_appear = 0.0
 	_legs = 0.0
@@ -773,6 +796,10 @@ func _build_foot_ring() -> void:
 	_foot_ring.position.y = FOOT_RING_HEIGHT
 	_foot_ring.set_radius(_radius * _foot_ring_ratio())
 	add_child(_foot_ring)
+	if not _character.elite_id.is_empty():
+		_foot_ring.set_ring_width(0.12)
+		_foot_ring.set_colors(EliteVfx.GOLD, Color(EliteVfx.GOLD, 0.12))
+		return
 	if not _character.is_local_player:
 		_foot_ring.visible = false
 		return

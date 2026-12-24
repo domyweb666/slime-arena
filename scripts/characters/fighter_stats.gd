@@ -7,6 +7,8 @@ extends Resource
 @export var move_speed := 7.5
 ## 打倒一個人回多少血（0 = 不回）。
 @export var kill_heal := 0
+## 體型是一般人的幾倍（模型、碰撞、被打到的範圍一起變）。
+@export var body_scale := 1.0
 @export_group("跳斬")
 @export var slash_damage := 50
 ## 最遠能跳幾公尺、落地攻擊圈半徑幾公尺。

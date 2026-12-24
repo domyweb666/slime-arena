@@ -4,7 +4,7 @@ extends CharacterBody3D
 ## 玩家與 AI 用同一份，差別只在底下掛哪個控制器（PlayerController / AIController）。
 ## 角色真正的位置只在 XZ 平面；跳起來的高度是 visual_height，只給畫面用。
 
-enum State { FREE, WINDUP, AIRBORNE, RECOVERY, KNOCKBACK, STUNNED, DEAD }
+enum State { FREE, WINDUP, AIRBORNE, RECOVERY, KNOCKBACK, STUNNED, DEAD, SKILL }
 
 const GROUP := &"slimes"
 const WALL_LAYER := 1
@@ -26,6 +26,11 @@ var move_input := Vector2.ZERO
 var facing := Vector3.BACK
 var visual_height := 0.0
 var kills := 0
+## 親手打倒幾個人（kills 是算進勝負的殺數，打倒菁英一次加好幾殺）。
+var takedowns := 0
+## 打倒我算幾殺；我是哪個菁英（一般人是空的）。
+var kill_worth := 1
+var elite_id := ""
 ## 死過幾次（用掉幾條命）。
 var deaths := 0
 ## 對戰結束後鎖住操作。
@@ -46,6 +51,9 @@ var slash: JumpSlash
 var melee: MeleeAttack
 var knockback: Knockback
 var hit_stop: HitStop
+var limits: StatusLimits
+## 成名技；沒有就是 null。
+var signature: SignatureMove
 var visual: GladiatorVisual
 
 var _cfg: GameConfig
@@ -74,16 +82,20 @@ func _ready() -> void:
 	collision_mask = WALL_LAYER
 
 	var shape := SphereShape3D.new()
-	shape.radius = _cfg.body_radius
+	shape.radius = solid_radius()
 	var collider := CollisionShape3D.new()
 	collider.shape = shape
-	collider.position.y = _cfg.body_radius
+	collider.position.y = solid_radius()
 	add_child(collider)
 
 	health = HealthComponent.new()
 	health.name = "Health"
 	health.setup(stats.max_hp)
 	add_child(health)
+
+	limits = StatusLimits.new()
+	limits.name = "StatusLimits"
+	add_child(limits)
 
 	hit_stop = HitStop.new()
 	hit_stop.name = "HitStop"
@@ -113,6 +125,16 @@ func _ready() -> void:
 	visual.name = "Visual"
 	add_child(visual)
 
+	if not elite_id.is_empty():
+		learn_move(elite_id)
+
+
+## 學會一招成名技（EliteData 裡那個菁英的招）。任何角色都可以。
+func learn_move(id: String) -> void:
+	assert(signature == null, "已經有成名技了：%s" % id)
+	signature = SignatureMove.create(id, EliteData.entry(id)["move"])
+	add_child(signature)
+
 
 func _process(delta: float) -> void:
 	# Hit Stop 用真實時間算，而且只凍住這一隻，不動到整個世界的時間。
@@ -124,6 +146,9 @@ func _process(delta: float) -> void:
 	slash.tick_cooldown(delta)
 	melee.tick(delta)
 	items.tick(delta)
+	limits.tick(delta)
+	if signature != null:
+		signature.tick(delta)
 	invuln_left = maxf(invuln_left - delta, 0.0)
 	if state != State.KNOCKBACK:
 		_ring_out_credit_left = maxf(_ring_out_credit_left - delta, 0.0)
@@ -139,6 +164,8 @@ func _process(delta: float) -> void:
 			_update_stunned(delta)
 		State.DEAD:
 			_update_dead(delta)
+		State.SKILL:
+			signature.update_cast(delta)
 	visual.update_visual(delta)
 
 
@@ -153,7 +180,7 @@ func can_act() -> bool:
 
 ## 復活無敵期間可以移動、可以瞄準，但放不出來。
 func can_slash() -> bool:
-	return can_act() and slash.is_ready() and not is_invulnerable()
+	return can_act() and slash.is_ready() and not is_invulnerable() and not limits.has(StatusLimits.Kind.NETTED)
 
 
 func is_invulnerable() -> bool:
@@ -161,7 +188,61 @@ func is_invulnerable() -> bool:
 
 
 func is_grounded() -> bool:
+	if state == State.SKILL:
+		return not signature.is_airborne()
 	return state in [State.FREE, State.WINDUP, State.RECOVERY, State.STUNNED]
+
+
+## 正在用成名技、挨打不會被打斷。
+func is_armored() -> bool:
+	return state == State.SKILL and signature.is_armored()
+
+
+## 正面擋得下從 point 打過來的攻擊。
+func blocks_from(point: Vector3) -> bool:
+	return state == State.SKILL and signature.blocks_from(point)
+
+
+## 碰撞的身體半徑、比一般人大多少。
+func solid_radius() -> float:
+	return Cfg.data.body_radius * stats.body_scale
+
+
+func extra_radius() -> float:
+	return solid_radius() - _cfg.body_radius
+
+
+func _interrupt() -> void:
+	slash.interrupt()
+	if signature != null:
+		signature.interrupt()
+
+
+## 被網住：不能跳斬、跑得慢。
+func catch_in_net(seconds: float, slow: float) -> void:
+	if limits.add(StatusLimits.Kind.NETTED, seconds):
+		limits.slow = slow
+		slash.interrupt()
+
+
+## 被招式震暈。
+func daze(seconds: float) -> void:
+	if not is_armored() and limits.add(StatusLimits.Kind.DAZED, seconds):
+		visual_height = 0.0
+		apply_stun(seconds)
+
+
+## 被拉到 point（走跟擊飛同一套，所以路上有坑會掉下去）。出圈、掉洞算 by 打倒的。
+func pull_to(point: Vector3, seconds: float, by: SlimeCharacter) -> void:
+	if is_armored() or not limits.add(StatusLimits.Kind.PULLED, seconds):
+		return
+	_interrupt()
+	var offset := point - global_position
+	offset.y = 0.0
+	state = State.KNOCKBACK
+	knockback.start(offset, visual_height, offset.length() / Knockback.hurt_multiplier(health.ratio()), seconds, 0.3)
+	_ring_out_attacker = by
+	_ring_out_credit_left = _cfg.zone_kill_credit_window
 
 
 func flat_distance_to(point: Vector3) -> float:
@@ -179,14 +260,16 @@ func receive_hit(
 ) -> bool:
 	if not is_alive():
 		return false
-	slash.interrupt()
+	var armored := is_armored()
+	if not armored:
+		_interrupt()
 	var lethal := health.take_damage(damage)
 	visual.flash()
 	visual.hit_wobble(push_direction, lethal)
 	GameEvents.character_hit.emit(self, attacker, damage, lethal)
 	if lethal:
 		_enter_dead(attacker, push_direction, _cfg.knockback_distance if knock_distance < 0.0 else knock_distance)
-	else:
+	elif not armored:
 		state = State.KNOCKBACK
 		knockback.start(push_direction, visual_height, _cfg.knockback_distance if knock_distance < 0.0 else knock_distance)
 		if _cfg.exp_crash:
@@ -207,8 +290,8 @@ func receive_melee(attacker: SlimeCharacter, damage: int, push_direction: Vector
 	if lethal:
 		slash.interrupt()
 		_enter_dead(attacker, push_direction, _cfg.attack_push_distance)
-	elif push_distance > 0.0:
-		slash.interrupt()
+	elif push_distance > 0.0 and not is_armored():
+		_interrupt()
 		state = State.KNOCKBACK
 		knockback.start(push_direction, visual_height, push_distance, _cfg.attack_push_time, _cfg.attack_push_height)
 		_ring_out_attacker = attacker
@@ -231,9 +314,9 @@ func receive_crash(attacker: SlimeCharacter, flyer: SlimeCharacter, push_directi
 ## 被推開（震地、跳斬撞到別人的果凍護盾被彈回來）：不扣血，走跟擊飛同一套，只是距離自己給。
 ## 落地後照樣有一般的短暫硬直。
 func push_away(direction: Vector3, distance: float) -> void:
-	if not is_alive():
+	if not is_alive() or is_armored():
 		return
-	slash.interrupt()
+	_interrupt()
 	state = State.KNOCKBACK
 	knockback.start(direction, visual_height, distance)
 	# 不是被人用跳斬打飛的：這一飛出圈不算任何人的擊殺。
@@ -242,12 +325,12 @@ func push_away(direction: Vector3, distance: float) -> void:
 
 ## 身體現在是平常的幾倍大（「變大」道具）。
 func body_scale() -> float:
-	return _cfg.grow_body_scale if items.is_grown() else 1.0
+	return stats.body_scale * (_cfg.grow_body_scale if items.is_grown() else 1.0)
 
 
 ## 走路最快幾公尺／秒（揮劍時比較慢）。
 func current_move_speed() -> float:
-	return stats.move_speed * (stats.attack_move_scale if melee.is_attacking() else 1.0)
+	return stats.move_speed * (stats.attack_move_scale if melee.is_attacking() else 1.0) * limits.speed_scale()
 
 
 ## 胸口離腳底多高（打擊特效噴在這裡）。
@@ -319,14 +402,16 @@ func add_knockback_stun(duration: float) -> void:
 
 ## 眩暈還剩幾秒（沒在暈就是 0）。
 func stun_left() -> float:
+	if state == State.SKILL and signature.dizzy:
+		return signature.time_left()
 	return _stun_left if state == State.STUNNED else 0.0
 
 
 ## 眩暈：不能移動、不能放技能。普通跳斬只在擊飛落地後短暫觸發，之後留給技能書用。
 func apply_stun(duration: float) -> void:
-	if not is_alive() or duration <= 0.0:
+	if not is_alive() or duration <= 0.0 or is_armored():
 		return
-	slash.interrupt()
+	_interrupt()
 	state = State.STUNNED
 	_stun_left = maxf(_stun_left, duration)
 
@@ -345,13 +430,16 @@ func respawn(spawn_position: Vector3) -> void:
 	health.reset()
 	slash.reset()
 	melee.interrupt()
+	limits.clear()
+	if signature != null:
+		signature.reset()
 	state = State.FREE
 	visual.play_respawn()
 	GameEvents.character_respawned.emit(self)
 
 
 func keep_in_arena() -> void:
-	global_position = ArenaBounds.clamp_point(global_position, _cfg.body_radius)
+	global_position = ArenaBounds.clamp_point(global_position, solid_radius())
 
 
 func _update_free(delta: float) -> void:
@@ -422,6 +510,8 @@ func _end_knockback() -> void:
 
 
 func _enter_dead(killer: SlimeCharacter, push_direction: Vector3, push_distance := 0.0) -> void:
+	_interrupt()
+	limits.clear()
 	state = State.DEAD
 	velocity = Vector3.ZERO
 	_death_direction = push_direction
@@ -442,11 +532,11 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3, push_distance 
 
 ## 站在地上的人互相推開，不會疊在一起。
 func _separate_from_others() -> void:
-	var min_distance := _cfg.body_radius * 2.0
 	for node in get_tree().get_nodes_in_group(GROUP):
 		var other := node as SlimeCharacter
 		if other == self or not other.is_grounded():
 			continue
+		var min_distance := solid_radius() + other.solid_radius()
 		var offset := global_position - other.global_position
 		offset.y = 0.0
 		var distance := offset.length()
@@ -477,7 +567,8 @@ func take_stage_damage(amount: int) -> void:
 func retire() -> void:
 	if not is_alive():
 		return
-	slash.interrupt()
+	_interrupt()
+	limits.clear()
 	inventory.clear()
 	items.clear()
 	state = State.DEAD
@@ -494,13 +585,15 @@ func retire() -> void:
 func take_bomb_hit(damage: int, push_direction: Vector3) -> void:
 	if not is_alive() or is_invulnerable():
 		return
-	slash.interrupt()
+	var armored := is_armored()
+	if not armored:
+		_interrupt()
 	var lethal := health.take_damage(damage)
 	visual.flash()
 	visual.hit_wobble(push_direction, lethal)
 	GameEvents.bomb_damaged.emit(self, damage)
 	if lethal:
 		_enter_dead(null, push_direction, _cfg.bomb_knockback_distance)
-	else:
+	elif not armored:
 		state = State.KNOCKBACK
 		knockback.start(push_direction, visual_height, _cfg.bomb_knockback_distance)

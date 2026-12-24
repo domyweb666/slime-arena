@@ -104,7 +104,7 @@ func update(delta: float) -> bool:
 ## 撞牆反彈：貼到圓牆、而且還在往外飛，就照那一點的法線彈開，剩下的距離打折。
 func _bounce_off_walls() -> void:
 	var at := _character.global_position
-	if ArenaBounds.contains(at, _cfg.body_radius + WALL_TOUCH_MARGIN):
+	if ArenaBounds.contains(at, _character.solid_radius() + WALL_TOUCH_MARGIN):
 		return
 	if _direction.dot(ArenaBounds.inward(at)) > -WALL_MIN_HEADING:
 		return
@@ -122,7 +122,7 @@ func _crash_into_others() -> void:
 		var other := node as SlimeCharacter
 		if other == _character or other in _crash_skip:
 			continue
-		if not other.is_alive() or other.is_invulnerable() or other.items.has_shield():
+		if not other.is_alive() or other.is_invulnerable() or other.items.has_shield() or other.blocks_from(_character.global_position):
 			continue
 		if other.state == SlimeCharacter.State.KNOCKBACK:
 			continue

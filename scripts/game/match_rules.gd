@@ -21,6 +21,9 @@ static var next: MatchRules
 ## 每人幾條命。人越多、要拿的殺數越多就要給越多，不然命先用完，沒人拿得滿（docs/聯賽平衡-2026-12-24.md）。
 @export var lives := DEFAULT_LIVES
 
+## 這一場的菁英（EliteData 的 id），排在對手的最前面幾個。空的就是沒有。
+@export var elites: Array[String] = []
+
 
 static func create(fighters: int, kills: int, diameter := DEFAULT_ARENA_DIAMETER, life_count := DEFAULT_LIVES) -> MatchRules:
 	assert(fighters >= MIN_FIGHTERS and fighters <= MAX_FIGHTERS, "人數要在 %d～%d 之間：%d" % [MIN_FIGHTERS, MAX_FIGHTERS, fighters])
@@ -41,5 +44,8 @@ static func create(fighters: int, kills: int, diameter := DEFAULT_ARENA_DIAMETER
 ## 這一場用的設定（每場一份新的，場上改了不會帶到下一場）。
 static func for_match() -> MatchRules:
 	if next != null:
-		return create(next.fighter_count, next.kill_target, next.arena_diameter, next.lives)
+		var rules := create(next.fighter_count, next.kill_target, next.arena_diameter, next.lives)
+		rules.elites = next.elites.duplicate()
+		assert(rules.elites.size() < rules.fighter_count, "菁英比對手還多：%s" % [rules.elites])
+		return rules
 	return create(Cfg.data.fighter_count, Cfg.data.kill_target, Cfg.data.arena_diameter)

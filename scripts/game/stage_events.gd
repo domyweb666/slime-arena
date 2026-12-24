@@ -486,7 +486,7 @@ func _check_pit_falls() -> void:
 	if _pits.is_empty():
 		return
 	for character in _characters:
-		if not character.is_alive() or character.state == SlimeCharacter.State.AIRBORNE:
+		if not character.is_alive() or character.state == SlimeCharacter.State.AIRBORNE or (character.state == SlimeCharacter.State.SKILL and character.signature.is_airborne()):
 			continue
 		if character.hit_stop.is_active() or character.visual_height > PIT_FALL_MAX_HEIGHT:
 			continue
@@ -601,6 +601,8 @@ func _update_collision_masks() -> void:
 			SlimeCharacter.State.FREE, SlimeCharacter.State.STUNNED,
 			SlimeCharacter.State.WINDUP, SlimeCharacter.State.RECOVERY,
 		]
+		if character.state == SlimeCharacter.State.SKILL:
+			walking = character.signature.is_walking()
 		if walking and not _pits.is_empty():
 			character.collision_mask |= StagePit.LAYER
 		else:

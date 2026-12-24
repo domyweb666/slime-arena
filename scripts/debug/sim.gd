@@ -149,6 +149,9 @@ var _pit_kills := 0
 var _kill_log: Array = []
 var _melee_kills := 0
 var _melee_swings := 0
+## 菁英的招式：id → 出幾次、有打中人的次數、總傷害。
+var _moves := {}
+var _move_landed := {}
 var _cards: Array[String] = []
 var _gear: Array[String] = []
 ## 每一格：活著時有幾隻電腦盯著他（人 × 秒）、最多同時幾隻；全場最擠的一團有幾個人（人 × 秒）。
@@ -501,6 +504,16 @@ func _ready() -> void:
 		_item_hold_times[type] = []
 	GameEvents.slash_started.connect(_on_slash_started)
 	GameEvents.slash_landed.connect(_on_slash_landed)
+	GameEvents.move_started.connect(func(who: SlimeCharacter) -> void:
+		var row: Dictionary = _moves.get_or_add(who.elite_id, {"casts": 0, "hits": 0, "damage": 0})
+		row["casts"] += 1
+		_move_landed[who] = false
+	)
+	GameEvents.move_hit.connect(func(who: SlimeCharacter, _victim: SlimeCharacter, damage: int, _lethal: bool) -> void:
+		_moves[who.elite_id]["damage"] += damage
+		_moves[who.elite_id]["hits"] += int(not _move_landed[who])
+		_move_landed[who] = true
+	)
 	GameEvents.melee_swung.connect(func(_who: SlimeCharacter, _step: int) -> void: _melee_swings += 1)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.zone_killed.connect(_on_zone_killed)
@@ -651,7 +664,7 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 		_slash_kills += 1
 		if killer.melee.is_striking():
 			_melee_kills += 1
-		_kills[k] += 1
+		_kills[k] += victim.kill_worth
 		_kill_log.append([_clock, k])
 		_update_leader()
 	# 身上的道具死掉就沒了。
@@ -1033,6 +1046,7 @@ func _build_record() -> Dictionary:
 		per_character.append({
 			"name": _chars[i].display_name,
 			"kills": _kills[i],
+			"elite": _chars[i].elite_id,
 			"deaths": _deaths[i],
 			"alive_time": _alive_time[i],
 			"idle_intervals": intervals.size(),
@@ -1109,6 +1123,7 @@ func _build_record() -> Dictionary:
 		"ended_by": _ended_by(),
 		"kills_total": _slash_kills,
 		"melee_kills": _melee_kills,
+		"moves": _moves,
 		"melee_swings": _melee_swings,
 		"clump_mean": _clump_sum / maxf(_duration, 0.001),
 		"cards": _cards,
