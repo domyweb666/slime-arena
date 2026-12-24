@@ -104,6 +104,7 @@ func _run() -> void:
 	await _test_off()
 	await _test_gear()
 	await _test_result_stage()
+	await _test_elite()
 	await _test_brawl()
 	_finish()
 
@@ -188,6 +189,14 @@ func _test_launch() -> void:
 		_check_worst(worst, "第二級")
 		await _frames(5)
 		_check(Ragdoll.running_count() == 0, "第二級：結束後物理關掉")
+	# 死過一次再被打飛：上一次攤平的進度不能留著，不然手腳會被往地上拉。
+	await _reset()
+	_foe.receive_hit(_me, 999, Vector3.RIGHT)
+	await _frames(60)
+	await _reset()
+	_foe.receive_hit(_me, 10, Vector3.RIGHT)
+	await _frames(5)
+	_check(_foe.visual.ragdoll().mode() == Ragdoll.Mode.FLY and _foe.visual.ragdoll()._lay_time < 0.0, "第二級：死過一次再被打飛，不會被往地上拉")
 
 
 func _test_wall() -> void:
@@ -425,6 +434,31 @@ func _test_result_stage() -> void:
 
 
 ## 十個電腦對打一分鐘，每一幀檢查每根骨頭。
+## 體型大的菁英：在場中間、牆邊被打飛與打倒。身體比較厚，躺下時腰也要高一點，不然肉會埋進沙裡。
+func _test_elite() -> void:
+	for id: String in ["bull", "champion"]:
+		await _open_match(4, [id])
+		var size := _foe.body_scale()
+		_check(_foe.visual.is_elite_model() and size > 1.15, "菁英 %s：用自己的模型（%.2f 倍）" % [id, size])
+		var worst := _new_worst()
+		var lowest := 9.0
+		for i in 8:
+			await _reset()
+			await _frames(20)
+			_foe.global_position = Vector3(ArenaBounds.radius - 2.5, 0.0, 0.0) if i % 2 == 1 else Vector3.ZERO
+			await _frames(3)
+			var lethal := i % 4 < 2
+			_foe.receive_hit(_me, 9999 if lethal else 1, Vector3.RIGHT)
+			for frame in 90:
+				await _frames(1)
+				if _foe.visual.ragdoll().is_active():
+					_note_worst(worst, _foe)
+			if lethal:
+				lowest = minf(lowest, _bone_at(_foe, &"hips").y)
+		_check_worst(worst, "菁英 %s" % id)
+		_check(lowest > 0.165 * size, "菁英 %s：躺著時身體沒有埋進沙裡（腰離地 %.2f）" % [id, lowest])
+
+
 func _test_brawl() -> void:
 	await _open_match(10)
 	_start_brawl()
@@ -706,7 +740,8 @@ func _new_worst() -> Dictionary:
 func _note_worst(worst: Dictionary, character: SlimeCharacter) -> void:
 	var skeleton := _skeleton_of(character)
 	var at := skeleton.global_transform
-	var size := at.basis.get_scale().x
+	# 菁英的骨架本身就比較大，也要算進去。
+	var size := at.basis.get_scale().x * character.visual.ragdoll()._build
 	var hips := at * skeleton.get_bone_global_pose(skeleton.find_bone(&"hips")).origin
 	for bone in skeleton.get_bone_count():
 		var bone_name := skeleton.get_bone_name(bone)
@@ -996,8 +1031,9 @@ func _summary(values: Array[float]) -> String:
 # ---------- 共用 ----------
 
 ## 開一場，關掉電腦的腦袋、縮圈與場地事件，只留規則。
-func _open_match(fighters: int) -> void:
+func _open_match(fighters: int, elites: Array[String] = []) -> void:
 	MatchRules.next = MatchRules.create(fighters, 99)
+	MatchRules.next.elites.assign(elites)
 	get_tree().change_scene_to_file(MATCH_SCENE_PATH)
 	await _frames(6)
 	while not get_tree().current_scene is GameManager:

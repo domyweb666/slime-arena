@@ -30,6 +30,8 @@ const POINT_BONES: Array[StringName] = [
 const HEAD_OFFSET := Vector3(0.0, 0.2, 0.0)
 const TIP_OFFSET := Vector3(0.0, 1.5, 0.0)
 const POMMEL_OFFSET := Vector3(0.0, -0.43, 0.0)
+## 一般大劍客的骨架，髖關節離地多高（公尺）。
+const PLAIN_HIP_HEIGHT := 0.95
 ## 每個質點離地、離牆至少多遠（身體的厚度，公尺）。
 const POINT_RADIUS: Array[float] = [0.17, 0.17, 0.19, 0.2, 0.2, 0.21, 0.1, 0.11, 0.1, 0.11, 0.11, 0.15, 0.11, 0.15, 0.05, 0.05]
 ## 越大越容易被拉動（質量的倒數）。
@@ -87,6 +89,8 @@ const SWORD_TOPPLE := 30.0
 const TOE_CLEARANCE := 0.03
 ## 剛接手時從原本動作混進來要幾秒，才不會跳一格。
 const BLEND_IN := 0.06
+## 混回站姿時手腳最多超出圍牆多少（公尺）：原本的動作本來就會超出一點點。
+const POSE_WALL_SLACK := 0.05
 ## 整體比這慢（公尺／秒，方均根）、連續這麼久，就算停了。
 const REST_SPEED := 0.45
 const REST_TIME := 0.1
@@ -146,7 +150,10 @@ var _points := PackedVector3Array()
 var _before := PackedVector3Array()
 var _velocities := PackedVector3Array()
 var _shown := PackedVector3Array()
+## 身體現在是一般大劍客的幾倍。
 var _scale := 1.0
+## 骨架本身是一般大劍客的幾倍：菁英的模型檔已經放大過。下面每段長度都換算成一般大小，寫死的公尺數才能一起乘 _scale。
+var _build := 1.0
 ## 腰該在的地方（擊飛時由角色的位置決定）。
 var _anchor := Vector3.ZERO
 var _anchor_before := Vector3.ZERO
@@ -191,6 +198,10 @@ var _touched := PackedInt32Array()
 var _hip_height := 1.0
 ## 兩個髖關節的中點到腰骨頭（骨盆座標）。
 var _hips_above_joints := Vector3.ZERO
+## 髖關節中點 → 脊椎骨頭（骨盆座標）→ 胸口骨頭（脊椎座標）→ 兩邊上臂骨頭（胸口座標）。
+var _joints_to_spine := Vector3.ZERO
+var _spine_to_chest := Vector3.ZERO
+var _chest_to_shoulder: Array[Vector3] = []
 var _root_inverse := Transform3D.IDENTITY
 var _handslot := -1
 var _hand := -1
@@ -490,23 +501,28 @@ func _apply_recover() -> void:
 		_put_rotation(i, _animated[i].slerp(_held[i], keep))
 	_put_hips(_animated_hips.lerp(_held_hips, keep))
 	_skeleton.set_bone_pose_position(_handslot, _animated_slot.origin)
-	_lift_out_of_ground()
+	_keep_pose_clear()
 
 
 # ---------- 物理 ----------
 
 ## 從現在看得到的姿勢接手。
 func _capture() -> void:
+	var at := _skeleton.global_transform
+	_scale = at.basis.get_scale().x * _build
+	if not _dirty:
+		_remember_animation()
+	# 揮劍的動作腳尖本來就會踩進沙裡，先擺到地面上再接手。
+	_shown_hips = _skeleton.get_bone_pose_position(_bones[B_HIPS])
+	_keep_pose_clear()
 	for i in _touched.size():
 		_held[i] = _skeleton.get_bone_pose_rotation(_touched[i])
 	_held_hips = _skeleton.get_bone_pose_position(_bones[B_HIPS])
 	_shown_rotations = _held.duplicate()
 	_shown_hips = _held_hips
-	var at := _skeleton.global_transform
-	_scale = at.basis.get_scale().x
 	_points = PackedVector3Array()
 	for i in POINT_COUNT:
-		_points.append(at * (_skeleton.get_bone_global_pose(_point_bones[i]) * _point_offset(i)))
+		_points.append(at * (_skeleton.get_bone_global_pose(_point_bones[i]) * (_point_offset(i) * _build)))
 	_velocities = PackedVector3Array()
 	_velocities.resize(POINT_COUNT)
 	_left_over = 0.0
@@ -514,6 +530,8 @@ func _capture() -> void:
 	_rest_clock = 0.0
 	_weight = 0.0
 	_sword_loose = false
+	# 上一次死掉時攤平的進度要清掉，不然飛在半空中會一直被往地上拉。
+	_lay_time = -1.0
 	_obstacle_normal = Vector3.ZERO
 	# 原本的動作可能超出關節的限制，先擺正，不然第一步就會彈開。
 	for i in 6:
@@ -540,7 +558,7 @@ func _anchor_target(progress: float) -> Vector3:
 
 func _simulate(delta: float) -> void:
 	# 身體可能正在變大、縮回（道具、剛復活），每段長度跟著變。
-	_scale = _skeleton.global_transform.basis.get_scale().x
+	_scale = _skeleton.global_transform.basis.get_scale().x * _build
 	if _mode == Mode.FLY:
 		_fly_progress = _character.knockback.progress()
 		_anchor = _anchor_target(_fly_progress) + _anchor_slip * (1.0 - smoothstep(0.0, 0.6, _fly_progress))
@@ -845,7 +863,7 @@ func _pick_lay_spots() -> void:
 	var shoulder := _stick_lengths[3] * 0.5
 	var waist := sqrt(maxf(_stick_lengths[1] * _stick_lengths[1] - hip * hip, 0.0))
 	var chest := waist + sqrt(maxf(_stick_lengths[4] * _stick_lengths[4] - shoulder * shoulder, 0.0))
-	var neck := _rest_points[HEAD].distance_to((_rest_points[SHOULDER_L] + _rest_points[SHOULDER_R]) * 0.5)
+	var neck := _rest_points[HEAD].distance_to((_rest_points[SHOULDER_L] + _rest_points[SHOULDER_R]) * 0.5) / _build
 	_lay_spots.resize(BODY_POINTS)
 	_lay_spots[MID] = Vector2(0.0, waist)
 	_lay_spots[HEAD] = Vector2(0.0, chest) + Vector2.UP.rotated(deg_to_rad(_random.randf_range(-LAY_HEAD, LAY_HEAD))) * -neck
@@ -941,6 +959,7 @@ func _write_pose() -> void:
 	local.resize(POINT_COUNT)
 	for i in POINT_COUNT:
 		local[i] = into * _shown[i]
+	_fit_limbs(local)
 	var bases := _bases_from(local)
 	for side in (0 if _mode == Mode.PIT else 2):
 		bases[B_ANKLE_L + side] = _toe_above_ground(side, bases[B_ANKLE_L + side])
@@ -969,14 +988,76 @@ func _write_pose() -> void:
 	for i in B_SWORD:
 		_put_rotation(i, _held[i].slerp(turns[i], _weight))
 	_put_hips(_held_hips.lerp(_root_inverse * hips, _weight))
+	if _weight < 1.0:
+		# 還在從原本的動作混過來：兩邊的腳都在地面上，混出來的不一定。
+		_keep_pose_clear()
 	_write_sword(local, bases[B_SWORD])
+
+
+## 落地、擠在牆邊那幾步，關節兩頭的質點會被壓得比手腳短（或拉得比手腳長），骨頭卻不會變長變短，
+## 照質點的方向擺，手腳就伸到地下、牆外，膝蓋也會被壓成反折。這裡手掌、腳踝留在原位，照骨頭真正的長度重新擺膝蓋、手肘。
+func _fit_limbs(points: PackedVector3Array) -> void:
+	var pelvis_basis := _pelvis_basis(points)
+	var chest_basis := _chest_basis(points)
+	var middle := (points[HIP_L] + points[HIP_R]) * 0.5
+	var chest := middle + pelvis_basis * _joints_to_spine + pelvis_basis.slerp(chest_basis, 0.5) * _spine_to_chest
+	for side in 2:
+		points[HIP_L + side] = middle + pelvis_basis.x * _stick_lengths[0] * _build * (0.5 if side == 0 else -0.5)
+		_fit_limb(points, HIP_L + side, KNEE_L + side * 2, 10 + side * 2, _limb_front(points, HIP_L + side, KNEE_L + side * 2, pelvis_basis, _rest_leg[side]))
+		# 骨頭的肩膀跟質點的肩膀差一點點。胸口的方向要看肩膀的質點，所以不動肩膀，改把整隻手（含握著的劍）挪過去。
+		var shift := points[SHOULDER_L + side] - (chest + chest_basis * _chest_to_shoulder[side])
+		var elbow := ELBOW_L + side * 2
+		points[elbow] += shift
+		points[elbow + 1] += shift
+		if side == 1 and not _sword_loose:
+			points[TIP] += shift
+		_fit_limb(points, SHOULDER_L + side, elbow, 6 + side * 2, -_limb_front(points, SHOULDER_L + side, elbow, chest_basis, _rest_arm[side]))
+
+
+## 整隻手（腳）從靜止方向轉到現在的方向，身體的正面跟著轉到哪。
+func _limb_front(points: PackedVector3Array, root: int, joint: int, body: Basis, rest: Vector3) -> Vector3:
+	return _carried_front(body, rest, (points[joint + 1] - points[root]).normalized())
+
+
+## 一隻手（腳）：root 與末端不動，中間的關節照原本彎的方向擺。stick 是上半截在 STICKS 的編號，bent 是正常往哪邊彎。
+func _fit_limb(points: PackedVector3Array, root: int, joint: int, stick: int, bent: Vector3) -> void:
+	var upper := _stick_lengths[stick] * _build
+	var lower := _stick_lengths[stick + 1] * _build
+	var offset := points[joint + 1] - points[root]
+	var reach := clampf(offset.length(), absf(upper - lower) + 0.01, upper + lower - 0.001)
+	var along := offset.normalized()
+	var is_arm := root == SHOULDER_L or root == SHOULDER_R
+	var pole := points[joint] - points[root]
+	pole -= along * pole.dot(along)
+	if not is_arm:
+		# 膝蓋只能在前面；手肘可以繞著轉，照原本的就好。
+		pole += bent * maxf(-pole.dot(bent), 0.0)
+	if pole.length_squared() < 0.000001:
+		pole = bent
+	var ahead := (upper * upper - lower * lower + reach * reach) / (2.0 * reach)
+	var aside := sqrt(maxf(upper * upper - ahead * ahead, 0.0))
+	var middle := points[root] + along * ahead
+	points[joint] = middle + pole.normalized() * aside
+	points[joint + 1] = points[root] + along * reach
+	if not is_arm:
+		return
+	# 手肘頂到地下、牆外就繞著肩膀到手掌的連線轉到旁邊去。
+	var at := _skeleton.global_transform
+	var seen := at * points[joint]
+	var clear := _keep_clear(joint, seen)
+	if clear.is_equal_approx(seen):
+		return
+	pole = at.affine_inverse() * clear - points[root]
+	pole -= along * pole.dot(along)
+	if pole.length_squared() > 0.000001:
+		points[joint] = middle + pole.normalized() * aside
 
 
 ## 腳尖會戳進沙裡的話，把腳踝往上扳到剛好貼地。
 func _toe_above_ground(side: int, foot: Basis) -> Basis:
 	var up := (_skeleton.global_transform.basis.inverse() * Vector3.UP).normalized()
 	var toe := foot * _rest_toe[side]
-	var room := (TOE_CLEARANCE - _shown[FOOT_L + side * 2].y / _scale)
+	var room := (TOE_CLEARANCE - _shown[FOOT_L + side * 2].y / _scale) * _build
 	var rise := toe.dot(up)
 	if rise >= room:
 		return foot
@@ -1088,19 +1169,24 @@ static func _between(parent: Basis, child: Basis) -> Quaternion:
 	return (parent.inverse() * child).get_rotation_quaternion()
 
 
-## 混回站姿的途中腳或手低於地面：整個人抬高一點。
-func _lift_out_of_ground() -> void:
+## 混進布娃娃、混回站姿的途中腳或手低於地面、伸到牆外：整個人抬高一點、往場內挪一點。
+func _keep_pose_clear() -> void:
 	if _character.pit_death:
 		return
 	var at := _skeleton.global_transform
 	var sunk := 0.0
-	for i in BODY_POINTS:
-		var y := (at * (_skeleton.get_bone_global_pose(_point_bones[i]).origin)).y
-		sunk = minf(sunk, y - 0.06 * _scale)
-	for toe in _toes:
-		sunk = minf(sunk, (at * _skeleton.get_bone_global_pose(toe).origin).y + 0.04 * _scale)
-	if sunk < 0.0:
-		_put_hips(_shown_hips + _root_inverse.basis * (at.basis.inverse() * Vector3.UP * -sunk))
+	var fix := Vector3.ZERO
+	for i in BODY_POINTS + _toes.size():
+		var is_toe := i >= BODY_POINTS
+		var point := at * _skeleton.get_bone_global_pose(_toes[i - BODY_POINTS] if is_toe else _point_bones[i]).origin
+		sunk = minf(sunk, point.y + (0.04 if is_toe else -0.06) * _scale)
+		var out := Vector3(point.x, 0.0, point.z)
+		var over := out.length() - ArenaBounds.radius - POSE_WALL_SLACK
+		if over > fix.length():
+			fix = out.normalized() * -over
+	fix.y = -sunk
+	if fix != Vector3.ZERO:
+		_put_hips(_shown_hips + _root_inverse.basis * (at.basis.inverse() * fix))
 
 
 # ---------- 輕推 ----------
@@ -1184,12 +1270,13 @@ static func _point_offset(point: int) -> Vector3:
 
 ## 從靜止姿勢量出每段多長、每根骨頭自己的軸跟質點方向差多少。
 func _measure_rest_pose() -> void:
+	_build = _skeleton.get_bone_global_rest(_point_bones[HIP_L]).origin.y / PLAIN_HIP_HEIGHT
 	for i in POINT_COUNT:
-		_rest_points.append(_skeleton.get_bone_global_rest(_point_bones[i]) * _point_offset(i))
+		_rest_points.append(_skeleton.get_bone_global_rest(_point_bones[i]) * (_point_offset(i) * _build))
 	for pair in STICKS:
-		_stick_lengths.append(_rest_points[pair.x].distance_to(_rest_points[pair.y]))
+		_stick_lengths.append(_rest_points[pair.x].distance_to(_rest_points[pair.y]) / _build)
 	for limit in RANGES:
-		_range_lengths.append(_rest_points[limit[0]].distance_to(_rest_points[limit[1]]))
+		_range_lengths.append(_rest_points[limit[0]].distance_to(_rest_points[limit[1]]) / _build)
 	var pelvis_basis := _pelvis_basis(_rest_points)
 	var chest_basis := _chest_basis(_rest_points)
 	for side in 2:
@@ -1204,7 +1291,13 @@ func _measure_rest_pose() -> void:
 	for i in _touched.size():
 		_corrections.append(bases[i].inverse() * _skeleton.get_bone_global_rest(_touched[i]).basis.orthonormalized())
 	var joints := (_rest_points[HIP_L] + _rest_points[HIP_R]) * 0.5
-	_hip_height = joints.y
+	_hip_height = joints.y / _build
 	_hips_above_joints = pelvis_basis.inverse() * (_skeleton.get_bone_global_rest(_bones[B_HIPS]).origin - joints)
+	var spine := _skeleton.get_bone_global_rest(_bones[B_SPINE]).origin
+	var chest := _skeleton.get_bone_global_rest(_bones[B_CHEST]).origin
+	_joints_to_spine = pelvis_basis.inverse() * (spine - joints)
+	_spine_to_chest = pelvis_basis.slerp(chest_basis, 0.5).inverse() * (chest - spine)
+	for side in 2:
+		_chest_to_shoulder.append(chest_basis.inverse() * (_rest_points[SHOULDER_L + side] - chest))
 	_root_inverse = _skeleton.get_bone_global_rest(_skeleton.get_bone_parent(_bones[B_HIPS])).affine_inverse()
 	_shown_rotations.resize(_touched.size())
