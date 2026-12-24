@@ -38,8 +38,8 @@ const CREDITS: Array[Dictionary] = [
 		"links": [],
 	},
 ]
-const FONT_TITLE := "字型：Noto Sans TC"
-const FONT_BODY := "SIL Open Font License 1.1。只留下遊戲用得到的字。"
+const FONT_TITLE := "字型：Noto Sans TC、Noto Serif TC"
+const FONT_BODY := "SIL Open Font License 1.1。只留下遊戲用得到的字；圓體（Slime Round TC）是把 Noto Sans TC 的筆畫磨圓改出來的。"
 const ENGINE_TITLE := "遊戲引擎：Godot Engine"
 const ENGINE_BODY := "MIT License"
 const ENGINE_LINK := "https://godotengine.org/license"

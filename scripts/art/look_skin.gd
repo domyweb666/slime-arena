@@ -12,6 +12,9 @@ const WOOD := &"wood"
 const GUMMY := &"gummy"
 ## 開始畫面按一下換下一個的順序，也是命令列認得的值。
 const ORDER: Array[StringName] = [NIGHT, WOOD, GUMMY, CLASSIC]
+## 圓體與明體（tools/font/make_look_fonts.py 做的），字集與上下高度跟原本那一份一樣。
+const ROUND_FONT := "res://assets/fonts/SlimeRoundTC-Bold.otf"
+const SERIF_FONT := "res://assets/fonts/NotoSerifTC-Black-subset.ttf"
 const LABELS: Dictionary[StringName, String] = {
 	NIGHT: "水燈夜",
 	WOOD: "木版畫",
@@ -141,6 +144,7 @@ func is_classic() -> bool:
 
 ## 水燈夜：深藍半透明的牌子、淡藍細邊，按鈕像亮著的燈。
 func _setup_night() -> void:
+	font_path = ROUND_FONT
 	var ink := Color("0b1330")
 	pause_round = false
 	jump_big = true
@@ -214,6 +218,7 @@ func _setup_night() -> void:
 
 ## 木版畫：米紙底、粗墨線、往右下錯開的墨塊，明體字。
 func _setup_wood() -> void:
+	font_path = SERIF_FONT
 	var ink := Color("1b2238")
 	var paper := Color("f2e4c4")
 	var red := Color("c6503a")
@@ -290,6 +295,7 @@ func _setup_wood() -> void:
 
 ## 果凍玩具：白底、大圓角、淡紫的厚度，按鈕是白邊的糖果。
 func _setup_gummy() -> void:
+	font_path = ROUND_FONT
 	var ink := Color("3a2a5c")
 	var lilac := Color("c9a7cf")
 	pause_round = false

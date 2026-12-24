@@ -1,3 +1,10 @@
+Noto Sans TC (NotoSansTC-Bold-subset.otf, subset):
+© 2014-2021 Adobe (http://www.adobe.com/).
+
+Noto Serif TC (NotoSerifTC-Black-subset.ttf, subset, fixed at weight 900):
+© 2017-2023 Adobe (http://www.adobe.com/).
+
+Slime Round TC (SlimeRoundTC-Bold.otf, modified from Noto Sans TC Bold, rounded stroke ends and corners):
 © 2014-2021 Adobe (http://www.adobe.com/).
 
 This Font Software is licensed under the SIL Open Font License,
