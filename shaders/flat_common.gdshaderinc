@@ -1,5 +1,5 @@
 // 平塗共用的光、明暗、描邊（多米 2026-12-17：角色、木箱、圍牆、樹、石頭、花草要同一套）。
-// 平塗畫風的 3D 東西都 include 這支：史萊姆（slime_body）、貼圖方塊（textured_box：圍牆、角柱、木箱、問號箱）、
+// 平塗畫風的 3D 東西都 include 這支：貼圖方塊（textured_box：圍牆、角柱、木箱、問號箱）、
 // 自然物件（nature_toon：樹、石頭、花草蘑菇）、堆疊草叢（grass_clump），外框（outline_flat、nature_outline）。
 // 改這裡全場一起變；卡通畫風不用這支。
 //
