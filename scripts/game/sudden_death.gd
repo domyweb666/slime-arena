@@ -5,6 +5,7 @@ extends Node3D
 ## 1. 預告：大家停手 sudden_death_announce_time 秒（HUD 蓋大字「突然死亡！」，聽 announced）。
 ##    這段誰都不會受傷、出局：留下的人全部無敵（預告前就出手的跳斬、普攻、招式、炸彈、撞擊都打不到），
 ##    安全區也先不扣人（SafeZone 問 is_truce）；預告結束還在圈外的人，那一刻才照圈外即死算。
+##    預告一開始就把留下的人移到圈內站成一圈、面向圈中央（_line_up），開打時不會擠在一起、也沒有人在圈外。
 ## 2. 開打：留下的人血都變成 sudden_death_hp（一擊就倒，HealthComponent.set_one_hit），放開操作，發 armed。
 ## 3. 掉炸彈：每隔一段時間丟一顆 SuddenDeathBomb（地上紅色預告圈 → 炸彈掉下來爆炸），間隔隨時間縮短。
 ## 勝負照 MatchManager：先打死人的人贏（放決勝特寫）；被炸死不算擊殺，只剩一個人就是他贏。
@@ -20,6 +21,16 @@ const DROP_MARGIN := 0.5
 ## 收掉沒爆的炸彈時冒的煙（寬幾公尺）。
 const FIZZLE_VFX := "dust-puff"
 const FIZZLE_VFX_WIDTH := 1.6
+
+## 預告時站成一圈：身體離圈邊至少幾公尺、離木箱與地雷至少幾公尺；被擋住時整圈最多試轉幾個角度。
+const STAND_EDGE_GAP := 0.5
+const STAND_CLEARANCE := 0.2
+const STAND_TURNS := 24
+## 擋得太多、怎麼轉都不行時，被擋的那個位置每次往圈中央挪幾公尺。
+const STAND_PULL_STEP := 0.25
+
+## 解鎖後幾秒內電腦只走位，不出跳斬也不出招（玩家不受限）。
+const OPENING_WALK_TIME := 0.7
 
 ## 停手時大家的無敵秒數（一定比預告長，開打那一刻收掉）。
 const TRUCE_INVULN := 1000.0
@@ -57,6 +68,15 @@ static func is_on(tree: SceneTree) -> bool:
 static func is_truce(tree: SceneTree) -> bool:
 	for node in tree.get_nodes_in_group(GROUP):
 		if (node as SuddenDeath).phase == Phase.ANNOUNCE:
+			return true
+	return false
+
+
+## 突然死亡剛解鎖的那一小段（AIController 用）。
+static func is_opening(tree: SceneTree) -> bool:
+	for node in tree.get_nodes_in_group(GROUP):
+		var sudden_death := node as SuddenDeath
+		if sudden_death.phase == Phase.BOMBS and sudden_death._bomb_elapsed < OPENING_WALK_TIME:
 			return true
 	return false
 
@@ -170,11 +190,75 @@ func _on_sudden_death_started(sudden_fighters: Array[SlimeCharacter]) -> void:
 		character.invuln_left = TRUCE_INVULN
 		character.slash.cancel_aim()
 		character.move_input = Vector2.ZERO
+	_line_up()
 	var names := PackedStringArray()
 	for character in fighters:
 		names.append(character.display_name)
 	print("[突然死亡] 開始：%s" % "、".join(names))
 	announced.emit(fighters)
+
+
+## 還活著的人平均站成一圈，面向圈中央。玩家（沒有就第一個人）留在他原本那個方向，其他人照原本的方位依序排，鏡頭與大家都移最少。
+func _line_up() -> void:
+	var standing: Array[SlimeCharacter] = []
+	var body := 0.0
+	for character in fighters:
+		if character.is_alive():
+			standing.append(character)
+			body = maxf(body, character.solid_radius())
+	if standing.is_empty():
+		return
+	var lead := standing[0]
+	for character in standing:
+		if character.is_local_player:
+			lead = character
+	var start := _bearing(lead)
+	standing.sort_custom(func(a: SlimeCharacter, b: SlimeCharacter) -> bool:
+		return a != b and (a == lead or (b != lead and fposmod(_bearing(a) - start, TAU) < fposmod(_bearing(b) - start, TAU))))
+	var spots := _stand_spots(standing.size(), start, body)
+	for i in standing.size():
+		SpriteVfx.spawn(self, FIZZLE_VFX, standing[i].global_position + Vector3.UP * 0.3, FIZZLE_VFX_WIDTH)
+		standing[i].stand_at(spots[i], _zone.center)
+		SpriteVfx.spawn(self, FIZZLE_VFX, spots[i] + Vector3.UP * 0.3, FIZZLE_VFX_WIDTH)
+
+
+## 從圈中央看，這個人在哪個方向（弧度）。
+func _bearing(character: SlimeCharacter) -> float:
+	var offset := character.global_position - _zone.center
+	return atan2(offset.z, offset.x)
+
+
+## 圈內平均分開的 count 個位置，第一個在 start 方向。有位置被擋住就整圈轉一點再試；都不行才把被擋的往圈中央挪。
+func _stand_spots(count: int, start: float, body: float) -> Array[Vector3]:
+	var reach := maxf(_zone.radius - body - STAND_EDGE_GAP, 0.0)
+	var spots: Array[Vector3] = []
+	for turn in STAND_TURNS:
+		spots = _ring_of(count, start + TAU / count * turn / STAND_TURNS, reach)
+		if spots.all(_can_stand.bind(body)):
+			return spots
+	spots = _ring_of(count, start, reach)
+	for i in count:
+		while not _can_stand(spots[i], body) and spots[i].distance_to(_zone.center) > STAND_PULL_STEP:
+			spots[i] = spots[i].move_toward(_zone.center, STAND_PULL_STEP)
+	return spots
+
+
+func _ring_of(count: int, start: float, reach: float) -> Array[Vector3]:
+	var spots: Array[Vector3] = []
+	for i in count:
+		var angle := start + TAU * i / count
+		spots.append(_zone.center + Vector3(cos(angle), 0.0, sin(angle)) * reach)
+	return spots
+
+
+## 這裡站得下：在牆內、不在木箱上、不在地雷圈裡。
+func _can_stand(point: Vector3, body: float) -> bool:
+	if not ArenaBounds.contains(point, body) or Crate.blocks(get_tree(), point, body + STAND_CLEARANCE):
+		return false
+	for mine in get_tree().get_nodes_in_group(SlimeMine.GROUP):
+		if ((mine as SlimeMine).global_position - point).length() < _cfg.mine_trigger_radius + STAND_CLEARANCE:
+			return false
+	return true
 
 
 func _arm() -> void:

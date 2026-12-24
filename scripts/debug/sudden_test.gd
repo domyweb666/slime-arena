@@ -42,6 +42,8 @@ func _run() -> void:
 	for threat in THREATS:
 		await _test_threat(threat, false)
 		await _test_threat(threat, true)
+	for tied: int in [2, 4, 10]:
+		await _test_line_up(tied)
 	await _test_outside()
 	await _test_banners()
 	_test_colors()
@@ -158,17 +160,100 @@ func _test_threat(threat: String, truce: bool) -> void:
 	await _shot("2_解鎖")
 
 
-## 時間到那一刻站在圈外：預告時沒事，預告結束才出局。本來就有的復活無敵照樣走完。
+## tied 個人同分：預告一開始就在圈內平均站成一圈、面向圈中央。時間到那一刻有人在跳、有人被打飛、有人在圈外、
+## 有人被網住、有人暈眩（人夠才排得出來）；兩個人那場在玩家本來會站的位置擺一個木箱。
+func _test_line_up(tied: int) -> void:
+	var elites: Array[String] = ["bull"]
+	await _open(maxi(tied, 4), elites if tied == 10 else ([] as Array[String]))
+	await _gather(30.0)
+	var cast := _gm.characters
+	var zone := _gm.safe_zone
+	var player := _gm.player
+	if tied == 2:
+		_put(0, Vector3.RIGHT * 2.0)
+	else:
+		cast[2].receive_hit(cast[3], 1, Vector3.RIGHT)
+	if tied == 10:
+		cast[4].catch_in_net(5.0, 0.5)
+		cast[5].daze(5.0)
+		cast[1].signature.cooldown_left = 0.0
+		cast[1].signature.start(cast[6])
+	player.slash.release_toward(Vector3.BACK * 3.0)
+	await _until(func() -> bool: return player.state == SlimeCharacter.State.AIRBORNE and player.visual_height > 0.3, 2.0)
+	var flying := tied == 2 or cast[2].state == SlimeCharacter.State.KNOCKBACK
+	var bound := tied < 10 or (cast[4].limits.has(StatusLimits.Kind.NETTED) and cast[5].state == SlimeCharacter.State.STUNNED and cast[1].state == SlimeCharacter.State.SKILL)
+	_check(player.state == SlimeCharacter.State.AIRBORNE and flying and bound, "%d 人同分：時間到前有人在空中、被打飛、出招、被網住、暈眩（照人數排）" % tied)
+	if tied == 2:
+		var crate := Crate.new()
+		_gm.arena.add_child(crate)
+		var ahead := player.global_position - zone.center
+		crate.global_position = _spot(Vector3(ahead.x, 0.0, ahead.z).normalized() * (zone.radius - player.solid_radius() - SuddenDeath.STAND_EDGE_GAP))
+	_time_up()
+	for i in range(tied, cast.size()):
+		cast[i].kills = 1
+	var outside := cast[1] if tied == 2 else cast[3]
+	outside.global_position = _outside_spot()
+	await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE, 1.0)
+	var fighters := _gm.sudden_death.fighters
+	var clean := fighters.size() == tied
+	var edge := INF
+	var gap := INF
+	var facing := 1.0
+	for a in fighters:
+		clean = clean and a.is_alive() and a.state == SlimeCharacter.State.FREE and a.visual_height == 0.0 and not a.melee.is_attacking()
+		clean = clean and not a.limits.has(StatusLimits.Kind.NETTED) and not a.limits.has(StatusLimits.Kind.DAZED)
+		clean = clean and ArenaBounds.contains(a.global_position, a.solid_radius()) and not Crate.blocks(get_tree(), a.global_position, a.solid_radius())
+		var to_center := zone.center - a.global_position
+		to_center.y = 0.0
+		edge = minf(edge, zone.radius - to_center.length() - a.solid_radius())
+		facing = minf(facing, a.facing.dot(to_center.normalized()))
+		for b in fighters:
+			if a != b:
+				gap = minf(gap, a.flat_distance_to(b.global_position))
+	_check(clean, "%d 人同分：預告一開始大家都收乾淨、站在地上，沒卡進牆或木箱" % tied)
+	var body: float = fighters.map(func(c: SlimeCharacter) -> float: return c.solid_radius()).max()
+	var even := 2.0 * (zone.radius - body - SuddenDeath.STAND_EDGE_GAP) * sin(PI / tied)
+	_check(edge > SuddenDeath.STAND_EDGE_GAP - 0.05 and gap > even - 0.05, "%d 人同分：平均站一圈（最近的兩人隔 %.2f 公尺，平均分是 %.2f；離圈邊 %.2f）" % [tied, gap, even, edge])
+	_check(facing > 0.99, "%d 人同分：都面向圈中央" % tied)
+	var spots := fighters.map(func(c: SlimeCharacter) -> Vector3: return c.global_position)
+	var fastest := 0.0
+	var turned := false
+	var last := _gm.camera_rig.position
+	var heading := Vector3.ZERO
+	var clock := 0.0
+	while _gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE and clock < 4.0:
+		var step := _gm.camera_rig.position - last
+		last = _gm.camera_rig.position
+		fastest = maxf(fastest, step.length() / get_process_delta_time())
+		if step.length() > 0.01:
+			turned = turned or (heading != Vector3.ZERO and step.normalized().dot(heading) < 0.0)
+			heading = step.normalized()
+		if clock > 0.1:
+			await _shot("7_站位_%d人_剛開始" % tied)
+		if clock > 0.8:
+			await _shot("8_站位_%d人" % tied)
+		clock += get_process_delta_time()
+		await get_tree().process_frame
+	_check(fastest <= _gm.camera_rig.max_follow_speed() + 0.5 and not turned, "%d 人同分：鏡頭順順滑過去，沒有甩（最快每秒 %.1f 公尺）" % [tied, fastest])
+	var kept := true
+	for i in fighters.size():
+		kept = kept and fighters[i].flat_distance_to(spots[i]) < 0.05
+	await _frames(3)
+	_check(kept and _alive() == tied and not outside.controls_locked, "%d 人同分：預告時站著不動，解鎖後一個都沒少（圈外那個也在）" % tied)
+
+
+## 時間到那一刻站在圈外：預告一開始就移回圈內（_test_line_up）。預告中才跑出圈的，預告時沒事，預告結束才出局。
+## 本來就有的復活無敵照樣走完。
 func _test_outside() -> void:
 	await _open(4, [])
 	await _gather(30.0)
 	var outside := _gm.characters[1]
 	_gm.characters[2].invuln_left = 3.0
 	_time_up()
-	outside.global_position = _outside_spot()
 	await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE, 1.0)
+	outside.global_position = _outside_spot()
 	await _wait(1.7)
-	_check(_gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE and not _gm.safe_zone.is_inside(outside.global_position) and outside.is_alive(), "站在圈外的人，預告時沒事")
+	_check(_gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE and not _gm.safe_zone.is_inside(outside.global_position) and outside.is_alive(), "預告中在圈外的人，預告時沒事")
 	await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.BOMBS, 1.0)
 	_check(_gm.characters[2].invuln_left > 0.5 and _gm.characters[2].invuln_left < 1.5, "本來的復活無敵照樣走（剩 %.2f 秒）" % _gm.characters[2].invuln_left)
 	await _frames(3)
@@ -329,11 +414,16 @@ func _measure(rounds: int) -> void:
 		await _until(func() -> bool: return _gm.sudden_death.phase != SuddenDeath.Phase.ANNOUNCE, 4.0)
 		died += start - _alive()
 		var clock := 0.0
+		var blow := [""]
+		var note := func(_victim: SlimeCharacter, killer: SlimeCharacter) -> void:
+			blow[0] = "炸彈" if killer == null else ("普攻" if killer.melee.is_attacking() else "跳斬")
+		GameEvents.character_died.connect(note)
 		while mm.is_running() and clock < 60.0:
 			clock += get_process_delta_time()
 			await get_tree().process_frame
+		GameEvents.character_died.disconnect(note)
 		times.append(clock)
-		print("[suddentest] 第 %d 場：%d 人，解鎖後 %.2f 秒，%s" % [i + 1, start, clock, "打死人" if mm.ended_by_finale else "剩一個人"])
+		print("[suddentest] 第 %d 場：%d 人，解鎖後 %.2f 秒，%s（%s）" % [i + 1, start, clock, "打死人" if mm.ended_by_finale else "剩一個人", blow[0]])
 	times.sort()
 	if times.is_empty():
 		return

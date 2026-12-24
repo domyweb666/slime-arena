@@ -540,6 +540,27 @@ func retire() -> void:
 	_death_shown = false
 
 
+## 突然死亡預告時重新站位（SuddenDeath 呼叫）：正在跳、被打飛、出招、被網住、暈眩都先收掉，再站到 point、面向 look_at。
+## 血、冷卻、無敵都不動。身體從小長回來（跟復活同一段），看不到瞬間移動。
+func stand_at(point: Vector3, look_at: Vector3) -> void:
+	_interrupt()
+	melee.interrupt()
+	limits.clear()
+	hit_stop.time_left = 0.0
+	_stun_left = 0.0
+	_knockback_stun = 0.0
+	_clear_ring_out_credit()
+	state = State.FREE
+	velocity = Vector3.ZERO
+	visual_height = 0.0
+	move_input = Vector2.ZERO
+	global_position = Vector3(point.x, 0.0, point.z)
+	var toward := Vector3(look_at.x - point.x, 0.0, look_at.z - point.z)
+	if toward.length() > 0.05:
+		facing = toward.normalized()
+	visual.play_respawn()
+
+
 ## 被突然死亡的炸彈炸到（SuddenDeath 呼叫）。沒有攻擊者：往外炸飛＋扣血，扣到死也不算任何人的擊殺。
 ## 無敵中不扣。push_direction 是從爆炸中心往外的方向。
 func take_bomb_hit(damage: int, push_direction: Vector3) -> void:

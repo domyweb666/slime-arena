@@ -205,6 +205,13 @@ func _process(delta: float) -> void:
 	_update_strafe(delta)
 
 	_update_safe_circle()
+	# 突然死亡剛解鎖：先走位（繞著目標、太近就退開），不出手。
+	if _target != null and SuddenDeath.is_opening(get_tree()):
+		var gap := _target.global_position - _character.global_position
+		var ahead := Vector3(gap.x, 0.0, gap.z).normalized()
+		var around := _cooldown_move(Vector2(gap.x, gap.z).length(), ahead, Vector3(-ahead.z, 0.0, ahead.x) * _strafe_sign)
+		_set_move(_by_priority(around, _zone_return_direction(), _dodge_direction(delta)))
+		return
 	if _is_dazed(delta):
 		_character.slash.cancel_aim()
 		_set_move(_by_priority(Vector3.ZERO, _zone_return_direction(), Vector3.ZERO))
