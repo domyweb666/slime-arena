@@ -85,6 +85,10 @@ const RANK_FONT_SIZE := 22
 const RANK_NAME_MIN_FONT_SIZE := 16
 const RANK_AVATAR_SIZE := 30.0
 const RANK_HEART_SIZE := 20.0
+## 頭像上的小王冠：圖（在各風格自己的資料夾）、多大、上緣離這一行上緣多遠（蓋住小芽）。
+const CROWN_PATH := "characters/acc_crown.png"
+const RANK_CROWN_SIZE := 21.0
+const RANK_CROWN_TOP := -2.0
 const RANK_NAME_WIDTH := 146.0
 const RANK_OUT_ALPHA := 0.45
 ## 時間的底板多大、字多大。
@@ -225,10 +229,10 @@ func _update_timer() -> void:
 
 func _update_player_info() -> void:
 	if _cfg.jelly_mode:
-		_kills_label.text = "%d／%d" % [_player.jelly, _cfg.jelly_crown_target]
+		_kills_label.text = UiStyle.skin().score_format % [_player.jelly, _cfg.jelly_crown_target]
 		_update_books()
 		return
-	_kills_label.text = "%d／%d" % [_player.kills, _cfg.kill_target]
+	_kills_label.text = UiStyle.skin().score_format % [_player.kills, _cfg.kill_target]
 	var lives := _lives_shown(_player)
 	_lives_label.text = str(lives)
 	# 剩最後一條命變紅。
@@ -267,11 +271,12 @@ func _update_ranking() -> void:
 			continue
 		var character := ranking[i]
 		var lives := _lives_shown(character)
-		var stamp := "%s|%d|%d" % [character.display_name, character.score(), lives]
+		var crowned := _jelly != null and _jelly.crown_holder == character
+		var stamp := "%s|%d|%d|%s" % [character.display_name, character.score(), lives, crowned]
 		if _shown_ranks[i] == stamp:
 			continue
 		_shown_ranks[i] = stamp
-		row.show_character(character, lives)
+		row.show_character(character, lives, crowned)
 
 
 func _update_cooldown() -> void:
@@ -539,7 +544,7 @@ func _make_score_chip(icon: Control, label: Label) -> PanelContainer:
 	chip.add_theme_stylebox_override(&"panel", style)
 	var parts := HBoxContainer.new()
 	parts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parts.add_theme_constant_override(&"separation", 6)
+	parts.add_theme_constant_override(&"separation", UiStyle.skin().score_icon_gap)
 	chip.add_child(parts)
 	for part: Control in [icon, label]:
 		part.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -803,6 +808,8 @@ class RankRow extends Control:
 	var lives_label: Label
 	var _own_back: Panel
 	var _avatar: TextureRect
+	## 頭像上的王冠（LookSkin.rank_crown 才有）。
+	var _crown: TextureRect
 	var _heart: TextureRect
 
 	func build(hud: GameHUD, place: int) -> void:
@@ -817,6 +824,11 @@ class RankRow extends Control:
 		place_label.hide()
 		_avatar = hud._make_picture(null, RANK_AVATAR_SIZE)
 		_put(_avatar, 6.0, RANK_AVATAR_SIZE)
+		if UiStyle.skin().rank_crown:
+			_crown = hud._make_picture(load(Art.look_path(CROWN_PATH)) as Texture2D, RANK_CROWN_SIZE)
+			_put(_crown, 6.0 + (RANK_AVATAR_SIZE - RANK_CROWN_SIZE) * 0.5, RANK_CROWN_SIZE)
+			_crown.position.y = RANK_CROWN_TOP
+			_crown.hide()
 		name_label = _add_label(hud, "Name", 44.0, RANK_NAME_WIDTH, HORIZONTAL_ALIGNMENT_LEFT)
 		kills_label = _add_label(hud, "Kills", 190.0, 30.0, HORIZONTAL_ALIGNMENT_RIGHT)
 		_heart = hud._make_picture(Art.tex(LIFE_ICON_PATH), RANK_HEART_SIZE)
@@ -825,10 +837,12 @@ class RankRow extends Control:
 		lives_label = _add_label(hud, "Lives", 288.0, 22.0, HORIZONTAL_ALIGNMENT_LEFT)
 		lives_label.hide()
 
-	func show_character(character: SlimeCharacter, lives: int) -> void:
+	func show_character(character: SlimeCharacter, lives: int, crowned: bool) -> void:
 		var out := lives == 0
 		_own_back.visible = character.is_local_player
 		_avatar.texture = GameResult.avatar_of(character)
+		if _crown != null:
+			_crown.visible = crowned
 		name_label.text = character.display_name
 		var font := name_label.get_theme_font(&"font")
 		var font_size := RANK_FONT_SIZE

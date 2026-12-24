@@ -28,6 +28,8 @@ var label := "原本"
 # ---- 介面（UiStyle 拿） ----
 ## 整套介面的字型；空的就是專案原本那一份。
 var font_path := ""
+## 整套字再加粗多少（FontVariation 的 embolden，0 = 照字型原本的）。
+var font_embolden := 0.0
 ## 面板與牌子的底、厚度（陰影）、邊；邊寬、圓角、厚度往哪邊錯開多少。大面板另外一組。
 var panel_fill := FlatPalette.WALL
 var panel_shade := Color("a08662")
@@ -52,10 +54,19 @@ var chip_text := FlatPalette.CREAM
 var chip_danger := Color("e86a73")
 var chip_accent := Color("ffd541")
 var chip_corner := 999
+## 膠囊左右、上下的內距。
+var chip_pad := Vector2(14.0, 2.0)
 ## 直接壓在場地上的字：本色與描邊色、描邊幾像素。
 var field_text := Color.WHITE
 var field_halo := Color.BLACK
 var field_outline := 6
+## 頭上身上幾顆的數字；右上角「幾顆／目標」怎麼寫。
+var count_text := FlatPalette.CREAM
+var score_format := "%d／%d"
+## 右上角的小圖跟數字隔多遠。
+var score_icon_gap := 6
+## 排名板上戴王冠的人，頭像上要不要也戴著。
+var rank_crown := false
 ## 按鈕：底、厚度、邊、字。主要（琥珀）、次要、選到的（也是排名板自己那列）、道具。
 var primary := FlatPalette.AMBER
 var primary_shade := Color("fa6a0a")
@@ -85,6 +96,15 @@ var button_depth := Vector2(0.0, 5.0)
 var round_border := 3.0
 var round_depth := Vector2(0.0, 6.0)
 var round_glow := Color(0.0, 0.0, 0.0, 0.0)
+## 跳斬鈕、道具鈕面上靠邊的一彎（半徑 71 的按鈕有多厚）：往下的是暗的（厚度色），往上的是亮的（反光）；零就沒有。
+var round_inset := Vector2.ZERO
+## 搖桿頭的厚度往哪邊錯開多少。
+var knob_depth := Vector2(0.0, 6.0)
+## 平常（手指沒壓著）的透明度：搖桿頭、搖桿底盤（乘上去）、有道具時的道具鈕、沒道具時的道具鈕。
+var knob_idle_alpha := 0.8
+var stick_idle_scale := 0.75
+var item_held_alpha := 0.9
+var item_empty_alpha := 0.65
 ## 暫停鈕：圓的，還是跟牌子一樣的方塊。
 var pause_round := true
 ## 跳斬鈕：平常放大成一顆大按鈕、上面畫跳躍箭頭加字，按住拉開時才縮回搖桿頭的大小。
@@ -93,6 +113,8 @@ var jump_big := false
 var bar_back := Color(FlatPalette.INK, 0.9)
 var bar_own := FlatPalette.FOOT_PLAYER_FILL
 var bar_enemy := FlatPalette.FX_RED
+## 血條的圓角（0 = 方的）。
+var bar_corner := 0
 var own_arrow := FlatPalette.CREAM
 ## 頭上王冠倒數的環。
 var crown_ring := FlatPalette.AMBER
@@ -114,6 +136,8 @@ var start_dim := Color(FlatPalette.INK, 0.55)
 ## 開始畫面大標題的字、描邊。
 var title := FlatPalette.AMBER
 var title_halo := FlatPalette.INK
+## 標題後面的史萊姆比字的中心高多少。
+var title_slime_lift := 92.0
 ## 輸入框的底。
 var field_fill := FlatPalette.CREAM
 
@@ -145,7 +169,21 @@ func is_classic() -> bool:
 ## 水燈夜：深藍半透明的牌子、淡藍細邊，按鈕像亮著的燈。
 func _setup_night() -> void:
 	font_path = ROUND_FONT
+	font_embolden = 0.3
 	var ink := Color("0b1330")
+	chip_pad = Vector2(18.0, 2.0)
+	count_text = Color.WHITE
+	score_format = "%d / %d"
+	score_icon_gap = 9
+	rank_crown = true
+	knob_idle_alpha = 1.0
+	stick_idle_scale = 1.0
+	item_held_alpha = 1.0
+	item_empty_alpha = 0.8
+	title_slime_lift = 119.0
+	round_inset = Vector2(0.0, 10.0)
+	knob_depth = Vector2.ZERO
+	bar_corner = 5
 	pause_round = false
 	jump_big = true
 	bar_back = Color(ink, 0.9)
@@ -220,6 +258,17 @@ func _setup_night() -> void:
 func _setup_wood() -> void:
 	font_path = SERIF_FONT
 	var ink := Color("1b2238")
+	chip_pad = Vector2(18.0, 2.0)
+	count_text = Color("f9efd8")
+	score_format = "%d / %d"
+	score_icon_gap = 9
+	rank_crown = true
+	knob_idle_alpha = 1.0
+	stick_idle_scale = 1.0
+	item_held_alpha = 1.0
+	item_empty_alpha = 0.8
+	title_slime_lift = 119.0
+	knob_depth = Vector2.ZERO
 	var paper := Color("f2e4c4")
 	var red := Color("c6503a")
 	pause_round = false
@@ -296,7 +345,20 @@ func _setup_wood() -> void:
 ## 果凍玩具：白底、大圓角、淡紫的厚度，按鈕是白邊的糖果。
 func _setup_gummy() -> void:
 	font_path = ROUND_FONT
+	font_embolden = 0.3
 	var ink := Color("3a2a5c")
+	chip_pad = Vector2(18.0, 2.0)
+	count_text = Color.WHITE
+	score_format = "%d / %d"
+	score_icon_gap = 9
+	rank_crown = true
+	knob_idle_alpha = 1.0
+	stick_idle_scale = 1.0
+	item_held_alpha = 1.0
+	item_empty_alpha = 0.8
+	title_slime_lift = 119.0
+	round_inset = Vector2(0.0, -10.0)
+	bar_corner = 5
 	var lilac := Color("c9a7cf")
 	pause_round = false
 	jump_big = true

@@ -143,6 +143,7 @@ func _apply_font() -> void:
 	var variation := load(FONT_VARIATION_PATH) as FontVariation
 	var path := skin().font_path
 	var classic_font := load(CLASSIC_FONT_PATH) as Font
+	variation.variation_embolden = skin().font_embolden
 	if path.is_empty():
 		variation.base_font = classic_font
 		variation.fallbacks = []

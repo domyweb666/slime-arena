@@ -65,8 +65,14 @@ const PANEL_DEPTH := 8
 const PANEL_CORNER := 22
 ## 圓形按鈕的厚度。
 const ROUND_DEPTH := 6.0
-## 膠囊左右、上下的內距。
-const CAPSULE_PAD := Vector2(14.0, 2.0)
+## 圓形按鈕面上靠邊那一彎：LookSkin.round_inset 是照半徑多少的按鈕寫的、亮的那種往白色調幾成。
+const INSET_RADIUS := 71.0
+const INSET_LIGHT := 0.35
+## 按鈕外面的光往外散多遠（按鈕半徑多少時）、光的貼圖多大。
+const GLOW_REACH := 34.0
+const GLOW_TEXTURE_SIZE := 256
+
+static var _glow: GradientTexture2D
 ## 圓形用幾段線畫。
 const ROUND_STEPS := 48
 
@@ -194,10 +200,11 @@ static func _box(fill: Color, edge: Color, border: int, corner: int, shade: Colo
 static func capsule() -> StyleBoxFlat:
 	# 圓角給很大，引擎會自己縮到高度的一半。
 	var style := flat(skin().chip_fill, skin().chip_corner)
-	style.content_margin_left = CAPSULE_PAD.x
-	style.content_margin_right = CAPSULE_PAD.x
-	style.content_margin_top = CAPSULE_PAD.y
-	style.content_margin_bottom = CAPSULE_PAD.y
+	var pad := skin().chip_pad
+	style.content_margin_left = pad.x
+	style.content_margin_right = pad.x
+	style.content_margin_top = pad.y
+	style.content_margin_bottom = pad.y
 	return style
 
 
@@ -245,14 +252,54 @@ static func style_line_edit(edit: LineEdit) -> void:
 
 ## 圓形按鈕：底色的圓、描邊、旁邊一彎實心厚度。圓心 center、半徑 radius 是按鈕面（含描邊）；
 ## 厚度畫在面的下面、錯開 depth。三塊互不重疊，所以整顆半透明（alpha < 1）時不會有疊色。
+## inset：面上靠邊再加一彎（給 skin().round_inset；往下是暗的厚度色、往上是亮的反光），零就沒有。
 static func draw_round_button(
 	canvas: CanvasItem, center: Vector2, radius: float, fill: Color, shade: Color, edge: Color, alpha := 1.0,
-	depth := skin().round_depth,
+	depth := skin().round_depth, inset := Vector2.ZERO,
 ) -> void:
 	var border := skin().round_border
 	draw_round_depth(canvas, center, radius, shade, alpha, depth)
 	canvas.draw_circle(center, radius - border + 0.5, Color(fill, fill.a * alpha), true, -1.0, true)
+	if inset != Vector2.ZERO:
+		var tint := shade if inset.y > 0.0 else fill.lerp(Color.WHITE, INSET_LIGHT)
+		_draw_inset(canvas, center, radius - border + 0.5, inset * radius / INSET_RADIUS, Color(tint, tint.a * alpha))
 	canvas.draw_arc(center, radius - border * 0.5, 0.0, TAU, ROUND_STEPS, Color(edge, edge.a * alpha), border, true)
+
+
+## 圓的裡面靠 inset 那一邊的一彎月牙：圓扣掉往反方向挪的同一個圓。
+static func _draw_inset(canvas: CanvasItem, center: Vector2, radius: float, inset: Vector2, color: Color) -> void:
+	var toward := inset.angle()
+	var lean := asin(clampf(inset.length() * 0.5 / radius, 0.0, 1.0))
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for i in ROUND_STEPS + 1:
+		var side := 2.0 * float(i) / float(ROUND_STEPS) - 1.0
+		outer.append(center + Vector2.from_angle(toward + side * (PI * 0.5 + lean)) * radius)
+		inner.append(center - inset + Vector2.from_angle(toward - side * (PI * 0.5 - lean)) * radius)
+	# 兩條弧的頭尾是同一點，只留一份。
+	canvas.draw_colored_polygon(outer + inner.slice(1, -1), color)
+	# 月牙的內緣補一條細線，斜的地方才不會有鋸齒。
+	canvas.draw_polyline(inner, color, 1.0, true)
+
+
+## 圓形按鈕外面一圈散開的光（水燈夜）：一張放射狀的漸層，按鈕面會蓋掉中間。
+static func draw_round_glow(canvas: CanvasItem, center: Vector2, radius: float, color: Color) -> void:
+	if _glow == null:
+		var gradient := Gradient.new()
+		# 從按鈕邊（半徑的 0.68）往外散到 0。
+		gradient.offsets = PackedFloat32Array([0.0, 0.66, 0.74, 0.82, 0.91, 1.0])
+		gradient.colors = PackedColorArray([
+			Color.WHITE, Color.WHITE, Color(1.0, 1.0, 1.0, 0.62), Color(1.0, 1.0, 1.0, 0.27), Color(1.0, 1.0, 1.0, 0.07), Color(1.0, 1.0, 1.0, 0.0),
+		])
+		_glow = GradientTexture2D.new()
+		_glow.gradient = gradient
+		_glow.width = GLOW_TEXTURE_SIZE
+		_glow.height = GLOW_TEXTURE_SIZE
+		_glow.fill = GradientTexture2D.FILL_RADIAL
+		_glow.fill_from = Vector2(0.5, 0.5)
+		_glow.fill_to = Vector2(1.0, 0.5)
+	var reach := radius * (1.0 + GLOW_REACH / INSET_RADIUS)
+	canvas.draw_texture_rect(_glow, Rect2(center - Vector2.ONE * reach, Vector2.ONE * reach * 2.0), false, color)
 
 
 ## 圓形按鈕旁邊那一彎厚度（按鈕面是貼圖時單獨用）。
@@ -260,6 +307,10 @@ static func draw_round_depth(
 	canvas: CanvasItem, center: Vector2, radius: float, shade: Color, alpha := 1.0, depth := skin().round_depth,
 ) -> void:
 	if depth == Vector2.ZERO:
+		return
+	# 整顆不透明的風格：下面直接墊一個錯開的圓，邊緣是平滑的。
+	if not skin().is_classic() and alpha >= 1.0:
+		canvas.draw_circle(center + depth, radius, shade, true, -1.0, true)
 		return
 	var points := PackedVector2Array()
 	# 錯開的那個圓朝外的半圈，再沿著按鈕面的半圈走回來：一彎月牙。

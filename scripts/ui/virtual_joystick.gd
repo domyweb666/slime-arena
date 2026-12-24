@@ -15,10 +15,8 @@ signal released(final_value: Vector2)
 ## 底盤是半透明深色底加淺色邊；搖桿頭是石色實心、深色描邊、底下一彎厚度，跳斬搖桿的頭是琥珀色。
 const KNOB_ALPHA_PRESSED := 0.95
 ## 虛化（2026-12-19 多米：比照荒野亂鬥）：平常半透明、手指按住或拖動時變實，不擋場上的東西。
-## 2026-12-22 美術升級 B 版：目標畫面的按鈕是實心的，平常從 0.45 調到 0.8（還是比按住時淡一點）。
-const KNOB_ALPHA_IDLE := 0.8
-## 底盤平常淡到原本的幾成（按住時回到原本的透明度）。B 版從 0.5 調到 0.75。
-const BASE_IDLE_SCALE := 0.75
+## 平常的透明度在 LookSkin.knob_idle_alpha（2026-12-22 美術升級 B 版：按鈕是實心的，從 0.45 調到 0.8）；
+## 底盤平常淡到原本的幾成在 LookSkin.stick_idle_scale（B 版從 0.5 調到 0.75）。
 ## 虛、實之間漸變幾秒。
 const FADE_TIME := 0.1
 ## 手指推不到螢幕最邊邊，留這麼多；靠邊按時推到底至少也要推這麼遠。
@@ -179,21 +177,21 @@ func _update_value(point: Vector2) -> void:
 func _draw() -> void:
 	var look := UiStyle.skin()
 	var center := size * 0.5 + _drawn_center() - _home_center()
-	# 底盤：半透明深色底、淺色邊，平常再淡一點（BASE_IDLE_SCALE）。放大的跳斬鈕平常不畫底盤，按住才浮出來。
+	# 底盤：半透明深色底、淺色邊，平常再淡一點（stick_idle_scale）。放大的跳斬鈕平常不畫底盤，按住才浮出來。
 	var big := jump_knob and look.jump_big
-	var base_scale := _presence if big else lerpf(BASE_IDLE_SCALE, 1.0, _presence)
+	var base_scale := _presence if big else lerpf(look.stick_idle_scale, 1.0, _presence)
 	var edge := look.stick_edge_width
 	draw_circle(center, base_radius - edge, _faded(look.stick_fill, base_scale), true, -1.0, true)
 	draw_arc(center, base_radius - edge * 0.5, 0.0, TAU, 64, _faded(look.stick_edge, base_scale), edge, true)
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
-	var knob_alpha := lerpf(1.0 if big else KNOB_ALPHA_IDLE, KNOB_ALPHA_PRESSED, _presence)
+	var knob_alpha := lerpf(1.0 if big else look.knob_idle_alpha, KNOB_ALPHA_PRESSED if look.is_classic() else 1.0, _presence)
 	var radius := lerpf(base_radius * JUMP_BIG_RATIO, knob_radius, _presence) if big else knob_radius
 	if jump_knob:
 		if look.round_glow.a > 0.0:
-			_draw_glow(knob, radius, look.round_glow)
-		UiStyle.draw_round_button(self, knob, radius, look.primary, look.primary_shade, look.primary_edge, knob_alpha)
+			UiStyle.draw_round_glow(self, knob, radius, look.round_glow)
+		UiStyle.draw_round_button(self, knob, radius, look.primary, look.primary_shade, look.primary_edge, knob_alpha, look.round_depth, look.round_inset)
 	else:
-		UiStyle.draw_round_button(self, knob, radius, look.knob, look.knob_shade, look.knob_edge, knob_alpha)
+		UiStyle.draw_round_button(self, knob, radius, look.knob, look.knob_shade, look.knob_edge, knob_alpha, look.knob_depth)
 
 	var font := get_theme_default_font()
 	if big:
@@ -204,12 +202,6 @@ func _draw() -> void:
 		UiStyle.draw_centered_text(self, font, knob, caption, 24, Color(look.primary_text if jump_knob else look.text, knob_alpha))
 	if charge_slots > 1:
 		_draw_charges(knob, radius)
-
-
-## 按鈕外面一圈光：幾個越來越大的淡圓疊起來，不用貼圖也不用後製。
-func _draw_glow(at: Vector2, radius: float, color: Color) -> void:
-	for i in 4:
-		draw_circle(at, radius + 6.0 + 7.0 * i, Color(color, color.a * 0.22), true, -1.0, true)
 
 
 ## 放大的跳斬鈕的面：上面一支跳躍箭頭、下面寫字（冷卻中不畫，讓給倒數的秒數）。

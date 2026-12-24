@@ -62,6 +62,8 @@ var _cfg: GameConfig
 var jelly: JellySystem
 ## 每筆：{ "position": Vector3, "text": String, "color": Color, "age": float }
 var _damage_texts: Array[Dictionary] = []
+## 圓角血條的樣式盒：畫的當下就記進畫面，同一個改顏色重複用。
+var _bar_box := StyleBoxFlat.new()
 
 
 func setup(
@@ -150,7 +152,7 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	var anchor := bar_anchor(character)
 	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)
 	var border := Vector2.ONE * BAR_BORDER
-	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), look.bar_back if Art.is_flat() else Color(0.05, 0.05, 0.08, 0.9))
+	_draw_bar(Rect2(top_left - border, BAR_SIZE + border * 2.0), look.bar_back if Art.is_flat() else Color(0.05, 0.05, 0.08, 0.9), look.bar_corner + int(BAR_BORDER))
 	var fill_color := PLAYER_BAR_COLOR if character.is_local_player else ENEMY_BAR_COLOR
 	if Art.is_flat():
 		# 平塗：自己用玩家綠本色、敵人用特效紅（AAP-64 色盤）。
@@ -160,7 +162,7 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	if character.health.one_hit:
 		fill_size.x = maxf(fill_size.x, BAR_SIZE.x * HealthComponent.ONE_HIT_BAR_RATIO)
 		fill_color = fill_color.lerp(FlatPalette.CREAM, HealthComponent.one_hit_blink())
-	draw_rect(Rect2(top_left, fill_size), fill_color)
+	_draw_bar(Rect2(top_left, fill_size), fill_color, look.bar_corner)
 	_draw_outlined_text(
 		font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
 		NAME_FONT_SIZE, look.field_text
@@ -189,6 +191,18 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 		)
 
 
+## 血條的一塊：方的直接畫，圓角的風格用樣式盒。
+func _draw_bar(rect: Rect2, color: Color, corner: int) -> void:
+	if UiStyle.skin().bar_corner <= 0:
+		draw_rect(rect, color)
+		return
+	if rect.size.x < 1.0:
+		return
+	_bar_box.bg_color = color
+	_bar_box.set_corner_radius_all(corner)
+	draw_style_box(_bar_box, rect)
+
+
 ## 名字與血條左邊：身上幾顆果凍；戴王冠的人右邊再畫倒數環（剩多少環就剩多長，中間是秒數）。
 func _draw_jelly(font: Font, character: SlimeCharacter, anchor: Vector2) -> void:
 	var name_width := font.get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, NAME_FONT_SIZE).x
@@ -197,7 +211,7 @@ func _draw_jelly(font: Font, character: SlimeCharacter, anchor: Vector2) -> void
 	var text := str(character.jelly)
 	var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, JELLY_FONT_SIZE).x
 	var text_center := Vector2(anchor.x - side - text_width * 0.5, middle)
-	UiStyle.draw_centered_text(self, font, text_center, text, JELLY_FONT_SIZE, UiStyle.chip_text(), 8)
+	UiStyle.draw_centered_text(self, font, text_center, text, JELLY_FONT_SIZE, UiStyle.skin().count_text, 8)
 	var icon_center := Vector2(anchor.x - side - text_width - JELLY_ICON_GAP - JELLY_ICON_SIZE * 0.5, middle)
 	JellyIcon.paint(self, icon_center, JELLY_ICON_SIZE, 2.5)
 	if jelly == null or jelly.crown_holder != character:
