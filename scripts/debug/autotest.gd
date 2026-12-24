@@ -4801,6 +4801,7 @@ func _until(condition: Callable, timeout: float) -> void:
 
 
 ## 等畫面畫完一格再截。等太久就大聲失敗，不要整組卡住（2026-12-20 有一次全組停在截圖附近不動，原因沒查到）。
+## 視窗被縮到最小時引擎不畫靜止的畫面（還有特效生滅時照畫，所以以前只有靜止的結算畫面等不到），這時自己畫一格再截。
 func _shot(shot_name: String) -> void:
 	var drawn := [false]
 	var on_drawn := func() -> void: drawn[0] = true
@@ -4808,6 +4809,9 @@ func _shot(shot_name: String) -> void:
 	var deadline := Time.get_ticks_msec() + SHOT_TIMEOUT_MSEC
 	while not drawn[0] and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+		if not drawn[0] and not DisplayServer.window_can_draw():
+			print("[autotest] 視窗被縮到最小，自己畫一格再截：%s" % shot_name)
+			RenderingServer.force_draw(false)
 	if not drawn[0]:
 		RenderingServer.frame_post_draw.disconnect(on_drawn)
 		_check(false, "截圖等不到畫面（視窗沒有在畫）：%s" % shot_name)
