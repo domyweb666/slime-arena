@@ -88,13 +88,8 @@ func play(victim: SlimeCharacter, killer: SlimeCharacter, _winner: SlimeCharacte
 	assert(not _playing, "決勝特寫已經在放了，一場只會放一次")
 	_victim = victim
 	_killer = killer
-	var toward_killer := killer.global_position - victim.global_position
-	toward_killer.y = 0.0
-	_focus_point = (
-		victim.global_position
-		+ (toward_killer * FRAME_KILLER_SHARE).limit_length(FRAME_KILLER_MAX_SHIFT)
-		+ Vector3(0.0, 0.0, -FRAME_DROP)
-	)
+	victim.visual.mark_finale(killer.global_position.direction_to(victim.global_position))
+	_focus_point = _aim_focus()
 	_start_usec = Time.get_ticks_usec()
 	_playing = true
 	_title_shown = false
@@ -110,6 +105,14 @@ func play(victim: SlimeCharacter, killer: SlimeCharacter, _winner: SlimeCharacte
 	_root.modulate.a = 1.0
 	visible = true
 	await finished
+
+
+## 鏡頭該看哪：被打的人的身體（飛出去就跟著），往攻擊者挪一點。
+func _aim_focus() -> Vector3:
+	var body := _victim.visual.body_point()
+	var toward_killer := _killer.global_position - body
+	toward_killer.y = 0.0
+	return body + (toward_killer * FRAME_KILLER_SHARE).limit_length(FRAME_KILLER_MAX_SHIFT) + Vector3(0.0, 0.0, -FRAME_DROP)
 
 
 func _process(_delta: float) -> void:
@@ -132,6 +135,7 @@ func _update_playing(t: float) -> void:
 	# 慢動作一開始推鏡頭、壓暗（先快後慢）。
 	var push := clampf((t - slow_start) / maxf(_cfg.finale_push_time, 0.001), 0.0, 1.0)
 	var eased := 1.0 - pow(1.0 - push, 3.0)
+	_focus_point = _aim_focus()
 	_camera_rig.set_finale_focus(_focus_point, eased, _cfg.finale_zoom)
 	# 平塗：壓暗照推近的進度分階跳上去（鏡頭照舊平滑推）。
 	var dim_amount := ceilf(push * FLAT_DIM_STEPS) / FLAT_DIM_STEPS if Art.is_flat() else eased
@@ -196,7 +200,7 @@ func _update_spots() -> void:
 ## 角色身體中心在畫面上的位置（x、y）與亮圈半徑換成像素（z）。
 func _screen_spot(character: SlimeCharacter) -> Vector3:
 	var camera := _camera_rig.camera
-	var center := character.global_position + Vector3.UP * (character.chest_height() + character.visual_height)
+	var center := character.visual.body_point() + Vector3.UP * (character.chest_height() + character.visual_height)
 	var at := camera.unproject_position(center)
 	var edge := camera.unproject_position(center + camera.global_transform.basis.x * _cfg.finale_spot_radius)
 	return Vector3(at.x, at.y, at.distance_to(edge))

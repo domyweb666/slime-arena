@@ -41,6 +41,8 @@ class Spec:
 	## 半徑變化的緩動次方（越大越「一下子就衝出去」）。
 	var ease_power := 2.6
 	var facing := Facing.GROUND
+	## 整圈多濃（1 = 原本）。
+	var strength := 1.0
 	## 這一圈是誰弄出來的（角色色）；新整體風格有些圈照他的顏色染。透明＝不指定。
 	var owner_color := Color(0, 0, 0, 0)
 
@@ -113,6 +115,7 @@ func _build_flat() -> void:
 		return
 	sprite.play_time = spec.life
 	sprite.set_owner_color(spec.owner_color)
+	sprite.soften(spec.strength)
 	# 身後的亮圈本來就要被身體擋住，不能往鏡頭挪。
 	sprite.lift_above_ground = false
 	sprite.set_render_priority(RENDER_PRIORITY)
@@ -145,9 +148,9 @@ func _apply(t: float) -> void:
 	var grow := 1.0 - pow(1.0 - t, spec.ease_power)
 	var radius := lerpf(spec.radius_from, spec.radius_to, grow)
 	var width := minf(lerpf(spec.width_from, spec.width_to, t), radius)
-	var opacity := 1.0
+	var opacity := spec.strength
 	if t > spec.fade_from:
-		opacity = 1.0 - (t - spec.fade_from) / maxf(1.0 - spec.fade_from, 0.001)
+		opacity *= 1.0 - (t - spec.fade_from) / maxf(1.0 - spec.fade_from, 0.001)
 	_ring.set_radius(radius)
 	_ring.set_ring_width(width / radius)
 	var fill := spec.fill_color if spec.fill_color.a > 0.0 else spec.color

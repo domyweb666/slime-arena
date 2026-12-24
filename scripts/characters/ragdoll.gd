@@ -7,9 +7,10 @@ extends Node
 ## 擊飛時腰要貼著遊戲算好的位置走。這裡只跟平地、圓牆、木箱碰，碰不到角色與掉落物。
 ##
 ## 三級：nudge()（輕推，彈回來）、launch()（打飛，腰跟著角色、其他癱軟）、die()（整個放掉）。
+## 另外 fall() 是掉進地洞：腰照固定的時間滑進洞裡，其他亂揮。
 ## 數值都在 resources/ragdoll_config.tres。
 
-enum Mode { OFF, FLY, RECOVER, DEAD }
+enum Mode { OFF, FLY, RECOVER, DEAD, PIT }
 ## 名額的順位，大的先。
 enum Tier { FLY, PIT, DEAD, FINALE }
 
@@ -87,6 +88,27 @@ const BLEND_IN := 0.06
 ## 整體比這慢（公尺／秒，方均根）、連續這麼久，就算停了。
 const REST_SPEED := 0.45
 const REST_TIME := 0.1
+## 擊飛的後半段上半身收回到倒幾成、離該倒的角度容許幾度、拉回多用力：落地時頭才不會比腰低，看起來像插進地裡。
+const FLY_RISE := 0.25
+const FLY_RISE_SLACK := 6.0
+const FLY_RISE_PULL := 0.3
+## 攤平：軀幹的厚度算進去，離地這麼近（公尺）就算碰到地了；最晚第幾秒開始拉。
+const LAY_TOUCH := 0.08
+const LAY_LATEST := 0.6
+const LAY_DAMP := 5.0
+const LAY_DONE := 0.15
+## 攤平時離牆多留多少（公尺）：腳掌比腳踝多伸出去這麼長。
+const LAY_WALL_ROOM := 0.15
+## 攤平時手臂離身體幾度（最小、最大）、前臂再往上折幾度、腿往外張幾度、頭歪幾度。
+const LAY_ARM := Vector2(48.0, 128.0)
+const LAY_FORE := Vector2(0.0, 48.0)
+const LAY_LEG := Vector2(10.0, 34.0)
+const LAY_HEAD := 24.0
+## 掉洞：亂揮的是哪幾個點、多快（弧度／秒）、往上甩佔幾成；腰往下掉的曲線是時間的幾次方。
+const FLAIL_POINTS: Array[int] = [HAND_L, HAND_R, FOOT_L, FOOT_R]
+const FLAIL_RATE := 24.0
+const FLAIL_LIFT := 0.35
+const PIT_DROP_POWER := 1.8
 ## 往前探木箱的距離（公尺）。
 const OBSTACLE_REACH := 0.45
 
@@ -131,6 +153,18 @@ var _anchor_slip := Vector3.ZERO
 ## 這次往哪飛、飛到幾成了。
 var _fly_direction := Vector3.RIGHT
 var _fly_progress := 0.0
+## 掉洞：坑中心、坑半寬、踩空那一刻腰在哪、掉到幾成了。
+var _pit_center := Vector3.ZERO
+var _pit_half := 0.6
+var _pit_from := Vector3.ZERO
+var _pit_progress := 0.0
+## 攤平：開始幾秒了（負的 = 還沒碰到地）、仰躺是 1 趴著是 -1、頭朝哪、每個身體質點在身體平面上的位置（x 往左、y 往頭）。
+var _lay_time := -1.0
+var _lay_side := 1.0
+var _lay_heading := Vector3.RIGHT
+var _lay_spots := PackedVector2Array()
+## 現在離攤平最遠的那個質點還差多遠（公尺）。
+var _lay_gap := 0.0
 var _sword_loose := false
 ## 脫手的大劍，劍身的面朝哪。
 var _blade := Vector3.UP
@@ -158,6 +192,7 @@ var _hips_above_joints := Vector3.ZERO
 var _root_inverse := Transform3D.IDENTITY
 var _handslot := -1
 var _hand := -1
+var _toes := PackedInt32Array()
 
 ## 動作播完、布娃娃還沒蓋上去時的姿勢，下一幀推進動作前要還回去。
 var _animated: Array[Quaternion] = []
@@ -194,6 +229,7 @@ func setup(skeleton: Skeleton3D, character: SlimeCharacter) -> void:
 		_point_bones.append(_find(bone))
 	_hand = _find(&"hand.r")
 	_handslot = _find(&"handslot.r")
+	_toes = [_find(&"toes.l"), _find(&"toes.r")]
 	_touched = _bones.duplicate()
 	_touched.append(_handslot)
 	_animated.resize(_touched.size())
@@ -238,7 +274,7 @@ func pelvis() -> Vector3:
 
 ## 往受力方向推一下上半身再彈回來，疊在原本動作上。
 func nudge(direction: Vector3, stagger: bool) -> void:
-	if not config.enabled or _mode in [Mode.FLY, Mode.DEAD]:
+	if not config.enabled or _mode in [Mode.FLY, Mode.DEAD, Mode.PIT]:
 		return
 	var push := Vector2(direction.x, direction.z)
 	if push.length() < 0.05:
@@ -253,7 +289,7 @@ func nudge(direction: Vector3, stagger: bool) -> void:
 
 ## 被打飛。height 是會彈多高；太矮的只踉蹌。要在角色離開地面之前呼叫（姿勢從現在這一刻接手）。
 func launch(direction: Vector3, height: float) -> void:
-	if not config.enabled or _mode == Mode.DEAD:
+	if not config.enabled or _mode in [Mode.DEAD, Mode.PIT]:
 		return
 	if height < config.limp_min_height:
 		if _mode != Mode.FLY:
@@ -274,9 +310,9 @@ func launch(direction: Vector3, height: float) -> void:
 
 
 ## 被打倒：整個放掉。direction 是受力方向（可以是零，就原地癱下去），distance 是這一下原本會打飛幾公尺。
-## 回傳有沒有接手；沒有就照原本的動作倒。
-func die(direction: Vector3, distance: float) -> bool:
-	if not config.enabled or not _claim(Tier.DEAD):
+## finale 是決勝那一下：不受名額限制。回傳有沒有接手；沒有就照原本的動作倒。
+func die(direction: Vector3, distance: float, finale := false) -> bool:
+	if not config.enabled or not _claim(Tier.FINALE if finale else Tier.DEAD):
 		return false
 	# 飛到一半被打死就接著現在的姿勢往下算。
 	if _mode != Mode.FLY:
@@ -284,6 +320,7 @@ func die(direction: Vector3, distance: float) -> bool:
 	_mode = Mode.DEAD
 	_time = 0.0
 	_rested_at = -1.0
+	_lay_time = -1.0
 	_blade = _bases_from(_points)[B_SWORD].z
 	_sword_loose = config.drop_sword
 	_blade_spin = _random.randf_range(-14.0, 14.0)
@@ -292,7 +329,7 @@ func die(direction: Vector3, distance: float) -> bool:
 		_spin(Vector3.RIGHT.rotated(Vector3.UP, _random.randf() * TAU), 1.2, 0.0)
 		return true
 	flat = flat.normalized()
-	var speed := clampf(distance * config.death_speed_per_meter, config.death_min_speed, config.death_max_speed)
+	var speed := launch_speed(distance)
 	var push := flat * speed + Vector3.UP * (config.death_lift + speed * config.death_lift_share)
 	for i in POINT_COUNT:
 		_velocities[i] = _velocities[i] * 0.3 + push
@@ -302,6 +339,39 @@ func die(direction: Vector3, distance: float) -> bool:
 		_velocities[TIP] += toss * 1.6
 		_velocities[POMMEL] += toss * 0.6
 	return true
+
+
+## 這一下原本會打飛 distance 公尺：屍體飛出去多快（公尺／秒）。
+func launch_speed(distance: float) -> float:
+	return clampf(distance * config.death_speed_per_meter, config.death_min_speed, config.death_max_speed)
+
+
+## 踩空掉進地洞：center 是坑中心、half 是坑半寬。掉到幾成由 set_pit_progress 每幀給，跟原本的下沉畫面同一個時間。
+## 回傳有沒有接手；沒有就是原本那樣縮小沉下去。
+func fall(center: Vector3, half: float, finale := false) -> bool:
+	if not config.enabled or not config.pit_enabled or _mode == Mode.DEAD or not _claim(Tier.FINALE if finale else Tier.PIT):
+		return false
+	if _mode != Mode.FLY:
+		_capture()
+	_mode = Mode.PIT
+	_time = 0.0
+	_pit_center = center
+	_pit_half = half
+	_pit_progress = 0.0
+	_pit_from = (_points[HIP_L] + _points[HIP_R]) * 0.5
+	_anchor = _pit_from
+	_anchor_before = _anchor
+	# 往坑裡栽過去；剛好在正中間就隨便挑一邊。
+	var toward := center - _pit_from
+	toward.y = 0.0
+	if toward.length() < 0.15:
+		toward = Vector3.RIGHT.rotated(Vector3.UP, _random.randf() * TAU)
+	_spin(toward, config.pit_spin * _random.randf_range(0.8, 1.2), 0.45)
+	return true
+
+
+func set_pit_progress(progress: float) -> void:
+	_pit_progress = progress
 
 
 ## 馬上變回原本的動作，什麼都不留（復活、上結算台）。
@@ -355,18 +425,28 @@ func apply(delta: float) -> void:
 				_check_rest(delta)
 			_weight = clampf(maxf(_weight, _time / BLEND_IN), 0.0, 1.0)
 			_write_pose()
+		Mode.PIT:
+			_simulate(delta)
+			_weight = clampf(maxf(_weight, _time / BLEND_IN), 0.0, 1.0)
+			_write_pose()
 		Mode.RECOVER:
 			_apply_recover()
 
 
-## 要一個名額。滿了就把順位比我低的趕走；都不比我低就回傳 false。
+## 腰釘在指定的位置上（打飛、掉洞）。
+func _is_led() -> bool:
+	return _mode == Mode.FLY or _mode == Mode.PIT
+
+
+## 要一個名額。滿了就把順位比我低的趕走；都不比我低就回傳 false。決勝的那一個不佔名額，一定要得到。
 func _claim(tier: Tier) -> bool:
 	if self in _running:
 		_tier = tier
 		return true
-	if _running.size() >= config.max_active:
+	var others := _running.filter(func(other: Ragdoll) -> bool: return other._tier != Tier.FINALE)
+	if tier != Tier.FINALE and others.size() >= config.max_active:
 		var lowest: Ragdoll = null
-		for other in _running:
+		for other: Ragdoll in others:
 			if lowest == null or other._rank(other._tier) < lowest._rank(lowest._tier):
 				lowest = other
 		if lowest == null or lowest._rank(lowest._tier) >= _rank(tier):
@@ -462,8 +542,11 @@ func _simulate(delta: float) -> void:
 	if _mode == Mode.FLY:
 		_fly_progress = _character.knockback.progress()
 		_anchor = _anchor_target(_fly_progress) + _anchor_slip * (1.0 - smoothstep(0.0, 0.6, _fly_progress))
+	elif _mode == Mode.PIT:
+		_anchor = _pit_hips()
 	else:
 		_find_obstacle(delta)
+		_start_laying(delta)
 	_left_over = minf(_left_over + delta, STEP * MAX_STEPS)
 	var steps := int(_left_over / STEP)
 	_left_over -= steps * STEP
@@ -476,11 +559,11 @@ func _simulate(delta: float) -> void:
 	var between := _left_over / STEP
 	for i in POINT_COUNT:
 		_shown[i] = _before[i].lerp(_points[i], between)
-	if _mode == Mode.FLY:
-		# 腰一定剛好在遊戲算的位置上。
+	if _is_led():
+		# 腰一定剛好在指定的位置上。
 		var fix := _anchor - pelvis()
 		for i in POINT_COUNT:
-			_shown[i] = _keep_inside(_shown[i] + fix, POINT_RADIUS[i] * _scale)
+			_shown[i] = _keep_clear(i, _shown[i] + fix)
 	if _sword_loose:
 		_turn_blade(delta)
 	assert(_shown[MID].is_finite() and _shown[TIP].is_finite(), "布娃娃的位置算壞了")
@@ -503,20 +586,30 @@ func _turn_blade(delta: float) -> void:
 
 
 func _step(hop: Vector3) -> void:
-	var fall := Vector3.DOWN * (config.fly_gravity if _mode == Mode.FLY else config.gravity) * STEP
-	var keep := exp(-AIR_DRAG * STEP)
-	var carried := hop * config.fly_carry if _mode == Mode.FLY else Vector3.ZERO
+	var pull := Vector3.DOWN * (config.fly_gravity if _is_led() else config.gravity) * STEP
+	var laying := _lay_shifts() if _lay_time >= 0.0 else PackedVector3Array()
+	var keep := exp(-(AIR_DRAG + (LAY_DAMP if _lay_time >= 0.0 else 0.0)) * STEP)
+	var carried := hop * config.fly_carry if _is_led() else Vector3.ZERO
+	if _mode == Mode.PIT:
+		_flail()
 	for i in POINT_COUNT:
-		var velocity := ((_velocities[i] + fall) * keep).limit_length(MAX_SPEED)
+		var velocity := ((_velocities[i] + pull) * keep).limit_length(MAX_SPEED)
+		# 跟著腰走的、往攤平的姿勢挪的，都不算進速度裡，才不會越甩越快。
 		_before[i] = _points[i] + carried
+		if i < laying.size():
+			_before[i] += laying[i]
 		_points[i] = _before[i] + velocity * STEP
 	for i in ITERATIONS:
 		if _mode == Mode.FLY:
 			_guide_torso()
+		if _is_led():
 			_pin_hips(_anchor_before + hop)
 		_solve()
+		if _lay_time >= 0.0:
+			# 往攤平拉的力道大，膝蓋、手肘多擺正一次才不會被拉到反折。
+			_limit_joints()
 		_collide()
-	if _mode == Mode.FLY:
+	if _is_led():
 		_anchor_before += hop
 		_pin_hips(_anchor_before)
 	var slide := 1.0 - exp(-config.ground_friction * STEP)
@@ -528,14 +621,16 @@ func _step(hop: Vector3) -> void:
 		var velocity := (_points[i] - _before[i]) / STEP
 		velocity.x *= tire
 		velocity.z *= tire
-		if _points[i].y <= POINT_RADIUS[i] * _scale + 0.01:
+		if _mode != Mode.PIT and _points[i].y <= POINT_RADIUS[i] * _scale + 0.01:
 			var grip := slide if Vector2(velocity.x, velocity.z).length() > STICK_SPEED else STICK_GRIP
 			velocity.x -= velocity.x * grip
 			velocity.z -= velocity.z * grip
 			velocity.y = minf(velocity.y, 1.0)
 		_velocities[i] = velocity
-		# _before 留著給畫面內插用，擊飛時要是上一步真正的位置。
+		# _before 留著給畫面內插用，要是上一步真正的位置。
 		_before[i] -= carried
+		if i < laying.size():
+			_before[i] -= laying[i]
 
 
 func _pin_hips(at: Vector3) -> void:
@@ -556,7 +651,8 @@ func _solve() -> void:
 		var want := clampf(now, full * float(RANGES[i][2]), full * float(RANGES[i][3]))
 		if want != now:
 			_pull(a, b, want)
-	for limit in KEEP_APART:
+	# 攤平時的位置本來就分得開；手壓在肚子另一邊的要讓它穿回來，不然會卡在身體下面。
+	for limit: Array in ([] if _lay_time >= 0.0 else KEEP_APART):
 		var closest: float = limit[2] * _scale
 		if _points[limit[0]].distance_squared_to(_points[limit[1]]) < closest * closest:
 			_pull(limit[0], limit[1], closest)
@@ -566,15 +662,16 @@ func _solve() -> void:
 
 ## 擊飛時上半身順著飛的方向往後倒，但不會整個翻過去頭下腳上：這麼短的時間裡翻過去，落地就來不及站好。
 func _guide_torso() -> void:
-	var lean := deg_to_rad(config.fly_lean_degrees) * smoothstep(0.0, 0.35, _fly_progress)
+	var rise := smoothstep(0.4, 0.85, _fly_progress)
+	var lean := deg_to_rad(config.fly_lean_degrees) * smoothstep(0.0, 0.35, _fly_progress) * lerpf(1.0, FLY_RISE, rise)
 	var axis := Vector3.UP * cos(lean) + _fly_direction * sin(lean)
 	var waist := _points[MID]
 	var chest := (_points[SHOULDER_L] + _points[SHOULDER_R]) * 0.5 - waist
 	var angle := chest.angle_to(axis)
-	var spare := angle - deg_to_rad(FLY_LEAN_SLACK)
+	var spare := angle - deg_to_rad(lerpf(FLY_LEAN_SLACK, FLY_RISE_SLACK, rise))
 	if spare <= 0.0 or angle > PI - 0.01:
 		return
-	var turn := Quaternion(chest.cross(axis).normalized(), spare * FLY_LEAN_PULL)
+	var turn := Quaternion(chest.cross(axis).normalized(), spare * lerpf(FLY_LEAN_PULL, FLY_RISE_PULL, rise))
 	for i: int in [SHOULDER_L, SHOULDER_R, HEAD]:
 		_points[i] = waist + turn * (_points[i] - waist)
 
@@ -667,12 +764,126 @@ func _move_tip(joint: int, tip: int, fix: Vector3) -> void:
 func _collide() -> void:
 	for i in POINT_COUNT:
 		var radius := POINT_RADIUS[i] * _scale
-		var point := _keep_inside(_points[i], radius)
+		var point := _keep_clear(i, _points[i])
 		if _obstacle_normal != Vector3.ZERO:
 			var inside := _obstacle_at + radius - point.dot(_obstacle_normal)
 			if inside > 0.0:
 				point += _obstacle_normal * minf(inside, 0.1)
 		_points[i] = point
+
+
+func _keep_clear(index: int, point: Vector3) -> Vector3:
+	var radius := POINT_RADIUS[index] * _scale
+	return _keep_in_pit(index, point, radius) if _mode == Mode.PIT else _keep_inside(point, radius)
+
+
+## 掉洞：洞口上面隨便動；洞口外面的撐在地上，低於地面的不能超出洞壁。往比較近的那一邊推，沉到後面一律往洞裡推。
+## 握著的劍在地面上不擋，低於地面就收進洞裡（1.9 公尺長，會直直插進去）；掃過洞緣的那一截材質不會畫。
+func _keep_in_pit(index: int, point: Vector3, radius: float) -> Vector3:
+	if point.y >= (0.0 if index >= BODY_POINTS else radius):
+		return point
+	var room := maxf(_pit_half - radius, 0.05)
+	var offset := point - _pit_center
+	var over := maxf(absf(offset.x), absf(offset.z)) - room
+	if over <= 0.0:
+		return point
+	if radius - point.y < over and _pit_progress < 0.6 and index < BODY_POINTS:
+		return Vector3(point.x, radius, point.z)
+	return Vector3(_pit_center.x + clampf(offset.x, -room, room), point.y, _pit_center.z + clampf(offset.z, -room, room))
+
+
+## 掉洞時腰在哪：水平先快後慢滑到坑中心，往下越掉越快。
+func _pit_hips() -> Vector3:
+	var slide := 1.0 - (1.0 - _pit_progress) * (1.0 - _pit_progress)
+	var at := _pit_from.lerp(_pit_center, slide)
+	at.y = lerpf(_pit_from.y, -config.pit_depth, pow(_pit_progress, PIT_DROP_POWER))
+	return at
+
+
+## 掉洞時手腳亂揮：四肢末端各照自己的節奏被甩來甩去，整體往上飄（身體掉得比手腳快）。
+func _flail() -> void:
+	for i in FLAIL_POINTS.size():
+		var beat := _time * FLAIL_RATE + i * 1.9
+		var swing := Vector3(sin(beat), cos(beat * 0.8) * 0.7 + FLAIL_LIFT, sin(beat * 1.3 + 1.0))
+		_velocities[FLAIL_POINTS[i]] += swing * config.pit_flail * STEP
+
+
+# ---------- 攤平 ----------
+
+## 軀幹碰到地（或太久還沒碰到）就開始往攤平的姿勢拉；仰躺還是趴著看那一刻胸口朝哪。
+func _start_laying(delta: float) -> void:
+	if _lay_time >= 0.0:
+		_lay_time += delta
+		return
+	if config.lay_rate <= 0.0:
+		return
+	var touched := _time > LAY_LATEST
+	for i: int in [HIP_L, HIP_R, MID, SHOULDER_L, SHOULDER_R, HEAD]:
+		touched = touched or (_time > 0.15 and _points[i].y < POINT_RADIUS[i] * _scale + LAY_TOUCH)
+	if not touched:
+		return
+	_lay_time = 0.0
+	var facing_up := _chest_basis(_points).z.y + _pelvis_basis(_points).z.y
+	_lay_side = 1.0 if facing_up + _random.randf_range(-0.3, 0.3) >= 0.0 else -1.0
+	_lay_heading = _fly_heading()
+	_pick_lay_spots()
+
+
+## 頭現在朝哪（水平）；上半身直直立著看不出來，就用上一次的。
+func _fly_heading() -> Vector3:
+	var along := (_points[SHOULDER_L] + _points[SHOULDER_R] - _points[HIP_L] - _points[HIP_R]) * 0.5
+	along.y = 0.0
+	return along.normalized() if along.length() > 0.12 * _scale else _lay_heading
+
+
+## 每次躺的樣子不一樣：手臂、前臂、腿、頭各自挑角度。長度都是原本的長度。
+func _pick_lay_spots() -> void:
+	var hip := _stick_lengths[0] * 0.5
+	var shoulder := _stick_lengths[3] * 0.5
+	var waist := sqrt(maxf(_stick_lengths[1] * _stick_lengths[1] - hip * hip, 0.0))
+	var chest := waist + sqrt(maxf(_stick_lengths[4] * _stick_lengths[4] - shoulder * shoulder, 0.0))
+	var neck := _rest_points[HEAD].distance_to((_rest_points[SHOULDER_L] + _rest_points[SHOULDER_R]) * 0.5)
+	_lay_spots.resize(BODY_POINTS)
+	_lay_spots[MID] = Vector2(0.0, waist)
+	_lay_spots[HEAD] = Vector2(0.0, chest) + Vector2.UP.rotated(deg_to_rad(_random.randf_range(-LAY_HEAD, LAY_HEAD))) * -neck
+	for side in 2:
+		var flip := 1.0 if side == 0 else -1.0
+		_lay_spots[HIP_L + side] = Vector2(hip * flip, 0.0)
+		_lay_spots[SHOULDER_L + side] = Vector2(shoulder * flip, chest)
+		var arm := deg_to_rad(_random.randf_range(LAY_ARM.x, LAY_ARM.y))
+		var fore := arm + deg_to_rad(_random.randf_range(LAY_FORE.x, LAY_FORE.y))
+		_lay_spots[ELBOW_L + side * 2] = _lay_spots[SHOULDER_L + side] + Vector2(sin(arm) * flip, -cos(arm)) * _stick_lengths[6 + side * 2]
+		_lay_spots[HAND_L + side * 2] = _lay_spots[ELBOW_L + side * 2] + Vector2(sin(fore) * flip, -cos(fore)) * _stick_lengths[7 + side * 2]
+		var leg := deg_to_rad(_random.randf_range(LAY_LEG.x, LAY_LEG.y))
+		_lay_spots[KNEE_L + side * 2] = _lay_spots[HIP_L + side] + Vector2(sin(leg) * flip, -cos(leg)) * _stick_lengths[10 + side * 2]
+		_lay_spots[FOOT_L + side * 2] = _lay_spots[KNEE_L + side * 2] + Vector2(sin(leg) * flip, -cos(leg)) * _stick_lengths[11 + side * 2]
+
+
+## 這一步每個身體質點往攤平的位置挪多少：身體現在在哪、朝哪就在那裡攤開，慢慢用力，不會跳過去。
+func _lay_shifts() -> PackedVector3Array:
+	_lay_heading = _lay_heading.slerp(_fly_heading(), 0.05) if _lay_heading.dot(_fly_heading()) > -0.9 else _lay_heading
+	var left := _lay_heading.cross(Vector3.UP * _lay_side)
+	var middle := (_points[HIP_L] + _points[HIP_R] + _points[SHOULDER_L] + _points[SHOULDER_R]) * 0.25
+	var half := (_lay_spots[HIP_L].y + _lay_spots[SHOULDER_L].y) * 0.5
+	var goals := PackedVector3Array()
+	goals.resize(BODY_POINTS)
+	var push := Vector3.ZERO
+	for i in BODY_POINTS:
+		var spot := _lay_spots[i] - Vector2(0.0, half)
+		var goal := Vector3(middle.x, POINT_RADIUS[i] * _scale, middle.z) + (left * spot.x + _lay_heading * spot.y) * _scale
+		goals[i] = goal
+		# 靠著牆躺：整個人往場內挪，手腳才不會抵著牆折起來。
+		var out := _keep_inside(goal, (POINT_RADIUS[i] + LAY_WALL_ROOM) * _scale) - goal
+		out.y = 0.0
+		if out.length_squared() > push.length_squared():
+			push = out
+	var strength := 1.0 - exp(-config.lay_rate * smoothstep(0.0, maxf(config.lay_ramp, 0.01), _lay_time) * STEP)
+	_lay_gap = 0.0
+	for i in BODY_POINTS:
+		var left_over := goals[i] + push - _points[i]
+		_lay_gap = maxf(_lay_gap, left_over.length())
+		goals[i] = left_over * strength
+	return goals
 
 
 ## 離地面、圓牆至少 radius 公尺。
@@ -708,7 +919,9 @@ func _check_rest(delta: float) -> void:
 	var energy := 0.0
 	for velocity in _velocities:
 		energy += velocity.length_squared() / POINT_COUNT
-	_rest_clock = _rest_clock + delta if energy < REST_SPEED * REST_SPEED else 0.0
+	# 還在往攤平的姿勢挪也不算停。
+	var still := energy < REST_SPEED * REST_SPEED and (_lay_time < 0.0 or _lay_gap < LAY_DONE * _scale)
+	_rest_clock = _rest_clock + delta if still else 0.0
 	if _rest_clock < REST_TIME and _time < config.max_simulate_time:
 		return
 	_resting = true
@@ -726,7 +939,7 @@ func _write_pose() -> void:
 	for i in POINT_COUNT:
 		local[i] = into * _shown[i]
 	var bases := _bases_from(local)
-	for side in 2:
+	for side in (0 if _mode == Mode.PIT else 2):
 		bases[B_ANKLE_L + side] = _toe_above_ground(side, bases[B_ANKLE_L + side])
 	for i in bases.size():
 		bases[i] = bases[i] * _corrections[i]
@@ -874,11 +1087,15 @@ static func _between(parent: Basis, child: Basis) -> Quaternion:
 
 ## 混回站姿的途中腳或手低於地面：整個人抬高一點。
 func _lift_out_of_ground() -> void:
+	if _character.pit_death:
+		return
 	var at := _skeleton.global_transform
 	var sunk := 0.0
 	for i in BODY_POINTS:
 		var y := (at * (_skeleton.get_bone_global_pose(_point_bones[i]).origin)).y
 		sunk = minf(sunk, y - 0.06 * _scale)
+	for toe in _toes:
+		sunk = minf(sunk, (at * _skeleton.get_bone_global_pose(toe).origin).y + 0.04 * _scale)
 	if sunk < 0.0:
 		_put_hips(_shown_hips + _root_inverse.basis * (at.basis.inverse() * Vector3.UP * -sunk))
 

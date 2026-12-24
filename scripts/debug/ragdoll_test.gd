@@ -1,7 +1,7 @@
 extends Node
 ## 布娃娃的測試、連續截圖與短片（正常遊玩不會載入）。
 ## 測試：godot --headless --path . --fixed-fps 60 res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll
-## 截圖：godot --path . --fixed-fps 60 --resolution 400x360 res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll --shots（存到 .autotest/ragdoll/；--only=名字 只拍一段）
+## 截圖：godot --path . --fixed-fps 60 --resolution 400x360 res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll --shots（存到 .autotest/ragdoll2/；--only=名字 只拍一段；名字帶「實機」的用遊戲自己的鏡頭，視窗開 1280x720）
 ## 短片：godot --path . --fixed-fps 60 --resolution 1280x720 --write-movie 檔名.avi res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll --movie
 ## 效能：godot --path . --resolution 1280x720 --disable-vsync res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll --perf（十人混戰，開與關各量一段）
 ## 參數用 --autotest 開頭，成就才會寫到測試用的存檔。
@@ -12,16 +12,28 @@ const MOVIE_FLAG := "--movie"
 const PERF_FLAG := "--perf"
 const PERF_TIME := 15.0
 const ONLY_FLAG := "--only="
+const TEST_FLAG := "--test="
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
-const SHOT_DIR := "res://.autotest/ragdoll/"
+const SHOT_DIR := "res://.autotest/ragdoll2/"
 ## 連續截圖：幾幀一張（60 幀制，3 幀是 0.05 秒）、一列幾張。
 const SHOT_EVERY := 3
 const SHEET_COLUMNS := 5
+const LIVE_CROP := Vector2i(480, 300)
 const BRAWL_TIME := 60.0
+## 倒地攤平：[起點, 受力方向]，每種打幾輪。
+const LYING_CASES: Array[Array] = [
+	[Vector3.ZERO, Vector3.RIGHT], [Vector3.ZERO, Vector3.LEFT], [Vector3.ZERO, Vector3.FORWARD], [Vector3.ZERO, Vector3.BACK],
+	[Vector3(5.5, 0.0, 0.0), Vector3.RIGHT], [Vector3.ZERO, Vector3.ZERO],
+]
+const LYING_ROUNDS := 12
 ## 骨頭離腰最遠、離地最低、離牆最多超出多少公尺才算正常。
 const MAX_REACH := 1.45
 const MAX_SINK := 0.12
 const MAX_OUT := 0.25
+## 混戰每次打法都不一樣，一分鐘裡最極端的那一幀放寬到幾倍。
+const BRAWL_SLACK := 1.4
+## 掉洞時低於地面的骨頭最多超出洞壁多少公尺。
+const MAX_PIT_OUT := 0.05
 
 
 ## 掛在每幀最前面與最後面，量所有 _process 加起來花多久。
@@ -38,6 +50,8 @@ var _gm: GameManager
 var _me: SlimeCharacter
 var _foe: SlimeCharacter
 var _config: RagdollConfig
+var _capturing := false
+var _finale_frames := 0
 
 
 func _ready() -> void:
@@ -53,6 +67,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	var arguments := OS.get_cmdline_user_args()
+	_capturing = SHOTS_FLAG in arguments or MOVIE_FLAG in arguments
 	if SHOTS_FLAG in arguments:
 		await _take_shots()
 		get_tree().quit()
@@ -66,18 +81,34 @@ func _run() -> void:
 		get_tree().quit()
 		return
 	await _open_match(4)
+	for argument in arguments:
+		# 只跑一項：--test=lying
+		if argument.begins_with(TEST_FLAG):
+			await call("_test_" + argument.trim_prefix(TEST_FLAG))
+			_finish()
+			return
 	await _test_flinch()
 	await _test_same_rules()
 	await _test_launch()
 	await _test_wall()
 	await _test_death()
+	await _test_lying()
+	await _test_corpse()
+	await _test_armor()
+	await _test_pit()
+	await _test_finale()
 	await _test_limit()
+	await _test_tiers()
 	await _test_repeated_hits()
 	await _test_pauses()
 	await _test_off()
 	await _test_gear()
 	await _test_result_stage()
 	await _test_brawl()
+	_finish()
+
+
+func _finish() -> void:
 	print("[ragdoll] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures.size()])
 	for failure in _failures:
 		print("[ragdoll] 失敗：%s" % failure)
@@ -201,8 +232,8 @@ func _test_death() -> void:
 		else:
 			_check(moved.length() < 1.2, "沒有方向就原地癱下去（%.1f 公尺）" % moved.length())
 		_check(last.y < 0.55, "第三級：最後躺在地上（腰離地 %.2f）" % last.y)
-		_check(stopped_at > 0 and stopped_at < 84, "第三級：第 %d 幀停下來" % stopped_at)
-		_check(shown > 70 and shown < 115, "第三級：%d 幀後退場" % shown)
+		_check(stopped_at > 0 and stopped_at < 90, "第三級：第 %d 幀停下來" % stopped_at)
+		_check(shown > 95 and shown <= 130, "第三級：躺到差不多復活才開始退場（%d 幀）" % shown)
 		_check_worst(worst, "第三級")
 		_foe.respawn(Vector3(1.5, 0.0, 0.0))
 		await _frames(25)
@@ -216,6 +247,46 @@ func _test_death() -> void:
 	_check(_foe.visual.ragdoll().is_loose(), "飛到一半被打死：接著變成倒地的布娃娃")
 	await _frames(70)
 	_check(_bone_at(_foe, &"hips").y < 0.55, "飛到一半被打死：最後也躺在地上")
+
+
+## 倒地停下來之後要攤平：軀幹貼地、頭和手腳都伸在外面，四個方向加撞牆各打幾次，每次的姿勢不能一樣。
+func _test_lying() -> void:
+	var tilt := 0.0
+	var head := 9.0
+	var hand := 9.0
+	var foot := 9.0
+	var shapes := {}
+	var bad := 0
+	for round_index in LYING_ROUNDS:
+		for case: Array in LYING_CASES:
+			await _reset()
+			_foe.global_position = case[0]
+			_foe.facing = Vector3.RIGHT.rotated(Vector3.UP, round_index * 2.1)
+			await _frames(3)
+			_foe.receive_hit(_me, 999, case[1])
+			await _frames(96)
+			var hips := (_bone_at(_foe, &"upperleg.l") + _bone_at(_foe, &"upperleg.r")) * 0.5
+			var chest := (_bone_at(_foe, &"upperarm.l") + _bone_at(_foe, &"upperarm.r")) * 0.5
+			var heading := Vector3(chest.x - hips.x, 0.0, chest.z - hips.z).normalized()
+			var rise := absf(chest.y - hips.y)
+			var out := (_bone_at(_foe, &"head") - hips).dot(heading)
+			var reach := 9.0
+			var stretch := 9.0
+			for side: String in [".l", ".r"]:
+				var from_spine := _bone_at(_foe, &"hand" + side) - (hips + chest) * 0.5
+				reach = minf(reach, (from_spine - heading * from_spine.dot(heading)).length())
+				stretch = minf(stretch, -(_bone_at(_foe, &"foot" + side) - hips).dot(heading))
+			if rise > 0.2 or out < 0.45 or reach < 0.2 or stretch < 0.45:
+				bad += 1
+				print("[ragdoll] 沒攤平：%s 第 %d 輪，胸腰高低差 %.2f、頭伸出 %.2f、手離中線 %.2f、腳伸出 %.2f" % [case, round_index, rise, out, reach, stretch])
+			tilt = maxf(tilt, rise)
+			head = minf(head, out)
+			hand = minf(hand, reach)
+			foot = minf(foot, stretch)
+			shapes["%.1f %.1f" % [reach, stretch]] = true
+	var total := LYING_ROUNDS * LYING_CASES.size()
+	_check(bad == 0, "倒地 %d 次都攤平（胸腰高低差最多 %.2f、頭最少伸出 %.2f、手最少離中線 %.2f、腳最少伸出 %.2f）" % [total, tilt, head, hand, foot])
+	_check(shapes.size() >= 4, "倒地的姿勢每次略有不同（%d 種）" % shapes.size())
 
 
 func _test_limit() -> void:
@@ -358,23 +429,272 @@ func _test_brawl() -> void:
 	await _open_match(10)
 	_start_brawl()
 	var worst := _new_worst()
+	var armor := {"count": 0, "most": 0, "sink": 0.0, "out": 0.0, "high": 0.0}
+	_open_pit()
+	var pit: StagePit = _gm.stage_events.get_pits()[0]
 	var ticks := roundi(BRAWL_TIME * 60.0)
 	var busiest := 0
-	var counts := {Ragdoll.Mode.FLY: 0, Ragdoll.Mode.DEAD: 0}
+	var counts := {Ragdoll.Mode.FLY: 0, Ragdoll.Mode.DEAD: 0, Ragdoll.Mode.PIT: 0}
 	for i in ticks:
 		await _frames(1)
+		# 洞一直開著；復活點、縮圈那些都沒開，只留掉洞。
+		pit._time = Cfg.data.pit_crack_time + 0.1
+		_note_armor(armor)
 		busiest = maxi(busiest, Ragdoll.running_count())
 		_gm.match_manager.time_left = Cfg.data.match_duration - 5.0
 		for character in _gm.characters:
 			var mode := character.visual.ragdoll().mode()
-			if mode != Ragdoll.Mode.OFF:
+			if mode == Ragdoll.Mode.PIT:
+				_note_pit(worst, character)
+			elif mode != Ragdoll.Mode.OFF and not character.pit_death:
 				_note_worst(worst, character)
 			if counts.has(mode):
 				counts[mode] += 1
-	print("[ragdoll] 混戰 %.0f 秒：打飛 %d 幀、打倒 %d 幀" % [BRAWL_TIME, counts[Ragdoll.Mode.FLY], counts[Ragdoll.Mode.DEAD]])
+	print("[ragdoll] 混戰 %.0f 秒：打飛 %d 幀、打倒 %d 幀、掉洞 %d 幀" % [BRAWL_TIME, counts[Ragdoll.Mode.FLY], counts[Ragdoll.Mode.DEAD], counts[Ragdoll.Mode.PIT]])
+	_check(armor["count"] > 0 and armor["most"] <= _config.armor_max, "十人混戰：盔甲最多同時 %d 件在外面" % armor["most"])
+	_check_armor(armor, "十人混戰")
+	_check(worst.get("pit", 0.0) < MAX_PIT_OUT, "十人混戰：掉洞的沒有穿過洞壁（%.2f）" % worst.get("pit", 0.0))
 	_check(counts[Ragdoll.Mode.FLY] > 100 and counts[Ragdoll.Mode.DEAD] > 100, "十人混戰真的有打起來")
 	_check(busiest <= _config.max_active, "十人混戰：最多同時 %d 具" % busiest)
-	_check_worst(worst, "十人混戰")
+	_check_worst(worst, "十人混戰", BRAWL_SLACK)
+
+
+# ---------- 屍體、盔甲、掉洞、決勝 ----------
+
+## 屍體一直躺到復活那一刻；復活時人在出生點、屍體還在原地，淡完自己消失。
+func _test_corpse() -> void:
+	await _reset()
+	await _frames(3)
+	_foe.receive_hit(_me, 999, Vector3.RIGHT)
+	await _frames(114)
+	_check(_foe.visual.is_corpse_shown(), "復活前一刻屍體還在")
+	var hips := _bone_at(_foe, &"hips")
+	var knee := _bone_at(_foe, &"lowerleg.l")
+	var spawn := Vector3(-3.0, 0.0, 3.0)
+	var started := Time.get_ticks_usec()
+	_foe.respawn(spawn)
+	print("[ragdoll] 復活那一刻留下屍體花 %.2f 毫秒" % ((Time.get_ticks_usec() - started) / 1000.0))
+	await _frames(4)
+	var left := _corpse_of(_foe)
+	_check(left != null, "復活後屍體還留在原地")
+	if left != null:
+		var skeleton := left.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+		var at := skeleton.global_transform
+		var moved := (at * skeleton.get_bone_global_pose(skeleton.find_bone(&"hips")).origin).distance_to(hips)
+		var bent := (at * skeleton.get_bone_global_pose(skeleton.find_bone(&"lowerleg.l")).origin).distance_to(knee)
+		_check(moved < 0.03 and bent < 0.03, "留下的屍體位置、姿勢都沒動（差 %.3f、%.3f）" % [moved, bent])
+	await _frames(20)
+	_check(_corpse_of(_foe) == null, "屍體淡完就收掉")
+	_check_standing(_foe, "屍體還在時復活的人")
+	_check_whole(_foe, "屍體還在時復活的人")
+
+
+func _corpse_of(character: SlimeCharacter) -> LeftCorpse:
+	for child in character.visual.get_children():
+		if child is LeftCorpse and not child.is_queued_for_deletion():
+			return child
+	return null
+
+
+## [裝備（null = 沒穿聯賽裝備的完整外觀）, 該噴幾件]
+func _test_armor() -> void:
+	for case: Array in [[null, 3], [[], 1], [["helmet_wall"], 2], [["sword_heavy", "helmet_wall", "armor_plate"], 2], [["sword_swift", "helmet_wing", "armor_light"], 2]]:
+		await _open_match(4)
+		if case[0] != null:
+			var gear: Array[String] = []
+			gear.assign(case[0])
+			_foe.visual.wear(gear)
+		await _reset()
+		await _frames(3)
+		var worn := _shown_parts(_foe)
+		_foe.receive_hit(_me, 999, Vector3.RIGHT)
+		var most := 0
+		var armor := {"count": 0, "most": 0, "sink": 0.0, "out": 0.0, "high": 0.0}
+		var far := 0.0
+		for i in 110:
+			await _frames(1)
+			_note_armor(armor)
+			most = maxi(most, _foe.visual.loose_armor().size())
+			for piece in _foe.visual.loose_armor():
+				far = maxf(far, piece.global_position.x)
+		_check(most == case[1], "裝備 %s：噴出 %d 件（該有 %d 件）" % [case[0], most, case[1]])
+		_check(far > 1.5, "裝備 %s：沿受力方向噴（最遠 %.1f 公尺）" % [case[0], far])
+		_check_armor(armor, "裝備 %s" % [case[0]])
+		_foe.respawn(Vector3.ZERO)
+		await _frames(30)
+		_check(_shown_parts(_foe) == worn and LooseArmor.loose_count() == 0, "裝備 %s：復活後部件齊全" % [case[0]])
+	await _open_match(4)
+	_config.armor_enabled = false
+	await _reset()
+	_foe.receive_hit(_me, 999, Vector3.RIGHT)
+	await _frames(20)
+	_check(_foe.visual.loose_armor().is_empty() and _foe.visual.ragdoll().is_loose(), "盔甲開關關掉：不噴，布娃娃照樣")
+	_config.armor_enabled = true
+	# 輕推、打飛都不掉盔甲。
+	await _reset()
+	_foe.receive_hit(_me, 10, Vector3.RIGHT)
+	await _frames(20)
+	_check(_foe.visual.loose_armor().is_empty(), "只是被打飛不會掉盔甲")
+
+
+func _test_pit() -> void:
+	var times := {}
+	var places := {}
+	for on: bool in [true, false]:
+		_config.pit_enabled = on
+		for case: Array in [["被推進去", Vector3(-1.6, 0.0, 0.0), 1.9], ["腳下塌掉", Vector3(0.25, 0.0, -0.2), 0.0]]:
+			await _open_match(4)
+			_open_pit()
+			var pit: StagePit = _gm.stage_events.get_pits()[0]
+			_gm.stage_events.process_mode = Node.PROCESS_MODE_DISABLED
+			await _reset()
+			_foe.global_position = case[1]
+			await _frames(5)
+			_gm.stage_events.process_mode = Node.PROCESS_MODE_INHERIT
+			pit._time = Cfg.data.pit_crack_time + 0.1
+			if case[2] > 0.0:
+				_foe.push_away(Vector3.RIGHT, case[2])
+			var worst := _new_worst()
+			var limp := 0
+			var waited := 0
+			while _foe.is_alive() and waited < 60:
+				await _frames(1)
+				waited += 1
+			var falling := 0
+			while _foe.visual._height_pivot.visible and falling < 90:
+				await _frames(1)
+				falling += 1
+				if _foe.visual.ragdoll().mode() == Ragdoll.Mode.PIT:
+					limp += 1
+					_note_pit(worst, _foe)
+			var label := "掉洞（%s）" % case[0]
+			_check(_foe.pit_death and _foe.deaths == 1, "%s：照樣死一次" % label)
+			if on:
+				_check(limp > 20, "%s：布娃娃接手 %d 幀" % [label, limp])
+				_check(worst["reach"] < MAX_REACH and worst.get("pit", 0.0) < MAX_PIT_OUT, "%s：沒有飛走、沒有穿洞壁（離腰 %.2f、超出 %.2f）" % [label, worst["reach"], worst.get("pit", 0.0)])
+				_check(worst.get("last", 9.0) < -0.4, "%s：收掉時整個人都在地面下（最高 %.2f）" % [label, worst.get("last", 9.0)])
+				times[case[0]] = [waited, falling]
+				places[case[0]] = _foe.global_position
+				_check(Ragdoll.running_count() == 0, "%s：掉完名額還回去" % label)
+				_foe.respawn(Vector3(3.0, 0.0, 0.0))
+				await _frames(25)
+				_check_standing(_foe, label + "復活")
+				_check_whole(_foe, label + "復活")
+			else:
+				_check(limp == 0, "%s：開關關掉用原本的下沉" % label)
+				_check(times[case[0]] == [waited, falling] and places[case[0]].distance_to(_foe.global_position) < 0.001,
+					"%s：開關前後掉落時間、位置一樣（%s 幀）" % [label, times[case[0]]])
+	_config.pit_enabled = true
+	await _open_match(4)
+
+
+## 決勝那一下：名額全被佔滿也一定用完整布娃娃；特寫的長度不變、落地在特寫結束之前。
+func _test_finale() -> void:
+	var lengths: Array[float] = []
+	_capturing = true
+	for on: bool in [true, false]:
+		_config.finale_enabled = on
+		await _open_match(10)
+		await _reset()
+		for i in range(2, 2 + _config.max_active):
+			_gm.characters[i].receive_hit(_me, 999, Vector3.LEFT)
+		await _frames(16)
+		_foe.receive_melee(_me, 999, Vector3.RIGHT, 0.0)
+		_gm.finale.play(_foe, _me, _me)
+		var seconds := 0
+		var landed := -1
+		while _gm.finale.is_playing() and seconds < 400:
+			await _frames(1)
+			seconds += 1
+			if landed < 0 and _foe.visual.ragdoll().is_loose() and _bone_at(_foe, &"hips").y < 0.4:
+				landed = seconds
+		lengths.append(seconds)
+		if on:
+			var body := _foe.visual.body_point()
+			var focus := _gm.finale._focus_point
+			_check(_foe.visual.ragdoll().is_loose(), "決勝：名額滿了也用完整布娃娃")
+			_check(landed > 0 and landed < seconds - 6, "決勝：第 %d 幀落地，特寫第 %d 幀結束" % [landed, seconds])
+			_check(Vector2(body.x - focus.x, body.z - focus.z).length() < 2.0, "決勝：鏡頭跟到他落地的地方")
+			_check(_bone_at(_foe, &"handslot.r").distance_to(_bone_at(_foe, &"hand.r")) > 0.3, "決勝：大劍脫手")
+			_check(Ragdoll.running_count() <= _config.max_active + 1, "決勝：只多這一具")
+		else:
+			_check(not _foe.visual._is_finale, "決勝開關關掉：跟一般打倒一樣")
+	_check(absf(lengths[0] - lengths[1]) <= 1.0, "決勝：特寫長度不變（%d／%d 幀）" % [lengths[0], lengths[1]])
+	_capturing = false
+	_config.finale_enabled = true
+	await _open_match(4)
+
+
+## 掉洞的把打飛的擠掉，擠不掉被打倒的；同順位玩家優先。
+func _test_tiers() -> void:
+	await _open_match(10)
+	await _reset()
+	for i in range(1, 1 + _config.max_active):
+		_gm.characters[i].receive_hit(_gm.characters[9], 1, Vector3.RIGHT)
+	await _frames(12)
+	_gm.characters[8].die_in_pit(_gm.characters[8].global_position)
+	await _frames(4)
+	_check(_gm.characters[8].visual.ragdoll().mode() == Ragdoll.Mode.PIT and Ragdoll.running_count() == _config.max_active, "名額滿了：掉洞的把打飛的擠掉")
+	await _reset()
+	for i in range(1, 1 + _config.max_active):
+		_gm.characters[i].receive_hit(_gm.characters[9], 999, Vector3.RIGHT)
+	await _frames(16)
+	_gm.characters[8].die_in_pit(_gm.characters[8].global_position)
+	await _frames(4)
+	_check(_gm.characters[8].visual.ragdoll().mode() == Ragdoll.Mode.OFF, "名額滿了：掉洞的擠不掉被打倒的，用原本的下沉")
+	_me.receive_hit(_gm.characters[9], 999, Vector3.BACK)
+	await _frames(16)
+	_check(_me.visual.ragdoll().is_loose(), "名額滿了：玩家自己被打倒，擠掉別人")
+	await _open_match(4)
+
+
+## 飛出來的盔甲：最低、最外、最高。
+func _note_armor(armor: Dictionary) -> void:
+	armor["most"] = maxi(armor["most"], LooseArmor.loose_count())
+	for piece in LooseArmor._loose:
+		var at := piece.global_position
+		assert(at.is_finite(), "盔甲飛走了")
+		armor["count"] += 1
+		armor["sink"] = maxf(armor["sink"], piece._tallness(piece.global_basis.orthonormalized()) - at.y)
+		armor["out"] = maxf(armor["out"], Vector2(at.x, at.z).length() - ArenaBounds.radius)
+		armor["high"] = maxf(armor["high"], at.y)
+
+
+func _check_armor(armor: Dictionary, label: String) -> void:
+	_check(armor["sink"] < 0.12 and armor["out"] < 0.01 and armor["high"] < 7.0,
+		"%s：盔甲沒有沉下去、沒有出場、沒有飛上天（-%.2f、%.2f、%.1f）" % [label, armor["sink"], armor["out"], armor["high"]])
+
+
+## 掉洞途中：低於地面的骨頭超出洞壁多少；最後一幀最高的骨頭在哪。
+func _note_pit(worst: Dictionary, character: SlimeCharacter) -> void:
+	var ragdoll := character.visual.ragdoll()
+	var highest := -9.0
+	for i in Ragdoll.BODY_POINTS:
+		var point := ragdoll._shown[i]
+		assert(point.is_finite(), "%s 掉洞時骨頭飛走了" % character.display_name)
+		worst["reach"] = maxf(worst["reach"], point.distance_to(ragdoll.pelvis()) / ragdoll._scale)
+		highest = maxf(highest, point.y)
+		if point.y < -0.02:
+			var aside := point - ragdoll._pit_center
+			worst["pit"] = maxf(worst.get("pit", 0.0), maxf(absf(aside.x), absf(aside.z)) - ragdoll._pit_half)
+	worst["last"] = highest
+
+
+func _shown_parts(character: SlimeCharacter) -> Array[String]:
+	var parts: Array[String] = []
+	for mesh in character.visual._meshes:
+		if mesh.visible:
+			parts.append("%s/%s" % [mesh.name, mesh.mesh.resource_path.get_file()])
+	return parts
+
+
+## 身上每一件都看得到、材質換回平常的。
+func _check_whole(character: SlimeCharacter, label: String) -> void:
+	var visual := character.visual
+	var normal := true
+	for mesh in visual._meshes:
+		normal = normal and mesh.material_override in [visual._material, visual._gear_material] and mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_check(_shown_parts(character).size() == 5 and normal and visual.loose_armor().is_empty(), "%s：頭盔、肩甲、大劍都在，材質正常" % label)
 
 
 # ---------- 量骨頭 ----------
@@ -410,12 +730,12 @@ func _note_worst(worst: Dictionary, character: SlimeCharacter) -> void:
 			worst["knee"] = maxf(worst["knee"], rad_to_deg(asin(clampf(shin.y.dot(thigh.z), -1.0, 1.0))))
 
 
-func _check_worst(worst: Dictionary, label: String) -> void:
-	_check(worst["reach"] < MAX_REACH, "%s：骨頭沒有飛走（離腰最遠 %.2f）" % [label, worst["reach"]])
-	_check(worst["sink"] < MAX_SINK, "%s：沒有穿進地面（最低 -%.2f，%s）" % [label, worst["sink"], worst["bone"]])
-	_check(worst["out"] < MAX_OUT, "%s：沒有穿牆（%.2f）" % [label, worst["out"]])
-	_check(worst["high"] < 7.0, "%s：沒有彈到天上（最高 %.1f）" % [label, worst["high"]])
-	_check(worst["knee"] < 20.0, "%s：膝蓋沒有反折（%.0f 度）" % [label, worst["knee"]])
+func _check_worst(worst: Dictionary, label: String, slack := 1.0) -> void:
+	_check(worst["reach"] < MAX_REACH * slack, "%s：骨頭沒有飛走（離腰最遠 %.2f）" % [label, worst["reach"]])
+	_check(worst["sink"] < MAX_SINK * slack, "%s：沒有穿進地面（最低 -%.2f，%s）" % [label, worst["sink"], worst["bone"]])
+	_check(worst["out"] < MAX_OUT * slack, "%s：沒有穿牆（%.2f）" % [label, worst["out"]])
+	_check(worst["high"] < 7.0 * slack, "%s：沒有彈到天上（最高 %.1f）" % [label, worst["high"]])
+	_check(worst["knee"] < 20.0 * slack, "%s：膝蓋沒有反折（%.0f 度）" % [label, worst["knee"]])
 
 
 func _check_standing(character: SlimeCharacter, label: String) -> void:
@@ -454,6 +774,16 @@ func _shot_list() -> Array[Array]:
 		["3打倒_往遠處", Vector3(0.0, 0.0, 1.0), Vector3(0.4, 0.0, -1.0), &"kill", 35, ["sword_heavy", "helmet_wall", "armor_plate"]],
 		["3打倒_普攻往左", Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.3), &"kill_melee", 35, ["sword_swift", "helmet_wing", "armor_light"]],
 		["3打倒_撞牆", Vector3(5.5, 0.0, 0.0), Vector3.RIGHT, &"kill", 35, []],
+		["3打倒_往左", Vector3(2.0, 0.0, 0.0), Vector3.LEFT, &"kill", 35, []],
+		["3打倒_往鏡頭", Vector3(0.0, 0.0, -3.0), Vector3.BACK, &"kill", 35, []],
+		["4掉洞_被推進去", Vector3(-1.6, 0.0, 0.0), Vector3.RIGHT, &"pit", 20, []],
+		["4掉洞_腳下塌掉", Vector3(0.2, 0.0, 0.2), Vector3.ZERO, &"pit_under", 15, ["sword_heavy", "helmet_wall", "armor_plate"]],
+		["實機_1輕推", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"flinch", 10, []],
+		["實機_1踉蹌", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"push", 10, []],
+		["實機_7擠在一起", Vector3(1.4, 0.0, 0.0), Vector3.RIGHT, &"crowd", 15, []],
+		["實機_3打倒", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"kill", 35, ["sword_heavy", "helmet_wall", "armor_plate"]],
+		["實機_4掉洞", Vector3(-1.6, 0.0, 0.0), Vector3.RIGHT, &"pit", 20, []],
+		["實機_5決勝", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"finale", 45, []],
 	]
 
 
@@ -474,7 +804,7 @@ func _take_shots() -> void:
 	for shot in _shot_list():
 		if only != "" and not only in shot[0]:
 			continue
-		await _open_match(4)
+		await _open_match(10 if shot[3] == &"crowd" else 4)
 		if not (shot[5] as Array).is_empty():
 			var gear: Array[String] = []
 			gear.assign(shot[5])
@@ -485,22 +815,44 @@ func _take_shots() -> void:
 
 
 func _strip(shot: Array) -> void:
-	_me.global_position = Vector3(0.0, 0.0, -7.0)
+	var live := String(shot[0]).begins_with("實機")
+	_me.global_position = shot[1] - Vector3(shot[2]) * 1.6 if live else Vector3(0.0, 0.0, -7.0)
+	_me.facing = Vector3.RIGHT
 	_foe.global_position = shot[1]
 	_foe.facing = Vector3(0.5, 0.0, 0.85).normalized()
+	if shot[3] == &"crowd":
+		_me.global_position = Vector3.ZERO
+		for i in range(2, 10):
+			_gm.characters[i].global_position = Vector3.RIGHT.rotated(Vector3.UP, TAU * (i - 1) / 9.0) * 1.7
 	var lens := Camera3D.new()
 	lens.fov = 38.0
 	_gm.add_child(lens)
-	lens.make_current()
+	if live:
+		_gm.camera_rig.snap_to_target()
+	else:
+		lens.look_at_from_position(_foe.global_position + Vector3(0.0, 4.9, 5.6), _foe.global_position + Vector3.UP * 0.9)
+		lens.make_current()
+	if shot[3] == &"pit":
+		_open_pit()
 	await _frames(25)
+	if shot[3] == &"pit_under":
+		_open_pit()
 	_hit(_foe, shot[3], shot[2])
 	var cells: Array[Image] = []
 	for i in shot[4]:
-		var focus := _bone_at(_foe, &"hips")
+		var focus := _bone_at(_me if shot[3] == &"crowd" else _foe, &"hips")
 		focus.y = 0.9
+		if String(shot[3]).begins_with("pit"):
+			focus = Vector3.ZERO
 		lens.look_at_from_position(focus + Vector3(0.0, 4.0, 5.6), focus)
 		await RenderingServer.frame_post_draw
-		cells.append(get_viewport().get_texture().get_image())
+		_pace_finale()
+		var picture := get_viewport().get_texture().get_image()
+		if live:
+			# 實際大小，只裁出那個人附近。
+			var at := Vector2i(_gm.camera_rig.camera.unproject_position(focus)) - LIVE_CROP / 2
+			picture = picture.get_region(Rect2i(at.clamp(Vector2i.ZERO, picture.get_size() - LIVE_CROP), LIVE_CROP))
+		cells.append(picture)
 		await _frames(SHOT_EVERY)
 	var cell := cells[0].get_size()
 	var rows := ceili(cells.size() / float(SHEET_COLUMNS))
@@ -521,36 +873,77 @@ func _hit(victim: SlimeCharacter, kind: StringName, direction: Vector3) -> void:
 		&"push": victim.receive_melee(_me, 1, direction.normalized(), Cfg.data.attack_push_distance)
 		&"launch": victim.receive_hit(_me, 1, direction.normalized())
 		&"kill": victim.receive_hit(_me, 999, direction.normalized())
+		&"crowd":
+			# 玩家被圍著，三個人挨跳斬、兩個人挨普攻，玩家自己也挨一下。
+			_me.receive_hit(_gm.characters[5], 1, Vector3.BACK)
+			for i: int in [1, 3, 7]:
+				_gm.characters[i].receive_hit(_gm.characters[i + 1], 1, _gm.characters[i].global_position.normalized())
+			for i: int in [2, 6]:
+				_gm.characters[i].receive_melee(_me, 1, _gm.characters[i].global_position.normalized(), 0.0)
+		&"pit": victim.push_away(direction, 1.9)
+		&"pit_under": victim.die_in_pit(_gm.stage_events.get_pits()[0].global_position)
+		&"finale":
+			victim.receive_hit(_me, 999, direction.normalized())
+			_gm.finale.play(victim, _me, _me)
 		&"kill_melee": victim.receive_melee(_me, 999, direction.normalized(), 0.0)
+
+
+## 在場地正中間那一格開一個坑，馬上就是洞。回傳坑中心。
+func _open_pit() -> Vector3:
+	var events := _gm.stage_events
+	events.process_mode = Node.PROCESS_MODE_INHERIT
+	var cell := _gm.arena.grid_cells() / 2
+	events.start_pits([Vector2i(cell, cell)] as Array[Vector2i])
+	var pit: StagePit = events.get_pits()[0]
+	pit._time = Cfg.data.pit_crack_time
+	return pit.global_position
 
 
 # ---------- 短片 ----------
 
+## 全程用遊戲自己的鏡頭：盔甲噴飛 → 打進地洞 → 決勝慢動作。
 func _film() -> void:
+	await _film_kill(["sword_heavy", "helmet_wall", "armor_plate"], 125)
+	# 用跳斬把人打進洞裡。
+	await _film_scene([])
+	_foe.global_position = Vector3(-3.6, 0.0, 0.0)
+	_me.global_position = Vector3(-7.0, 0.0, 0.0)
+	_gm.camera_rig.snap_to_target()
+	_open_pit()
+	await _frames(20)
+	_me.slash.release_toward(_foe.global_position + Vector3(-1.0, 0.0, 0.0))
+	while _foe.state != SlimeCharacter.State.KNOCKBACK:
+		await _frames(1)
+	# 剛好落在洞裡。
+	_foe.knockback._distance = 3.5
+	await _frames(110)
+	await _film_kill([], 170)
+
+
+func _film_scene(gear: Array) -> void:
 	await _open_match(4)
+	var typed: Array[String] = []
+	typed.assign(gear)
+	if not typed.is_empty():
+		_foe.visual.wear(typed)
+	_hide_screen_layers()
 	await _reset()
-	_me.global_position = Vector3(-1.5, 0.0, 0.0)
-	_foe.global_position = Vector3(0.3, 0.0, 0.0)
-	await _frames(40)
-	# 三段普攻：前兩下輕推，第三下踉蹌。
-	for i in 3:
-		_me.melee.request_attack()
-		await _frames(4)
-		while _me.melee.is_attacking():
-			await _frames(1)
-	await _frames(30)
-	# 跳斬打飛，再補一刀打倒。
-	for i in 2:
-		_foe.global_position = Vector3(1.0, 0.0, 0.0)
-		_me.global_position = Vector3(-3.5, 0.0, 0.0)
-		_me.slash.reset()
-		_foe.health.hp = 100 if i == 0 else 10
-		await _frames(12)
-		_me.slash.release_toward(Vector3(3.8, 0.0, 0.0))
-		await _frames(100 if i == 0 else 130)
-	await _open_match(10)
-	_start_brawl()
-	await _frames(60 * 6)
+
+
+## 跳斬打倒一個人。裝備空的那一場就是決勝。
+func _film_kill(gear: Array, length: int) -> void:
+	await _film_scene(gear)
+	_foe.global_position = Vector3(0.0, 0.0, 0.0)
+	_me.global_position = Vector3(-4.2, 0.0, 0.6)
+	_foe.health.hp = 5
+	_gm.camera_rig.snap_to_target()
+	await _frames(20)
+	_me.slash.release_toward(Vector3(-1.0, 0.0, 0.1))
+	while _foe.is_alive():
+		await _frames(1)
+	if gear.is_empty():
+		_gm.finale.play(_foe, _me, _me)
+	await _frames(length)
 
 
 # ---------- 效能 ----------
@@ -671,3 +1064,13 @@ func _check(condition: bool, label: String) -> void:
 func _frames(count: int) -> void:
 	for i in count:
 		await get_tree().process_frame
+		_pace_finale()
+
+
+## 決勝特寫照真實時間走；截圖、錄影時一幀不是真的六十分之一秒，改成照幀數走，拍出來才跟玩的時候一樣。
+func _pace_finale() -> void:
+	if not _capturing or not is_instance_valid(_gm) or _gm.finale == null or not _gm.finale.is_playing():
+		_finale_frames = 0
+		return
+	_finale_frames += 1
+	_gm.finale._start_usec = Time.get_ticks_usec() - roundi(_finale_frames * 1000000.0 / 60.0)

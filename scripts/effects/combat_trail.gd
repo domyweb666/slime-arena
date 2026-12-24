@@ -19,6 +19,10 @@ const MIN_POINT_GAP := 0.06
 const GHOST_COUNT := 5
 ## 殘影比身體小多少。
 const GHOST_SHRINK := 0.97
+## 被打飛的殘影剩幾成濃：玩家自己的、離玩家這麼近（公尺）的別人的。太濃會蓋住玩家自己。
+const OWN_KNOCK_GHOST := 0.35
+const NEAR_KNOCK_GHOST := 0.45
+const NEAR_GHOST_DISTANCE := 3.0
 ## 殘影是兩個烘好的定格姿勢（跳斬、被打飛），不用每次現算骨架。模型改了要重跑 scenes/debug/GladiatorBake.tscn。
 const LEAP_GHOST_PATH := "res://assets/gladiator_baked/ghost_leap.res"
 const HIT_GHOST_PATH := "res://assets/gladiator_baked/ghost_hit.res"
@@ -66,6 +70,7 @@ var _walked := PackedFloat32Array()
 var _ghosts: Array[MeshInstance3D] = []
 var _ghost_materials: Array[StandardMaterial3D] = []
 var _ghost_ages: PackedFloat32Array = PackedFloat32Array()
+var _ghost_strengths: PackedFloat32Array = PackedFloat32Array()
 var _next_ghost := 0
 var _ghost_clock := 0.0
 ## 這一段滯空／擊飛一共留了幾個殘影（測試用，模式結束不歸零，下一段開始才歸零）。
@@ -124,6 +129,7 @@ func _ready() -> void:
 		_ghosts.append(ghost)
 		_ghost_materials.append(material)
 		_ghost_ages.append(INF)
+		_ghost_strengths.append(1.0)
 
 
 func _process(delta: float) -> void:
@@ -361,8 +367,23 @@ func _spawn_ghost() -> void:
 	ghost.global_transform = _character.visual.model_transform().scaled_local(Vector3.ONE * GHOST_SHRINK)
 	ghost.visible = true
 	_ghost_ages[index] = 0.0
+	_ghost_strengths[index] = _ghost_strength()
 	ghosts_spawned += 1
-	_ghost_materials[index].albedo_color = _ghost_color()
+	var color := _ghost_color()
+	color.a *= _ghost_strengths[index]
+	_ghost_materials[index].albedo_color = color
+
+
+func _ghost_strength() -> float:
+	if _last_mode == Mode.SLASH:
+		return 1.0
+	if _character.is_local_player:
+		return OWN_KNOCK_GHOST
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var other := node as SlimeCharacter
+		if other.is_local_player and other.is_alive() and other.flat_distance_to(_character.global_position) < NEAR_GHOST_DISTANCE:
+			return NEAR_KNOCK_GHOST
+	return 1.0
 
 
 func _age_ghosts(delta: float) -> void:
@@ -375,7 +396,7 @@ func _age_ghosts(delta: float) -> void:
 			_ghosts[i].visible = false
 			continue
 		var color := _ghost_materials[i].albedo_color
-		color.a = _cfg.trail_ghost_alpha * (1.0 - t)
+		color.a = _cfg.trail_ghost_alpha * (1.0 - t) * _ghost_strengths[i]
 		_ghost_materials[i].albedo_color = color
 
 

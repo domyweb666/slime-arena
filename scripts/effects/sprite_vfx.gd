@@ -116,6 +116,12 @@ func set_owner_color(color: Color) -> void:
 		_material.albedo_color = LookFx.current().owner_tint(_sheet.tint, color)
 
 
+## 變淡（1 = 原本）。只有平塗的圖是半透明混合，卡通版用剪裁、淡不了。
+func soften(opacity: float) -> void:
+	if _material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+		_material.albedo_color.a *= opacity
+
+
 ## 換畫在誰上面（貼地的圈要蓋過落點圈時用）。
 func set_render_priority(priority: int) -> void:
 	_material.render_priority = priority

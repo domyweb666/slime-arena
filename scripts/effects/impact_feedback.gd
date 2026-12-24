@@ -26,6 +26,14 @@ const VFX_KILL_BURST := "kill-burst"
 ## 起跳塵土、命中火花的寬度在 game_config「打擊感」（takeoff_dust_width、hit_spark_width、lethal_spark_width）。
 const LAND_DUST_WIDTH := 3.4
 ## 沙塵與殘影從幾個人開始減、幾個人減到底；減到底時別人的與自己的各剩幾成。
+## 命中特效蓋在人身上，擠在一起時會看不到自己：x 是大小、y 是濃淡剩幾成。
+## 自己被打的、別人在玩家身邊打的（近處全減、遠處不減）、玩家自己打中的（身邊圍了幾個人才減到底）。
+const CLEAR_OWN := Vector2(0.55, 0.5)
+const CLEAR_OTHERS := Vector2(0.6, 0.4)
+const CLEAR_NEAR := 3.0
+const CLEAR_FAR := 5.0
+const CLEAR_DEALT := Vector2(0.75, 0.65)
+const CLEAR_DEALT_CROWD := 4
 const CROWD_FROM := 4
 const CROWD_FULL := 10
 const CROWD_AMOUNT := 0.5
@@ -204,7 +212,7 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 			_start_slowmo()
 			_camera_rig.punch_at(_kill_point(victims, center))
 			screen_flash.play()
-		_spawn_kill_show(victims, attacker.slash.cast_radius(), involved)
+		_spawn_kill_show(victims, attacker, involved)
 	else:
 		_camera_rig.add_shake(_cfg.shake_hit * shake_scale)
 		Sfx.play(&"hit", volume, _cfg.hit_pitch)
@@ -280,20 +288,46 @@ func _on_character_hit(
 		return
 	var origin := victim.global_position + Vector3.UP * (victim.chest_height() + victim.visual_height)
 	var away := _away_from(attacker, victim)
+	var clear := hit_clearance(victim, attacker)
 	# 普攻：一小團火花就好，噴在靠攻擊者那一側；打倒人才照下面的大火花。
 	if attacker != null and attacker.melee.is_striking() and not lethal:
-		SpriteVfx.spawn(self, VFX_HIT, origin - away * _cfg.body_radius * 0.5, _cfg.attack_spark_width)
+		_spawn_spark(VFX_HIT, origin - away * _cfg.body_radius * 0.5, _cfg.attack_spark_width, clear)
 		return
 	var main_at := origin + away * _cfg.hit_spark_shift + _look_hit_lift()
 	var trail_at := main_at + away * _cfg.hit_spark_trail_gap
-	_spawn_hit_halo(origin, lethal)
-	SpriteVfx.spawn(self, VFX_HIT, trail_at, _cfg.hit_spark_width * _cfg.hit_spark_trail_scale)
+	_spawn_hit_halo(origin, lethal, clear)
+	_spawn_spark(VFX_HIT, trail_at, _cfg.hit_spark_width * _cfg.hit_spark_trail_scale, clear)
 	if lethal:
-		SpriteVfx.spawn(self, VFX_LETHAL_HIT, main_at, _cfg.lethal_spark_width)
+		_spawn_spark(VFX_LETHAL_HIT, main_at, _cfg.lethal_spark_width, clear)
 		var back_at := origin - away * _cfg.kill_spark_back_shift
-		SpriteVfx.spawn(self, VFX_HIT, back_at, _cfg.hit_spark_width * _cfg.kill_spark_back_scale)
+		_spawn_spark(VFX_HIT, back_at, _cfg.hit_spark_width * _cfg.kill_spark_back_scale, clear)
 	else:
-		SpriteVfx.spawn(self, VFX_HIT, main_at, _cfg.hit_spark_width)
+		_spawn_spark(VFX_HIT, main_at, _cfg.hit_spark_width, clear)
+
+
+func _spawn_spark(effect: String, at: Vector3, width: float, clear: Vector2) -> void:
+	var spark := SpriteVfx.spawn(self, effect, at, width * clear.x)
+	if spark != null:
+		spark.soften(clear.y)
+
+
+## victim 身上的命中特效要縮到幾成（x）、淡到幾成（y），玩家自己才一直看得到。
+func hit_clearance(victim: SlimeCharacter, attacker: SlimeCharacter) -> Vector2:
+	if victim.is_local_player:
+		return CLEAR_OWN
+	var me: SlimeCharacter = null
+	var around := 0
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		if (node as SlimeCharacter).is_local_player:
+			me = node
+	if me == null or not me.is_alive():
+		return Vector2.ONE
+	if attacker == me:
+		for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+			var other := node as SlimeCharacter
+			around += int(other != me and other != victim and other.is_alive() and me.flat_distance_to(other.global_position) < CLEAR_NEAR)
+		return Vector2.ONE.lerp(CLEAR_DEALT, clampf(float(around) / CLEAR_DEALT_CROWD, 0.0, 1.0))
+	return CLEAR_OTHERS.lerp(Vector2.ONE, smoothstep(CLEAR_NEAR, CLEAR_FAR, me.flat_distance_to(victim.global_position)))
 
 
 ## 新整體風格的命中是一整顆星，往鏡頭挪一點才不會一半埋在身體裡；「原本」不挪。
@@ -565,13 +599,14 @@ func _spawn_slam(center: Vector3, radius: float, owner_color: Color) -> void:
 
 ## 被打中的那一下，在被打的人身後墊一圈奶油白亮圈（只亮一兩幀就縮掉）。
 ## 圈心往鏡頭反方向推，所以身體擋在前面、亮圈只從邊緣透出來，不會蓋住角色。
-func _spawn_hit_halo(origin: Vector3, lethal: bool) -> void:
+func _spawn_hit_halo(origin: Vector3, lethal: bool, clear: Vector2) -> void:
 	var camera := get_viewport().get_camera_3d()
 	var behind := Vector3.ZERO
 	if camera != null:
 		behind = -camera.global_basis.z * (_cfg.body_radius * 1.6)
 	var halo := ImpactRing.Spec.new()
-	var size := _cfg.hit_halo_radius * (1.35 if lethal else 1.0)
+	var size := _cfg.hit_halo_radius * (1.35 if lethal else 1.0) * clear.x
+	halo.strength = clear.y
 	halo.radius_from = size * 0.8
 	halo.radius_to = size * 1.15
 	halo.width_from = size * 0.35
@@ -589,11 +624,13 @@ func _spawn_hit_halo(origin: Vector3, lethal: bool) -> void:
 
 
 ## 擊殺演出：每個被打死的人腳下一圈紅往外擴、身上爆一圈放射線；玩家沒參與的全部縮小（不閃畫面、不另加碎屑）。
-func _spawn_kill_show(victims: Array, radius: float, involved: bool) -> void:
+func _spawn_kill_show(victims: Array, attacker: SlimeCharacter, involved: bool) -> void:
+	var radius := attacker.slash.cast_radius()
 	var size_scale := 1.0 if involved else _cfg.bystander_kill_scale
 	for victim: SlimeCharacter in victims:
 		if victim.is_alive():
 			continue
+		var clear := hit_clearance(victim, attacker)
 		if involved:
 			_showy_deaths[victim] = true
 		if not _stealth.visible_to_local(victim):
@@ -612,15 +649,15 @@ func _spawn_kill_show(victims: Array, radius: float, involved: bool) -> void:
 		var camera := get_viewport().get_camera_3d()
 		if camera != null:
 			origin -= camera.global_basis.z * (_cfg.body_radius * 2.5)
-		_spawn_kill_burst(origin, _cfg.kill_burst_width * size_scale)
+		_spawn_kill_burst(origin, _cfg.kill_burst_width * size_scale, clear)
 
 
 ## 擊殺的放射線：平塗用新畫的 kill-burst；卡通沒有這張，改用大一號的爆擊星頂替。
-func _spawn_kill_burst(origin: Vector3, width: float) -> void:
+func _spawn_kill_burst(origin: Vector3, width: float, clear: Vector2) -> void:
 	if Art.is_flat():
-		SpriteVfx.spawn(self, VFX_KILL_BURST, origin, width)
+		_spawn_spark(VFX_KILL_BURST, origin, width, clear)
 	else:
-		SpriteVfx.spawn(self, VFX_LETHAL_HIT, origin, width * 0.85)
+		_spawn_spark(VFX_LETHAL_HIT, origin, width * 0.85, clear)
 
 
 ## 人越多，沙塵與殘影越少（1 = 照原本的量）：四個人以下不減，十個人時別人剩一半、自己的剩八成五。

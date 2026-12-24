@@ -31,11 +31,9 @@ const LEG_BONES: Array[StringName] = [
 	&"upperleg.l", &"lowerleg.l", &"foot.l", &"toes.l", &"upperleg.r", &"lowerleg.r", &"foot.r", &"toes.r",
 ]
 const LEGS_FADE_SPEED := 10.0
-## 倒地播完再躺幾秒、淡掉幾秒。
-const CORPSE_HOLD := 0.15
+## 倒地淡掉幾秒；布娃娃整套關掉時，倒地播完再躺幾秒。
 const CORPSE_FADE := 0.3
-## 布娃娃最晚要比復活早這麼多秒退場。
-const CORPSE_SPARE := 0.05
+const CORPSE_HOLD := 0.15
 const TURN_SPEED := 16.0
 ## 彈簧每一小步最多幾秒。
 const SPRING_STEP := 1.0 / 240.0
@@ -70,8 +68,12 @@ const PIT_FALL_TIME := 0.45
 const PIT_FALL_DEPTH_RATIO := 0.9
 const PIT_FALL_END_SCALE := 0.4
 const PIT_FALL_TURNS := 0.75
+## 掉洞時身體用的材質：低於地面的部分也看得到，但被洞緣擋住。
+const PIT_SHADER := preload("res://shaders/gladiator_pit.gdshader")
 ## 閃白與殘血變紅蓋上去多濃。
 const FLASH_ALPHA := 0.85
+## 自己被打時閃得淡一點，才一直認得出自己在哪。
+const OWN_FLASH_ALPHA := 0.45
 const HURT_ALPHA := 0.4
 
 ## 結算舞台（ResultStage）指定的：身體幾倍大（0 = 沒上台，照平常）、開心還是難過。
@@ -120,6 +122,13 @@ var _appear := 1.0
 var _grow := 1.0
 var _ghost := 0.0
 var _ghost_on := false
+## 決勝那一下輸的人，與他該往哪飛。
+var _is_finale := false
+var _finale_away := Vector3.ZERO
+## 被打飛、還在外面的盔甲。
+var _loose_armor: Array[LooseArmor] = []
+## 倒地時模型在世界的哪裡（復活時角色先移走才通知外觀，屍體要留在原地）。
+var _corpse_at := Transform3D.IDENTITY
 ## 倒地幾秒了（負的 = 沒倒地）。
 var _corpse := -1.0
 ## 從倒地後第幾秒開始淡掉（負的 = 還沒）。
@@ -162,7 +171,10 @@ func update_visual(delta: float) -> void:
 	_step_tilt(delta)
 	if _pit_fall >= 0.0:
 		_step_pit_fall(delta, height)
-	_ragdoll.apply(delta)
+	var body_delta := delta * (_ragdoll.config.finale_speed if _is_finale and _ragdoll.is_loose() else 1.0)
+	_ragdoll.apply(body_delta)
+	for piece in _loose_armor:
+		piece.step(body_delta)
 	# 復活無敵：身體快速閃爍；無敵一結束就固定顯示。
 	_model.visible = not _character.is_invulnerable() or fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
 
@@ -170,7 +182,7 @@ func update_visual(delta: float) -> void:
 	var shadow_size := _radius * lerpf(1.0, 0.6, lifted) * _grow
 	DropShadow.place(_shadow, shadow_size * SHADOW_SCALE, shadow_size * SHADOW_REACH_RATIO)
 	if _ragdoll.is_loose():
-		_shadow.position += Vector3(1.0, 0.0, 1.0) * (_ragdoll.pelvis() - global_position)
+		_shadow.position += body_point() - global_position
 	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
 	_foot_ring.set_radius(_radius * _foot_ring_ratio() * _grow)
 	_update_shield()
@@ -303,6 +315,25 @@ func launched(direction: Vector3, height: float) -> void:
 	_ragdoll.launch(direction, height)
 
 
+## 這一下就是決勝：輸的人一定用完整布娃娃，沒有受力方向時往 away（從攻擊者指向他）飛。DecisiveFinale 在倒地之前呼叫。
+func mark_finale(away: Vector3) -> void:
+	_is_finale = _ragdoll.config.enabled and _ragdoll.config.finale_enabled
+	_finale_away = away
+
+
+## 身體現在在哪（世界座標，貼地）：平常就是角色的位置，倒地飛出去之後是身體真正的地方。
+func body_point() -> Vector3:
+	if not _ragdoll.is_loose():
+		return global_position
+	var at := _ragdoll.pelvis()
+	return Vector3(at.x, global_position.y, at.z)
+
+
+## 正飛在外面的盔甲有幾件（測試用）。
+func loose_armor() -> Array[LooseArmor]:
+	return _loose_armor
+
+
 ## 布娃娃（測試與截圖用）。
 func ragdoll() -> Ragdoll:
 	return _ragdoll
@@ -383,7 +414,7 @@ func _update_overlay() -> void:
 	if not shown:
 		return
 	var red := Color(FlatPalette.FX_RED, hurt * HURT_ALPHA)
-	_overlay.albedo_color = red.lerp(Color(FlatPalette.CREAM, FLASH_ALPHA), _flash)
+	_overlay.albedo_color = red.lerp(Color(FlatPalette.CREAM, OWN_FLASH_ALPHA if _character.is_local_player else FLASH_ALPHA), _flash)
 
 
 ## 倒地：播完、躺一下、淡掉才退場。腳下的圈馬上收掉（人已經不能打了）。
@@ -395,7 +426,12 @@ func play_death(direction: Vector3, distance: float) -> void:
 		return
 	_corpse = 0.0
 	_fade_from = -1.0
-	_ragdoll.die(direction, distance)
+	if _is_finale:
+		distance = maxf(distance, _ragdoll.config.finale_distance)
+		if direction.length() < 0.05:
+			direction = _finale_away
+	_throw_armor(direction, distance)
+	_ragdoll.die(direction, distance, _is_finale)
 	# 布娃娃蓋在上面；沒接手（關掉、名額滿了）就看得到這段。
 	_restart(&"death", FAST_BLEND, 1.0)
 
@@ -409,6 +445,7 @@ func _step_corpse(delta: float) -> void:
 	if _corpse < 0.0 or not _height_pivot.visible:
 		return
 	_corpse += delta
+	_corpse_at = _model.global_transform
 	if _fade_from < 0.0 and _corpse >= _corpse_time():
 		_fade_from = _corpse
 	var fading := (_corpse - _fade_from) / CORPSE_FADE if _fade_from >= 0.0 else 0.0
@@ -420,23 +457,77 @@ func _step_corpse(delta: float) -> void:
 		_leave()
 
 
-## 倒地幾秒之後開始淡掉。布娃娃：停下來之後再躺 hold_time 秒，但一定在復活之前淡完。
+## 倒地幾秒之後開始淡掉。會復活的人等不到這個：復活時屍體留在原地才淡（_leave_corpse）；不會復活的躺差不多久。
 func _corpse_time() -> float:
-	if not _ragdoll.is_loose():
-		return _clip_length(&"death") + CORPSE_HOLD
-	var latest := _cfg.respawn_delay - _cfg.hitstop_kill - CORPSE_FADE - CORPSE_SPARE
-	if _ragdoll.rested_for() < 0.0:
-		return latest
-	return minf(_corpse - _ragdoll.rested_for() + _ragdoll.config.hold_time, latest)
+	return _cfg.respawn_delay if _ragdoll.config.enabled else _clip_length(&"death") + CORPSE_HOLD
+
+
+## 要在出生點站起來了：還躺在地上的那具留在原地淡掉。還在飛（才剛倒就復活）的不留。
+func _leave_corpse() -> void:
+	var lying := _ragdoll.rested_for() >= 0.0 if _ragdoll.is_loose() else _corpse >= _clip_length(&"death")
+	if not _ragdoll.config.enabled or not is_corpse_shown() or _fade_from >= 0.0 or not lying or not _character.is_alive():
+		return
+	LeftCorpse.leave(self, _model, _corpse_at, _loose_armor, _shadow, _ragdoll.config.corpse_fade_time)
+	_loose_armor.clear()
+
+
+## 頭盔、肩甲（護甲）從身上脫離，沿受力方向噴出去。沒穿的不會有；布娃娃沒要到名額也照噴。
+func _throw_armor(direction: Vector3, distance: float) -> void:
+	var config := _ragdoll.config
+	if not config.enabled or not config.armor_enabled:
+		return
+	var forward := Vector3(direction.x, 0.0, direction.z).normalized()
+	var speed := _ragdoll.launch_speed(distance) * config.armor_speed_scale
+	for mesh in _meshes:
+		var bone := _armor_bone(mesh) if mesh.visible else &""
+		if bone == &"":
+			continue
+		var at := mesh.global_transform
+		if mesh.skin != null:
+			# 蒙皮的網格存的是靜止姿勢的座標，用它那根骨頭現在的位置換過去。
+			var index := _skeleton.find_bone(bone)
+			at = _skeleton.global_transform * _skeleton.get_bone_global_pose(index) * _skeleton.get_bone_global_rest(index).affine_inverse()
+		# 每件往不同的邊散開：左右肩甲各往自己那邊，頭盔隨便。
+		var aside := Vector3.UP.cross(forward) if forward != Vector3.ZERO else Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU)
+		var velocity := forward * speed * randf_range(0.8, 1.25) + aside * randf_range(-2.0, 2.0)
+		velocity.y = config.armor_lift * randf_range(0.8, 1.2)
+		var spin := (Vector3.UP.cross(forward) + Vector3(randf_range(-0.6, 0.6), randf_range(-0.6, 0.6), randf_range(-0.6, 0.6))) * config.armor_spin
+		var piece := LooseArmor.throw(mesh, self, at, velocity, spin, config, _is_finale)
+		if piece != null:
+			_loose_armor.append(piece)
+
+
+## 這個網格是不是打得飛的盔甲：是就回傳它跟著哪根骨頭，身體與大劍回傳空的。
+func _armor_bone(mesh: MeshInstance3D) -> StringName:
+	if mesh.name in [&"Body", &"Sword"]:
+		return &""
+	if mesh.name == &"Helmet":
+		return &"head"
+	var hook := mesh.get_parent() as BoneAttachment3D
+	if hook != null:
+		return &"" if hook.bone_name == "handslot.r" else StringName(hook.bone_name)
+	# 護甲：只有一邊的跟著那邊的肩甲，整圈的跟著胸口。
+	var box := mesh.mesh.get_aabb()
+	if box.position.x > 0.0:
+		return &"pauldron.l"
+	return &"pauldron.r" if box.end.x < 0.0 else &"chest"
+
+
+func _take_back_armor() -> void:
+	for piece in _loose_armor:
+		piece.put_back()
+	_loose_armor.clear()
 
 
 func _leave() -> void:
 	_ragdoll.reset()
+	_take_back_armor()
 	_height_pivot.visible = false
 	_shadow.visible = false
 
 
-## 掉進地洞（SlimeCharacter 死掉後呼叫）：往坑中心滑過去，邊縮小、邊轉、邊沉到地板下面。
+## 掉進地洞（SlimeCharacter 死掉後呼叫）：手腳亂揮翻著跌進洞裡（布娃娃）；
+## 布娃娃沒接手就往坑中心滑過去，邊縮小、邊轉、邊沉到地板下面。兩種花的時間一樣。
 ## 影子與腳下圈馬上收掉；沉完由 SlimeCharacter 接著呼叫 play_death 收掉身體。
 func play_pit_fall(pit_center: Vector3) -> void:
 	_pit_fall = 0.0
@@ -445,6 +536,30 @@ func play_pit_fall(pit_center: Vector3) -> void:
 	_shadow.visible = false
 	_foot_ring.visible = false
 	_play(&"leap_air", BLEND)
+	var half := _pit_half_extent()
+	if _ragdoll.fall(pit_center, half, _is_finale):
+		_use_pit_material(pit_center, half)
+
+
+## 坑的半寬：一格場地的一半（跟 Arena.cell_size 同一個算法）。
+func _pit_half_extent() -> float:
+	var diameter := ArenaBounds.radius * 2.0
+	return diameter / maxi(roundi(diameter / Arena.CELL_TARGET_SIZE), 1) * 0.5
+
+
+## 低於地面的身體本來會整個被地板蓋掉，換成看得到洞裡的材質。復活時 _apply_ghost 會換回來。
+func _use_pit_material(pit_center: Vector3, half: float) -> void:
+	var swapped := {}
+	for mesh in _meshes:
+		var source := (_gear_material if mesh in _gear_meshes else _material)
+		if not swapped.has(source):
+			var material := source.duplicate() as ShaderMaterial
+			material.shader = PIT_SHADER
+			material.set_shader_parameter(&"pit_center", pit_center)
+			material.set_shader_parameter(&"pit_half", half)
+			swapped[source] = material
+		mesh.material_override = swapped[source]
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## 下沉畫面還在播嗎。
@@ -464,13 +579,21 @@ func _step_pit_fall(delta: float, height: float) -> void:
 	# 先快後慢滑到坑中心；往下是越掉越快。
 	var slide := 1.0 - (1.0 - _pit_fall) * (1.0 - _pit_fall)
 	_height_pivot.position = Vector3(_pit_offset.x * slide, height - pit_fall_depth(), _pit_offset.z * slide)
+	# 布娃娃接手時人在地面上那一段還看得很清楚，晚一點才縮。
+	var shrink := _pit_fall * _pit_fall if _ragdoll.mode() == Ragdoll.Mode.PIT else _pit_fall
 	_height_pivot.basis = Basis(Vector3.UP, TAU * PIT_FALL_TURNS * _pit_fall).scaled(
-		Vector3.ONE * _grow * lerpf(1.0, PIT_FALL_END_SCALE, _pit_fall)
+		Vector3.ONE * _grow * lerpf(1.0, PIT_FALL_END_SCALE, shrink)
 	)
+	_ragdoll.set_pit_progress(_pit_fall)
 
 
 func play_respawn() -> void:
+	_leave_corpse()
 	_ragdoll.reset()
+	_take_back_armor()
+	_is_finale = false
+	for mesh in _meshes:
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_corpse = -1.0
 	_pit_fall = -1.0
 	_pit_offset = Vector3.ZERO
