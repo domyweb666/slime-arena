@@ -123,6 +123,28 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	return anchor
 
 
+## 自己在畫面上占的兩塊：身體、頭上的名牌（箭頭、名字、血條，搶果凍再加左邊的顆數、戴王冠時右邊的倒數環）。
+## HUD 用它看時間下面那行提示有沒有蓋到自己。
+func own_rects() -> Array[Rect2]:
+	var radius := _cfg.body_radius * _player.visual.grow_scale()
+	var middle := _player.global_position + Vector3.UP * (_player.visual_height + radius)
+	if _cfg.jelly_mode:
+		middle += _player.visual.position
+	var center := _camera.unproject_position(middle)
+	var pixels := center.distance_to(_camera.unproject_position(middle + _camera.global_basis.x * radius))
+	var body := Rect2(center - Vector2.ONE * pixels, Vector2.ONE * pixels * 2.0)
+	var anchor := bar_anchor(_player)
+	var name_width := get_theme_default_font().get_string_size(_player.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, NAME_FONT_SIZE).x
+	var side := maxf(name_width, BAR_SIZE.x + BAR_BORDER * 2.0) * 0.5
+	var tag := Rect2(anchor.x - side, anchor.y - BAR_SIZE.y - 6.0 - NAME_FONT_SIZE - OWN_ARROW_ROOM, side * 2.0, 0.0)
+	tag.end.y = anchor.y + BAR_BORDER
+	if _cfg.jelly_mode:
+		tag = tag.grow_side(SIDE_LEFT, JELLY_GAP + JELLY_FONT_SIZE + JELLY_ICON_GAP + JELLY_ICON_SIZE)
+		if jelly != null and jelly.crown_holder == _player:
+			tag = tag.grow_side(SIDE_RIGHT, JELLY_GAP + CROWN_RING_RADIUS * 2.0)
+	return [body, tag]
+
+
 func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	var anchor := bar_anchor(character)
 	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)

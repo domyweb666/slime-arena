@@ -45,6 +45,9 @@ const PAUSE_BAR_SIZE := Vector2(8.0, 26.0)
 const PAUSE_BAR_GAP := 9.0
 ## 時間下面那一行小字：字多大、停幾秒、開場的勝利條件停幾秒。
 const NOTICE_FONT_SIZE := 22
+## 時間下面那行提示蓋到自己（身體或名牌）時淡到多透明、淡出淡回各花幾秒。2026-12-24：鏡頭會跟著走，站到上緣時會被它蓋住。
+const NOTICE_OVERLAP_ALPHA := 0.25
+const NOTICE_FADE_TIME := 0.15
 const NOTICE_TIME := 2.5
 const GOAL_TIME := 6.0
 const RESULT_DELAY := 1.2
@@ -120,6 +123,8 @@ var _book_row: HBoxContainer
 var _book_icons: Array[TextureRect] = []
 var _rank_rows: Array[RankRow] = []
 var _notice: Label
+## 時間下面那一行（提示、復活倒數、王冠倒數共用這一格，淡掉時一起淡）。
+var _notice_line: Control
 ## 小字還要停幾秒。
 var _notice_left := 0.0
 var _notice_is_pickup := false
@@ -207,6 +212,7 @@ func _process(delta: float) -> void:
 	_update_respawn()
 	_update_crown()
 	_update_notice(delta)
+	_fade_notice_over_player(delta)
 	_update_finisher()
 	_update_one_hit()
 
@@ -320,6 +326,19 @@ func _update_crown() -> void:
 func _update_notice(delta: float) -> void:
 	_notice_left = maxf(_notice_left - delta, 0.0)
 	_notice.visible = _notice_left > 0.0 and not _respawn_label.visible and not _crown_label.visible and _match.is_running()
+
+
+## 那行提示壓到自己的身體或名牌：淡掉讓自己看得到，離開再淡回來。只看自己，不看敵人；時間牌不動。
+func _fade_notice_over_player(delta: float) -> void:
+	var wanted := 1.0
+	if _player.is_alive():
+		for label: Label in [_notice, _respawn_label, _crown_label]:
+			if not label.visible:
+				continue
+			for own in _overlay.own_rects():
+				if label.get_global_rect().intersects(own):
+					wanted = NOTICE_OVERLAP_ALPHA
+	_notice_line.modulate.a = move_toward(_notice_line.modulate.a, wanted, delta * (1.0 - NOTICE_OVERLAP_ALPHA) / NOTICE_FADE_TIME)
 
 
 ## 自己死掉：記下怎麼死的（等復活時寫在時間下面）。別人死、自己殺人都不跳字，看數字、排名與特效。
@@ -442,6 +461,7 @@ func _build_top_center() -> void:
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.custom_minimum_size.y = NOTICE_LINE_HEIGHT
 	column.add_child(line)
+	_notice_line = line
 	_notice = _make_label(NOTICE_FONT_SIZE, UiStyle.TEXT_LIGHT)
 	_notice.name = "Notice"
 	_respawn_label = _make_label(NOTICE_FONT_SIZE, UiStyle.TEXT_LIGHT)

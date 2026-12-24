@@ -160,6 +160,7 @@ func _run() -> void:
 		await _test_aim_keeps_shape()
 		_set_classic_rules(false)
 		await _test_camera_follow()
+		await _test_notice_fade()
 		await _test_knockback_toward_edge()
 		await _test_knockback_hurt_scaling()
 		await _test_pickup_modes()
@@ -330,6 +331,19 @@ func _jelly_shots() -> void:
 	await _wait(_cfg.jelly_crown_hold * 0.4)
 	_check(system.crown_holder == _player, "搶果凍：湊滿的玩家戴王冠")
 	await _shot("jelly/07_crown_player")
+	# 戴著王冠走到上緣：倒數那行壓到自己，要淡掉。
+	var crown_spot := _player.global_position
+	_place(_player, Vector3(0, 0, -(_cfg.arena_half_size - _cfg.body_radius)))
+	_gm.camera_rig.snap_to_target()
+	await _wait(0.3)
+	var crown_label := _hud_label("CrownLabel")
+	_check(
+		crown_label.is_visible_in_tree() and absf(_shown_alpha(crown_label) - 0.25) < 0.02,
+		"搶果凍：戴王冠站在上緣，倒數那行淡掉（%.2f）" % _shown_alpha(crown_label),
+	)
+	await _shot("jelly/07b_crown_top_edge")
+	_place(_player, crown_spot)
+	_gm.camera_rig.snap_to_target()
 	_player.jelly = 9
 	_dummy.jelly = 34
 	await _wait(_cfg.jelly_crown_hold * 0.4)
@@ -2638,6 +2652,56 @@ func _test_camera_follow() -> void:
 	_check(speed < _cfg.camera_follow_max_speed * 1.1, "鏡頭還在移動時開始決勝特寫：從現在的位置推出去（每秒 %.1f 公尺）" % speed)
 	rig.set_finale_focus(Vector3.ZERO, 0.0, 1.0)
 	await _settle()
+
+
+## 時間下面那行提示蓋到自己時淡掉、離開淡回來；只有敵人在那裡不淡；時間牌一直是實心的。
+func _test_notice_fade() -> void:
+	_park_enemies()
+	await _settle()
+	var top := -(_cfg.arena_half_size - _cfg.body_radius)
+	var goal := GameHUD.JELLY_GOAL_TEXT % [_cfg.jelly_crown_target, roundi(_cfg.jelly_crown_hold)]
+	_gm.hud._show_notice(goal, UiStyle.TEXT_LIGHT, 30.0)
+	_ready_fighter(_player, Vector3(0, 0, 3))
+	_place(_dummy, Vector3(0, 0, top))
+	_gm.camera_rig.snap_to_target()
+	await _wait(0.4)
+	_check(_notice_alpha() > 0.99, "提示那行：只有敵人在下面時不淡（%.2f）" % _notice_alpha())
+
+	_place(_dummy, Vector3(6, 0, 6))
+	for spot: Array in [["上緣中間", 0.0], ["左上角", top], ["右上角", -top]]:
+		_place(_player, Vector3(spot[1], 0, top))
+		_gm.camera_rig.snap_to_target()
+		await _frames(2)
+		var first := _notice_alpha()
+		await _wait(0.3)
+		_check(
+			first > 0.3 and absf(_notice_alpha() - 0.25) < 0.02 and is_equal_approx(_hud_timer_alpha(), 1.0),
+			"自己站在%s：提示那行平順淡到四分之一（%.2f → %.2f），時間牌不變" % [spot[0], first, _notice_alpha()],
+		)
+		_place(_player, Vector3(0, 0, 3))
+		_gm.camera_rig.snap_to_target()
+		await _wait(0.3)
+		_check(_notice_alpha() > 0.99, "離開%s：提示淡回來（%.2f）" % [spot[0], _notice_alpha()])
+	_gm.hud._notice_left = 0.0
+	await _settle()
+
+
+## 時間下面那行提示在畫面上實際多不透明（一路乘上去）。
+func _notice_alpha() -> float:
+	return _shown_alpha(_hud_label("Notice"))
+
+
+func _hud_timer_alpha() -> float:
+	return _shown_alpha(_gm.hud._timer_label)
+
+
+func _shown_alpha(item: CanvasItem) -> float:
+	var alpha := item.self_modulate.a
+	var node: Node = item
+	while node is CanvasItem:
+		alpha *= (node as CanvasItem).modulate.a
+		node = node.get_parent()
+	return alpha
 
 
 ## 腳下的圈：只有自己有（奶油白圓盤加外環、深色描邊，不是四個角色色），貼在地上、比身體大一圈；跳起來時留在地上跟著走。
