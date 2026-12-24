@@ -734,7 +734,7 @@ func _check_worst(worst: Dictionary, label: String, slack := 1.0) -> void:
 	_check(worst["reach"] < MAX_REACH * slack, "%s：骨頭沒有飛走（離腰最遠 %.2f）" % [label, worst["reach"]])
 	_check(worst["sink"] < MAX_SINK * slack, "%s：沒有穿進地面（最低 -%.2f，%s）" % [label, worst["sink"], worst["bone"]])
 	_check(worst["out"] < MAX_OUT * slack, "%s：沒有穿牆（%.2f）" % [label, worst["out"]])
-	_check(worst["high"] < 7.0 * slack, "%s：沒有彈到天上（最高 %.1f）" % [label, worst["high"]])
+	_check(worst["high"] < 7.0, "%s：沒有彈到天上（最高 %.1f）" % [label, worst["high"]])
 	_check(worst["knee"] < 20.0 * slack, "%s：膝蓋沒有反折（%.0f 度）" % [label, worst["knee"]])
 
 

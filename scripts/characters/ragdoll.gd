@@ -71,6 +71,8 @@ const STEP := 1.0 / 120.0
 const ITERATIONS := 3
 const MAX_STEPS := 8
 const MAX_SPEED := 16.0
+## 往上最快多少：一群人擠在一起時，骨頭互相推開的速度會疊上去，把人彈到天上。
+const MAX_RISE := 11.0
 const AIR_DRAG := 0.5
 ## 著地的地方滑得比這慢（公尺／秒）就算黏住，每步去掉幾成速度。
 const STICK_SPEED := 0.7
@@ -594,6 +596,7 @@ func _step(hop: Vector3) -> void:
 		_flail()
 	for i in POINT_COUNT:
 		var velocity := ((_velocities[i] + pull) * keep).limit_length(MAX_SPEED)
+		velocity.y = minf(velocity.y, MAX_RISE)
 		# 跟著腰走的、往攤平的姿勢挪的，都不算進速度裡，才不會越甩越快。
 		_before[i] = _points[i] + carried
 		if i < laying.size():
