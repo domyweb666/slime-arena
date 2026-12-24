@@ -84,7 +84,8 @@ func _process(_delta: float) -> void:
 		return
 	if _started_rounds > 0:
 		_clear_pickups_outside()
-	if lethal:
+	# 突然死亡預告時大家停手，走不回圈裡：預告結束才開始算。
+	if lethal and not SuddenDeath.is_truce(get_tree()):
 		kill_outsiders()
 
 

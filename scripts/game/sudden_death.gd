@@ -3,6 +3,8 @@ extends Node3D
 ## 突然死亡（取代加時賽）：時間到、擊殺最多的有好幾個人同分，MatchManager 讓這幾個人留下、其他人出局，
 ## 發 sudden_death_started。接著這裡接手：
 ## 1. 預告：大家停手 sudden_death_announce_time 秒（HUD 蓋大字「突然死亡！」，聽 announced）。
+##    這段誰都不會受傷、出局：留下的人全部無敵（預告前就出手的跳斬、普攻、招式、炸彈、撞擊都打不到），
+##    安全區也先不扣人（SafeZone 問 is_truce）；預告結束還在圈外的人，那一刻才照圈外即死算。
 ## 2. 開打：留下的人血都變成 sudden_death_hp（一擊就倒，HealthComponent.set_one_hit），放開操作，發 armed。
 ## 3. 掉炸彈：每隔一段時間丟一顆 SuddenDeathBomb（地上紅色預告圈 → 炸彈掉下來爆炸），間隔隨時間縮短。
 ## 勝負照 MatchManager：先打死人的人贏（放決勝特寫）；被炸死不算擊殺，只剩一個人就是他贏。
@@ -19,6 +21,9 @@ const DROP_MARGIN := 0.5
 const FIZZLE_VFX := "dust-puff"
 const FIZZLE_VFX_WIDTH := 1.6
 
+## 停手時大家的無敵秒數（一定比預告長，開打那一刻收掉）。
+const TRUCE_INVULN := 1000.0
+
 enum Phase { IDLE, ANNOUNCE, BOMBS, DONE }
 
 var phase := Phase.IDLE
@@ -32,6 +37,8 @@ var _match: MatchManager
 var _zone: SafeZone
 var _camera_rig: CameraRig
 var _announce_left := 0.0
+## 預告開始時每個人本來還剩幾秒無敵（照 fighters 的順序）：開打後照樣走完。
+var _invuln_before: Array[float] = []
 ## 開始掉炸彈之後過了幾秒（算間隔用）、離下一顆還有幾秒。
 var _bomb_elapsed := 0.0
 var _next_bomb_left := 0.0
@@ -42,6 +49,14 @@ static func is_on(tree: SceneTree) -> bool:
 	for node in tree.get_nodes_in_group(GROUP):
 		var sudden_death := node as SuddenDeath
 		if sudden_death._match != null and sudden_death._match.is_sudden_death():
+			return true
+	return false
+
+
+## 現在是不是突然死亡的預告（大家停手，誰都不會受傷）。
+static func is_truce(tree: SceneTree) -> bool:
+	for node in tree.get_nodes_in_group(GROUP):
+		if (node as SuddenDeath).phase == Phase.ANNOUNCE:
 			return true
 	return false
 
@@ -151,6 +166,8 @@ func _on_sudden_death_started(sudden_fighters: Array[SlimeCharacter]) -> void:
 	# 預告期間大家停手：放開瞄準、不能動（已經在空中的跳斬照樣落地）。
 	for character in fighters:
 		character.controls_locked = true
+		_invuln_before.append(character.invuln_left)
+		character.invuln_left = TRUCE_INVULN
 		character.slash.cancel_aim()
 		character.move_input = Vector2.ZERO
 	var names := PackedStringArray()
@@ -164,7 +181,9 @@ func _arm() -> void:
 	phase = Phase.BOMBS
 	_bomb_elapsed = 0.0
 	_next_bomb_left = interval_at(0.0)
-	for character in fighters:
+	for i in fighters.size():
+		var character := fighters[i]
+		character.invuln_left = maxf(_invuln_before[i] - _cfg.sudden_death_announce_time, 0.0)
 		if not character.is_alive():
 			continue
 		character.health.set_one_hit(_cfg.sudden_death_hp)

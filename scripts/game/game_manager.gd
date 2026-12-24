@@ -209,6 +209,7 @@ func _ready() -> void:
 	var sudden_death_hud := SuddenDeathHud.new()
 	sudden_death_hud.setup(sudden_death)
 	hud.add_child(sudden_death_hud)
+	match_manager.decisive_kill.connect(func(_victim, _killer, _winner) -> void: sudden_death_hud.close())
 
 	if sim == null:
 		var controller := _find_player_controller(player)

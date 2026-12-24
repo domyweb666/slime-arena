@@ -51,8 +51,12 @@ const PAUSE_BAR_SIZE := Vector2(8.0, 26.0)
 const PAUSE_BAR_GAP := 9.0
 ## 時間下面那一行小字：字多大、停幾秒、開場的勝利條件停幾秒。
 const NOTICE_FONT_SIZE := 22
-## 時間下面那行提示蓋到自己（身體或名牌）時淡到多透明、淡出淡回各花幾秒。2026-12-24：鏡頭會跟著走，站到上緣時會被它蓋住。
+## 時間下面那行提示蓋到自己時淡到多透明、淡出淡回各花幾秒。2026-12-24：鏡頭會跟著走，站到上緣時會被它蓋住。
+## 只蓋到身體就淡到四分之一；蓋到名牌（名字、血條）是字疊字，整行收掉，而且離它這幾像素就先收、收得快一點，跳過去時才來得及。
 const NOTICE_OVERLAP_ALPHA := 0.25
+const NOTICE_PLATE_ALPHA := 0.0
+const NOTICE_PLATE_GAP := 8.0
+const NOTICE_PLATE_FADE_TIME := 0.08
 const NOTICE_FADE_TIME := 0.15
 const NOTICE_TIME := 2.5
 const GOAL_TIME := 6.0
@@ -337,10 +341,13 @@ func _fade_notice_over_player(delta: float) -> void:
 		for label: Label in [_notice, _respawn_label]:
 			if not label.visible:
 				continue
-			for own in _overlay.own_rects():
-				if label.get_global_rect().intersects(own):
-					wanted = NOTICE_OVERLAP_ALPHA
-	_notice_line.modulate.a = move_toward(_notice_line.modulate.a, wanted, delta * (1.0 - NOTICE_OVERLAP_ALPHA) / NOTICE_FADE_TIME)
+			var area := label.get_global_rect()
+			if area.grow(NOTICE_PLATE_GAP).intersects(_overlay.tag_rect(_player)):
+				wanted = NOTICE_PLATE_ALPHA
+			elif _overlay.own_rects().any(func(own: Rect2) -> bool: return area.intersects(own)):
+				wanted = minf(wanted, NOTICE_OVERLAP_ALPHA)
+	var fade_time := NOTICE_PLATE_FADE_TIME if wanted == NOTICE_PLATE_ALPHA else NOTICE_FADE_TIME
+	_notice_line.modulate.a = move_toward(_notice_line.modulate.a, wanted, delta / fade_time)
 
 
 ## 自己死掉：記下怎麼死的（等復活時寫在時間下面）。別人死、自己殺人都不跳字，看數字、排名與特效。

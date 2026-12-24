@@ -51,6 +51,12 @@ func is_showing() -> bool:
 	return visible and _age >= 0.0
 
 
+## 馬上收掉：決勝特寫會把時間停住，等它自己淡掉就會跟「決勝！」疊在一起（GameManager 接到決勝那一刻呼叫）。
+func close() -> void:
+	_age = -1.0
+	hide()
+
+
 func _process(delta: float) -> void:
 	if _age < 0.0:
 		return
@@ -64,8 +70,7 @@ func _process(delta: float) -> void:
 	var total := Cfg.data.sudden_death_announce_time
 	modulate.a = 1.0 - clampf((_age - (total - FADE_TIME)) / FADE_TIME, 0.0, 1.0)
 	if _age >= total:
-		_age = -1.0
-		hide()
+		close()
 
 
 func _on_announced(_fighters: Array[SlimeCharacter]) -> void:

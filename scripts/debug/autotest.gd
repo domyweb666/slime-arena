@@ -2493,8 +2493,8 @@ func _test_notice_fade() -> void:
 		var first := _notice_alpha()
 		await _wait(0.3)
 		_check(
-			first > 0.3 and absf(_notice_alpha() - 0.25) < 0.02 and is_equal_approx(_hud_timer_alpha(), 1.0),
-			"自己站在%s：提示那行平順淡到四分之一（%.2f → %.2f），時間牌不變" % [spot[0], first, _notice_alpha()],
+			first > 0.3 and _notice_alpha() < 0.02 and is_equal_approx(_hud_timer_alpha(), 1.0),
+			"自己站在%s：提示那行平順收掉（%.2f → %.2f），時間牌不變" % [spot[0], first, _notice_alpha()],
 		)
 		_place(_player, Vector3(0, 0, 3))
 		_gm.camera_rig.snap_to_target()

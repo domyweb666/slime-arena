@@ -196,8 +196,8 @@ func update_visual(delta: float) -> void:
 	_ragdoll.apply(body_delta)
 	for piece in _loose_armor:
 		piece.step(body_delta)
-	# 復活無敵：身體快速閃爍；無敵一結束就固定顯示。
-	_model.visible = not _character.is_invulnerable() or fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
+	# 復活無敵：身體快速閃爍；無敵一結束就固定顯示。突然死亡預告的停手也是無敵，但大家都一樣，不閃。
+	_model.visible = not _character.is_invulnerable() or SuddenDeath.is_truce(get_tree()) or fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
 
 	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
 	var shadow_size := _radius * lerpf(1.0, 0.6, lifted) * _grow
