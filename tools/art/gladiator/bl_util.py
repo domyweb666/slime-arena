@@ -40,7 +40,9 @@ def team_material(name, color, tex="/gladiator"):
     mx = nt.nodes.new("ShaderNodeMix")
     mx.data_type = "RGBA"
     mx.blend_type = "MULTIPLY"
-    nt.links.new(b.outputs[0], mx.inputs["Factor"])
+    sp = nt.nodes.new("ShaderNodeSeparateColor")  # 遮罩只有 R 是隊伍色，G 是反光
+    nt.links.new(b.outputs[0], sp.inputs[0])
+    nt.links.new(sp.outputs[0], mx.inputs["Factor"])
     nt.links.new(a.outputs[0], mx.inputs[6])
     mx.inputs[7].default_value = (*lin(color), 1)
     nt.links.new(mx.outputs[2], bs.inputs["Base Color"])

@@ -13,6 +13,6 @@ uniform float glow_power = 1.6;
 void fragment() {
 	vec3 base = texture(base_tex, UV).rgb;
 	vec3 mask = texture(mask_tex, UV).rgb;
-	vec3 albedo = base * mix(vec3(1.0), team_color, mask.r);
-	ALBEDO = hero_light(albedo, max(mask.g - mask.b, 0.0), NORMAL, VIEW, INV_VIEW_MATRIX) + texture(glow_tex, UV).rgb * glow_power;
+	vec3 albedo = base * mix(vec3(1.0), team_color, mask.r) * 0.72; // 菁英的貼圖本來就畫得比較亮
+	ALBEDO = hero_light(albedo, max(mask.g - mask.b, 0.0) * 0.45, NORMAL, VIEW, INV_VIEW_MATRIX) + texture(glow_tex, UV).rgb * glow_power;
 }

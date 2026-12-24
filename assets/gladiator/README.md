@@ -8,7 +8,7 @@
 |---|---|
 | `gladiator.glb` | 骨架、五個網格、十一段動作 |
 | `gladiator_base.png` | 1024 貼圖，隊伍色的地方是灰階 |
-| `gladiator_mask.png` | 1024 遮罩，白色的地方換隊伍色 |
+| `gladiator_mask.png` | 1024 遮罩，R＝隊伍色，G＝會反光的金屬 |
 | `gladiator_team.gdshader` | 隊伍色材質，換 `team_color` 就換隊 |
 | `gear/*.glb` | 六件裝備和新手小肩甲，見「裝備」 |
 | `gear/gear_base.png`、`gear/gear_mask.png` | 裝備共用的貼圖和隊伍色遮罩 |
@@ -21,15 +21,15 @@ glb 不內嵌貼圖，直接指向旁邊的 png，搬檔案要一起搬。
 
 | 部位 | 檔案 | 樣子 | 三角形 |
 |---|---|---|---|
-| 大劍 | `sword_heavy` | 寬鐵板、斜切鈍頭、刃有缺口 | 435 |
-| 大劍 | `sword_swift` | 窄、往後彎、刃亮 | 380 |
-| 頭盔 | `helmet_wall` | 全罩、寬帽簷、正面柵格 | 460 |
-| 頭盔 | `helmet_wing` | 開面、兩側翅膀 | 692 |
-| 護甲 | `armor_plate` | 整圈胸甲、加厚肩甲、護頸 | 826 |
-| 護甲 | `armor_light` | 左肩大肩甲、短披風、斜皮帶 | 468 |
-| 新手 | `pauldron_rookie` | 左肩一小片皮甲 | 60 |
+| 大劍 | `sword_heavy` | 寬鐵板、斜切鈍頭、刃有缺口，中間釘鉚釘 | 257 |
+| 大劍 | `sword_swift` | 窄、往後彎、刃亮，刃背有倒鉤 | 218 |
+| 頭盔 | `helmet_wall` | 整張鐵臉、寬帽簷、粗脊、兩支小角 | 304 |
+| 頭盔 | `helmet_wing` | 亮銅開面、兩側大翅膀，翅尖是隊伍色 | 364 |
+| 護甲 | `armor_plate` | 整圈胸甲、加厚肩甲、護頸、金色鈍錐 | 660 |
+| 護甲 | `armor_light` | 左肩大肩甲、一圈毛、短披風、斜皮帶 | 379 |
+| 新手 | `pauldron_rookie` | 左肩一小片皮甲 | 52 |
 
-本體 `Body` 4303。新手全身 4727，原本那套 5549，最重的組合 6256，都在 8000 以內。
+本體 `Body` 4303。新手全身 4657，原本那套 5465，最重的組合 5584，都在 8000 以內。
 
 怎麼換，完整寫法看 `tools/art/gladiator/gear_test.gd` 的 `make()`：
 
@@ -45,8 +45,8 @@ glb 不內嵌貼圖，直接指向旁邊的 png，搬檔案要一起搬。
 
 - 單位公尺，腳底在 y = 0。光頭高 2.0，含頭盔羽冠約 2.17，肩甲全寬約 1.25（A 字站姿）
 - Godot 裡模型正面朝 **+Z**。遊戲如果用 -Z 當前方，外面包一層 Node3D 轉 180 度
-- 大劍從柄頭到劍尖 1.93，右手握把中心到劍尖 1.50，刃最寬 0.28
-- 全身 5549 個三角形，29 根骨頭，貼圖 1024
+- 大劍從柄頭到劍尖 1.93，右手握把中心到劍尖 1.50，刃最寬 0.34
+- 全身 5465 個三角形，29 根骨頭，貼圖 1024
 
 ## 網格（同一張貼圖，共用骨架）
 
@@ -102,7 +102,8 @@ root
 ## 隊伍色
 
 把 `gladiator_team.gdshader` 做成材質，貼上兩張圖，設 `team_color`，蓋到五個網格上。
-羽冠、圍巾、前後布片、肩甲最上面和最下面那片會變色。
+羽冠、圍巾、前後布片、肩甲最上面那片會變色。
+材質的光在 `shaders/style2/hero_light.gdshaderinc` 裡算，不吃場景的燈。菁英的 `elite_team.gdshader` 用同一份。
 
 ## 授權
 
@@ -111,21 +112,26 @@ root
 
 ## 重做一次
 
+造型與貼圖在 `tools/art/style2/hero_*.py`（取代舊的 `5_fighter.py`），骨架與動作沿用 `tools/art/gladiator/`：
+
 ```
-cd tools/art/gladiator
-python 1_body_sdf.py
-blender --background --python 2_build.py
-python 3_paint.py
-blender --background --python 4_anim.py     # 匯出 gladiator.glb
-python 5_ground.py
-blender --background --python 6_shots.py    # 樣張
-python 7_compose.py
-blender --background --python 8_gear.py          # 裝備網格
-python 9_gear_paint.py
-blender --background --python 10_gear_export.py  # 匯出 gear/*.glb
-blender --background --python 11_icons.py
-blender --background --python 12_story.py        # 要先有 assets/arena/arena_24.glb、arena_28.glb
+export GLAD_WORK=<暫存資料夾>
+python tools/art/gladiator/1_body_sdf.py
+blender --background --python tools/art/gladiator/2_build.py     # 只拿骨架與身體
+python tools/art/style2/hero_1_src.py
+blender --background --python tools/art/style2/hero_2_build.py   # 頭盔、肩甲、大劍、裝備
+python tools/art/style2/hero_3_paint.py                          # 很慢，試畫用 PAINT_S=2048
+export GLAD_WORK=$GLAD_WORK/hero
+blender --background --python tools/art/gladiator/4_anim.py      # 匯出 gladiator.glb
+blender --background --python tools/art/gladiator/10_gear_export.py
+blender --background --python tools/art/gladiator/11_icons.py
+blender --background --python tools/art/gladiator/12_story.py
+blender --background --python tools/art/style2/hero_check.py -- assets/gladiator/gladiator.glb   # 量腳有沒有陷地
 ```
+
+造型改了要重烘頭像與殘影：`godot --path . res://scenes/debug/GladiatorBake.tscn -- --bake`。
+看圖：`godot --path . --resolution 2532x1170 res://tools/art/style2/hero_shot.tscn -- --out=<資料夾>`。
+菁英頭像（隊伍色固定中性金）：`godot --path . res://tools/art/style2/elite_icons.tscn -- --out=<資料夾>`，再跑 `python tools/art/style2/icon_outline.py <資料夾>`。
 
 中間檔放在系統暫存的 `gladiator_work`，可用環境變數 `GLAD_WORK` 改位置；`GLAD_OUT` 可以先輸出到別的地方，看過再換進來。
 在 Godot 裡驗收：`godot --path . res://tools/art/gladiator/gear_test.tscn -- --out=<資料夾>`。

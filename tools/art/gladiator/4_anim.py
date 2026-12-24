@@ -281,6 +281,7 @@ def sample(clip, u):
 HD, HH, HP = Vv(HAND_D), Vv(HAND_H), Vv(HAND_P)
 MIR = lambda a: Vector((-a.x, a.y, a.z))
 WARN = {}
+SOLE = {}  # 腳底的點（{".l": [(骨頭, 靜止位置)]}），解腳的時候量有沒有陷進地面。讀完模型才填
 
 
 def frame_from(d_, h_, side):
@@ -426,26 +427,33 @@ def solve(p, clip, fi):
             ball = f(BALL) + Vector((x, y, z_))
             ank = ball + qf @ (f(ANKLE) - f(BALL))
         hp = M["hips"] @ REST["hips"].inverted() @ f(UPPERLEG)
-        l1 = (Vv(KNEE) - Vv(UPPERLEG)).length
-        l2 = (Vv(ANKLE) - Vv(KNEE)).length
-        pole = Quaternion((0, 0, 1), D2R(p["hr"][0] * 0.5 + yaw * 0.5)) @ Vector((0.16 * sx, -1, 0.25 if clip != "death" else 0.9))
-        kn, an, miss = two_bone(hp, ank, l1, l2, pole)
-        if miss > 0.02:
-            key = "%s%s" % (clip, fk)
-            WARN[key] = max(WARN.get(key, 0), miss)
-        rd1, rd2 = f(KNEE) - f(UPPERLEG), f(ANKLE) - f(KNEE)
-        fwd_r = Vector((0, -1, 0))
-        k_dir = kn - (hp + an) / 2
-        if k_dir.length < 1e-3:
-            k_dir = pole
-        q_ul = align(rd1, kn - hp, fwd_r, k_dir)
-        q_ll = align(rd2, an - kn, fwd_r, k_dir)
-        place("upperleg" + side, q_ul, hp)
-        place("lowerleg" + side, q_ll, kn)
-        place("foot" + side, qf, an)
-        place("toes" + side, Quaternion((0, 0, 1), D2R(yaw)) @ Quaternion((1, 0, 0), D2R(pit * 0.25 if pit > 0 and z_ < 0.06 else pit)))
-        p["thigh" + side] = math.degrees(math.atan2(-(qh.inverted() @ (kn - hp)).y, -(qh.inverted() @ (kn - hp)).z))
-        p["knee" + side] = kn
+        ank0, up = ank, 0.0
+        for _ in range(4):
+            ank = ank0 + Vector((0, 0, up))
+            l1 = (Vv(KNEE) - Vv(UPPERLEG)).length
+            l2 = (Vv(ANKLE) - Vv(KNEE)).length
+            pole = Quaternion((0, 0, 1), D2R(p["hr"][0] * 0.5 + yaw * 0.5)) @ Vector((0.16 * sx, -1, 0.25 if clip != "death" else 0.9))
+            kn, an, miss = two_bone(hp, ank, l1, l2, pole)
+            if miss > 0.02:
+                key = "%s%s" % (clip, fk)
+                WARN[key] = max(WARN.get(key, 0), miss)
+            rd1, rd2 = f(KNEE) - f(UPPERLEG), f(ANKLE) - f(KNEE)
+            fwd_r = Vector((0, -1, 0))
+            k_dir = kn - (hp + an) / 2
+            if k_dir.length < 1e-3:
+                k_dir = pole
+            q_ul = align(rd1, kn - hp, fwd_r, k_dir)
+            q_ll = align(rd2, an - kn, fwd_r, k_dir)
+            place("upperleg" + side, q_ul, hp)
+            place("lowerleg" + side, q_ll, kn)
+            place("foot" + side, qf, an)
+            place("toes" + side, Quaternion((0, 0, 1), D2R(yaw)) @ Quaternion((1, 0, 0), D2R(pit * 0.25 if pit > 0 and z_ < 0.06 else pit)))
+            p["thigh" + side] = math.degrees(math.atan2(-(qh.inverted() @ (kn - hp)).y, -(qh.inverted() @ (kn - hp)).z))
+            p["knee" + side] = kn
+            low = min([(M[b] @ REST[b].inverted() @ q_).z for b, q_ in SOLE.get(side, ())], default=0.0)
+            if low > -0.002:
+                break
+            up -= low  # 腳底陷進地面，把腳踝抬高那麼多再解一次
     p["qh"] = qh
     return M
 
@@ -476,6 +484,12 @@ def cloth(frames, loop):
 
 for pb in rig.pose.bones:
     pb.rotation_mode = "QUATERNION"
+_body = bpy.data.objects["Body"]
+_vg = {g.index: g.name for g in _body.vertex_groups}
+for q_ in _body.data.vertices:
+    b_ = _vg[max(q_.groups, key=lambda g: g.weight).group]
+    if b_.startswith(("foot", "toes")) and q_.co.z < 0.06:
+        SOLE.setdefault(b_[-2:], []).append((b_, q_.co.copy()))
 rig.animation_data_create()
 CLIPS["run"] = dict(n=20, loop=True, fn=run_pose)
 ORDER_C = ["idle", "run", "attack_1", "attack_2", "attack_3", "leap_start", "leap_air", "leap_slam", "hit", "death", "victory"] + list(STORY)
