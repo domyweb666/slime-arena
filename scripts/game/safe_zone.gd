@@ -21,9 +21,9 @@ const LINES_SHADER := preload("res://shaders/zone_lines.gdshader")
 const PLANE_HEIGHT := 0.1
 ## 圈邊亮線與下一圈白線的平面，比毒圈再高一點點。
 const LINES_LIFT := 0.005
-## 毒圈的顏色（AAP-64，多米 2026-12-19：深紅、純色、不透明）與圈邊亮線的顏色。
-const OUTSIDE_COLOR := Color("73172d")
-const EDGE_COLOR := Color("df3e23")
+## 毒圈的顏色（深紅、純色、不透明）與圈邊亮線的顏色，要換到 FlatPalette 改。
+const OUTSIDE_COLOR := FlatPalette.ZONE_OUTSIDE
+const EDGE_COLOR := FlatPalette.ZONE_EDGE
 ## 全域 shader 參數（project.godot 的 shader_globals）：立著的草叢與木箱照它裁掉圈外的部分（shaders/zone_clip.gdshaderinc）。
 const CLIP_GLOBAL := &"zone_clip"
 ## 開場的圈比場地大一截（場地半徑 × 1.42 再多 0.5 公尺）：第一圈開始縮之後要過一會兒，圈邊才會進到場內。
@@ -347,8 +347,6 @@ func _build_plane() -> void:
 	_lines_material = ShaderMaterial.new()
 	_lines_material.shader = LINES_SHADER
 	_lines_material.set_shader_parameter(&"edge_color", EDGE_COLOR)
-	# 平塗畫風：兩條線改手繪線（微微歪、有粗有細、一秒重畫 8 次）。
-	_lines_material.set_shader_parameter(&"sketch", Art.is_flat())
 	# 比影子、瞄準圈、落點圈都先畫，圈內的那些標記才會蓋在線上面。
 	_lines_material.render_priority = -1
 	var lines := MeshInstance3D.new()
