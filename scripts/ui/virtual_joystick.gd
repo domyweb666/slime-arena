@@ -34,6 +34,10 @@ const CHARGE_RISE := 18.0
 const COOLDOWN_SHADE_ALPHA := 0.62
 ## 放大的跳斬鈕（LookSkin.jump_big）：平常半徑是底盤的幾成；上面的箭頭與字照半徑縮放。
 const JUMP_BIG_RATIO := 0.75
+## 螢幕越窄按鈕離場地越近，16:9 的時候放大會把右下角的人整隻蓋住，所以縮回差不多原本的大小；兩個數字是寬高比。
+const JUMP_NARROW_RATIO := 0.56
+const JUMP_ASPECT_NARROW := 1.8
+const JUMP_ASPECT_WIDE := 2.1
 const JUMP_ARC: Array[Vector2] = [Vector2(-24, 20), Vector2(-22, -6), Vector2(-6, -22), Vector2(18, -18)]
 const JUMP_HEAD: Array[Vector2] = [Vector2(6, -30), Vector2(22, -17), Vector2(8, -3)]
 
@@ -185,7 +189,7 @@ func _draw() -> void:
 	draw_arc(center, base_radius - edge * 0.5, 0.0, TAU, 64, _faded(look.stick_edge, base_scale), edge, true)
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
 	var knob_alpha := lerpf(1.0 if big else look.knob_idle_alpha, KNOB_ALPHA_PRESSED if look.is_classic() else 1.0, _presence)
-	var radius := lerpf(base_radius * JUMP_BIG_RATIO, knob_radius, _presence) if big else knob_radius
+	var radius := lerpf(base_radius * _jump_ratio(), knob_radius, _presence) if big else knob_radius
 	if jump_knob:
 		if look.round_glow.a > 0.0:
 			UiStyle.draw_round_glow(self, knob, radius, look.round_glow)
@@ -222,6 +226,13 @@ func _draw_jump_face(at: Vector2, radius: float, font: Font, look: LookSkin) -> 
 				draw_circle(tip, 4.5 * unit, look.primary_text, true, -1.0, true)
 		draw_circle(head[1], 4.5 * unit, look.primary_text, true, -1.0, true)
 		UiStyle.draw_centered_text(self, font, at + Vector2(0.0, 30.0 * unit), caption, int(27.0 * unit), look.primary_text)
+
+
+## 放大的跳斬鈕平常是底盤的幾成：手機的寬螢幕最大，越窄越小。
+func _jump_ratio() -> float:
+	var screen := get_viewport_rect().size
+	var wide := clampf(inverse_lerp(JUMP_ASPECT_NARROW, JUMP_ASPECT_WIDE, screen.x / screen.y), 0.0, 1.0)
+	return lerpf(JUMP_NARROW_RATIO, JUMP_BIG_RATIO, wide)
 
 
 func _faded(color: Color, amount: float) -> Color:
