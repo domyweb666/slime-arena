@@ -3,6 +3,8 @@ extends Node
 ## 啟動時把 assets/audio/ 裡的正式音檔載進來（取自 Helton Yan's Pixel Combat，已修短、轉單聲道 16-bit 44.1k、音量對齊）。
 ## 檔名就是音效名稱，例如 &"hit" 對應 hit.wav。要換某個音效，換掉同名檔即可。
 
+## 全部聲音的總開關（音效與連殺播報）。多米 2026-12-24 說先關掉，要開回來改成 false。
+const MUTE_ALL := true
 const VOICE_COUNT := 12
 const AUDIO_DIR := "res://assets/audio/"
 ## 遊戲用到的所有音效名稱；每個名稱在 AUDIO_DIR 都要有一個同名 .wav。
@@ -27,6 +29,7 @@ var _next_voice := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Master"), MUTE_ALL)
 	for i in VOICE_COUNT:
 		var voice := AudioStreamPlayer.new()
 		add_child(voice)
