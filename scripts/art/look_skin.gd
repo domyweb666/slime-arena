@@ -65,8 +65,6 @@ var count_text := FlatPalette.CREAM
 var score_format := "%d／%d"
 ## 右上角的小圖跟數字隔多遠。
 var score_icon_gap := 6
-## 排名板上戴王冠的人，頭像上要不要也戴著。
-var rank_crown := false
 ## 按鈕：底、厚度、邊、字。主要（琥珀）、次要、選到的（也是排名板自己那列）、道具。
 var primary := FlatPalette.AMBER
 var primary_shade := Color("fa6a0a")
@@ -116,8 +114,6 @@ var bar_enemy := FlatPalette.FX_RED
 ## 血條的圓角（0 = 方的）。
 var bar_corner := 0
 var own_arrow := FlatPalette.CREAM
-## 頭上王冠倒數的環。
-var crown_ring := FlatPalette.AMBER
 var own_arrow_halo := FlatPalette.INK
 ## 縮圈、必殺球那類提示的字（膠囊上）；「暈」與傷害數字；「隱身」。
 var chip_zone := FlatPalette.PINK
@@ -175,7 +171,6 @@ func _setup_night() -> void:
 	count_text = Color.WHITE
 	score_format = "%d / %d"
 	score_icon_gap = 9
-	rank_crown = true
 	knob_idle_alpha = 1.0
 	stick_idle_scale = 1.0
 	item_held_alpha = 1.0
@@ -190,7 +185,6 @@ func _setup_night() -> void:
 	bar_own = Color("7be05a")
 	bar_enemy = Color("ff5a68")
 	own_arrow = Color("e9ffb0")
-	crown_ring = Color("ffc23d")
 	own_arrow_halo = ink
 	chip_zone = Color("ff9ec4")
 	pop_text = Color("ffe28a")
@@ -262,7 +256,6 @@ func _setup_wood() -> void:
 	count_text = Color("f9efd8")
 	score_format = "%d / %d"
 	score_icon_gap = 9
-	rank_crown = true
 	knob_idle_alpha = 1.0
 	stick_idle_scale = 1.0
 	item_held_alpha = 1.0
@@ -277,7 +270,6 @@ func _setup_wood() -> void:
 	bar_own = Color("8db33a")
 	bar_enemy = Color("db4b32")
 	own_arrow = paper
-	crown_ring = Color("efb935")
 	own_arrow_halo = ink
 	chip_zone = Color("f4a583")
 	pop_text = Color("fbe59b")
@@ -351,7 +343,6 @@ func _setup_gummy() -> void:
 	count_text = Color.WHITE
 	score_format = "%d / %d"
 	score_icon_gap = 9
-	rank_crown = true
 	knob_idle_alpha = 1.0
 	stick_idle_scale = 1.0
 	item_held_alpha = 1.0
@@ -366,7 +357,6 @@ func _setup_gummy() -> void:
 	bar_own = Color("7ed321")
 	bar_enemy = Color("ff5470")
 	own_arrow = Color.WHITE
-	crown_ring = Color("ffc524")
 	own_arrow_halo = ink
 	chip_zone = Color("ffb4d2")
 	pop_text = Color("ffe14a")

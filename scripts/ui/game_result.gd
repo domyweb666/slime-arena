@@ -1,7 +1,7 @@
 class_name GameResult
 extends Control
 ## 對戰結束畫面「場上慶祝」：鏡頭推近真的場地，四隻史萊姆在上面慶祝或難過（ResultStage），字與按鈕疊在兩邊。
-## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、還差多少；每隻腳下一塊名牌（名字、果凍或擊殺數）；
+## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、還差多少；每隻腳下一塊名牌（名字、擊殺數）；
 ## 右邊這局拿到的成就、快拿到的、「再來一局」「成就」「回主畫面」。
 ## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。版面照設計稿 .uiux/風格與結算-2026-12-24/results.py。
 
@@ -135,7 +135,7 @@ func _ready() -> void:
 func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void:
 	assert(not ranking.is_empty(), "結算排名不能是空的")
 	_game = game
-	# 搶果凍：戴王冠撐完的人就是第一名，就算那一刻有人顆數比他多，也不能排在他上面。
+	# 贏家一定排第一（他出局之後才靠先前打飛的人湊滿目標殺數，排名會把他排在後面）。
 	if ranking[0] != winner:
 		ranking = ranking.duplicate()
 		ranking.erase(winner)
@@ -193,22 +193,6 @@ func _reason_text(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> Str
 	var own := _game.player
 	var match_manager := _game.match_manager
 	var won := winner == own
-	if Cfg.data.jelly_mode:
-		var target := Cfg.data.jelly_crown_target
-		var by_crown := _game.jelly.crown_holder == winner and _game.jelly.crown_left <= 0.0
-		if won:
-			if by_crown:
-				return "王冠撐滿 %d 秒" % roundi(Cfg.data.jelly_crown_hold)
-			if ranking.size() > 1 and ranking[1].jelly == own.jelly:
-				return "果凍一樣多，你打倒的比較多" if own.kills > ranking[1].kills else "時間到，你排第一"
-			return "時間到，你的果凍最多"
-		if own.jelly < target:
-			return "再 %d 顆就有王冠了" % (target - own.jelly)
-		if by_crown:
-			return "你也有 %d 顆，可是王冠在別人頭上" % own.jelly
-		if winner.jelly > own.jelly:
-			return "時間到，第 1 名比你多 %d 顆" % (winner.jelly - own.jelly)
-		return "果凍一樣多，第 1 名打倒的比較多"
 	if won:
 		if own.kills >= Cfg.data.kill_target:
 			return "第一個打倒 %d 隻" % Cfg.data.kill_target
@@ -251,7 +235,7 @@ func _fill_column() -> void:
 			_add_row(_make_badge_row(entry, true), at, &"pickup")
 			at += COLUMN_EVERY
 	at += COLUMN_EVERY
-	var next := Achievements.nearest(_progress(), Cfg.data.jelly_mode, 1 if fresh.size() >= MAX_GOT else 2)
+	var next := Achievements.nearest(_progress(), 1 if fresh.size() >= MAX_GOT else 2)
 	if next.is_empty():
 		return
 	var gap := Control.new()
@@ -268,7 +252,7 @@ func _idea() -> Dictionary:
 	var quick: Array[Dictionary] = []
 	var slow: Array[Dictionary] = []
 	for entry in Achievements.LIST:
-		if _progress().has(entry["id"]) or (entry.get("jelly_only", false) and not Cfg.data.jelly_mode):
+		if _progress().has(entry["id"]):
 			continue
 		if Achievements.shows_progress(_progress(), entry):
 			slow.append(entry)
@@ -349,18 +333,13 @@ func _make_tag(character: SlimeCharacter) -> PanelContainer:
 	tag.add_child(row)
 	var color := ResultSkin.current().own if character == _game.player else UiStyle.skin().count_text
 	row.add_child(_make_plain(character.display_name, color))
-	if Cfg.data.jelly_mode:
-		var icon := JellyIcon.make(24.0)
-		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		row.add_child(icon)
-	else:
-		var icon := TextureRect.new()
-		icon.texture = Art.tex(KILL_ICON_PATH)
-		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		icon.custom_minimum_size = Vector2.ONE * 24.0
-		row.add_child(icon)
-	row.add_child(_make_plain(str(character.score()), color))
+	var icon := TextureRect.new()
+	icon.texture = Art.tex(KILL_ICON_PATH)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2.ONE * 24.0
+	row.add_child(icon)
+	row.add_child(_make_plain(str(character.kills), color))
 	return tag
 
 

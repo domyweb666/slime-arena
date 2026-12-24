@@ -5,7 +5,6 @@
 
 uniform sampler2D body_art : filter_linear_mipmap, repeat_disable;
 uniform sampler2D face_art : filter_linear_mipmap, repeat_disable;
-uniform sampler2D belly_art : filter_linear_mipmap, repeat_disable;
 // 設計稿 1 單位是幾公尺（身體寬 100 單位）、身體中心在腳上面幾單位。
 uniform float unit = 0.0143;
 uniform float center_height = 39.5;
@@ -18,11 +17,6 @@ uniform float face_squeeze = 1.0;
 uniform vec4 blush_color = vec4(0.0);
 uniform vec2 blush_center = vec2(33.0, 21.0);
 uniform vec2 blush_radius = vec2(7.5, 4.4);
-// 肚子裡的果凍：露出幾塊（0～6）、顏色與濃度、反光濃度、跟著身體晃多少（單位）。
-uniform float jelly_count = 0.0;
-uniform vec4 jelly_color = vec4(1.0, 1.0, 1.0, 0.6);
-uniform float jelly_shine = 1.0;
-uniform vec2 jelly_sway = vec2(0.0);
 // 跟原本的身體同名的參數，SlimeVisual 一起設。
 uniform float flash = 0.0;
 uniform vec3 flash_color = vec3(1.0);
@@ -58,10 +52,6 @@ void fragment() {
 	vec3 color = body.rgb;
 	float inside = body.a;
 
-	vec3 bits = texture(belly_art, body_uv - jelly_sway / 120.0).rgb;
-	float shown = clamp(jelly_count - floor(bits.b * 255.0 / 42.0), 0.0, 1.0) * inside;
-	color = mix(color, jelly_color.rgb, bits.r * jelly_color.a * shown);
-	color = mix(color, vec3(1.0), bits.g * jelly_shine * shown);
 
 	// 殘血變紅：照原本的亮暗換成紅的，亮的地方（反光）留著。
 	float light = dot(color, vec3(0.3, 0.59, 0.11));

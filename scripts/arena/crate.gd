@@ -134,8 +134,7 @@ func smash() -> void:
 	_spawn_chips()
 	Sfx.play(SMASH_SOUND, SMASH_VOLUME_DB, SMASH_PITCH)
 	# 突然死亡期間不出問號箱（打碎照樣碎）。
-	# 搶果凍玩法掉的是果凍（JellySystem 聽 crate_smashed）。
-	if _cfg.items_enabled() and not _cfg.jelly_mode and not SuddenDeath.is_on(get_tree()):
+	if _cfg.items_enabled() and not SuddenDeath.is_on(get_tree()):
 		var box := ITEM_BOX_SCENE.instantiate() as ItemBox
 		box.setup(position)
 		get_parent().add_child(box)
@@ -166,7 +165,7 @@ func _spot_clear() -> bool:
 		var character := node as SlimeCharacter
 		if character.is_alive() and distance_to_point(character.global_position) < _cfg.body_radius + RESPAWN_CLEAR_MARGIN:
 			return false
-	for group in [ItemBox.GROUP, BookPickup.GROUP, JellyBit.GROUP]:
+	for group in [ItemBox.GROUP, BookPickup.GROUP]:
 		for node in get_tree().get_nodes_in_group(group):
 			if distance_to_point((node as Node3D).global_position) < RESPAWN_CLEAR_MARGIN:
 				return false

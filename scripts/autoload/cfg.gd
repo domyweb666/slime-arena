@@ -1,11 +1,11 @@
 extends Node
 ## 設定入口（autoload 名稱：Cfg）。
 ## 數值本身在 resources/game_config.tres，這裡只負責載入一次給大家用。
-## 命令列可以覆寫撿取模式（只有 --mode=classic 用得到）：godot --path . -- --mode=classic --pickup-mode=books|both|items
+## 命令列可以覆寫撿取模式：godot --path . -- --pickup-mode=books|both|items
 ## 連斬、存兩格、連鎖碰撞（GameConfig「實驗：連斬與存兩格」）預設都開；-- --exp-off 三個都關＝舊規則。
 ## 關掉之後可以單獨開回來（寫在 --exp-off 後面）：-- --exp-chain、-- --exp-charges=1|2、-- --exp-crash
 ## 草叢預設不放；要放回來：-- --grass。-- --no-grass 是關掉（兩個都寫就照後面那個）。
-## 玩法：-- --mode=jelly 是搶果凍（預設，GameConfig「搶果凍」），-- --mode=classic 是原本的 11 殺。兩個都寫就照後面那個。
+## 玩法只有一種（先拿 11 殺）。舊指令裡的 -- --mode=classic 照收，其他的 --mode 報錯。
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
 
 const CONFIG_PATH := "res://resources/game_config.tres"
@@ -37,7 +37,7 @@ func _enter_tree() -> void:
 	_apply_pickup_mode_argument()
 	_apply_experiment_arguments()
 	_apply_grass_arguments()
-	_apply_mode_argument()
+	_check_mode_argument()
 
 
 ## 找命令列的 --pickup-mode=xxx，有就覆寫 data.pickup_mode。
@@ -94,48 +94,13 @@ func _apply_grass_arguments() -> void:
 			print("[Cfg] 場上不放草叢")
 
 
-## 沒寫 --mode 就是搶果凍；--mode=classic 才是原本的 11 殺。
-func _apply_mode_argument() -> void:
-	var jelly := true
-	var has_pickup_mode := false
+## 玩法只剩 classic（先拿 11 殺）：--mode=classic 照收，寫別的就報錯。
+func _check_mode_argument() -> void:
 	for argument in OS.get_cmdline_user_args():
-		if argument.begins_with(PICKUP_MODE_FLAG):
-			has_pickup_mode = true
-		if argument.get_slice("=", 0) != MODE_FLAG:
-			continue
-		match argument:
-			MODE_FLAG + "=jelly":
-				jelly = true
-			MODE_FLAG + "=classic":
-				jelly = false
-			_:
-				push_error("命令列參數不合法：%s（要寫成 %s=jelly 或 %s=classic）" % [argument, MODE_FLAG, MODE_FLAG])
-				get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
-				return
-	if not jelly:
-		print("[Cfg] 玩法：原本的 11 殺")
-		return
-	if has_pickup_mode:
-		push_error("%s 要跟 %s=classic 一起用，搶果凍固定出技能書與問號箱" % [PICKUP_MODE_FLAG, MODE_FLAG])
-		get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
-		return
-	use_jelly_mode()
-	print("[Cfg] 玩法：搶果凍")
-
-
-## 切到搶果凍：技能書與問號箱都出，場長與出書節奏換成搶果凍的。要在建對戰場景之前呼叫。
-func use_jelly_mode() -> void:
-	data.jelly_mode = true
-	data.pickup_mode = GameConfig.PickupMode.BOTH
-	copy_jelly_timings()
-
-
-## 搶果凍自己的場長與出書節奏抄到共用的欄位（模擬改了 jelly_ 開頭的數值要再抄一次）。
-func copy_jelly_timings() -> void:
-	data.match_duration = data.jelly_match_duration
-	data.book_first_spawn_delay = data.jelly_book_first_delay
-	data.book_spawn_interval = data.jelly_book_interval
-	data.book_max_on_field = data.jelly_book_max
+		if argument.get_slice("=", 0) == MODE_FLAG and argument != MODE_FLAG + "=classic":
+			push_error("命令列參數不合法：%s（只有 %s=classic）" % [argument, MODE_FLAG])
+			get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
+			return
 
 
 func _reject_argument(argument: String) -> void:

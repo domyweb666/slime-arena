@@ -116,9 +116,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	# 搶果凍玩法沒有場地事件。
-	if not _cfg.jelly_mode:
-		_update_schedule()
+	_update_schedule()
 	if _announce_left >= 0.0:
 		_announce_left -= delta
 		if _announce_left < 0.0:

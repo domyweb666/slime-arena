@@ -12,18 +12,12 @@ const SHOTS_FLAG := "--shots="
 const SHOT_DIR := "res://.autotest/looks/"
 ## 照這個順序拍；start 要換場景，放最後。faces 會存成 faces_00、faces_15、faces_30 三張。
 const SHOTS: Array[String] = [
-	"battle", "fight", "aim", "land", "crown", "zone", "corner_bl", "corner_tr", "pause", "faces", "walls", "start",
+	"battle", "fight", "aim", "land", "zone", "corner_bl", "corner_tr", "pause", "faces", "walls", "start",
 ]
 const BAD_ARGUMENT_EXIT_CODE := 2
 const START_SCENE_PATH := "res://scenes/main/Start.tscn"
-## 名字與顆數照設計稿（順序：自己、紅、藍、黃）。
+## 名字照設計稿（順序：自己、紅、藍、黃）。
 const NAMES: Array[String] = ["米粉湯", "一刀999", "暴走蛋餅", "夜市之王"]
-const FIGHT_JELLY: Array[int] = [18, 31, 7, 11]
-## 設計稿 battle.py fight() 地上的果凍（X、Z）。
-const FIGHT_BITS: Array[Vector2] = [
-	Vector2(-7.1, -4.0), Vector2(-1.9, -6.3), Vector2(3.0, -5.2), Vector2(6.9, 1.0),
-	Vector2(-6.6, 4.9), Vector2(1.2, 5.6), Vector2(-2.2, -2.9), Vector2(3.9, 6.9),
-]
 const FIGHT_TIME_LEFT := 41.0
 const TAP_FINGER := 1
 
@@ -79,14 +73,12 @@ func _shot_battle() -> void:
 	await _shot("battle")
 
 
-## 照設計稿 fight()：自己剛落地砸中藍的，黃的正要砸下來，紅的戴著王冠。
+## 照設計稿 fight()：自己剛落地砸中藍的，黃的正要砸下來。
 func _shot_fight() -> void:
 	var player := _gm.player
 	var red := _gm.characters[1]
 	var blue := _gm.characters[2]
 	var yellow := _gm.characters[3]
-	for spot in FIGHT_BITS:
-		_add_bit(Vector3(spot.x, 0.0, spot.y))
 	_gm.book_spawner.spawn_at(SkillBook.Type.INSTANT, Vector3(6.3, 0.0, 3.7))
 	_place(player, Vector3(-5.2, 0.0, 4.6))
 	_place(red, Vector3(6.75, 0.0, -3.5))
@@ -94,8 +86,6 @@ func _shot_fight() -> void:
 	_place(yellow, Vector3(-5.75, 0.0, -1.3))
 	red.facing = Vector3.BACK
 	blue.facing = Vector3(-0.6, 0.0, 0.8)
-	_set_jelly(FIGHT_JELLY)
-	_wear_crown(red, 5.0)
 	player.items.give(PowerItem.Type.SHIELD)
 	_gm.match_manager.time_left = FIGHT_TIME_LEFT
 	_gm.camera_rig.target = null
@@ -109,7 +99,6 @@ func _shot_fight() -> void:
 	yellow.process_mode = Node.PROCESS_MODE_DISABLED
 	await _until(func() -> bool: return blue.state == SlimeCharacter.State.KNOCKBACK, 3.0)
 	await _until(func() -> bool: return blue.global_position.x >= 3.2 or blue.state != SlimeCharacter.State.KNOCKBACK, 2.0)
-	_set_jelly(FIGHT_JELLY)
 	await _frames(1)
 	await _freeze_and_shot("fight")
 	yellow.process_mode = Node.PROCESS_MODE_INHERIT
@@ -142,7 +131,6 @@ func _shot_land() -> void:
 	var red := _gm.characters[1]
 	_place(player, Vector3(-3.4, 0.0, 1.4))
 	_place(red, Vector3(1.0, 0.0, 0.2))
-	_set_jelly([10, 16, 0, 0])
 	_gm.camera_rig.snap_to_target()
 	await _wait(0.8)
 	_cast(player, Vector3(0.2, 0.0, 0.4))
@@ -152,19 +140,7 @@ func _shot_land() -> void:
 	await _freeze_and_shot("land")
 
 
-func _shot_crown() -> void:
-	_place(_gm.player, Vector3(0.0, 0.0, 1.5))
-	_place(_gm.characters[1], Vector3(4.0, 0.0, -1.0))
-	_place(_gm.characters[2], Vector3(-4.0, 0.0, 0.0))
-	_place(_gm.characters[3], Vector3(1.5, 0.0, -4.0))
-	_set_jelly([30, 12, 21, 4])
-	_wear_crown(_gm.player, _cfg.jelly_crown_hold * 0.6)
-	_gm.camera_rig.snap_to_target()
-	await _wait(1.2)
-	await _shot("crown")
-
-
-## 縮圈中：搶果凍不縮圈，一樣直接把第一圈縮到一半的樣子畫出來（規則不跑，不會有人死在圈外）。
+## 縮圈中：直接把第一圈縮到一半的樣子畫出來（規則不跑，不會有人死在圈外）。
 func _shot_zone() -> void:
 	var zone := _gm.safe_zone
 	zone._round_centers[0] = Vector3(0.8, 0.0, 0.4)
@@ -216,14 +192,12 @@ func _shot_faces() -> void:
 	rig.position = Vector3(0.0, 0.0, 0.0)
 	rig.camera.fov = 14.0
 	_gm.hud.hide()
-	for amount: int in [0, 15, 30]:
-		for i in _gm.characters.size():
-			var character := _gm.characters[i]
-			_place(character, Vector3(-3.9 + 2.6 * i, 0.0, 1.0))
-			character.facing = Vector3.BACK
-			character.jelly = amount
-		await _wait(1.2)
-		await _shot("faces_%02d" % amount)
+	for i in _gm.characters.size():
+		var character := _gm.characters[i]
+		_place(character, Vector3(-3.9 + 2.6 * i, 0.0, 1.0))
+		character.facing = Vector3.BACK
+	await _wait(1.2)
+	await _shot("faces")
 	_gm.hud.show()
 	rig.camera.fov = saved_fov
 	rig.target = _gm.player
@@ -262,19 +236,15 @@ func _stop_everything() -> void:
 	for node: Node in [_gm.match_manager, _gm.book_spawner, _gm.item_spawner, _gm.stage_events, _gm.finisher_director, _gm.safe_zone]:
 		node.process_mode = Node.PROCESS_MODE_DISABLED
 	_gm.safe_zone.lethal = false
-	if _gm.jelly != null:
-		_gm.jelly.set_process(false)
 
 
 ## 每一張之前清乾淨：果凍、撿取物、王冠、體型、血、位置。電腦先站到角落去。
 func _reset() -> void:
 	get_tree().paused = false
 	Engine.time_scale = 1.0
-	for group: StringName in [JellyBit.GROUP, BookPickup.GROUP, ItemBox.GROUP, SlimeMine.GROUP]:
+	for group: StringName in [BookPickup.GROUP, ItemBox.GROUP, SlimeMine.GROUP]:
 		for node in get_tree().get_nodes_in_group(group):
 			node.queue_free()
-	if _gm.jelly != null:
-		_gm.jelly._give_crown(null)
 	await _until(_everyone_free, 5.0)
 	var corner := _cfg.arena_half_size - 1.5
 	var spots: Array[Vector3] = [
@@ -284,7 +254,6 @@ func _reset() -> void:
 		var character := _gm.characters[i]
 		_place(character, spots[i])
 		character.facing = Vector3.BACK
-		character.jelly = 0
 		character.health.reset()
 		character.slash.reset()
 		character.items.clear()
@@ -299,25 +268,6 @@ func _everyone_free() -> bool:
 		if character.state != SlimeCharacter.State.FREE or character.hit_stop.is_active():
 			return false
 	return true
-
-
-func _set_jelly(amounts: Array[int]) -> void:
-	if not _cfg.jelly_mode:
-		return
-	for i in _gm.characters.size():
-		_gm.characters[i].jelly = amounts[i]
-
-
-func _wear_crown(character: SlimeCharacter, seconds: float) -> void:
-	if _gm.jelly == null:
-		return
-	_gm.jelly._give_crown(character)
-	_gm.jelly.crown_left = seconds
-
-
-func _add_bit(at: Vector3) -> void:
-	if _gm.jelly != null:
-		_gm.jelly._add_bit(1, FlatPalette.JELLY, at, at, 0.0)
 
 
 func _place(character: SlimeCharacter, point: Vector3) -> void:

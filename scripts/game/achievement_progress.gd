@@ -1,6 +1,6 @@
 class_name AchievementProgress
 extends RefCounted
-## 玩家累積的東西：玩幾場、連贏幾場、一共吃幾顆、拿到哪些成就、哪些還沒看過（成就頁的小紅點）。
+## 玩家累積的東西：玩幾場、連贏幾場、拿到哪些成就、哪些還沒看過（成就頁的小紅點）。
 ## 存在 user://progress.cfg，讀寫只在這支。沒有存檔就從 0 開始。
 ## 存檔壞掉：大聲報錯，把壞掉的那份改名留著（progress.cfg.broken），從 0 開始；個別欄位不合理就當 0。
 ## 跑測試、模擬、截圖時一律改用另一個檔（TEST_PATH），不會動到真的存檔。
@@ -19,7 +19,6 @@ const NUMBER_MAX := 1000000000
 
 var plays := 0
 var win_streak := 0
-var total_eaten := 0
 
 ## 拿到的成就 id → true；還沒在成就頁看過的 id → true。
 var _got: Dictionary[String, bool] = {}
@@ -76,7 +75,6 @@ func mark_all_seen() -> void:
 func add_run(run: Dictionary) -> void:
 	plays += 1
 	win_streak = win_streak + 1 if run["won"] else 0
-	total_eaten += int(run["eaten"])
 
 
 ## 先寫到旁邊的暫存檔再換過去，寫到一半被關掉也不會毀掉原本那份。
@@ -84,7 +82,6 @@ func save() -> bool:
 	var file := ConfigFile.new()
 	file.set_value(TOTALS, "plays", plays)
 	file.set_value(TOTALS, "win_streak", win_streak)
-	file.set_value(TOTALS, "total_eaten", total_eaten)
 	for id in _got:
 		file.set_value(GOT, id, true)
 	for id in _unseen:
@@ -111,7 +108,6 @@ func _load() -> void:
 		return
 	plays = _number(file, "plays")
 	win_streak = _number(file, "win_streak")
-	total_eaten = _number(file, "total_eaten")
 	# 只認清單裡有的 id：以後拿掉的成就、被改過的檔都不會跑出奇怪的東西。
 	for entry in Achievements.LIST:
 		var id: String = entry["id"]

@@ -3,7 +3,6 @@ extends Node
 ## 結算是場上慶祝（ResultStage），成就頁從開始畫面與結算都進得去，改名在開始畫面。
 ## 用法：godot --path . --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
 ##       godot --path . --resolution 1280x720 -- --menutest --art=flat
-## 預設測搶果凍；加 --mode=classic 測原本的 11 殺。決勝特寫只有 11 殺有，搶果凍改測王冠撐滿跳結算。
 ## 全程送真的觸控事件（跟手指走同一條路），逐項檢查並截圖到 .autotest/menu_<notch|16x9>_*.png。
 ## 掛在整棵樹最上層，換場景不會跟著不見。難度與名字的存檔測完會還原成原本的樣子。
 
@@ -50,11 +49,7 @@ func _run() -> void:
 	await _test_restart()
 	await _test_auto_pause()
 	await _test_pause_to_home()
-	# 決勝特寫只有原本的 11 殺才會放。
-	if Cfg.data.jelly_mode:
-		await _test_enter_match_again()
-	else:
-		await _test_leave_mid_finale()
+	await _test_leave_mid_finale()
 	await _test_leave_before_result()
 	await _test_result_to_home()
 	_report()
@@ -237,12 +232,6 @@ func _test_pause_to_home() -> void:
 	await _tap(start.start_button)
 
 
-## 搶果凍：從主畫面再進一場，確認是搶果凍。
-func _test_enter_match_again() -> void:
-	var gm := await _wait_match()
-	_check(gm.jelly != null and gm.match_manager.time_left <= Cfg.data.jelly_match_duration, "從選單進去是搶果凍（剩 %.0f 秒）" % gm.match_manager.time_left)
-
-
 ## 決勝特寫播到一半：不能暫停；這時離開場景不能卡在慢動作。
 func _test_leave_mid_finale() -> void:
 	var gm := await _wait_match()
@@ -287,11 +276,8 @@ func _test_result_to_home() -> void:
 	await _frames(3)
 	_check_layout("對戰中（最長的名字）")
 	await _shot("4_battle_long_names")
-	if Cfg.data.jelly_mode:
-		await _win_by_crown(gm)
-	else:
-		gm.player.kills = Cfg.data.kill_target - 1
-		_kill(gm, gm.characters[1])
+	gm.player.kills = Cfg.data.kill_target - 1
+	_kill(gm, gm.characters[1])
 	await _until(func() -> bool: return gm.hud._result.visible, 15.0)
 	var result := gm.hud._result
 	_check(result.visible, "分出勝負後跳結算")
@@ -326,7 +312,7 @@ func _check_stage(gm: GameManager, result: GameResult) -> void:
 			crowned.append(character)
 	_check(crowned.size() == 1 and crowned[0] == gm.player, "結算：只有贏家戴王冠")
 	_check(gm.player.visual.stage_face == &"happy" and result._title.text == "你贏了！", "贏：大字「你贏了！」、自己是開心的臉")
-	var reason := "王冠撐滿 %d 秒" % roundi(Cfg.data.jelly_crown_hold) if Cfg.data.jelly_mode else "第一個打倒 %d 隻" % Cfg.data.kill_target
+	var reason := "第一個打倒 %d 隻" % Cfg.data.kill_target
 	_check(result._reason.text == reason, "贏：寫怎麼贏的（%s）" % result._reason.text)
 	_check(gm.achievements.fresh.size() >= 1 and _column_text(result).contains("拿到 %d 個成就" % gm.achievements.fresh.size()), "結算：列出這局拿到的成就")
 	_check_tags(result, "結算")
@@ -375,24 +361,9 @@ func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
 
 	var rival := gm.characters[1]
 	var order: Array[SlimeCharacter] = [rival, gm.characters[2], gm.player, gm.characters[3]]
-	var jelly := gm.player.jelly
 	var kills := gm.player.kills
-	if Cfg.data.jelly_mode:
-		gm.player.jelly = 21
-		_check(result._reason_text(rival, order) == "再 9 顆就有王冠了", "輸：寫還差幾顆")
-		gm.player.jelly = 32
-		rival.jelly = 35
-		_check(result._reason_text(rival, order) == "時間到，第 1 名比你多 3 顆", "輸：已經有 30 顆還輸，寫差第一名幾顆")
-		gm.jelly.crown_holder = rival
-		_check(result._reason_text(rival, order) == "你也有 32 顆，可是王冠在別人頭上", "輸：已經有 30 顆、別人的王冠撐滿")
-		rival.jelly = 20
-		order = [gm.player, rival]
-		_check(result._reason_text(gm.player, order) == "時間到，你的果凍最多", "贏：時間到靠數量贏")
-		gm.jelly.crown_holder = gm.player
-	else:
-		gm.player.kills = 8
-		_check(result._reason_text(rival, order) == "再打倒 %d 隻就贏了" % (Cfg.data.kill_target - 8), "輸：寫還差幾隻")
-	gm.player.jelly = jelly
+	gm.player.kills = 8
+	_check(result._reason_text(rival, order) == "再打倒 %d 隻就贏了" % (Cfg.data.kill_target - 8), "輸：寫還差幾隻")
 	gm.player.kills = kills
 
 
@@ -412,7 +383,6 @@ func _prepare_progress() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(AchievementProgress.TEST_PATH))
 	var progress := AchievementProgress.load_saved()
 	progress.plays = 12
-	progress.total_eaten = 940
 	for id: String in ["two", "fly", "clock"]:
 		progress.unlock(id)
 	progress.mark_seen("two")
@@ -578,21 +548,6 @@ func _check_layout(where: String) -> void:
 
 func _gm() -> GameManager:
 	return get_tree().current_scene as GameManager
-
-
-## 搶果凍：玩家身上放滿果凍，走真的王冠流程撐到贏。途中不會挨打。
-func _win_by_crown(gm: GameManager) -> void:
-	gm.player.invuln_left = Cfg.data.jelly_crown_hold + 5.0
-	for character in gm.characters:
-		character.jelly = 0
-	gm.player.jelly = Cfg.data.jelly_crown_target
-	await _until(func() -> bool: return gm.jelly.crown_holder == gm.player, 2.0)
-	_check(gm.jelly.crown_holder == gm.player, "滿 %d 顆：戴上王冠" % Cfg.data.jelly_crown_target)
-	await _until(func() -> bool: return not gm.match_manager.is_running(), Cfg.data.jelly_crown_hold + 5.0)
-	_check(
-		not gm.match_manager.is_running() and gm.jelly.crown_left <= 0.0,
-		"王冠撐滿 %.0f 秒：贏了" % Cfg.data.jelly_crown_hold,
-	)
 
 
 ## 玩家一擊打死 victim。

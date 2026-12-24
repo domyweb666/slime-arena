@@ -45,9 +45,3 @@ signal stage_damaged(victim: SlimeCharacter, damage: int)
 signal bomb_damaged(victim: SlimeCharacter, damage: int)
 ## 木箱被跳斬打碎。attacker 是打碎它的人。
 signal crate_smashed(attacker: SlimeCharacter, at: Vector3)
-## 搶果凍：吃到果凍，amount 是這一口幾顆。
-signal jelly_eaten(character: SlimeCharacter, amount: int, at: Vector3)
-## 搶果凍：身上的果凍噴出來。amount 是灑到地上幾顆，direction 是大致往哪噴。
-signal jelly_spilled(character: SlimeCharacter, amount: int, direction: Vector3)
-## 搶果凍：王冠換人。null = 現在沒人戴。
-signal crown_changed(holder: SlimeCharacter)

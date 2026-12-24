@@ -1,7 +1,7 @@
 class_name ResultStage
 extends Node3D
 ## 結算「場上慶祝」的舞台：四隻史萊姆停掉原本的邏輯，由這裡讓牠們跳到定位、換表情、換大小，鏡頭從現在的位置順順推近。
-## 贏：自己放大站中間、戴王冠、開心地跳，果凍一直掉下來，另外三隻在旁邊難過。輸：自己在前面難過，贏家戴王冠在後面開心。
+## 贏：自己放大站中間、戴王冠、開心地跳，另外三隻在旁邊難過。輸：自己在前面難過，贏家戴王冠在後面開心。
 ## 只在分出勝負之後才建（GameResult 建），不動任何規則與分數。全部用真實時間。
 ## 位置與大小照設計稿 .uiux/風格與結算-2026-12-24/results.py 的 stage()，單位是公尺，舞台在場地正中央。
 
@@ -41,47 +41,26 @@ const JUMP_HEIGHT := 1.7
 const HOP_PERIOD := 0.85
 const HOP_HEIGHT := 0.3
 const HOP_SHARE := 0.55
-## 掉下來的果凍：落點（設計稿地上那幾塊）、從多高掉、多重、第一塊幾秒掉、隔多久一塊；之後的隔久一點，落地躺一下就縮掉。
-const WIN_BITS: Array[Vector2] = [
-	Vector2(-4.6, 2.3), Vector2(1.7, 2.6), Vector2(-2.4, -1.7), Vector2(4.6, 2.6), Vector2(-2.7, 2.7), Vector2(4.5, -1.2),
-]
-const RAIN_BITS: Array[Vector2] = [
-	Vector2(-1.75, -2.6), Vector2(0.95, -2.9), Vector2(4.4, -2.7), Vector2(-4.6, -2.2), Vector2(-3.0, 2.0), Vector2(2.6, 2.4),
-]
-const LOSE_BITS: Array[Vector2] = [Vector2(-4.4, 2.2), Vector2(2.0, 2.7)]
-const DROP_HEIGHT := 7.0
-const DROP_GRAVITY := 17.0
-const DROP_FIRST := 0.55
-const DROP_EVERY := 0.14
-const RAIN_EVERY := 0.55
-const RAIN_STAY := 1.5
-const RAIN_SHRINK := 0.3
-## 果凍多大塊（JellyBitVisual 的顆數）。
-const BIT_AMOUNT := 2
 
 ## 台上的人，自己排第一個。每個是 {"character", "from", "to", "delay", "landed", "scale", "face", "tilt"}。
 var cast: Array[Dictionary] = []
 
 var _game: GameManager
 var _clock := 0.0
-var _won := false
-var _bits: Array[Dictionary] = []
-var _rain_left := 0.0
-var _rain_index := 0
 
 
 ## column_x 是右欄左緣在畫布上的位置（鏡頭要讓開它）。ranking 第一個是贏家。
 func begin(game: GameManager, winner: SlimeCharacter, ranking: Array[SlimeCharacter], column_x: float) -> void:
 	_game = game
-	_won = winner == game.player
+	var won := winner == game.player
 	_stop_match()
 	frame_camera(column_x, CAMERA_TIME)
-	if _won:
+	if won:
 		_add_actor(winner, OWN_SPOT, OWN_WIN_SCALE, &"happy", 0.0, true)
 	else:
 		_add_actor(game.player, OWN_SPOT, OWN_LOSE_SCALE, &"sad", 0.0, false)
 		_add_actor(winner, WINNER_SPOT, WINNER_SCALE, &"happy", 0.0, true)
-	var spots := WIN_OTHERS if _won else LOSE_OTHERS
+	var spots := WIN_OTHERS if won else LOSE_OTHERS
 	var next := 0
 	for character in ranking:
 		if character == winner or character == game.player:
@@ -91,10 +70,6 @@ func begin(game: GameManager, winner: SlimeCharacter, ranking: Array[SlimeCharac
 			continue
 		_add_actor(character, spots[next][0], 1.0, spots[next][1], spots[next][2], false)
 		next += 1
-	var bits := WIN_BITS if _won else LOSE_BITS
-	for i in bits.size():
-		_drop_bit(bits[i], DROP_FIRST + DROP_EVERY * i, false)
-	_rain_left = DROP_FIRST + DROP_EVERY * bits.size()
 
 
 ## 鏡頭擺到看得到四隻、又讓開右欄的位置（time 秒內推過去，0 是直接到）。
@@ -109,9 +84,6 @@ func frame_camera(column_x: float, time: float) -> void:
 ## 直接跳到大家都站好的樣子。
 func skip() -> void:
 	_game.camera_rig.finish_stage_move()
-	for bit in _bits:
-		if not bit["rain"] and not bit["landed"]:
-			_land_bit(bit)
 	_clock = maxf(_clock, _settle_time())
 
 
@@ -162,7 +134,7 @@ func _stop_match() -> void:
 			continue
 		if child is Node3D:
 			child.hide()
-	for system: Node in [_game.stealth, _game.respawn_manager, _game.stage_events, _game.safe_zone, _game.jelly, _game.sudden_death]:
+	for system: Node in [_game.stealth, _game.respawn_manager, _game.stage_events, _game.safe_zone, _game.sudden_death]:
 		if system != null:
 			system.process_mode = Node.PROCESS_MODE_DISABLED
 	for crate in _game.arena.get_crates():
@@ -202,7 +174,6 @@ func _process(delta: float) -> void:
 	_clock += real_delta
 	for actor in cast:
 		_step_actor(actor, real_delta)
-	_step_bits(real_delta)
 
 
 func _step_actor(actor: Dictionary, delta: float) -> void:
@@ -225,50 +196,3 @@ func _step_actor(actor: Dictionary, delta: float) -> void:
 			actor["up"] = beat < 1.0
 	character.visual_height = height
 	character.visual.update_visual(delta)
-
-
-func _drop_bit(spot: Vector2, delay: float, rain: bool) -> void:
-	var visual := JellyBitVisual.new()
-	visual.name = "StageJelly"
-	add_child(visual)
-	visual.setup(BIT_AMOUNT, FlatPalette.JELLY)
-	visual.position = Vector3(spot.x, DROP_HEIGHT, spot.y)
-	visual.hide()
-	_bits.append({"visual": visual, "delay": delay, "speed": 0.0, "landed": false, "rain": rain, "rest": 0.0})
-
-
-func _step_bits(delta: float) -> void:
-	if _won:
-		_rain_left -= delta
-		if _rain_left <= 0.0:
-			_rain_left += RAIN_EVERY
-			_drop_bit(RAIN_BITS[_rain_index % RAIN_BITS.size()], 0.0, true)
-			_rain_index += 1
-	for i in range(_bits.size() - 1, -1, -1):
-		var bit := _bits[i]
-		var visual: JellyBitVisual = bit["visual"]
-		if bit["delay"] > 0.0:
-			bit["delay"] -= delta
-			continue
-		visual.show()
-		if not bit["landed"]:
-			bit["speed"] += DROP_GRAVITY * delta
-			visual.position.y -= bit["speed"] * delta
-			if visual.position.y <= 0.0:
-				_land_bit(bit)
-			continue
-		if not bit["rain"]:
-			continue
-		bit["rest"] += delta
-		visual.scale = Vector3.ONE * clampf(1.0 - (bit["rest"] - RAIN_STAY) / RAIN_SHRINK, 0.01, 1.0)
-		if bit["rest"] >= RAIN_STAY + RAIN_SHRINK:
-			visual.queue_free()
-			_bits.remove_at(i)
-
-
-func _land_bit(bit: Dictionary) -> void:
-	bit["landed"] = true
-	bit["delay"] = 0.0
-	(bit["visual"] as JellyBitVisual).position.y = 0.0
-	bit["visual"].show()
-	bit["visual"].on_land()

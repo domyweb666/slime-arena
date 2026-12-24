@@ -1,35 +1,29 @@
 extends Node
 ## 成就測試（正常遊玩不會載入）：判定、存檔、真的一場裡只算自己的。可以 headless。
 ## 用法：godot --headless --path . res://scenes/debug/AchievementTest.tscn -- --achievementtest
-##       後面再加 --mode=classic 測原本的 11 殺。一定要有 --achievementtest，沒有就不跑（那樣會寫到真的存檔）。
+##       一定要有 --achievementtest，沒有就不跑（那樣會寫到真的存檔）。
 
 const FLAG := "--achievementtest"
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
 const FILE := "user://achievement_test.cfg"
 ## 每個成就：剛好拿得到的那一場、差一點拿不到的那一場（跟 BASE 不同的欄位）。數字寫死在這裡，門檻被改到就會抓到。
 const BASE := {
-	"jelly_mode": true, "won": false, "time_left": 30.0, "deaths": 3, "slashes": 9, "hits": 0, "best_hit": 1, "crashes": 0,
-	"flight": 0.0, "best_streak": 0, "crowned": false, "crown_kills": 0, "eaten": 0, "best_spill": 0,
+	"won": false, "time_left": 30.0, "deaths": 3, "slashes": 9, "hits": 0, "best_hit": 1, "crashes": 0,
+	"flight": 0.0, "best_streak": 0,
 }
-## "before" 是這一場之前的累積（plays、win_streak、total_eaten）。
+## "before" 是這一場之前的累積（plays、win_streak）。
 const CASES := {
-	"crown": [{"crowned": true}, {"crowned": false}],
 	"hold": [{"won": true}, {"won": false}],
 	"three": [{"won": true, "before": {"win_streak": 2}}, {"won": true, "before": {"win_streak": 1}}],
 	"clock": [{"won": true, "time_left": 9.9}, {"won": true, "time_left": 10.0}],
 	"alive": [{"won": true, "deaths": 0}, {"won": true, "deaths": 1}],
-	"eat": [{"eaten": 150}, {"eaten": 149}],
 	"two": [{"best_hit": 2}, {"best_hit": 1}],
 	"crash": [{"crashes": 1}, {"crashes": 0}],
-	"thief": [{"crown_kills": 1}, {"crown_kills": 0}],
 	"five": [{"best_streak": 5}, {"best_streak": 4}],
-	"spill": [{"best_spill": 40}, {"best_spill": 39}],
 	"fly": [{"flight": 80.0}, {"flight": 79.9}],
 	"miss": [{"slashes": 10}, {"slashes": 10, "hits": 1}],
 	"again": [{"before": {"plays": 49}}, {"before": {"plays": 48}}],
-	"fridge": [{"eaten": 40, "before": {"total_eaten": 2960}}, {"eaten": 39, "before": {"total_eaten": 2960}}],
 }
-const JELLY_ONLY: Array[String] = ["crown", "eat", "thief", "spill", "fridge"]
 
 var _passes := 0
 var _failures: Array[String] = []
@@ -66,7 +60,7 @@ func _run() -> void:
 # ---------- 判定 ----------
 
 func _test_rules() -> void:
-	_check(Achievements.LIST.size() == 15 and CASES.size() == 15, "清單 15 個，每個都有測試")
+	_check(Achievements.LIST.size() == 10 and CASES.size() == 10, "清單 10 個，每個都有測試")
 	for entry in Achievements.LIST:
 		var id: String = entry["id"]
 		var pair: Array = CASES[id]
@@ -74,15 +68,9 @@ func _test_rules() -> void:
 		_check(id in _play(progress, pair[0]), "%s：剛好到就拿得到" % entry["name"])
 		_check(not id in _play(progress, pair[0]), "%s：拿過不會再發一次" % entry["name"])
 		_check(not id in _play(AchievementProgress.new(), pair[1]), "%s：差一點拿不到" % entry["name"])
-		var classic: Dictionary = pair[0].duplicate()
-		classic["jelly_mode"] = false
-		_check((id in _play(AchievementProgress.new(), classic)) == (not id in JELLY_ONLY), "%s：原本的玩法%s" % [
-			entry["name"], "不發" if id in JELLY_ONLY else "也算",
-		])
 		# 說明裡的數字跟門檻要一樣。
 		if int(entry["goal"]) >= 3:
 			_check(str(entry["desc"]).contains(str(entry["goal"])), "%s：說明寫的數字跟門檻一樣（%s）" % [entry["name"], entry["desc"]])
-	_check(str(Achievements.find("crown")["desc"]).contains(str(Cfg.data.jelly_crown_target)), "戴王冠的顆數跟規則一樣")
 	_check(not "three" in _play_all([{"won": true}, {"won": true}, {"won": false}, {"won": true}]), "連贏中間輸一場就重算")
 	_check("three" in _play_all([{"won": true}, {"won": true}, {"won": true}]), "連贏三場真的打三場拿得到")
 	for losing: Dictionary in [{"time_left": 5.0}, {"deaths": 0}]:
@@ -91,14 +79,13 @@ func _test_rules() -> void:
 
 func _test_nearest() -> void:
 	var progress := AchievementProgress.new()
-	_check(Achievements.nearest(progress, true, 3).is_empty(), "什麼都還沒開始：沒有「快拿到了」")
+	_check(Achievements.nearest(progress, 3).is_empty(), "什麼都還沒開始：沒有「快拿到了」")
 	progress.plays = 46
-	progress.total_eaten = 2820
 	progress.win_streak = 1
-	_check(_ids(Achievements.nearest(progress, true, 2)) == ["fridge", "again"], "「快拿到了」照完成比例排")
-	_check(_ids(Achievements.nearest(progress, false, 3)) == ["again", "three"], "原本的玩法不列吃果凍的")
-	progress.unlock("fridge")
-	_check(_ids(Achievements.nearest(progress, true, 1)) == ["again"], "拿到的不會再列")
+	_check(_ids(Achievements.nearest(progress, 3)) == ["again", "three"], "「快拿到了」照完成比例排")
+	_check(_ids(Achievements.nearest(progress, 1)) == ["again"], "只要一個就只列最接近的")
+	progress.unlock("again")
+	_check(_ids(Achievements.nearest(progress, 1)) == ["three"], "拿到的不會再列")
 
 
 ## 打一場，回傳這一場拿到的 id。
@@ -130,11 +117,11 @@ func _test_save() -> void:
 	_remove(FILE)
 	var progress := AchievementProgress.load_saved(FILE)
 	_check(progress.plays == 0 and progress.got_count() == 0, "沒有存檔（舊版上來的）：從 0 開始")
-	_play(progress, {"won": true, "eaten": 12})
+	_play(progress, {"won": true})
 	_check(progress.save(), "存得進去")
 	var again := AchievementProgress.load_saved(FILE)
 	_check(
-		again.plays == 1 and again.win_streak == 1 and again.total_eaten == 12 and again.has("hold") and again.is_unseen("hold"),
+		again.plays == 1 and again.win_streak == 1 and again.has("hold") and again.is_unseen("hold"),
 		"存了再讀回來一樣",
 	)
 	again.mark_all_seen()
@@ -145,10 +132,10 @@ func _test_save() -> void:
 		_write(text)
 		var broken := AchievementProgress.load_saved(FILE)
 		_check(broken.plays == 0 and broken.got_count() == 0 and broken.save(), "存檔壞掉不會當機，也還存得進去（%s）" % text.c_escape())
-	_write('[totals]\nplays="很多"\nwin_streak=-5\ntotal_eaten=9999999999999\n[got]\nhold=true\ncrown="yes"\n沒有這個=true\n')
+	_write('[totals]\nplays="很多"\nwin_streak=-5\n[got]\nhold=true\ntwo="yes"\n沒有這個=true\n')
 	var odd := AchievementProgress.load_saved(FILE)
-	_check(odd.plays == 0 and odd.win_streak == 0 and odd.total_eaten == 0, "數字不合理的欄位當作 0")
-	_check(odd.has("hold") and not odd.has("crown") and odd.got_count() == 1, "同一份檔裡好的成就留著，奇怪的不收")
+	_check(odd.plays == 0 and odd.win_streak == 0, "數字不合理的欄位當作 0")
+	_check(odd.has("hold") and not odd.has("two") and odd.got_count() == 1, "同一份檔裡好的成就留著，奇怪的不收")
 
 
 # ---------- 真的一場 ----------
@@ -176,76 +163,41 @@ func _test_match() -> void:
 	b.receive_crash(a, gm.characters[3], Vector3.RIGHT, 1)
 	await _wait(0.8)
 	_ready_all(gm)
-	if Cfg.data.jelly_mode:
-		b.jelly = Cfg.data.jelly_crown_target + 5
-		await _until(func() -> bool: return gm.jelly.crown_holder == b)
 	for i in 5:
-		# 第一下打的是還戴著王冠的他，之後才重新站好。
 		if i > 0:
 			_ready_all(gm)
 		b.receive_hit(a, Cfg.data.max_hp, Vector3.RIGHT)
-		# 王冠下一幀才會拿掉。
 		await _frames(2)
 	var mine := stats.run_of(me)
 	var theirs := stats.run_of(a)
 	_check(theirs["best_hit"] == 2 and theirs["crashes"] == 1 and theirs["best_streak"] == 5, "電腦自己那一份有記到（%s）" % theirs)
 	var clean: bool = mine["best_hit"] == 0 and mine["crashes"] == 0 and mine["best_streak"] == 0 and mine["flight"] == 0.0
-	clean = clean and not mine["crowned"] and mine["crown_kills"] == 0 and mine["best_spill"] == 0 and mine["slashes"] == 0
+	clean = clean and mine["slashes"] == 0
 	_check(clean, "電腦做的事沒有算到自己頭上")
 	_check(stats.run_of(b)["flight"] > 0.5, "被打飛的距離有量到（%.1f 公尺）" % stats.run_of(b)["flight"])
-	if Cfg.data.jelly_mode:
-		_check(theirs["crown_kills"] == 1 and stats.run_of(b)["crowned"], "電腦搶到與打掉王冠，記在電腦那一份")
 
 	# 換自己來一輪。
 	stats.reset()
 	await _wait(0.2)
 	_ready_all(gm)
+	for i in 5:
+		_ready_all(gm)
+		b.receive_hit(me, Cfg.data.max_hp, Vector3.RIGHT)
+	_check(stats.run_of(me)["best_streak"] == 5, "五連殺數得到")
 	GameEvents.slash_landed.emit(me, Vector3.ZERO, [a, b], 0)
 	GameEvents.slash_landed.emit(me, Vector3.ZERO, [], 0)
 	b.receive_crash(me, a, Vector3.RIGHT, 1)
-	if Cfg.data.jelly_mode:
-		_ready_all(gm)
-		a.jelly = Cfg.data.jelly_crown_target + 5
-		await _until(func() -> bool: return gm.jelly.crown_holder == a)
-		a.receive_hit(me, Cfg.data.max_hp, Vector3.RIGHT)
-		_check(stats.run_of(me)["crown_kills"] == 1, "打倒戴王冠的人")
-		a.receive_hit(me, Cfg.data.max_hp, Vector3.RIGHT)
-		_check(stats.run_of(me)["crown_kills"] == 1, "人已經倒了，再打不會多算")
-		var eaten: int = stats.run_of(me)["eaten"]
-		GameEvents.jelly_eaten.emit(a, 7, Vector3.ZERO)
-		GameEvents.jelly_eaten.emit(me, 5, Vector3.ZERO)
-		_check(stats.run_of(me)["eaten"] == eaten + 5, "只加自己吃的")
-		_ready_all(gm)
-		me.jelly = 30
-		me.receive_hit(a, 1, Vector3.RIGHT)
-		_check(stats.run_of(me)["best_spill"] == 0, "沒被打倒，掉一部分不算整袋灑光")
-		me.health.reset()
-		me.jelly = 42
-		me.receive_hit(a, Cfg.data.max_hp, Vector3.RIGHT)
-		_check(stats.run_of(me)["best_spill"] == 42, "被打倒時噴出幾顆記得到")
-	else:
-		stats.reset()
-		for i in 5:
-			_ready_all(gm)
-			b.receive_hit(me, Cfg.data.max_hp, Vector3.RIGHT)
-		_check(stats.run_of(me)["best_streak"] == 5, "五連殺數得到")
-		GameEvents.slash_landed.emit(me, Vector3.ZERO, [a, b], 0)
-		b.receive_crash(me, a, Vector3.RIGHT, 1)
 	var run := stats.run_of(me)
 	_check(run["best_hit"] == 2 and run["crashes"] == 1 and run["hits"] == 1, "自己的一石二鳥、撞成一團有記到")
 
 	# 分出勝負：馬上存檔，而且只發一次。
 	_ready_all(gm)
-	if Cfg.data.jelly_mode:
-		gm.match_manager.win_by_crown(me)
-	else:
-		me.kills = Cfg.data.kill_target - 1
-		b.receive_hit(me, Cfg.data.max_hp, Vector3.RIGHT)
-		_check(gm.achievements.fresh.is_empty(), "決勝特寫播完才算一場")
+	me.kills = Cfg.data.kill_target - 1
+	b.receive_hit(me, Cfg.data.max_hp, Vector3.RIGHT)
+	_check(gm.achievements.fresh.is_empty(), "決勝特寫播完才算一場")
 	await _until(func() -> bool: return gm.achievements.progress.plays > 0)
 	var fresh := _ids(gm.achievements.fresh)
 	_check("hold" in fresh and "two" in fresh and "crash" in fresh, "打完一場發出成就（%s）" % "、".join(fresh))
-	_check(("thief" in fresh) == Cfg.data.jelly_mode, "王冠小偷只有搶果凍發")
 	var saved := AchievementProgress.load_saved()
 	_check(saved.plays == 1 and saved.has("hold") and saved.is_unseen("hold"), "還沒看結算就已經存好了")
 
@@ -256,7 +208,6 @@ func _ready_all(gm: GameManager) -> void:
 		var character := gm.characters[i]
 		character.respawn(Vector3(-4.5 + 3.0 * i, 0.0, 0.0))
 		character.invuln_left = 0.0
-		character.jelly = 0
 
 
 # ---------- 工具 ----------

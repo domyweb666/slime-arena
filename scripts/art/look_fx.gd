@@ -1,6 +1,6 @@
 class_name LookFx
 extends RefCounted
-## 場上的東西與特效在三個新整體風格（水燈夜、木版畫、果凍玩具）的外觀資料：果凍、書、問號箱、圓圈、拖尾、特效的顏色。
+## 場上的東西與特效在三個新整體風格（水燈夜、木版畫、果凍玩具）的外觀資料：書、問號箱、圓圈、拖尾、特效的顏色。
 ## 「原本」沒有這份資料：current() 回傳 null，各檔走原本的畫法；tint() 原樣回傳。
 ## 數值照設計稿 .uiux/風格與結算-2026-12-24/battle.py（56 像素 = 1 公尺）；圖由 tools/art/looks/draw_look_fx.py 從同一份稿子截出來。
 
@@ -10,12 +10,10 @@ const TRAIL_SHADER := preload("res://shaders/trail_look.gdshader")
 
 const PICTURE_PATH := "res://assets/looks/%s/%s.png"
 const UNIT := 1.0 / 56.0
-## 誰畫在誰上面：地上的圈 1～3、拖尾、果凍與書、面向鏡頭的特效（命中、煙）。
+## 誰畫在誰上面：地上的圈 1～3、拖尾、書、面向鏡頭的特效（命中、煙）。
 const TRAIL_PRIORITY := 3
 const PROP_PRIORITY := 4
 const VFX_PRIORITY := 5
-## 果凍在稿子上再放大一點點。
-const GEM_SCALE := 1.05
 ## 命中的火花往鏡頭挪多少（公尺），整顆星才不會有一半埋在被打的人身體裡。
 const HIT_LIFT := 0.9
 ## 技能書依種類的圖。
@@ -43,10 +41,6 @@ var book_colors := {}
 var item_colors := {}
 var box_color := Color.WHITE
 
-## 果凍的圖一張多大（單位）、底部中心對到圖上哪裡。影子的顏色。
-var gem_canvas := 48.0
-var gem_pivot := Vector2(24.0, 33.0)
-var gem_shadow := Color(0.0, 0.0, 0.0, 0.0)
 ## 書、問號箱的圖一張多大（單位）。
 var cube_canvas := 76.0
 
@@ -75,13 +69,9 @@ var flash_hard_edge := false
 ## 命中落地時裡面那圈奶油色要不要畫（木版畫已經有墨線、煙團、紅線，再一圈就糊成一團）。
 var hit_inner_ring := true
 
-var _jelly_icon: Texture2D
-
 static var _looks: Dictionary[StringName, LookFx] = {}
 ## 風格／圖名 → 材質（同一種東西全場共用）。
 static var _materials: Dictionary[String, ShaderMaterial] = {}
-static var _gem_meshes: Dictionary[StringName, QuadMesh] = {}
-static var _gem_shadow_materials: Dictionary[StringName, ShaderMaterial] = {}
 
 
 ## 現在的風格；「原本」回傳 null。
@@ -118,7 +108,7 @@ static func warmup_shaders() -> Array[Shader]:
 	return [BILLBOARD_SHADER, RING_SHADER, TRAIL_SHADER]
 
 
-## 對戰中途才會出現的圖（果凍開場就在，書與問號箱先讀好）。
+## 對戰中途才會出現的圖（書與問號箱先讀好）。
 func warmup_props() -> void:
 	for type: SkillBook.Type in SkillBook.all_types():
 		book_material(type)
@@ -152,43 +142,9 @@ func owner_tint(kind: String, owner: Color) -> Color:
 	return Color.WHITE
 
 
-func gem_material() -> ShaderMaterial:
-	return _picture_material("props/jelly", 0.0)
 
 
-## 果凍的板子：寬 1 對到 JellyBitVisual.WIDTH 那麼寬的果凍，原點在底部中心。
-func gem_mesh() -> QuadMesh:
-	if not _gem_meshes.has(id):
-		_gem_meshes[id] = _picture_quad(gem_canvas * UNIT * GEM_SCALE / JellyBitVisual.WIDTH, gem_pivot / gem_canvas)
-	return _gem_meshes[id]
 
-
-## 果凍腳下那片小影子（全場共用材質）。
-func make_gem_shadow(width: float) -> MeshInstance3D:
-	if not _gem_shadow_materials.has(id):
-		var material := ShaderMaterial.new()
-		material.shader = GroundRing.RING_SHADER
-		material.set_shader_parameter(&"ring_width", 0.0)
-		material.set_shader_parameter(&"ring_color", Color(gem_shadow, 0.0))
-		material.set_shader_parameter(&"fill_color", gem_shadow)
-		_gem_shadow_materials[id] = material
-	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * 2.0
-	var node := MeshInstance3D.new()
-	node.name = "GemShadow"
-	node.mesh = plane
-	node.material_override = _gem_shadow_materials[id]
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.scale = Vector3(width * 0.56, 1.0, width * 0.3)
-	node.position = Vector3(width * 0.2, DropShadow.HEIGHT, width * 0.16)
-	return node
-
-
-func jelly_icon() -> Texture2D:
-	# 要留著不放：_draw 只記得圖的編號，圖一被收掉就變白方塊。
-	if _jelly_icon == null:
-		_jelly_icon = load(PICTURE_PATH % [id, "ui/jelly_icon"]) as Texture2D
-	return _jelly_icon
 
 
 func book_material(type: SkillBook.Type) -> ShaderMaterial:
@@ -306,9 +262,6 @@ func _setup_night() -> void:
 	_set_books("ff8a3c", "3fa7f5", "f2c230", "f0365e", "ff7bc8")
 	_set_items("8f7bf5", "4a9cf0", "a45bff", "ff6b84", "ff7bd6")
 	box_color = Color("a796ff")
-	gem_canvas = 96.0
-	gem_pivot = Vector2(48.0, 54.0)
-	gem_shadow = Color("070c26", 0.35)
 	cube_canvas = 168.0
 	aim = {
 		&"line_color": Color("f6ffe0"), &"line_width": 0.09,
@@ -343,7 +296,6 @@ func _setup_wood() -> void:
 	_set_books("c6503a", "3f78b0", "7d5590", "4a5270", "6c9440")
 	_set_items("24508b", "c98a1c", "7d5590", "c6503a", "7d5590")
 	box_color = Color("efb935")
-	gem_shadow = Color(ink, 0.4)
 	aim = {
 		&"edge_color": ink, &"edge_width": 0.196, &"line_color": cream, &"line_width": 0.107,
 	}
@@ -380,7 +332,6 @@ func _setup_gummy() -> void:
 	_set_books("8e55f0", "ff9d1e", "3fa2ff", "ff5470", "2dc58e")
 	_set_items("7d45e0", "ff9d1e", "8e55f0", "ff5470", "ff6fc0")
 	box_color = Color("ffb01f")
-	gem_shadow = Color("a02b8c", 0.32)
 	aim = {
 		&"edge_color": Color("3f9a1b"), &"edge_width": 0.232, &"line_color": Color.WHITE, &"line_width": 0.125,
 	}
@@ -402,7 +353,7 @@ func _setup_gummy() -> void:
 
 
 func _set_accents(
-	amber: String, red: String, crimson: String, pink: String, purple: String, jelly: String, board: String, leaf: String
+	amber: String, red: String, crimson: String, pink: String, purple: String, teal: String, board: String, leaf: String
 ) -> void:
 	tones = {
 		FlatPalette.INK: ink,
@@ -412,7 +363,7 @@ func _set_accents(
 		FlatPalette.CRIMSON: Color(crimson),
 		FlatPalette.PINK: Color(pink),
 		FlatPalette.PURPLE: Color(purple),
-		FlatPalette.JELLY: Color(jelly),
+		FlatPalette.TEAL: Color(teal),
 		FlatPalette.WALL: Color(board),
 		FlatPalette.GRASS_BLOCK: Color(leaf),
 	}

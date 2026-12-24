@@ -31,9 +31,7 @@ static func circle_attack(
 		var victim := node as SlimeCharacter
 		if victim == attacker or not victim.is_alive() or victim.is_invulnerable():
 			continue
-		# 搶果凍：大隻的身體大，也比較容易被打中。
-		var bulge := victim.current_body_radius() - cfg.body_radius if cfg.jelly_mode else 0.0
-		if victim.flat_distance_to(center) > reach + bulge:
+		if victim.flat_distance_to(center) > reach:
 			continue
 		# 果凍護盾：這一下對他無效，護盾用掉。
 		if victim.items.absorb_hit():

@@ -49,12 +49,6 @@ const BLOCK_VFX_WIDTH := 3.0
 const MINE_TRIGGER_VFX_WIDTH := 2.4
 ## 震地的震波圈：一格畫布寬 = 震地半徑 × 這個倍數。
 const QUAKE_RING_WIDTH_RATIO := 2.6
-## 搶果凍：吃到的聲音多小聲；隔幾秒內再吃算連著吃，音高照音階往上爬（半音數），爬到頂就停在頂。
-## 同一瞬間吃到好幾塊，至少隔這麼久才再響一聲，才不會把別的音效擠掉。
-const JELLY_EAT_VOLUME_DB := -12.0
-const JELLY_STREAK_WINDOW := 0.9
-const JELLY_STREAK_STEPS: Array[int] = [0, 2, 4, 7, 9, 12, 14, 16]
-const JELLY_EAT_MIN_GAP := 0.06
 
 ## 測試用：整體時間倍率（平常是 1）。慢動作會乘在這個上面。
 var base_time_scale := 1.0:
@@ -82,10 +76,6 @@ var _trails: Dictionary = {}
 var screen_flash: ScreenFlash
 ## 這一下被打死、玩家有參與的人（身體爆開時碎屑多噴一些）。角色 → true。
 var _showy_deaths: Dictionary = {}
-## 搶果凍：自己連著吃了幾口、離歸零還剩幾秒、離下一聲還要等幾秒。
-var _jelly_streak := 0
-var _jelly_streak_left := 0.0
-var _jelly_sound_wait := 0.0
 
 
 func setup(camera_rig: CameraRig, stealth: StealthSystem) -> void:
@@ -113,9 +103,6 @@ func _ready() -> void:
 	GameEvents.air_clashed.connect(_on_air_clashed)
 	GameEvents.crash_hit.connect(_on_crash_hit)
 	GameEvents.wall_bounced.connect(_on_wall_bounced)
-	if _cfg.jelly_mode:
-		GameEvents.jelly_eaten.connect(_on_jelly_eaten)
-		GameEvents.jelly_spilled.connect(_on_jelly_spilled)
 	screen_flash = ScreenFlash.new()
 	screen_flash.name = "ScreenFlash"
 	add_child(screen_flash)
@@ -131,8 +118,6 @@ func _process(delta: float) -> void:
 		_kill_streak_left -= real_delta
 		if _kill_streak_left <= 0.0:
 			kill_streak = 0
-	_jelly_sound_wait = maxf(_jelly_sound_wait - real_delta, 0.0)
-	_jelly_streak_left = maxf(_jelly_streak_left - real_delta, 0.0)
 	_update_knockback_trails(delta)
 	_ensure_trails()
 	if _slowmo_left <= 0.0:
@@ -656,55 +641,6 @@ func _update_knockback_trails(delta: float) -> void:
 				var at := character.global_position + Vector3.UP * (character.visual_height + _cfg.body_radius * 0.5)
 				SpriteVfx.spawn(self, VFX_DUST, at, _cfg.knockback_trail_width)
 		_trail_clock[character] = left
-
-
-# ---------- 搶果凍 ----------
-
-## 吃到果凍：那一塊往吃的人身上吸進去（JellyGulp）。只有自己吃才出聲，連著吃音高往上爬。
-func _on_jelly_eaten(character: SlimeCharacter, amount: int, at: Vector3) -> void:
-	if character.is_local_player:
-		_play_jelly_sound()
-	if not _stealth.visible_to_local(character):
-		return
-	var gulp := JellyGulp.new()
-	gulp.setup(character, amount, _jelly_color_at(at), at)
-	add_child(gulp)
-
-
-func _play_jelly_sound() -> void:
-	if _jelly_sound_wait > 0.0:
-		return
-	_jelly_streak = _jelly_streak + 1 if _jelly_streak_left > 0.0 else 0
-	_jelly_streak_left = JELLY_STREAK_WINDOW
-	_jelly_sound_wait = JELLY_EAT_MIN_GAP
-	var semitones := JELLY_STREAK_STEPS[mini(_jelly_streak, JELLY_STREAK_STEPS.size() - 1)]
-	Sfx.play(&"pickup", JELLY_EAT_VOLUME_DB, pow(2.0, semitones / 12.0), 0.0)
-
-
-## 剛被吃掉的那一塊是什麼顏色（事件發出時它還在場上）。
-func _jelly_color_at(at: Vector3) -> Color:
-	for node in get_tree().get_nodes_in_group(JellyBit.GROUP):
-		var bit := node as JellyBit
-		if bit.is_landed() and bit.global_position.is_equal_approx(at):
-			return bit.color
-	return FlatPalette.JELLY
-
-
-## 被打中噴出來：往噴的方向濺一小把身體色的碎塊，低低的、很快就沒了，不遮場上的圈。
-## 打死的那一下身體本來就會爆開（_on_death_burst），不重複噴。
-func _on_jelly_spilled(character: SlimeCharacter, amount: int, direction: Vector3) -> void:
-	if not character.is_alive() or not _stealth.visible_to_local(character):
-		return
-	var drops := ParticleBurst.Spec.new()
-	drops.color = character.body_color
-	drops.amount = clampi(6 + amount, 8, 16)
-	drops.lifetime = 0.4
-	drops.speed_min = 3.0
-	drops.speed_max = 7.0
-	drops.direction = (direction + Vector3.UP * 0.6).normalized()
-	drops.spread = 50.0
-	drops.size = 0.16
-	ParticleBurst.spawn(self, character.global_position + Vector3.UP * _cfg.body_radius, drops)
 
 
 func _start_slowmo() -> void:

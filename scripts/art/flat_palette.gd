@@ -20,8 +20,6 @@ const WALL := Color("e4d2aa")
 const AMBER := Color("f9a31b")
 const PURPLE := Color("793a80")
 const TEAL := Color("20d6c7")
-## 自然長在地上的果凍（搶果凍玩法），跟四隻史萊姆的顏色都不一樣。
-const JELLY := TEAL
 const CRIMSON := Color("b4202a")
 const PINK := Color("bc4a9b")
 ## 戰鬥特效的紅（FX_RED[0]）：擊殺的地上紅圈、爆開放射線。比小紅、深紅都更飽和，場景色都壓低，特效靠它跳出來。

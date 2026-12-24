@@ -1,7 +1,7 @@
 extends Node
 ## 結算與成就頁的截圖（開發用，正常遊玩不會載入）。存到 .autotest/result/<風格>_<19x9 或 16x9>_<名字>.png。
 ## 用法：godot --path . res://scenes/debug/ResultShot.tscn --resolution 1559x720 -- --resultshot --look=night --safe-area=108,0,108,38
-##       後面加 --shots=win,page 只拍那幾張（名字見 SHOTS），--mode=classic 拍原本的 11 殺。
+##       後面加 --shots=win,page 只拍那幾張（名字見 SHOTS）。
 ## 成就存檔用測試那一份（AchievementProgress.TEST_PATH），不會動到真的。
 
 const FLAG := "--resultshot"
@@ -11,7 +11,7 @@ const START_SCENE_PATH := "res://scenes/main/Start.tscn"
 const SHOTS: Array[String] = ["win", "lose", "long", "four", "none", "page", "start"]
 const NAMES: Array[String] = ["米粉湯", "一刀999", "暴走蛋餅", "夜市之王"]
 const LONG_NAME := "阿嬤的拖鞋最厲害"
-const GOT: Array[String] = ["crown", "hold", "clock", "eat", "crash", "spill", "fly"]
+const GOT: Array[String] = ["hold", "clock", "crash", "fly"]
 
 var _wanted: Array[String] = []
 
@@ -33,24 +33,24 @@ func _ready() -> void:
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
 	if "win" in _wanted:
-		await _end_match([33, 12, 21, 4], NAMES, true, ["thief", "two"], true)
+		await _end_match([33, 12, 21, 4], NAMES, true, ["five", "two"], true)
 		await _shot("win")
 	if "lose" in _wanted:
-		await _end_match([21, 34, 24, 6], NAMES, false, ["spill"], false)
+		await _end_match([21, 34, 24, 6], NAMES, false, ["miss"], false)
 		await _shot("lose")
 	if "long" in _wanted:
 		await _end_match([131, 112, 121, 104], [LONG_NAME, LONG_NAME, LONG_NAME, LONG_NAME], true, ["miss"], false)
 		await _shot("long")
 	if "four" in _wanted:
-		await _end_match([33, 12, 21, 4], NAMES, true, ["miss", "thief", "two", "alive"], false)
+		await _end_match([33, 12, 21, 4], NAMES, true, ["miss", "five", "two", "alive"], false)
 		await _shot("four")
 	if "none" in _wanted:
 		await _end_match([12, 34, 24, 6], NAMES, false, [], false)
 		await _shot("none")
 	if "page" in _wanted:
-		var gm := await _end_match([33, 12, 21, 4], NAMES, true, ["thief", "two"], false)
+		var gm := await _end_match([33, 12, 21, 4], NAMES, true, ["five", "two"], false)
 		gm.hud._result.achievements_button.pressed.emit()
-		gm.hud._result.page.picked = 8
+		gm.hud._result.page.picked = 6
 		await _wait(0.3)
 		await _shot("page")
 	if "start" in _wanted:
@@ -74,19 +74,12 @@ func _end_match(scores: Array[int], names: Array[String], won: bool, fresh: Arra
 		progress._got[id] = true
 	progress.plays = 45
 	progress.win_streak = 1 if won else 0
-	progress.total_eaten = 2820
 	for i in gm.characters.size():
 		var character := gm.characters[i]
 		character.display_name = names[i]
-		if Cfg.data.jelly_mode:
-			character.jelly = scores[i]
-		else:
-			@warning_ignore("integer_division")
-			character.kills = scores[i] / 3
+		@warning_ignore("integer_division")
+		character.kills = scores[i] / 3
 	var winner := gm.player if won else gm.characters[1]
-	if gm.jelly != null:
-		gm.jelly.crown_holder = winner
-		gm.jelly.crown_left = 0.0
 	gm.match_manager._finish(winner)
 	var entries: Array[Dictionary] = []
 	for id in fresh:
@@ -111,8 +104,7 @@ func _wait(seconds: float) -> void:
 func _shot(shot_name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var ratio := "19x9" if SafeArea.canvas_size.x > 1400.0 else "16x9"
-	var mode := "" if Cfg.data.jelly_mode else "_classicmode"
-	var path := "%s%s_%s%s_%s.png" % [DIR, Art.skin().id, ratio, mode, shot_name]
+	var path := "%s%s_%s_%s.png" % [DIR, Art.skin().id, ratio, shot_name]
 	var error := get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(path))
 	if error != OK:
 		push_error("[resultshot] 截圖失敗：%s" % path)

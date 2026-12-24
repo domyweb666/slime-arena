@@ -54,8 +54,6 @@ var stage_events: StageEvents
 var finisher_director: FinisherOrbDirector
 ## 突然死亡（時間到同分的人留下來、血變一擊就倒、天上掉炸彈）。
 var sudden_death: SuddenDeath
-## 搶果凍玩法的規則（原本的玩法是 null）。
-var jelly: JellySystem
 ## 每隻各自的統計（成就用），與自己的成就判定、存檔（模擬模式沒有後面這個）。
 var achievement_stats: AchievementStats
 var achievements: AchievementTracker
@@ -172,12 +170,6 @@ func _ready() -> void:
 	sudden_death.setup(match_manager, safe_zone, camera_rig)
 	add_child(sudden_death)
 
-	if cfg.jelly_mode:
-		jelly = JellySystem.new()
-		jelly.name = "JellySystem"
-		jelly.setup(match_manager, safe_zone, characters)
-		add_child(jelly)
-
 	kill_announcer = KillAnnouncer.new()
 	kill_announcer.name = "KillAnnouncer"
 	kill_announcer.setup(match_manager)
@@ -185,7 +177,7 @@ func _ready() -> void:
 
 	achievement_stats = AchievementStats.new()
 	achievement_stats.name = "AchievementStats"
-	achievement_stats.setup(match_manager, characters, kill_announcer, jelly)
+	achievement_stats.setup(match_manager, characters, kill_announcer)
 	add_child(achievement_stats)
 
 	if sim == null:

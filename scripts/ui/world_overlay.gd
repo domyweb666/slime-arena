@@ -41,25 +41,12 @@ const STUN_COLOR := Color(1.0, 0.9, 0.35)
 ## 玩家自己躲在草叢裡時頭上寫的字（放在「暈」的位置）。
 const STEALTH_TEXT := "隱身"
 const STEALTH_COLOR := Color(0.62, 1.0, 0.66)
-## 搶果凍：身上幾顆（果凍小圖＋數字）放在名字與血條的左邊，王冠倒數的環放在右邊，兩樣都不壓到名字、血條、自己的箭頭。
-## 離名字（或血條，看哪個寬）多遠、小圖多寬、小圖與數字隔多遠、數字多大、中心比血條底邊高多少。
-const JELLY_GAP := 8.0
-const JELLY_ICON_SIZE := 26.0
-const JELLY_ICON_GAP := 4.0
-const JELLY_FONT_SIZE := 28
-const JELLY_CENTER_LIFT := 17.0
-## 倒數環：半徑、環多粗、中間秒數多大。
-const CROWN_RING_RADIUS := 18.0
-const CROWN_RING_WIDTH := 5.0
-const CROWN_FONT_SIZE := 22
 
 var _camera: Camera3D
 var _characters: Array[SlimeCharacter] = []
 var _player: SlimeCharacter
 var _stealth: StealthSystem
 var _cfg: GameConfig
-## 搶果凍玩法的規則（問誰戴王冠、剩幾秒）；原本的玩法是 null。
-var jelly: JellySystem
 ## 每筆：{ "position": Vector3, "text": String, "color": Color, "age": float }
 var _damage_texts: Array[Dictionary] = []
 ## 圓角血條的樣式盒：畫的當下就記進畫面，同一個改顏色重複用。
@@ -96,16 +83,10 @@ func _draw() -> void:
 	if _camera == null:
 		return
 	var font := get_theme_default_font()
-	# 搶果凍：戴王冠的人留到別人之後畫，倒數才不會被旁邊的名字蓋住。
-	var holder := jelly.crown_holder if jelly != null else null
 	for character in _characters:
-		if character == holder:
-			continue
 		# 躲在草叢裡、玩家看不到的人：血條、名字、色點都不畫。自己的留到最後畫，擠在一起時才不會被別人的名字蓋住。
 		if character != _player and character.is_alive() and _stealth.can_see(_player, character):
 			_draw_health_bar(font, character)
-	if holder != null and holder != _player and holder.is_alive() and _stealth.can_see(_player, holder):
-		_draw_health_bar(font, holder)
 	if _characters.has(_player) and _player.is_alive():
 		_draw_health_bar(font, _player)
 	for entry in _damage_texts:
@@ -117,9 +98,6 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
 	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM) * character.visual.grow_scale() + BAR_LIFT
-	# 搶果凍：大隻貼著牆時身體會往場內讓開（SlimeVisual），頭上的東西跟著走。
-	if _cfg.jelly_mode:
-		head += character.visual.position
 	# 新的整體風格身體是往後仰正對鏡頭的饅頭，頭頂的位置問外觀。
 	if not Art.skin().is_classic():
 		head = character.visual.name_point()
@@ -128,13 +106,11 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	return anchor
 
 
-## 自己在畫面上占的兩塊：身體、頭上的名牌（箭頭、名字、血條，搶果凍再加左邊的顆數、戴王冠時右邊的倒數環）。
+## 自己在畫面上占的兩塊：身體、頭上的名牌（箭頭、名字、血條）。
 ## HUD 用它看時間下面那行提示有沒有蓋到自己。
 func own_rects() -> Array[Rect2]:
 	var radius := _cfg.body_radius * _player.visual.grow_scale()
 	var middle := _player.global_position + Vector3.UP * (_player.visual_height + radius)
-	if _cfg.jelly_mode:
-		middle += _player.visual.position
 	if not Art.skin().is_classic():
 		middle = _player.visual.middle_point()
 		radius *= LookSlime.current().half_width_ratio()
@@ -146,10 +122,6 @@ func own_rects() -> Array[Rect2]:
 	var side := maxf(name_width, BAR_SIZE.x + BAR_BORDER * 2.0) * 0.5
 	var tag := Rect2(anchor.x - side, anchor.y - BAR_SIZE.y - 6.0 - NAME_FONT_SIZE - OWN_ARROW_ROOM, side * 2.0, 0.0)
 	tag.end.y = anchor.y + BAR_BORDER
-	if _cfg.jelly_mode:
-		tag = tag.grow_side(SIDE_LEFT, JELLY_GAP + JELLY_FONT_SIZE + JELLY_ICON_GAP + JELLY_ICON_SIZE)
-		if jelly != null and jelly.crown_holder == _player:
-			tag = tag.grow_side(SIDE_RIGHT, JELLY_GAP + CROWN_RING_RADIUS * 2.0)
 	return [body, tag]
 
 
@@ -173,8 +145,6 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 		font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
 		NAME_FONT_SIZE, look.field_text
 	)
-	if _cfg.jelly_mode:
-		_draw_jelly(font, character, anchor)
 	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」或「隱身」。自己的先畫箭頭，其他的往上讓。
 	var top_center := top_left + Vector2(BAR_SIZE.x * 0.5, 0.0)
 	if character.is_local_player:
@@ -207,30 +177,6 @@ func _draw_bar(rect: Rect2, color: Color, corner: int) -> void:
 	_bar_box.bg_color = color
 	_bar_box.set_corner_radius_all(corner)
 	draw_style_box(_bar_box, rect)
-
-
-## 名字與血條左邊：身上幾顆果凍；戴王冠的人右邊再畫倒數環（剩多少環就剩多長，中間是秒數）。
-func _draw_jelly(font: Font, character: SlimeCharacter, anchor: Vector2) -> void:
-	var name_width := font.get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, NAME_FONT_SIZE).x
-	var side := maxf(name_width, BAR_SIZE.x + BAR_BORDER * 2.0) * 0.5 + JELLY_GAP
-	var middle := anchor.y - JELLY_CENTER_LIFT
-	var text := str(character.jelly)
-	var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, JELLY_FONT_SIZE).x
-	var text_center := Vector2(anchor.x - side - text_width * 0.5, middle)
-	UiStyle.draw_centered_text(self, font, text_center, text, JELLY_FONT_SIZE, UiStyle.skin().count_text, 8)
-	var icon_center := Vector2(anchor.x - side - text_width - JELLY_ICON_GAP - JELLY_ICON_SIZE * 0.5, middle)
-	JellyIcon.paint(self, icon_center, JELLY_ICON_SIZE, 2.5)
-	if jelly == null or jelly.crown_holder != character:
-		return
-	var ring := Vector2(anchor.x + side + CROWN_RING_RADIUS, middle)
-	draw_circle(ring, CROWN_RING_RADIUS, UiStyle.ink(), true, -1.0, true)
-	var left := 1.0 - jelly.crown_progress()
-	if left > 0.0:
-		draw_arc(
-			ring, CROWN_RING_RADIUS - CROWN_RING_WIDTH * 0.5 - 1.5, -PI * 0.5, -PI * 0.5 + TAU * left,
-			UiStyle.ROUND_STEPS, UiStyle.skin().crown_ring, CROWN_RING_WIDTH, true
-		)
-	UiStyle.draw_centered_text(self, font, ring, str(ceili(jelly.crown_left)), CROWN_FONT_SIZE, Color.WHITE if not UiStyle.skin().is_classic() else FlatPalette.CREAM)
 
 
 ## 自己名字上方的小箭頭：朝下的三角形，tip 是尖端。

@@ -28,9 +28,6 @@ const PROFILE_BOTTOM_STEPS := 6
 const BODY_SEGMENTS := 28
 ## 配件的圖蓋住的範圍（x、y、寬、高，y 往下是正，跟 slime.py 一樣）。
 const SPROUT_BOX := Rect2(-40.0, -122.0, 80.0, 50.0)
-## 果凍每吃幾顆肚子裡多一塊、最多幾塊。
-const JELLY_PER_PIECE := 5.0
-const JELLY_PIECES := 6.0
 ## 護盾泡泡的半徑（單位）。
 const BUBBLE_RADIUS := 68.0
 ## 小芽、王冠的繪製順序（護盾再加 1）：要比場上的小東西（LookFx.PROP_PRIORITY = 4）晚，身後的果凍才不會透到王冠上面。
@@ -43,9 +40,6 @@ var id := LookSkin.NIGHT
 var outline_scale := Vector2(1.05, 1.045)
 var outline_offset := Vector2(0.0, 1.0)
 var crown_box := Rect2(-40.0, -128.0, 80.0, 60.0)
-var has_belly := true
-var jelly_color := Color.WHITE
-var jelly_shine := 1.0
 var blush := Color(0.0, 0.0, 0.0, 0.0)
 ## 紅的那隻腮紅另外一個顏色（木版畫的腮紅跟紅身體同色，看不見）。
 var blush_on_red := Color(0.0, 0.0, 0.0, 0.0)
@@ -101,7 +95,6 @@ static func warmup_shaders() -> Array[Shader]:
 ## 水燈夜：身體自己發光，影子深藍、地上一圈同色的光。
 func _setup_night() -> void:
 	crown_box = Rect2(-76.0, -144.0, 152.0, 96.0)
-	jelly_color = Color("f4fff6", 0.6)
 	hues = [Color("7be05a"), Color("ff6b70"), Color("5aaeff"), Color("ffc63e")]
 	shadow_color = Color("070c26", 0.76)
 	shadow_offset = Vector2(0.17, 0.24)
@@ -120,12 +113,11 @@ func _setup_night() -> void:
 	}
 
 
-## 木版畫：往右下歪的粗墨邊、一排刻線的影子，肚子裡沒有果凍。
+## 木版畫：往右下歪的粗墨邊、一排刻線的影子。
 func _setup_wood() -> void:
 	var ink := Color("1b2238")
 	outline_scale = Vector2(1.075, 1.06)
 	outline_offset = Vector2(2.5, 3.0)
-	has_belly = false
 	blush = Color("db4b32", 0.75)
 	blush_on_red = Color("f4a583", 0.75)
 	blush_center = Vector2(32.0, 21.0)
@@ -153,8 +145,6 @@ func _setup_wood() -> void:
 ## 果凍玩具：透光的紫紅影子，中間帶身體的顏色。
 func _setup_gummy() -> void:
 	outline_scale = Vector2(1.045, 1.035)
-	jelly_color = Color("d13cc6", 0.5)
-	jelly_shine = 0.8
 	blush = Color("ff4f7b", 0.42)
 	blush_on_red = blush
 	hurt_color = Color("e0103c")
@@ -200,13 +190,9 @@ func body_material(radius: float, hue: int, ghost: bool) -> ShaderMaterial:
 	material.shader = GHOST_SHADER if ghost else BODY_SHADER
 	material.set_shader_parameter(&"body_art", texture("body_" + BODY_NAMES[hue]))
 	material.set_shader_parameter(&"face_art", texture("face_normal"))
-	if has_belly:
-		material.set_shader_parameter(&"belly_art", texture("belly"))
 	material.set_shader_parameter(&"unit", radius * UNIT_RATIO)
 	material.set_shader_parameter(&"center_height", CENTER_HEIGHT)
 	material.set_shader_parameter(&"outline_shift", outline_offset.x)
-	material.set_shader_parameter(&"jelly_color", jelly_color)
-	material.set_shader_parameter(&"jelly_shine", jelly_shine)
 	material.set_shader_parameter(&"blush_color", blush_on_red if hue == 1 else blush)
 	material.set_shader_parameter(&"blush_center", blush_center)
 	material.set_shader_parameter(&"blush_radius", blush_radius)
@@ -215,9 +201,7 @@ func body_material(radius: float, hue: int, ghost: bool) -> ShaderMaterial:
 	return material
 
 
-## 肚子裡露出幾塊果凍（可以是小數，一塊一塊淡進來）。
-func jelly_pieces(jelly: int) -> float:
-	return minf(floorf(jelly / JELLY_PER_PIECE), JELLY_PIECES) if has_belly else 0.0
+
 
 
 ## 著色器在 sRGB 裡混色，顏色直接當三個數字給，不要讓引擎轉成線性。
