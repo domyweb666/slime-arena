@@ -10,7 +10,7 @@ const TEST_PATH := "user://progress_test.cfg"
 const BROKEN_SUFFIX := ".broken"
 const TEMP_SUFFIX := ".tmp"
 ## 命令列有這些開頭的參數就是在測試。
-const TEST_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim", "--menutest", "--achievementtest"]
+const TEST_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim", "--menutest", "--looktest", "--lookshot", "--achievementtest"]
 const TOTALS := "totals"
 const GOT := "got"
 const UNSEEN := "unseen"
