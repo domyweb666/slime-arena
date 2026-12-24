@@ -1030,6 +1030,7 @@ func _build_record() -> Dictionary:
 			"gang_longest": _gang_longest[i],
 			"gang_possible_time": _gang_possible_time[i],
 			"blocked_longest": _blocked_longest[i],
+			"achievement_run": _gm.achievement_stats.run_of(_chars[i]),
 		})
 	var alive_total := 0.0
 	var idle_long_total := 0.0

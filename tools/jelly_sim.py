@@ -4,6 +4,7 @@
 python tools/jelly_sim.py --matches 100 --seed 1                       跑 100 場印摘要
 python tools/jelly_sim.py --matches 100 --set jelly_hit_share=0.4      只在這次改數值（可以重複寫）
 python tools/jelly_sim.py --matches 40 --difficulty hard --save a.json  把每場紀錄存起來
+python tools/jelly_sim.py --matches 200 --achievements                 另外估每個成就一場裡多常發生（定門檻用）
 
 第 i 場的種子是 seed + i，打法每場隨機分配。跑的時候佔用 .autotest/.godot_lock，每 24 場放開一次讓別人插隊。
 """
@@ -132,6 +133,47 @@ def report(records):
     print("打法勝率：" + "、".join(parts) + "（± 約 %.0f）" % (half_width(0.25, n) * 100))
 
 
+def report_achievements(records):
+    """把每場的四隻都當成「自己」，看每個成就一場裡有幾成的人拿得到。門檻跟 scripts/game/achievements.gd 對照著看。"""
+    runs = [c["achievement_run"] for r in records for c in r["characters"]]
+    n = len(runs)
+
+    def rate(label, test):
+        share = sum(1 for run in runs if test(run)) / n
+        print("  %-24s %5.1f%%（平均 %s 場一次）" % (label, share * 100, "%.0f" % (1 / share) if share else "∞"))
+
+    def spread(key):
+        values = sorted(run[key] for run in runs)
+        return "、".join("%g" % round(values[min(int(n * q), n - 1)], 1) for q in (.5, .75, .9, .95, .99)) + "、最高 %g" % round(values[-1], 1)
+
+    print("成就：%d 隻×場（每隻每場拿到的比例）" % n)
+    rate("戴上王冠", lambda run: run["crowned"])
+    rate("贏", lambda run: run["won"])
+    for seconds in (5, 10, 15):
+        rate("剩不到 %d 秒才贏" % seconds, lambda run: run["won"] and run["time_left"] < seconds)
+        rate("　其中不算時間到", lambda run: run["won"] and 0 < run["time_left"] < seconds)
+    for limit in (0, 1, 2, 3):
+        rate("被打倒 %d 次以內就贏" % limit, lambda run: run["won"] and run["deaths"] <= limit)
+    for goal in (60, 100, 120, 150, 180):
+        rate("一場吃 %d 顆" % goal, lambda run: run["eaten"] >= goal)
+    for goal in (2, 3):
+        rate("一下砸中 %d 隻" % goal, lambda run: run["best_hit"] >= goal)
+    rate("打飛的人又撞到別人", lambda run: run["crashes"] >= 1)
+    rate("打倒戴王冠的人", lambda run: run["crown_kills"] >= 1)
+    for goal in (3, 4, 5):
+        rate("連殺 %d" % goal, lambda run: run["best_streak"] >= goal)
+    for goal in (15, 20, 30, 35, 40, 45):
+        rate("被打倒噴出 %d 顆" % goal, lambda run: run["best_spill"] >= goal)
+    for goal in (30, 50, 60, 70, 80, 90):
+        rate("被打飛 %d 公尺" % goal, lambda run: run["flight"] >= goal)
+    for goal in (3, 5, 8, 10):
+        rate("跳 %d 下以上全空" % goal, lambda run: run["slashes"] >= goal and run["hits"] == 0)
+    print("  分布（一半、75%、90%、95%、99%、最高）")
+    for key, label in (("eaten", "一場吃幾顆"), ("flight", "一場被打飛幾公尺"), ("best_spill", "被打倒噴幾顆"), ("best_streak", "最多連殺"), ("slashes", "一場跳幾下"), ("hits", "一場打中幾下"), ("deaths", "被打倒幾次")):
+        print("  %s：%s" % (label, spread(key)))
+    print("  平均一場吃 %.0f 顆：1000 顆約 %.0f 場" % (mean(run["eaten"] for run in runs), 1000 / max(mean(run["eaten"] for run in runs), 1)))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--matches", type=int, default=100)
@@ -139,6 +181,7 @@ def main():
     parser.add_argument("--difficulty", choices=["easy", "normal", "hard"], default="normal")
     parser.add_argument("--set", action="append", default=[], metavar="名字=數字")
     parser.add_argument("--save", metavar="檔案")
+    parser.add_argument("--achievements", action="store_true")
     args = parser.parse_args()
     if args.matches < 1:
         parser.error("--matches 至少 1")
@@ -148,6 +191,8 @@ def main():
         with open(args.save, "w", encoding="utf-8") as f:
             json.dump(records, f, ensure_ascii=False)
     report(records)
+    if args.achievements:
+        report_achievements(records)
     print("真實耗時 %.0f 秒" % (time.time() - started))
 
 
