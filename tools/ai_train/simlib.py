@@ -120,7 +120,6 @@ def describe(records, key="label"):
             "kills": total("kills") / n,
             "deaths": total("deaths") / n,
             "self_deaths": total("self_deaths") / n,
-            "grass_share": total("grass_time") / alive,
             "pickups_per_min": total("pickups") / alive * 60,
             "casts_per_min": total("casts") / alive * 60,
             "hits_per_cast": total("victims") / max(total("casts"), 1),
@@ -159,7 +158,7 @@ def print_table(table, order=None):
     columns = [
         ("n", "場", "%d"), ("win", "勝率", "%.3f"), ("win_pm", "±", "%.3f"), ("place", "名次", "%.2f"),
         ("kills", "擊殺", "%.2f"), ("deaths", "死", "%.2f"), ("self_deaths", "自死", "%.3f"),
-        ("grass_share", "躲草比", "%.3f"), ("pickups_per_min", "撿/分", "%.2f"), ("casts_per_min", "出手/分", "%.1f"),
+        ("pickups_per_min", "撿/分", "%.2f"), ("casts_per_min", "出手/分", "%.1f"),
         ("hits_per_cast", "命中", "%.2f"), ("low_pick", "挑殘血", "%.2f"), ("low_hits", "打殘血", "%.2f"),
         ("center", "離圈心", "%.2f"), ("aimed_share", "被瞄", "%.3f"), ("gang_share", "被圍", "%.3f"),
         ("gang_longest_max", "圍最久", "%.1f"), ("blocked_longest", "走不動", "%.1f"), ("still_longest", "不動", "%.1f"),

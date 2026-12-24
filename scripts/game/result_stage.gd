@@ -119,7 +119,7 @@ func _stop_match() -> void:
 			continue
 		if child is Node3D:
 			child.hide()
-	for system: Node in [_game.stealth, _game.respawn_manager, _game.safe_zone, _game.sudden_death]:
+	for system: Node in [_game.respawn_manager, _game.safe_zone, _game.sudden_death]:
 		if system != null:
 			system.process_mode = Node.PROCESS_MODE_DISABLED
 	for crate in _game.arena.get_crates():
@@ -132,8 +132,6 @@ func _add_actor(character: SlimeCharacter, spot: Vector3, size: float, face: Str
 	character.velocity = Vector3.ZERO
 	character.items.clear()
 	character.items.shield_left = 0.0
-	visual.set_concealed(false)
-	visual.set_ghost(false)
 	var from := character.global_position
 	if not character.is_alive():
 		# 倒下的人直接在定位冒出來。

@@ -83,7 +83,6 @@ var finale_time_scale := 1.0:
 		_apply_time_scale()
 
 var _camera_rig: CameraRig
-var _stealth: StealthSystem
 var _cfg: GameConfig
 var _slowmo_left := 0.0
 ## 玩家連續擊殺幾隻，與離歸零還剩幾秒（真實時間）。
@@ -99,13 +98,12 @@ var screen_flash: ScreenFlash
 var _showy_deaths: Dictionary = {}
 
 
-func setup(camera_rig: CameraRig, stealth: StealthSystem) -> void:
+func setup(camera_rig: CameraRig) -> void:
 	_camera_rig = camera_rig
-	_stealth = stealth
 
 
 func _ready() -> void:
-	assert(_camera_rig != null and _stealth != null, "ImpactFeedback 要先呼叫 setup() 再加進場景")
+	assert(_camera_rig != null, "ImpactFeedback 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
 	GameEvents.slash_started.connect(_on_slash_started)
 	GameEvents.slash_jumped.connect(_on_slash_jumped)
@@ -157,10 +155,8 @@ func _on_slash_started(character: SlimeCharacter, target: Vector3) -> void:
 	add_child(marker)
 
 
-## 離地：腳下塵土＋一圈奶油白往外擴（看得出「蹬」了一下）。躲在草裡玩家看不到的人不出特效也不出聲。
+## 離地：腳下塵土＋一圈奶油白往外擴（看得出「蹬」了一下）。
 func _on_slash_jumped(character: SlimeCharacter) -> void:
-	if not _stealth.visible_to_local(character):
-		return
 	_spawn_dust(character.global_position, _cfg.takeoff_dust_width, character.is_local_player)
 	var ring := ImpactRing.Spec.new()
 	ring.radius_from = _cfg.body_radius * 0.6
@@ -226,8 +222,6 @@ func _on_crash_hit(flyer: SlimeCharacter, victim: SlimeCharacter, attacker: Slim
 	victim.hit_stop.apply(stop_time)
 	var shake := _cfg.shake_kill if lethal else _cfg.shake_hit
 	_camera_rig.add_shake(shake * (1.0 if involved else _cfg.bystander_shake_scale))
-	if not _stealth.visible_to_local(victim):
-		return
 	var volume := _volume_for(involved)
 	Sfx.play(&"heavy_hit" if lethal else &"hit", volume, CRASH_PITCH)
 	Sfx.play(&"land", volume + _cfg.hit_bass_db, _cfg.hit_bass_pitch)
@@ -235,17 +229,13 @@ func _on_crash_hit(flyer: SlimeCharacter, victim: SlimeCharacter, attacker: Slim
 
 ## 撞牆反彈（實驗規則）：腳下一團塵土、落地聲、小震一下。
 func _on_wall_bounced(character: SlimeCharacter) -> void:
-	if not _stealth.visible_to_local(character):
-		return
 	_spawn_dust(character.global_position, LAND_DUST_WIDTH, character.is_local_player)
 	Sfx.play(&"land", _volume_for(character.is_local_player), WALL_BOUNCE_PITCH)
 	_camera_rig.add_shake(_cfg.shake_land * (1.0 if character.is_local_player else _cfg.bystander_shake_scale))
 
 
-## 普攻揮出去：劍光與一聲短的風切。看不到的人不出聲，才不會洩漏位置。
+## 普攻揮出去：劍光與一聲短的風切。
 func _on_melee_swung(character: SlimeCharacter, step: int) -> void:
-	if not _stealth.visible_to_local(character):
-		return
 	add_child(SlashArc.create(character, step))
 	Sfx.play(&"whoosh", _volume_for(character.is_local_player) + MELEE_SWING_DB, MELEE_SWING_PITCH[step])
 
@@ -281,9 +271,6 @@ func _on_character_hit(
 ) -> void:
 	if victim.is_local_player:
 		Sfx.play(&"hurt", -2.0)
-	# 被打的人會現形（StealthSystem 先聽到這個事件），照理都看得到；萬一看不到就不畫，免得火花洩漏位置。
-	if not _stealth.visible_to_local(victim):
-		return
 	var origin := victim.global_position + Vector3.UP * (victim.chest_height() + victim.visual_height)
 	var away := _away_from(attacker, victim)
 	var clear := hit_clearance(victim, attacker)
@@ -329,7 +316,7 @@ func hit_clearance(victim: SlimeCharacter, attacker: SlimeCharacter) -> Vector2:
 
 
 func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
-	# 死在圈外的人在 _on_zone_killed 放過溶解演出了（看不到的人整個不放），不再往外爆開。
+	# 死在圈外的人在 _on_zone_killed 放過溶解演出了，不再往外爆開。
 	if victim.zone_death:
 		return
 	# 人是倒下去、不爆開：順著被打的方向噴一把沙。
@@ -368,7 +355,7 @@ func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
 ## 倒地碰到沙地的那一刻：身體旁邊揚起一團沙、一聲悶響。中途復活或退場就不放。
 func _dust_when_down(victim: SlimeCharacter) -> void:
 	await get_tree().create_timer(FALL_CONTACT_TIME, false).timeout
-	if not is_instance_valid(victim) or victim.is_alive() or not _stealth.visible_to_local(victim):
+	if not is_instance_valid(victim) or victim.is_alive():
 		return
 	_spawn_dust(victim.global_position - victim.facing * 0.7, LAND_DUST_WIDTH, victim.is_local_player)
 	Sfx.play(&"land", _volume_for(victim.is_local_player) - 4.0, 0.8)
@@ -381,10 +368,8 @@ func _on_character_respawned(character: SlimeCharacter) -> void:
 		Sfx.play(&"respawn", -4.0)
 
 
-## 撿到技能書：頭頂一顆星星爆開。自己撿到才有聲音。躲在草裡玩家看不到的人撿，不爆星星（會洩漏位置）。
+## 撿到技能書：頭頂一顆星星爆開。自己撿到才有聲音。
 func _on_book_acquired(character: SlimeCharacter, _book_type: int) -> void:
-	if not _stealth.visible_to_local(character):
-		return
 	var origin := character.global_position + Vector3.UP * (_cfg.body_radius * PICKUP_HEIGHT_RATIO)
 	SpriteVfx.spawn(self, VFX_PICKUP, origin, PICKUP_WIDTH)
 	if character.is_local_player:
@@ -396,16 +381,13 @@ func _on_book_acquired(character: SlimeCharacter, _book_type: int) -> void:
 ## 死在圈外：被圈吸收溶解——身體色與紫紅的碎屑往上慢慢飄散、一道光柱收成腳下光環，
 ## 配低沉的專屬音效（壓低的復活音＋拉低的水花），不往外爆碎塊、不冒死亡煙霧，跟被打死分得出來。
 ## 被打出圈的（有擊殺者）再照一般擊殺放：爆擊星、重擊聲、擊殺音（玩家的連殺照樣升調）；
-## 玩家有參與的話再加擊殺震動、慢動作、鏡頭拉近。躲在草裡玩家看不到的人什麼都不出
-## （身體爆開也一起省掉，見 _on_death_burst）；只有玩家自己打出圈的那一下，擊殺音照放（是他打的，本來就知道）。
+## 玩家有參與的話再加擊殺震動、慢動作、鏡頭拉近。
 func _on_zone_killed(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	var involved := victim.is_local_player or (killer != null and killer.is_local_player)
 	var volume := _volume_for(involved)
 	if killer != null and involved:
 		# 擊殺音效不加隨機音高，連殺升調才聽得出一階一階。
 		Sfx.play(&"kill", volume - 2.0, _kill_pitch(killer, 1), 0.0)
-	if not _stealth.visible_to_local(victim):
-		return
 	var color := FlatPalette.ZONE_EDGE if Art.is_flat() else ZONE_DEATH_CARTOON_COLOR
 	var at := victim.global_position
 	var origin := at + Vector3.UP * _cfg.body_radius
@@ -441,10 +423,8 @@ func _knocked_out_kill_show(at: Vector3, volume: float, involved: bool) -> void:
 		_camera_rig.punch_at(at)
 
 
-## 撿到問號箱：跟撿書一樣頭頂星星爆開，自己撿到才有聲音。躲在草裡玩家看不到的人撿，不爆星星。
+## 撿到問號箱：跟撿書一樣頭頂星星爆開，自己撿到才有聲音。
 func _on_item_acquired(character: SlimeCharacter, _item_type: int) -> void:
-	if not _stealth.visible_to_local(character):
-		return
 	var origin := character.global_position + Vector3.UP * (_cfg.body_radius * PICKUP_HEIGHT_RATIO)
 	SpriteVfx.spawn(self, VFX_PICKUP, origin, PICKUP_WIDTH)
 	if character.is_local_player:
@@ -598,8 +578,6 @@ func _spawn_kill_show(victims: Array, attacker: SlimeCharacter, involved: bool) 
 		var clear := hit_clearance(victim, attacker)
 		if involved:
 			_showy_deaths[victim] = true
-		if not _stealth.visible_to_local(victim):
-			continue
 		var ring := ImpactRing.Spec.new()
 		ring.radius_from = radius * 0.3 * size_scale
 		ring.radius_to = radius * _cfg.kill_ring_scale * size_scale
@@ -643,7 +621,7 @@ func _ensure_trails() -> void:
 		if _trails.has(character):
 			continue
 		var trail := CombatTrail.new()
-		trail.setup(character, _stealth)
+		trail.setup(character)
 		trail.amount = effect_amount(character.is_local_player)
 		add_child(trail)
 		_trails[character] = trail
@@ -690,7 +668,7 @@ func _kill_pitch(attacker: SlimeCharacter, kills: int) -> float:
 	return pow(2.0, semitones / 12.0)
 
 
-## 擊飛煙尾：被擊飛、飛得夠快的人身後每隔一小段冒一團煙。停頓中不冒；玩家看不到的人不冒。
+## 擊飛煙尾：被擊飛、飛得夠快的人身後每隔一小段冒一團煙。停頓中不冒。
 func _update_knockback_trails(delta: float) -> void:
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var character := node as SlimeCharacter
@@ -705,9 +683,8 @@ func _update_knockback_trails(delta: float) -> void:
 		var left: float = _trail_clock.get(character, 0.0) - delta
 		if left <= 0.0:
 			left += _cfg.knockback_trail_interval / effect_amount(character.is_local_player)
-			if _stealth.visible_to_local(character):
-				var at := character.global_position + Vector3.UP * (character.visual_height + _cfg.body_radius * 0.5)
-				_spawn_dust(at, _cfg.knockback_trail_width, character.is_local_player)
+			var at := character.global_position + Vector3.UP * (character.visual_height + _cfg.body_radius * 0.5)
+			_spawn_dust(at, _cfg.knockback_trail_width, character.is_local_player)
 		_trail_clock[character] = left
 
 

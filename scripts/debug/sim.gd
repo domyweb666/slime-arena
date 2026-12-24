@@ -54,7 +54,7 @@ const VENUE_KIT := {"pit": [0, 1, 0], "wood": [2, 3, 1], "stone": [4, 6, 2], "ro
 const CLUMP_DISTANCE := 4.0
 const PLAIN_STYLE := "plain"
 const SEAT_KEYS: Array[String] = ["style", "difficulty", "params", "tuning", "label"]
-## 「想走卻走不動」：搖桿推超過這麼多、速度卻低於 STUCK_SPEED。跟埋伏時故意站著不動分開算。
+## 「想走卻走不動」：搖桿推超過這麼多、速度卻低於 STUCK_SPEED。跟故意站著不動分開算。
 const BLOCKED_INPUT := 0.5
 ## 血剩這個比例以下算殘血（跟 AIController.LOW_HP_RATIO 一樣，再挨一下就倒）。
 const LOW_HP_RATIO := 0.5
@@ -205,12 +205,11 @@ var _stuck_longest: Array[float] = []
 var _stuck_long_total: Array[float] = []
 var _stuck_long_count: Array[int] = []
 var _deaths: Array[int] = []
-## 打法驗收用，一隻一格：自己弄死自己（出圈，不算誰的擊殺）、躲在草裡幾秒、撿了幾個、出手幾下、
+## 打法驗收用，一隻一格：自己弄死自己（出圈，不算誰的擊殺）、撿了幾個、出手幾下、
 ## 出手時目標是殘血的幾下、打中幾個人、其中殘血幾個、離圈心距離 × 秒數、被幾下出手瞄準、被圍毆幾秒與最長一次、
 ## 想走卻走不動最長幾秒、看得到的殘血敵人在場時出手幾下。
 var _ais: Array[AIController] = []
 var _self_deaths: Array[int] = []
-var _grass_time: Array[float] = []
 var _pickups: Array[int] = []
 var _cast_count: Array[int] = []
 var _casts_low_available: Array[int] = []
@@ -497,7 +496,7 @@ func _ready() -> void:
 		_ais.append(ai)
 		for table: Array in [_self_deaths, _pickups, _cast_count, _casts_low_available, _casts_at_low, _victim_count, _victims_low, _aimed_by, _others_casts_alive]:
 			table.append(0)
-		for table: Array in [_grass_time, _center_time, _gang_time, _gang_run, _gang_longest, _gang_possible_time, _blocked_run, _blocked_longest]:
+		for table: Array in [_center_time, _gang_time, _gang_run, _gang_longest, _gang_possible_time, _blocked_run, _blocked_longest]:
 			table.append(0.0)
 		_watched_sum.append(0.0)
 		_watched_max.append(0)
@@ -912,7 +911,7 @@ func _ended_by() -> String:
 	return "time_up" if _match.time_left <= 0.0 else "last_one"
 
 
-## 每幀累計：躲草、離圈心、被圍毆、想走卻走不動。
+## 每幀累計：離圈心、被圍毆、想走卻走不動。
 func _track_style(i: int, character: SlimeCharacter, delta: float) -> void:
 	var blocked := character.state == SlimeCharacter.State.FREE and character.move_input.length() > BLOCKED_INPUT
 	if blocked and _stuck_run[i] > 0.0:
@@ -923,8 +922,6 @@ func _track_style(i: int, character: SlimeCharacter, delta: float) -> void:
 	if not character.is_alive():
 		_gang_run[i] = 0.0
 		return
-	if _gm.stealth.is_concealed(character):
-		_grass_time[i] += delta
 	_center_time[i] += character.flat_distance_to(_gm.safe_zone.center) * delta
 	var others := 0
 	var on_me := 0
@@ -1092,7 +1089,6 @@ func _build_record() -> Dictionary:
 			"self_deaths": _self_deaths[i],
 			"watched_mean": _watched_sum[i] / maxf(_alive_time[i], 0.001),
 			"watched_max": _watched_max[i],
-			"grass_time": _grass_time[i],
 			"pickups": _pickups[i],
 			"casts": _cast_count[i],
 			"casts_low_available": _casts_low_available[i],

@@ -1,7 +1,7 @@
 class_name EdgeArrows
 extends Control
 ## 大場地看不到全場時的指路：
-##  - 畫面外的對手：螢幕邊緣一個小箭頭，用他的顏色、指著他。只留最近的 MAX_ARROWS 個；躲起來看不到的人沒有箭頭。
+##  - 畫面外的對手：螢幕邊緣一個小箭頭，用他的顏色、指著他。只留最近的 MAX_ARROWS 個。
 ##    箭頭沿著邊緣滑開，不會蓋到搖桿、按鈕、排名板、時間牌、場上的血條與名字，彼此也不重疊。
 ##  - 縮圈：自己在安全區（或已經預告的下一圈）外面、而最近的安全地點在畫面外時，自己身邊有一支往那裡指的箭頭。
 ## 掛在 GameHUD 底下，由 GameManager 建立。
@@ -32,7 +32,6 @@ var _rig: CameraRig
 var _camera: Camera3D
 var _characters: Array[SlimeCharacter] = []
 var _player: SlimeCharacter
-var _stealth: StealthSystem
 var _zone: SafeZone
 var _match: MatchManager
 var _overlay: WorldOverlay
@@ -44,7 +43,6 @@ func setup(gm: GameManager) -> void:
 	_camera = _rig.camera
 	_characters = gm.characters
 	_player = gm.player
-	_stealth = gm.stealth
 	_zone = gm.safe_zone
 	_match = gm.match_manager
 	_overlay = gm.hud.find_child("WorldOverlay", true, false) as WorldOverlay
@@ -105,7 +103,7 @@ func _place_arrows() -> void:
 		if control.is_visible_in_tree():
 			taken.append(control.get_global_rect())
 	for character in _characters:
-		if not character.is_alive() or not _stealth.can_see(_player, character):
+		if not character.is_alive():
 			continue
 		if _overlay.is_on_screen(character):
 			taken.append(_overlay.tag_rect(character))

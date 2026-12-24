@@ -144,8 +144,6 @@ var _fling := Vector2.ZERO
 var _clock := 0.0
 var _appear := 1.0
 var _grow := 1.0
-var _ghost := 0.0
-var _ghost_on := false
 ## 決勝那一下輸的人，與他該往哪飛。
 var _is_finale := false
 var _finale_away := Vector3.ZERO
@@ -208,7 +206,6 @@ func update_visual(delta: float) -> void:
 	_update_shield()
 	_flash = maxf(_flash - delta / _cfg.hit_flash_time, 0.0)
 	_update_overlay()
-	_step_ghost(delta)
 	_step_corpse(delta)
 
 
@@ -666,44 +663,15 @@ func play_respawn() -> void:
 	_wobble = Vector2.ZERO
 	_wobble_velocity = Vector2.ZERO
 	_fling = Vector2.ZERO
-	_ghost_on = false
-	_ghost = 0.0
-	_apply_ghost()
+	_use_solid_material()
 	_yaw.rotation.y = _facing_yaw()
 	_restart(&"idle", 0.0, 1.0)
 	_update_overlay()
 
 
-# ---------- 隱身 ----------
+# ---------- 半透明（屍體淡出） ----------
 
-## 躲在草叢裡、本機玩家看不到的時候：整個外觀連影子一起藏起來。
-## 切的是這個節點自己的 visible，跟退場（HeightPivot）、無敵閃爍（Model）互不干擾。
-func set_concealed(concealed: bool) -> void:
-	visible = not concealed
-
-
-## 躲在草裡、但本機玩家看得到（自己、同一叢草裡的人）：身體變半透明，讓人知道現在是隱身的。
-func set_ghost(on: bool) -> void:
-	_ghost_on = on
-
-
-## 現在半透明到什麼程度（0 = 實心，1 = 完全半透明）。
-func ghost_amount() -> float:
-	return _ghost
-
-
-func _step_ghost(delta: float) -> void:
-	var target := 1.0 if _ghost_on else 0.0
-	if _ghost == target:
-		return
-	_ghost = move_toward(_ghost, target, delta / maxf(_cfg.grass_ghost_fade_time, 0.001))
-	_apply_ghost()
-
-
-func _apply_ghost() -> void:
-	if _ghost > 0.0:
-		_use_ghost_material(lerpf(1.0, _cfg.grass_ghost_opacity, _ghost))
-		return
+func _use_solid_material() -> void:
 	for mesh in _meshes:
 		mesh.material_override = _gear_material if mesh in _gear_meshes else _material
 

@@ -2,14 +2,14 @@ class_name AIController
 extends Node
 ## 電腦對手：挑目標 → 靠近 → 進射程就瞄準出手 → 冷卻時保持距離繞圈 → 看到落點圈會閃。
 ## 四種打法（AIProfile.style）在這個底上各有各的：
-## 獵人專追殘血（挑目標時血越少越優先）；埋伏躲進草叢等人靠近再出手；搶寶先去拿技能書和問號箱，拿完再打；
+## 獵人專追殘血（挑目標時血越少越優先）；埋伏沒有專屬動作，跟一般電腦一樣挑近的打，差在練出來的參數；搶寶先去拿技能書和問號箱，拿完再打；
 ## 穩健守在圈心附近，等對手跳斬完、冷卻中才反擊。參數都在 AIProfile。
-## 只用玩家也看得到的東西：落點圈、血條、看得到的人在哪、對手還有沒有跳斬可以放。
-## 看不到的人（草叢）只記得最後看到他在哪；別人正在瞄哪裡不看。
+## 只用玩家也看得到的東西：落點圈、血條、人在哪、對手還有沒有跳斬可以放。
+## 別人正在瞄哪裡不看。
 ## 另外會：快出安全區就往圓心走（圈外即死：縮圈中照幾秒後的圈算、快開始縮就先進白線、跳斬不跳到圈外）、
 ## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
 ## 前面有木箱就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
-## 看不到躲在草叢裡的人（跟玩家一樣，同一叢草裡才看得到）、身上有道具就照簡單規則用掉。
+## 身上有道具就照簡單規則用掉。
 ## 普攻：跳斬是主要打法，普攻用在貼身、跳斬還沒回來、對手露出破綻或剩幾下就倒的時候；揮完一組就退開，不站著互砍。
 ## 人多時：同一個人最多被 max_on_target 隻同時盯上，其他的去找別人打；被圍住會先跳開。
 ## 只透過 move_input、MeleeAttack.request_attack() 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
@@ -49,7 +49,7 @@ const SHIELDED_PENALTY := 4.0
 const STICKY_BONUS := 1.5
 ## 血剩這個比例以下就算殘血（再挨一下就倒）。
 const LOW_HP_RATIO := 0.5
-## 用道具的規則（都只看看得到、打得到的敵人）：
+## 用道具的規則（都只看打得到的敵人）：
 ## 果凍護盾：有人的落點圈罩到我（反應時間過後），或放得出跳斬的敵人近到這個距離以內。
 const SHIELD_NEAR_DISTANCE := 3.0
 ## 彈簧：跳斬冷卻還剩超過這個比例，而且目標在「最遠射程 × 這個比例」內才用（用完馬上能再砍）。
@@ -68,14 +68,6 @@ const CRATE_STEER_FORWARD := 0.35
 const STUCK_CHECK_TIME := 0.5
 const STUCK_MIN_MOVE := 0.15
 const UNSTICK_TIME := 0.5
-## 埋伏：草叢中心離要待的圈邊至少這麼遠才去躲；在草裡每隔這麼多秒（隨機）換個位置站，不會像雕像；
-## 還沒躲好的路上，敵人近到「最遠射程 × 這個比例」就先打。
-const AMBUSH_ZONE_MARGIN := 1.2
-const AMBUSH_SHIFT_TIME := Vector2(0.8, 2.0)
-const AMBUSH_SHIFT_REACH := 0.8
-const AMBUSH_EXPOSED_RANGE_RATIO := 0.55
-## 挑草叢時，草叢離最近的敵人每遠一公尺抵自己多走幾公尺（要躲在有人會經過的地方）。
-const AMBUSH_ENEMY_WEIGHT := 0.6
 
 ## 普攻：對手進到「劍的長度 × 這個比例」才揮（太邊緣的他退一步就揮空）；靠到「× CLOSE」就不再往前擠。
 const SWING_RANGE_RATIO := 0.95
@@ -99,7 +91,6 @@ var _character: SlimeCharacter
 var _cfg: GameConfig
 var _profile: AIProfile
 var _zone: SafeZone
-var _stealth: StealthSystem
 var _target: SlimeCharacter
 var _retarget_left := 0.0
 var _aim_left := 0.0
@@ -120,23 +111,15 @@ var _unstick_direction := Vector3.ZERO
 var _unstick_left := 0.0
 ## 上一幀 AI 想走的方向（繞木箱、脫困之前），卡住偵測用。
 var _last_move := Vector3.ZERO
-## 對戰時鐘（這隻電腦自己數的秒數）與觀察到的事：誰最後一次出手在第幾秒、最後看到誰在哪、
+## 對戰時鐘（這隻電腦自己數的秒數）與觀察到的事：誰最後一次出手在第幾秒、
 ## 誰（被打的人 → {出手的人: 第幾秒}）最近被別人朝著出手。
 var _clock := 0.0
 var _last_slash_at := {}
-var _last_seen_at := {}
 var _attacked_by := {}
 ## 現在這個目標連續追了幾秒。
 var _same_target_time := 0.0
 ## 放得出跳斬之後過了幾秒（還沒出手）。
 var _ready_time := 0.0
-## 埋伏：要躲的草叢、在草裡站哪、幾秒後換位置、躲了幾秒沒等到人、出來主動打還剩幾秒。
-var _patches: Array[GrassPatch] = []
-var _ambush_patch: GrassPatch
-var _ambush_spot := Vector3.ZERO
-var _ambush_shift_left := 0.0
-var _ambush_waited := 0.0
-var _ambush_rest_left := 0.0
 ## 這一幀要待在哪個圈裡（_update_safe_circle 算），以及是不是已經貼到圈邊（回圈內最優先）。
 var _safe_center := Vector3.ZERO
 var _safe_radius := INF
@@ -172,23 +155,18 @@ func _ready() -> void:
 	GameEvents.character_hit.connect(_on_character_hit)
 
 
-## 由 GameManager 把安全區與草叢隱身的規則交進來。
-func setup(safe_zone: SafeZone, stealth: StealthSystem, profile: AIProfile) -> void:
+## 由 GameManager 把安全區與打法交進來。
+func setup(safe_zone: SafeZone, profile: AIProfile) -> void:
 	_zone = safe_zone
-	_stealth = stealth
 	_profile = profile
-	_character.melee.can_see = func(other: SlimeCharacter) -> bool: return _stealth.can_see(_character, other)
 	_retarget_left = randf() * _profile.retarget_interval
 	if _character.signature != null:
 		_character.signature.keep_safe = _landing_inside_zone
 	_plan_daze()
-	var manager := _character.get_parent() as GameManager
-	assert(manager != null, "AI 角色要直接放在 GameManager 底下（埋伏要問場地有哪些草叢）")
-	_patches = manager.arena.get_grass_patches()
 
 
 func _process(delta: float) -> void:
-	assert(_zone != null and _stealth != null and _profile != null, "AIController 要先呼叫 setup()")
+	assert(_zone != null and _profile != null, "AIController 要先呼叫 setup()")
 	_character.move_input = Vector2.ZERO
 	_update_memory(delta)
 	if not _character.can_act():
@@ -226,7 +204,7 @@ func _process(delta: float) -> void:
 	# 必殺球出現時，離球最近的幾隻去搶（其他照常打人）。
 	if _chase_orb(delta, zone_move, dodge_move):
 		return
-	if _seek_loot(zone_move, dodge_move) or _lie_in_ambush(delta, zone_move, dodge_move):
+	if _seek_loot(zone_move, dodge_move):
 		return
 	if _target == null:
 		var idle_move := _pickup_direction()
@@ -566,11 +544,8 @@ func _predicted_position(distance: float) -> Vector3:
 
 func _update_target(delta: float) -> void:
 	_retarget_left -= delta
-	# 目標死了、進了無敵（打不到），或躲進草叢看不到了，就放掉重挑。
-	var target_lost := (
-		_target == null or not _target.is_alive() or _target.is_invulnerable()
-		or not _stealth.can_see(_character, _target)
-	)
+	# 目標死了或進了無敵（打不到），就放掉重挑。
+	var target_lost := _target == null or not _target.is_alive() or _target.is_invulnerable()
 	if not target_lost and _retarget_left > 0.0:
 		return
 	_search_wait -= delta
@@ -581,7 +556,7 @@ func _update_target(delta: float) -> void:
 	var previous := _target
 	_target = null
 	var best := INF
-	# 復活無敵中的人打不到、躲在草叢裡的人看不到，都不在名單裡；已經有夠多隻盯著的人留給他們。
+	# 復活無敵中的人打不到，不在名單裡；已經有夠多隻盯著的人留給他們。
 	for other in _enemies:
 		if _watchers_of(other) >= roundi(_profile.max_on_target):
 			continue
@@ -617,7 +592,7 @@ func _target_score(other: SlimeCharacter, previous: SlimeCharacter) -> float:
 	return score
 
 
-## 有人出手（出手的人一定會現形，大家都看得到）：記下時間，以及他這一下朝著誰。
+## 有人出手：記下時間，以及他這一下朝著誰。
 func _on_slash_started(attacker: SlimeCharacter, at: Vector3) -> void:
 	_last_slash_at[attacker] = _clock
 	if attacker != _character and not _casters.has(attacker):
@@ -627,19 +602,16 @@ func _on_slash_started(attacker: SlimeCharacter, at: Vector3) -> void:
 		var other := node as SlimeCharacter
 		if other == attacker or not other.is_alive() or other.flat_distance_to(at) > reach:
 			continue
-		if not _stealth.can_see(_character, other):
-			continue
 		if not _attacked_by.has(other):
 			_attacked_by[other] = {}
 		_attacked_by[other][attacker] = _clock
 
 
-## 每幀更新觀察：時鐘、最後看到誰在哪、追同一個人多久、能出手多久了。
+## 每幀更新觀察：時鐘、追同一個人多久、能出手多久了。
 func _update_memory(delta: float) -> void:
 	_clock += delta
 	_same_target_time += delta
 	_ready_time = _ready_time + delta if _character.can_slash() else 0.0
-	_ambush_rest_left = maxf(_ambush_rest_left - delta, 0.0)
 	_melee_rest_left = maxf(_melee_rest_left - delta, 0.0)
 	_crowd_wait = maxf(_crowd_wait - delta, 0.0)
 	_since_swing += delta
@@ -650,16 +622,13 @@ func _update_memory(delta: float) -> void:
 		_scan()
 
 
-## 掃一次全場：記下看得到的人在哪，留下打得到的敵人（活著、不在復活無敵、看得到）。
+## 掃一次全場：留下打得到的敵人（活著、不在復活無敵）。
 func _scan() -> void:
 	_scan_left = SCAN_INTERVAL
 	_enemies.clear()
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _character or not _stealth.can_see(_character, other):
-			continue
-		_last_seen_at[other] = other.global_position
-		if _can_be_hit(other):
+		if other != _character and _can_be_hit(other):
 			_enemies.append(other)
 
 
@@ -784,93 +753,6 @@ func _seek_loot(zone_move: Vector3, dodge_move: Vector3) -> bool:
 	return true
 
 
-## 埋伏：躲進草叢等人走進射程再出手，打完回草裡。等太久沒人來（ambush_patience）就出來主動打 ambush_rest 秒再躲。
-## 沒有草可躲（都被壓平、在圈外）就照一般打法。這一幀在這裡處理完就回傳 true。
-func _lie_in_ambush(delta: float, zone_move: Vector3, dodge_move: Vector3) -> bool:
-	if _profile.style != AIProfile.Style.AMBUSHER or _ambush_rest_left > 0.0 or _character.slash.finisher.is_active():
-		return false
-	if _character.slash.is_aiming:
-		return false
-	if not _can_hide_in(_ambush_patch) or (not _is_in_ambush() and _ambush_shift_left <= 0.0):
-		_ambush_patch = _pick_ambush_patch()
-		_ambush_shift_left = 0.0
-	if _ambush_patch == null:
-		return false
-	var hidden := _stealth.is_concealed(_character)
-	if _target != null and _character.can_slash():
-		var ratio := _profile.attack_range_ratio if hidden else AMBUSH_EXPOSED_RANGE_RATIO
-		if _character.flat_distance_to(_target.global_position) <= _character.stats.slash_range * ratio:
-			_ambush_waited = 0.0
-			return false
-	_character.slash.cancel_aim()
-	_ambush_shift_left -= delta
-	if _is_in_ambush():
-		_ambush_waited += delta
-		if _ambush_waited >= _profile.ambush_patience:
-			_ambush_waited = 0.0
-			_ambush_rest_left = _profile.ambush_rest
-			_ambush_patch = null
-			return false
-	if _ambush_shift_left <= 0.0:
-		_ambush_shift_left = randf_range(AMBUSH_SHIFT_TIME.x, AMBUSH_SHIFT_TIME.y)
-		_ambush_spot = _spot_in_patch(_ambush_patch)
-	var to_spot := _ambush_spot - _character.global_position
-	to_spot.y = 0.0
-	# 到位就停住（離得近慢慢靠過去，不會在原地抖）。
-	var move := to_spot.limit_length(1.0) if to_spot.length() > 0.1 else Vector3.ZERO
-	_set_move(_by_priority(move, zone_move, dodge_move))
-	return true
-
-
-func _is_in_ambush() -> bool:
-	return _ambush_patch != null and _ambush_patch.contains(_character.global_position)
-
-
-## 這叢草現在能不能躲：沒被壓平、離要待的圈邊夠遠、裡面沒有看得到的人。
-func _can_hide_in(patch: GrassPatch) -> bool:
-	if patch == null or not patch.conceals():
-		return false
-	var at := patch.global_position
-	if not _covers_floor(_safe_center, _safe_radius):
-		var offset := at - _safe_center
-		offset.y = 0.0
-		if offset.length() > _safe_radius - minf(ZONE_RETURN_MARGIN, _safe_radius * ZONE_RETURN_MAX_RATIO) - AMBUSH_ZONE_MARGIN * 0.5:
-			return false
-	for other in _enemies:
-		if _can_be_hit(other) and patch.contains(other.global_position):
-			return false
-	return true
-
-
-## 挑一叢去躲：自己近、附近又有看得到的敵人的優先。
-func _pick_ambush_patch() -> GrassPatch:
-	var best: GrassPatch = null
-	var best_score := INF
-	for patch in _patches:
-		if not _can_hide_in(patch):
-			continue
-		var nearest_enemy := INF
-		for other in _enemies:
-			if _can_be_hit(other):
-				nearest_enemy = minf(nearest_enemy, other.flat_distance_to(patch.global_position))
-		var score := _character.flat_distance_to(patch.global_position)
-		if nearest_enemy < INF:
-			score += nearest_enemy * AMBUSH_ENEMY_WEIGHT
-		if score < best_score:
-			best_score = score
-			best = patch
-	return best
-
-
-## 草叢裡隨機挑一個站的位置（整個身體中心在草裡；抽不到就站正中間）。
-func _spot_in_patch(patch: GrassPatch) -> Vector3:
-	for i in 6:
-		var point := patch.global_position + Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * AMBUSH_SHIFT_REACH
-		if patch.contains(point):
-			return point
-	return patch.global_position
-
-
 ## 最近一個「在附近、在安全區內、撿得起來」的東西的方向：自己還沒有的技能書，
 ## 或身上沒道具時的問號箱。沒有就回傳零向量。
 func _pickup_direction() -> Vector3:
@@ -925,9 +807,9 @@ func _use_item_if_useful() -> void:
 		items.use()
 
 
-## 打得到的敵人：活著、不在復活無敵、看得到（草叢）。
+## 打得到的敵人：活著、不在復活無敵。
 func _is_valid_enemy(other: SlimeCharacter) -> bool:
-	return other != _character and _can_be_hit(other) and _stealth.can_see(_character, other)
+	return other != _character and _can_be_hit(other)
 
 
 ## 名單（_enemies）是上一次掃到的，用之前再看一眼：他還活著、不在復活無敵。
@@ -1135,14 +1017,8 @@ func _orb_to_chase() -> FinisherOrb:
 		var other := node as SlimeCharacter
 		if other == _character or not other.is_alive():
 			continue
-		# 看不到的人（躲在草裡）照最後看到他的位置算，沒看過就當他不會來。
-		var there := other.global_position
-		if not _stealth.can_see(_character, other):
-			if not _last_seen_at.has(other):
-				continue
-			there = _last_seen_at[other]
 		# 一樣近的時候照節點編號排先後，才不會大家一樣近就全部都去搶。
-		var theirs := Vector2(there.x - point.x, there.z - point.z).length()
+		var theirs := other.flat_distance_to(point)
 		if theirs < mine or (is_equal_approx(theirs, mine) and other.get_instance_id() < _character.get_instance_id()):
 			closer += 1
 	return orb if closer < ORB_CHASERS else null

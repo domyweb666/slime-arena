@@ -84,10 +84,9 @@ var bar_own := FlatPalette.FOOT_PLAYER_FILL
 var bar_enemy := FlatPalette.FX_RED
 var own_arrow := FlatPalette.CREAM
 var own_arrow_halo := INK
-## 縮圈、必殺球那類提示的字（膠囊上）；「暈」與傷害數字；「隱身」。
+## 縮圈、必殺球那類提示的字（膠囊上）；「暈」與傷害數字。
 var chip_zone := Color("d9c2ff")
 var pop_text := FlatPalette.AMBER_LIGHT
-var stealth_text := FlatPalette.FOOT_PLAYER_EDGE
 ## 搖桿底盤與搖桿頭。
 var stick_fill := Color(INK, 0.34)
 var stick_edge := Color(BRONZE, 0.8)

@@ -27,7 +27,6 @@ var _move_stick: TouchStick
 var _aim_stick: TouchStick
 var _attack_button: AttackButton
 var _zone: SafeZone
-var _stealth: StealthSystem
 var _mouse_position := Vector2.ZERO
 var _mouse_held := false
 ## 滑鼠左鍵按著；_attack_clicked 是點得比一幀還快的那一下。
@@ -56,11 +55,9 @@ func setup(
 	item_button.tapped.connect(_use_item)
 
 
-## 點一下自動挑落點要知道的事：安全區、看不看得到對方。
-func setup_tap(safe_zone: SafeZone, stealth: StealthSystem) -> void:
+## 點一下自動挑落點要知道的事：安全區。
+func setup_tap(safe_zone: SafeZone) -> void:
 	_zone = safe_zone
-	_stealth = stealth
-	_character.melee.can_see = func(other: SlimeCharacter) -> bool: return _stealth.can_see(_character, other)
 
 
 func _process(_delta: float) -> void:
@@ -146,7 +143,7 @@ func _on_aim_stick_released(final_value: Vector2) -> void:
 		slash.cancel_aim()
 
 
-## 點一下要跳去哪（相對於自己的位移）：射程內看得到、落點安全的最近敵人；沒有就往面前跳一小段，面前不安全就原地跳。
+## 點一下要跳去哪（相對於自己的位移）：射程內、落點安全的最近敵人；沒有就往面前跳一小段，面前不安全就原地跳。
 func _tap_offset() -> Vector3:
 	var best := Vector3.ZERO
 	var best_distance := _character.stats.slash_range
@@ -155,7 +152,7 @@ func _tap_offset() -> Vector3:
 		if other == _character or not other.is_alive() or other.is_invulnerable():
 			continue
 		var distance := _character.flat_distance_to(other.global_position)
-		if distance > best_distance or not _stealth.can_see(_character, other) or not _is_safe_landing(other.global_position):
+		if distance > best_distance or not _is_safe_landing(other.global_position):
 			continue
 		best_distance = distance
 		best = other.global_position - _character.global_position

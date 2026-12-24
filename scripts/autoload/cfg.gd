@@ -4,7 +4,6 @@ extends Node
 ## 命令列可以覆寫撿取模式：godot --path . -- --pickup-mode=books|both|items
 ## 連斬、存兩格、連鎖碰撞（GameConfig「實驗：連斬與存兩格」）預設都開；-- --exp-off 三個都關＝舊規則。
 ## 關掉之後可以單獨開回來（寫在 --exp-off 後面）：-- --exp-chain、-- --exp-charges=1|2、-- --exp-crash
-## 草叢預設不放；要放回來：-- --grass。-- --no-grass 是關掉（兩個都寫就照後面那個）。
 ## 玩法只有一種（先拿到目標殺數）。舊指令裡的 -- --mode=classic 照收，其他的 --mode 報錯。
 ## 人數、目標殺數、場地直徑（沒指定 MatchRules.next 時的預設）：-- --fighters=4～10、-- --kills=1～99、-- --arena=12～40（公尺）
 ## 值不合法就報錯並結束程式，不會默默用預設值跑。
@@ -28,8 +27,6 @@ const FIGHTERS_FLAG := "--fighters"
 const KILLS_FLAG := "--kills"
 const ARENA_FLAG := "--arena"
 const MAX_KILLS := 99
-const NO_GRASS_FLAG := "--no-grass"
-const GRASS_FLAG := "--grass"
 ## 命令列參數不合法時的結束代碼。
 const BAD_ARGUMENT_EXIT_CODE := 2
 
@@ -41,7 +38,6 @@ func _enter_tree() -> void:
 	assert(data != null, "讀不到設定檔 %s" % CONFIG_PATH)
 	_apply_pickup_mode_argument()
 	_apply_experiment_arguments()
-	_apply_grass_arguments()
 	_check_mode_argument()
 	data.fighter_count = _int_argument(FIGHTERS_FLAG, data.fighter_count, MatchRules.MIN_FIGHTERS, MatchRules.MAX_FIGHTERS)
 	data.kill_target = _int_argument(KILLS_FLAG, data.kill_target, 1, MAX_KILLS)
@@ -91,17 +87,6 @@ func _apply_experiment_arguments() -> void:
 			return
 		data.exp_slash_charges = int(value)
 		print("[Cfg] 實驗規則：跳斬存 %d 格" % data.exp_slash_charges)
-
-
-## 找命令列的 --grass、--no-grass，照寫的順序套用：--grass 把草叢開回來，--no-grass 關掉。
-func _apply_grass_arguments() -> void:
-	for argument in OS.get_cmdline_user_args():
-		if argument == GRASS_FLAG:
-			data.grass_enabled = true
-			print("[Cfg] 場上放草叢")
-		elif argument == NO_GRASS_FLAG:
-			data.grass_enabled = false
-			print("[Cfg] 場上不放草叢")
 
 
 ## 玩法只剩 classic（先拿到目標殺數）：--mode=classic 照收，寫別的就報錯。

@@ -1,6 +1,6 @@
 class_name Arena
 extends Node3D
-## 圓形競技場：牆的碰撞、場地格子（草叢、木箱用）、五叢草（GameConfig.grass_enabled 關掉就不放）、可破壞木箱（CRATE_CELLS，現在是空的），以及出生點。
+## 圓形競技場：牆的碰撞、場地格子（木箱用）、可破壞木箱（CRATE_CELLS，現在是空的），以及出生點。
 ## 大小照 ArenaBounds.radius（這一場的 MatchRules.arena_diameter），所以要在 ArenaBounds.set_diameter() 之後才加進場景。
 ## 看得到的沙地、矮牆、看台全部在 ArenaDressing，換美術只動那個檔。
 
@@ -16,15 +16,10 @@ const SPAWN_RATIO := 0.8
 const SPAWN_RING_COUNT := 8
 ## 剛好在木箱上的出生點往圓心挪，最多挪到半徑的這個比例。
 const SPAWN_MIN_RATIO := 0.4
-## 五叢草的位置（X, Z），寫成半徑的比例；每叢是半徑 GameConfig.grass_radius 的圓。
-const GRASS_SPOTS: Array[Vector2] = [
-	Vector2(-0.55, -0.3625), Vector2(0.55, 0.3625), Vector2(-0.3625, 0.5875), Vector2(0.3625, -0.5875), Vector2(0.225, -0.225),
-]
 ## 可破壞木箱擺在哪些場地格子。現在是空的，場上沒有木箱（多米 2026-12-20：箱子想移除；要放回來把格子填回去即可）。
 const CRATE_CELLS: Array[Vector2i] = []
 
 var _radius := 0.0
-var _grass_patches: Array[GrassPatch] = []
 var _crates: Array[Crate] = []
 
 
@@ -32,7 +27,6 @@ func _ready() -> void:
 	_radius = ArenaBounds.radius
 	add_child(ArenaDressing.build(_radius))
 	_build_walls()
-	_build_grass()
 	_build_crates()
 
 
@@ -78,10 +72,6 @@ func has_cell(cell: Vector2i, margin := 0.0) -> bool:
 	return ArenaBounds.contains(far_corner, margin)
 
 
-func get_grass_patches() -> Array[GrassPatch]:
-	return _grass_patches
-
-
 func get_crates() -> Array[Crate]:
 	return _crates
 
@@ -102,20 +92,6 @@ func _build_walls() -> void:
 		collider.position = collider.basis.z * offset + Vector3.UP * WALL_COLLIDER_HEIGHT * 0.5
 		body.add_child(collider)
 	add_child(body)
-
-
-func _build_grass() -> void:
-	if not Cfg.data.grass_enabled:
-		# 草叢關掉（預設；-- --grass 才放）：場上沒有草，get_grass_patches() 是空的。
-		return
-	for spot in GRASS_SPOTS:
-		var patch := GrassPatch.new()
-		patch.name = "GrassPatch"
-		patch.tile_size = cell_size() * 0.5
-		patch.tile_origin = Vector2(-_radius, -_radius)
-		patch.position = Vector3(spot.x, 0.0, spot.y) * _radius
-		add_child(patch)
-		_grass_patches.append(patch)
 
 
 func _build_crates() -> void:

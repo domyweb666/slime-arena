@@ -17,8 +17,6 @@ const TRACK_RANGE_SCALE := 1.35
 var step := 0
 ## 這一下朝哪個方向揮。
 var direction := Vector3.BACK
-## 看不看得到對方（fighter -> bool），控制器給；沒給就都看得到。自動面向不可以洩漏躲在草裡的人。
-var can_see := Callable()
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -128,7 +126,7 @@ func _start_swing() -> void:
 	GameEvents.melee_swung.emit(_character, step)
 
 
-## 打到之前跟著目標轉；他跑遠、躲起來或死了就照最後的方向揮完。
+## 打到之前跟著目標轉；他跑遠或死了就照最後的方向揮完。
 func _track_target() -> void:
 	if _target == null:
 		return
@@ -156,9 +154,7 @@ func _nearest_target() -> SlimeCharacter:
 func _is_target(other: SlimeCharacter, reach: float) -> bool:
 	if other == _character or not other.is_alive() or other.is_invulnerable():
 		return false
-	if _character.flat_distance_to(other.global_position) > reach + other.extra_radius():
-		return false
-	return not can_see.is_valid() or can_see.call(other)
+	return _character.flat_distance_to(other.global_position) <= reach + other.extra_radius()
 
 
 func _strike() -> void:

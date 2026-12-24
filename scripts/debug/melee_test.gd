@@ -242,11 +242,6 @@ func _test_speed_and_facing() -> void:
 	_key(KEY_D, false)
 	await _frames(2)
 	_reset()
-	_me.melee.can_see = func(who: SlimeCharacter) -> bool: return who != _foe
-	_me.facing = Vector3.LEFT
-	_me.melee.request_attack()
-	_check(_me.melee.direction.dot(Vector3.LEFT) > 0.99, "看不到的人不會自動面向過去")
-	_me.melee.can_see = Callable()
 
 
 ## 真的輸入：普攻鈕、滑鼠左鍵、J；手指模擬出來的滑鼠、滑鼠模擬出來的觸控都不會誤觸。

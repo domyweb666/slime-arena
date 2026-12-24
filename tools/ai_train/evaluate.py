@@ -23,7 +23,7 @@ import train
 from simlib import ROOKIE, STYLES, timed_print
 
 LEVELS = ["easy", "normal", "hard"]
-# 練完之後手動修的平衡（另外跑幾批小的對戰試出來的）：埋伏躲著不容易被打、練出來明顯最強，準度與閃避放低；
+# 練完之後手動修的平衡（另外跑幾批小的對戰試出來的）：埋伏那時場上有草可躲、練出來明顯最強，準度與閃避放低；
 # 獵人、搶寶、穩健補一點閃避。
 BALANCE = {
     "hunter": {"aim_error": 0.9, "dodge_chance": 0.92, "dodge_reaction": 0.19},

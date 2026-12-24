@@ -1,5 +1,5 @@
 shader_type spatial;
-// 大劍客的半透明版（躲在草裡、倒地後淡出）：顏色跟 assets/gladiator/gladiator_team.gdshader 一樣，多一個 opacity。
+// 大劍客的半透明版（倒地後淡出）：顏色跟 assets/gladiator/gladiator_team.gdshader 一樣，多一個 opacity。
 // 先畫一次深度，身體後面的手腳才不會從前面透出來。
 render_mode unshaded, cull_disabled, depth_prepass_alpha, fog_disabled;
 

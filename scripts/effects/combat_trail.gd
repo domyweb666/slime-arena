@@ -5,7 +5,7 @@ extends Node3D
 ## 平塗畫風（手繪特效風）：光帶是不透明的硬邊色塊——外層琥珀／角色色、裡面一條奶油白芯，寬度一階一階變、
 ## 邊緣每隔幾格重抽一次參差，尾巴斷成一截一截再變細消失；殘影不透明、一階一階縮小後消失。都不用淡出。
 ## 都不靠貼圖。每隻角色一個，ImpactFeedback 建；光帶點數與殘影數量都固定，不會每幀生新節點。
-## 看不到的人（草叢裡）不畫；Hit Stop 中不長新的（定格時拖尾跟著停）。
+## 外觀藏起來的人不畫；Hit Stop 中不長新的（定格時拖尾跟著停）。
 ## 時間跟一般 _process 的 delta 走：擊殺慢動作時拖尾一起變慢。
 
 enum Mode { NONE, SLASH, KNOCKBACK }
@@ -42,7 +42,6 @@ const FLAT_CORE_WIDTH := 0.42
 var amount := 1.0
 
 var _character: SlimeCharacter
-var _stealth: StealthSystem
 var _cfg: GameConfig
 var _core: Node3D
 var _leap_mesh: Mesh
@@ -72,13 +71,12 @@ var _ghost_clock := 0.0
 var ghosts_spawned := 0
 
 
-func setup(character: SlimeCharacter, stealth: StealthSystem) -> void:
+func setup(character: SlimeCharacter) -> void:
 	_character = character
-	_stealth = stealth
 
 
 func _ready() -> void:
-	assert(_character != null and _stealth != null, "CombatTrail 要先呼叫 setup() 再加進場景")
+	assert(_character != null, "CombatTrail 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
 	name = "Trail_" + _character.name
 	_core = _character.visual.core()
@@ -133,9 +131,8 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(_character):
 		queue_free()
 		return
-	var seen := _stealth.visible_to_local(_character) and _character.visual.is_visible_in_tree()
-	if not seen:
-		# 看不到的人：拖尾與殘影立刻全部收掉，不留一截在草叢外面露餡。
+	if not _character.visual.is_visible_in_tree():
+		# 外觀藏起來的人：拖尾與殘影立刻全部收掉。
 		_clear()
 		return
 	var mode := _current_mode()

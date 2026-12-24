@@ -24,7 +24,7 @@ const LINES_LIFT := 0.005
 ## 毒圈的顏色（深紅、純色、不透明）與圈邊亮線的顏色，要換到 FlatPalette 改。
 const OUTSIDE_COLOR := FlatPalette.ZONE_OUTSIDE
 const EDGE_COLOR := FlatPalette.ZONE_EDGE
-## 全域 shader 參數（project.godot 的 shader_globals）：立著的草叢與木箱照它裁掉圈外的部分（shaders/zone_clip.gdshaderinc）。
+## 全域 shader 參數（project.godot 的 shader_globals）：立著的木箱照它裁掉圈外的部分（shaders/zone_clip.gdshaderinc）。
 const CLIP_GLOBAL := &"zone_clip"
 ## 開場的圈比場地大一截（場地半徑 × 1.42 再多 0.5 公尺）：第一圈開始縮之後要過一會兒，圈邊才會進到場內。
 const FULL_RADIUS_RATIO := 1.42
@@ -244,7 +244,7 @@ func _update_circle(elapsed: float) -> void:
 	_lines_material.set_shader_parameter(&"zone_radius", radius)
 	_lines_material.set_shader_parameter(&"next_center", Vector2(local_next.x, local_next.z))
 	_lines_material.set_shader_parameter(&"next_radius", next_radius if has_next else -1.0)
-	# 立著的草叢與木箱：有在畫毒圈時，圈外的部分不畫。
+	# 立著的木箱：有在畫毒圈時，圈外的部分不畫。
 	RenderingServer.global_shader_parameter_set(CLIP_GLOBAL, Vector4(center.x, center.z, radius, 1.0 if _plane.visible else 0.0))
 
 

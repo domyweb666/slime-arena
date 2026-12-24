@@ -31,7 +31,6 @@ SPECIAL = {
     "hunter": {"low_hp_weight": (9.0, 20.0), "pickup_seek": (1.0, 5.0), "engage_patience": (0.0, 1.0)},
     "ambusher": {
         "low_hp_weight": (0.0, 5.0), "pickup_seek": (1.0, 5.0), "engage_patience": (0.0, 1.0),
-        "ambush_patience": (4.0, 10.0), "ambush_rest": (1.0, 6.0),
     },
     "collector": {
         "low_hp_weight": (0.0, 5.0), "pickup_seek": (16.0, 24.0), "engage_patience": (0.0, 1.0),
@@ -49,7 +48,7 @@ START = {
 }
 START_SPECIAL = {
     "hunter": {"low_hp_weight": 12.0, "pickup_seek": 4.0},
-    "ambusher": {"pickup_seek": 3.0, "ambush_patience": 7.0, "ambush_rest": 4.0},
+    "ambusher": {"pickup_seek": 3.0},
     "collector": {"pickup_seek": 20.0, "loot_fight_range": 3.5},
     "steady": {"pickup_seek": 3.0, "engage_patience": 2.2, "home_radius": 2.5, "punish_weight": 4.0},
 }
@@ -68,8 +67,9 @@ def start(style):
 
 
 def to_params(genes):
-    """搜尋用的數字換成 AIProfile 的參數（aim_span 換成 aim_time_max）。"""
-    params = {key: round(value, 4) for key, value in genes.items() if key != "aim_span"}
+    """搜尋用的數字換成 AIProfile 的參數（aim_span 換成 aim_time_max）；舊紀錄裡已經拿掉的參數不帶。"""
+    known = set(START).union(*SPECIAL.values()) - {"aim_span"}
+    params = {key: round(value, 4) for key, value in genes.items() if key in known}
     params["aim_time_max"] = round(params["aim_time_min"] + genes["aim_span"], 4)
     return params
 

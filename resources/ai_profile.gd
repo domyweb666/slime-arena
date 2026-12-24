@@ -41,8 +41,6 @@ const LIMITS := {
 	"punish_weight": Vector2(0.0, 12.0),
 	"engage_patience": Vector2(0.0, 6.0),
 	"home_radius": Vector2(1.0, 8.0),
-	"ambush_patience": Vector2(2.0, 12.0),
-	"ambush_rest": Vector2(0.5, 10.0),
 	"loot_fight_range": Vector2(0.0, 7.0),
 	"melee_combo": Vector2(1.0, 6.0),
 	"melee_rest": Vector2(0.0, 4.0),
@@ -56,29 +54,29 @@ const LIMITS := {
 ## 難度調整：aim_time_scale／_add 瞄準時間乘多少、加幾秒；aim_error_add 落點多偏幾公尺；lead_scale 預判打幾折；
 ## dodge_scale 閃避機率打幾折；reaction_add 閃避（含躲炸彈）反應慢幾秒；
 ## hesitation_add 冷卻好了多愣幾秒才出手；patience_scale 等破綻的時間打幾折（已經會愣了，不再等那麼久）；
-## ambush_rest_add 埋伏出來活動多幾秒才回去躲；melee_rest_add 普攻揮完一組多休息幾秒；escape_scale 被圍時跳開的機率打幾折；
+## melee_rest_add 普攻揮完一組多休息幾秒；escape_scale 被圍時跳開的機率打幾折；
 ## max_on_target 同一個人最多被幾隻同時盯上；daze_interval、daze_time 平均每隔幾秒發呆幾秒（0 = 不發呆）。
 ## 穩健守在中間最常被打，照一樣的幅度調弱會一直死：閃避折扣開根號，反應與愣住只加 STEADY_EASE 倍。
 ## 數字是照「像新手的假玩家」的勝率調的（docs/電腦對手訓練報告-2026-12-20.md）。
 const DIFFICULTY_TUNING := {
 	MatchSetup.Difficulty.EASY: {
 		"aim_time_scale": 1.7, "aim_time_add": 0.3, "aim_error_add": 1.1, "lead_scale": 0.35,
-		"dodge_scale": 0.25, "reaction_add": 0.3, "hesitation_add": 1.6, "patience_scale": 0.4, "ambush_rest_add": 5.0,
+		"dodge_scale": 0.25, "reaction_add": 0.3, "hesitation_add": 1.6, "patience_scale": 0.4,
 		"melee_rest_add": 1.4, "escape_scale": 0.0, "max_on_target": 2.0, "daze_interval": 9.0, "daze_time": 1.2,
 	},
 	MatchSetup.Difficulty.NORMAL: {
 		"aim_time_scale": 1.6, "aim_time_add": 0.2, "aim_error_add": 0.98, "lead_scale": 0.42,
-		"dodge_scale": 0.35, "reaction_add": 0.2, "hesitation_add": 1.42, "patience_scale": 0.5, "ambush_rest_add": 3.0,
+		"dodge_scale": 0.35, "reaction_add": 0.2, "hesitation_add": 1.42, "patience_scale": 0.5,
 		"melee_rest_add": 0.9, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.HARD: {
 		"aim_time_scale": 1.5, "aim_time_add": 0.17, "aim_error_add": 0.9, "lead_scale": 0.46,
-		"dodge_scale": 0.44, "reaction_add": 0.15, "hesitation_add": 1.15, "patience_scale": 0.6, "ambush_rest_add": 2.0,
+		"dodge_scale": 0.44, "reaction_add": 0.15, "hesitation_add": 1.15, "patience_scale": 0.6,
 		"melee_rest_add": 0.6, "escape_scale": 0.7, "max_on_target": 3.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.FINAL: {
 		"aim_time_scale": 1.35, "aim_time_add": 0.13, "aim_error_add": 0.7, "lead_scale": 0.58,
-		"dodge_scale": 0.58, "reaction_add": 0.1, "hesitation_add": 0.8, "patience_scale": 0.7, "ambush_rest_add": 1.0,
+		"dodge_scale": 0.58, "reaction_add": 0.1, "hesitation_add": 0.8, "patience_scale": 0.7,
 		"melee_rest_add": 0.4, "escape_scale": 1.0, "max_on_target": 3.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 }
@@ -122,9 +120,6 @@ const STEADY_EASE := 0.4
 @export_group("打法專用")
 ## 穩健：平常待在離圈心這麼近的範圍內（公尺）。
 @export var home_radius := 3.0
-## 埋伏：躲在草裡最多等幾秒沒人靠近，就出來主動打；出來打幾秒再回去躲。
-@export var ambush_patience := 7.0
-@export var ambush_rest := 4.0
 ## 搶寶：去撿東西的路上，敵人近到幾公尺內才停下來打。
 @export var loot_fight_range := 3.5
 @export_group("普攻")
@@ -216,7 +211,6 @@ func tuned(tuning: Dictionary) -> AIProfile:
 	result.bomb_dodge_reaction = bomb_dodge_reaction + tuning["reaction_add"] * ease_share
 	result.hesitation = hesitation + tuning["hesitation_add"] * ease_share
 	result.engage_patience = engage_patience * tuning["patience_scale"]
-	result.ambush_rest = ambush_rest + tuning["ambush_rest_add"]
 	result.melee_rest = melee_rest + tuning["melee_rest_add"]
 	result.escape_chance = escape_chance * tuning["escape_scale"]
 	result.max_on_target = tuning["max_on_target"]

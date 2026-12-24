@@ -18,6 +18,4 @@ punish_weight = 2.6872
 low_hp_weight = 1.6061
 pickup_seek = 2.9249
 engage_patience = 0.3597
-ambush_patience = 6.224
-ambush_rest = 3.1496
 aim_time_max = 0.4384

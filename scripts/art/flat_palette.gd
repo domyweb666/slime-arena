@@ -12,8 +12,6 @@ const CREAM := Color("fef3c0")
 const WALL_LIGHT := Color("fef3c0")
 ## 石牆本色與陰影中間的一階（WALL_MID）：瞄準的落點圈冷卻中用它（牆的亮面現在跟奶油白同色，分不出放得出來與否）。
 const WALL_MID := Color("c7b08b")
-## 草叢前排草葉的草綠（GRASS_BLOCK[0]，名字沿用第四版草方塊的配色）：草叢被壓平時噴的碎草（兩種畫風共用，草叢兩種畫風同一套圖）。
-const GRASS_BLOCK := Color("328464")
 ## 牆的本色（WALL[0]）：木箱碎掉噴的木屑（木箱兩種畫風同一套圖）。
 const WALL := Color("e4d2aa")
 ## 各組的本色（技能書、道具、地上的圈用）。
@@ -47,12 +45,6 @@ const FOOT_ENEMY_FILL := CRIMSON
 ## 站在地上的側面圖（場外石頭水晶樹）是 BILLBOARD_FIXED_Y：只繞直立軸轉，俯視鏡頭下會被壓成約 57% 高。
 ## 平塗素材照畫面上該有的比例畫，所以平塗模式把這些圖的 scale.y 乘上這個數拉回來（1 / 0.57 ≈ 1.74）。
 const BILLBOARD_HEIGHT_FIX := 1.74
-
-## 草叢三階（GRASS）與最深的一階（GRASS_DEEP）：程式長的草葉、方塊草叢的底座用。
-const GRASS := Color("328464")
-const GRASS_DARK := Color("23674e")
-const GRASS_LIGHT := Color("5daf8d")
-const GRASS_DEEP := Color("24523b")
 
 ## 四個角色色各自的三階（本色、暗面、亮面），照 SLIME_GREEN／RED／BLUE／YELLOW。
 const SLIME_TONES: Array[Array] = [

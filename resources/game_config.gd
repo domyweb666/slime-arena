@@ -211,7 +211,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var takeoff_ring_time := 0.22
 @export var takeoff_whoosh_db := -5.0
 ## 拖尾（跳斬滯空、被擊飛）：光帶最寬多寬（公尺）、一個點留多久（秒）、最不透明多少；
-## 殘影每隔幾秒留一個、留多久、最不透明多少。看不到的人（草叢裡）不畫。
+## 殘影每隔幾秒留一個、留多久、最不透明多少。
 @export var trail_slash_width := 1.1
 @export var trail_slash_life := 0.26
 @export var trail_knockback_width := 0.8
@@ -337,21 +337,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 圈外即死：站在圈外（包含被縮進來的圈邊掃到）立刻死一次、扣一條命。人在空中（跳斬、被擊飛）不判，落地還在圈外才死。
 ## 圈不認復活無敵。被人打飛後，擊飛中或落地後這麼多秒內死在圈外，算打飛他的人的擊殺；超過就不算任何人的。
 @export var zone_kill_credit_window := 1.0
-
-@export_group("草叢")
-## 場上放不放草叢。預設不放（2026-12-22 多米：草拿掉）：整場沒有草（沒得躲、沒得埋伏）。
-## 命令列 -- --grass 開回來、-- --no-grass 關掉；整組自動試玩會自己開（Autotest.prepare_config）。
-@export var grass_enabled := false
-## 草叢的半徑（公尺，圓形）。五叢的位置寫在 Arena 的 GRASS_SPOTS。
-@export var grass_radius := 1.6
-## 被跳斬壓平後多久長回來。
-@export var grass_regrow_time := 6.0
-## 在草裡出手或被打之後，現形多久。
-@export var grass_reveal_time := 1.5
-## 躲在草裡、本機玩家看得到的人（自己、同一叢的人）身體變半透明：中間剩幾成不透明。
-@export var grass_ghost_opacity := 0.4
-## 進出草叢時變透明／變回實心花幾秒。
-@export var grass_ghost_fade_time := 0.15
 
 @export_group("木箱")
 ## 木箱被跳斬打碎後多久長回來（原地有人或東西就等空出來再長）。擺在哪裡寫在 Arena 的 CRATE_CELLS。

@@ -5,7 +5,7 @@ extends Node
 ## 落地多一圈震波（FinisherOrbDirector 畫）；finisher_duration 秒內沒用完就消失，死掉也會失去。
 ## 拿著必殺時撿問號箱、技能書的規則照舊（這裡不管）。數值在 GameConfig 的「必殺球」。
 ## 身上的光環也在這裡畫：地上一圈、身體後面一圈彩色光、繞身體轉的小光球（幾顆＝還剩幾斬）。
-## 光環掛在角色外觀（GladiatorVisual）底下，躲進草叢被藏起來時一起藏，不會洩漏位置。
+## 光環掛在角色外觀（GladiatorVisual）底下，外觀藏起來時一起藏。
 
 ## 結束的原因。
 enum EndReason { USED, TIMEOUT, DEATH }

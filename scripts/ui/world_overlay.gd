@@ -1,7 +1,6 @@
 class_name WorldOverlay
 extends Control
-## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、自己名字上方的小箭頭、持有的技能書色點、「暈」、「隱身」、跳出來的傷害數字。
-## 躲在草叢裡、玩家看不到的角色，這些都不畫。
+## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、自己名字上方的小箭頭、持有的技能書色點、「暈」、跳出來的傷害數字。
 ## 用鏡頭把世界座標投影到畫面上再畫，字才清楚。
 
 const BAR_SIZE := Vector2(70.0, 10.0)
@@ -20,7 +19,7 @@ const OWN_ARROW_GAP := 4.0
 const OWN_ARROW_HEIGHT := 16.0
 const OWN_ARROW_HALF_WIDTH := 13.0
 const OWN_ARROW_OUTLINE := 3.0
-## 箭頭在名字上方占掉的高度：自己的技能書色點、「暈」、「隱身」往上讓這麼多；在場地最上緣時血條也多往下讓這麼多。
+## 箭頭在名字上方占掉的高度：自己的技能書色點、「暈」往上讓這麼多；在場地最上緣時血條也多往下讓這麼多。
 const OWN_ARROW_ROOM := OWN_ARROW_GAP + OWN_ARROW_HEIGHT + OWN_ARROW_OUTLINE + 1.0
 ## 菁英名字上方的小金冠：平底，不是箭頭，也比自己的箭頭小。底離名字多遠、多寬、多高、描邊多粗。
 const ELITE_MARK_GAP := 4.0
@@ -65,9 +64,6 @@ const STUN_TEXT_MIN_TIME := 0.3
 const STUN_TEXT := "暈"
 const STUN_FONT_SIZE := 24
 const STUN_COLOR := Color(1.0, 0.9, 0.35)
-## 玩家自己躲在草叢裡時頭上寫的字（放在「暈」的位置）。
-const STEALTH_TEXT := "隱身"
-const STEALTH_COLOR := Color(0.62, 1.0, 0.66)
 
 ## 畫面上緣中間的時間牌（GameHUD 給）：站在場地上緣時，名牌讓到它下面。
 var top_plate: Control
@@ -75,7 +71,6 @@ var top_plate: Control
 var _camera: Camera3D
 var _characters: Array[SlimeCharacter] = []
 var _player: SlimeCharacter
-var _stealth: StealthSystem
 var _cfg: GameConfig
 ## 每個人的名牌現在往下挪幾像素、血條多濃、名字多濃。
 var _tag_lifts: Dictionary[SlimeCharacter, float] = {}
@@ -86,12 +81,11 @@ var _damage_texts: Array[Dictionary] = []
 
 
 func setup(
-	camera: Camera3D, characters: Array[SlimeCharacter], player: SlimeCharacter, stealth: StealthSystem
+	camera: Camera3D, characters: Array[SlimeCharacter], player: SlimeCharacter
 ) -> void:
 	_camera = camera
 	_characters = characters
 	_player = player
-	_stealth = stealth
 
 
 func _ready() -> void:
@@ -114,13 +108,12 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 
-## 看得到的對手，離自己近的在前面。
+## 畫面裡活著的對手，離自己近的在前面。
 func _shown_others() -> Array[SlimeCharacter]:
 	var shown: Array[SlimeCharacter] = []
 	for character in _characters:
-		# 躲在草叢裡、玩家看不到的人：血條、名字、色點都不畫。
-		# 身體在畫面外的人也不畫（邊緣箭頭會指他），不然名字會卡在畫面上緣。
-		if character != _player and character.is_alive() and is_on_screen(character) and _stealth.can_see(_player, character):
+		# 身體在畫面外的人不畫（邊緣箭頭會指他），不然名字會卡在畫面上緣。
+		if character != _player and character.is_alive() and is_on_screen(character):
 			shown.append(character)
 	shown.sort_custom(func(a: SlimeCharacter, b: SlimeCharacter) -> bool:
 		return _player.flat_distance_to(a.global_position) < _player.flat_distance_to(b.global_position)
@@ -268,7 +261,7 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 			font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
 			NAME_FONT_SIZE, Color(look.field_text if character.elite_id.is_empty() else EliteVfx.GOLD, name_alpha)
 		)
-	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」或「隱身」。自己的先畫箭頭、菁英先畫金冠，其他的往上讓。
+	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」。自己的先畫箭頭、菁英先畫金冠，其他的往上讓。
 	var top_center := top_left + Vector2(BAR_SIZE.x * 0.5, 0.0)
 	if character.is_local_player:
 		_draw_own_arrow(top_center - Vector2(0.0, 6.0 + NAME_FONT_SIZE + OWN_ARROW_GAP))
@@ -284,11 +277,6 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 		_draw_outlined_text(
 			font, top_center - Vector2(0.0, stun_lift), STUN_TEXT, STUN_FONT_SIZE,
 			look.pop_text if Art.is_flat() else STUN_COLOR
-		)
-	elif character == _player and _stealth.is_concealed(character):
-		_draw_outlined_text(
-			font, top_center - Vector2(0.0, stun_lift), STEALTH_TEXT, STUN_FONT_SIZE,
-			look.stealth_text if Art.is_flat() else STEALTH_COLOR
 		)
 
 

@@ -36,7 +36,6 @@ var characters: Array[SlimeCharacter] = []
 var match_manager: MatchManager
 var safe_zone: SafeZone
 var respawn_manager: RespawnManager
-var stealth: StealthSystem
 var book_spawner: BookSpawner
 var item_spawner: ItemBoxSpawner
 ## 必殺球（照時刻表出球、打破的人拿到三連斬）。
@@ -65,10 +64,6 @@ func _ready() -> void:
 	randomize()
 	# 模擬模式：先驗參數、固定這一場的亂數種子，才開始建場景。
 	var sim := _prepare_sim()
-	# 自動試玩要的設定（整組試玩要有草叢）得在建場地之前改好。
-	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
-		load(AUTOTEST_SCRIPT).prepare_config()
-
 	if LeagueProgress.playing and sim == null:
 		league = LeagueProgress.current()
 	var rules := MatchRules.for_match()
@@ -101,15 +96,9 @@ func _ready() -> void:
 	# 掛在鏡頭底下，結算台收掉場上東西時才不會一起關燈。
 	camera_rig.add_child(FighterLight.new())
 
-	# 隱身要比特效先建：特效要問它「玩家看不看得到這個人」。
-	stealth = StealthSystem.new()
-	stealth.name = "StealthSystem"
-	stealth.setup(arena.get_grass_patches(), characters, player)
-	add_child(stealth)
-
 	feedback = ImpactFeedback.new()
 	feedback.name = "ImpactFeedback"
-	feedback.setup(camera_rig, stealth)
+	feedback.setup(camera_rig)
 	add_child(feedback)
 
 	add_child(EffectWarmup.new())
@@ -189,7 +178,7 @@ func _ready() -> void:
 
 	hud = HUD_SCENE.instantiate() as GameHUD
 	add_child(hud)
-	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone, stealth)
+	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone)
 	hud.setup_finisher(finisher_director)
 	hud.restart_requested.connect(_restart)
 	hud.home_requested.connect(_go_home)
@@ -214,12 +203,12 @@ func _ready() -> void:
 	if sim == null:
 		var controller := _find_player_controller(player)
 		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button, hud.attack_button)
-		controller.setup_tap(safe_zone, stealth)
+		controller.setup_tap(safe_zone)
 	var profiles := AIProfile.pick_for_match(characters.size(), _difficulty())
 	for i in characters.size():
 		var ai_controller := _find_ai_controller(characters[i])
 		if ai_controller != null:
-			ai_controller.setup(safe_zone, stealth, profiles[i])
+			ai_controller.setup(safe_zone, profiles[i])
 
 	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
 		_start_autotest()
