@@ -67,18 +67,18 @@ const DIFFICULTY_TUNING := {
 		"melee_rest_add": 1.4, "escape_scale": 0.0, "max_on_target": 2.0, "daze_interval": 9.0, "daze_time": 1.2,
 	},
 	MatchSetup.Difficulty.NORMAL: {
-		"aim_time_scale": 1.6, "aim_time_add": 0.22, "aim_error_add": 1.05, "lead_scale": 0.4,
-		"dodge_scale": 0.33, "reaction_add": 0.2, "hesitation_add": 1.55, "patience_scale": 0.5, "ambush_rest_add": 3.0,
+		"aim_time_scale": 1.6, "aim_time_add": 0.2, "aim_error_add": 0.98, "lead_scale": 0.42,
+		"dodge_scale": 0.35, "reaction_add": 0.2, "hesitation_add": 1.42, "patience_scale": 0.5, "ambush_rest_add": 3.0,
 		"melee_rest_add": 0.9, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.HARD: {
-		"aim_time_scale": 1.5, "aim_time_add": 0.18, "aim_error_add": 0.95, "lead_scale": 0.45,
-		"dodge_scale": 0.42, "reaction_add": 0.15, "hesitation_add": 1.25, "patience_scale": 0.6, "ambush_rest_add": 2.0,
+		"aim_time_scale": 1.5, "aim_time_add": 0.17, "aim_error_add": 0.9, "lead_scale": 0.46,
+		"dodge_scale": 0.44, "reaction_add": 0.15, "hesitation_add": 1.15, "patience_scale": 0.6, "ambush_rest_add": 2.0,
 		"melee_rest_add": 0.6, "escape_scale": 0.7, "max_on_target": 3.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.FINAL: {
-		"aim_time_scale": 1.4, "aim_time_add": 0.15, "aim_error_add": 0.75, "lead_scale": 0.55,
-		"dodge_scale": 0.55, "reaction_add": 0.1, "hesitation_add": 0.9, "patience_scale": 0.7, "ambush_rest_add": 1.0,
+		"aim_time_scale": 1.35, "aim_time_add": 0.13, "aim_error_add": 0.7, "lead_scale": 0.58,
+		"dodge_scale": 0.58, "reaction_add": 0.1, "hesitation_add": 0.8, "patience_scale": 0.7, "ambush_rest_add": 1.0,
 		"melee_rest_add": 0.4, "escape_scale": 1.0, "max_on_target": 3.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 }

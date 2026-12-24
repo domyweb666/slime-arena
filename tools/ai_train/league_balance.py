@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from simlib import BELOW_NORMAL, GODOT, PROJECT, half_width, mean
@@ -22,7 +23,8 @@ SECONDS_PER_MATCH = 90
 
 
 def run_chunk(venue, count, seed, args):
-    out_name = "league_%s_%d_%d" % (venue, seed, os.getpid())
+    # 名字每次都不一樣：同一串種子拿來比不同卡片時，結果檔才不會互相蓋掉。
+    out_name = "league_" + uuid.uuid4().hex
     out_path = os.path.join(PROJECT, ".autotest", "sim_%s.json" % out_name)
     command = [
         GODOT, "--headless", "--fixed-fps", "60", "--path", PROJECT, "res://scenes/main/Main.tscn", "--", "--sim",

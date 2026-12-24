@@ -339,7 +339,8 @@ func _start_cast(target: Vector3) -> void:
 	var kept_cooldown := cooldown_left
 	var kept_followup := _followup_ready
 	# 手上有格子就花一格（那一格開始回）；沒有格子代表用掉的是額外那一次，冷卻不動。
-	_cast_is_followup = ready_in() > 0.0
+	# 存兩格時先用額外那一次：打中會還格子，手上幾乎都有格子，先花格子的話額外那一次永遠用不到（「連鎖」整張卡就沒有作用）。
+	_cast_is_followup = ready_in() > 0.0 or (_followup_ready and _character.stats.slash_charges > 1)
 	_followup_ready = false
 	if not _cast_is_followup:
 		cooldown_left += _character.stats.slash_charge_time
