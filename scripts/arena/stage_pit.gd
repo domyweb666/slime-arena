@@ -58,6 +58,8 @@ var _cell := Vector2i(-1, -1)
 var _uses_tile := false
 ## 要不要畫成手繪風（平塗畫風才要，疊圖版、地板磚版都看它）：警告色硬切、裂縫與洞（或磚）一階一階跳。
 var _sketch := false
+## 這個整體風格的顏色（原本的風格就是上面那幾個常數）。
+var _look: LookArena
 
 
 ## 加進場景前呼叫：一格多寬、裂開幾秒、坑留幾秒；arena 與 cell 是這個坑在哪個場地的哪一格（有地板磚的場地用來動那塊磚）。
@@ -82,6 +84,7 @@ func _ready() -> void:
 	add_child(_collider)
 
 	_sketch = Art.is_flat()
+	_look = LookArena.current()
 	_uses_tile = _arena != null and _arena.has_floor_tiles()
 	if _uses_tile:
 		_apply_look()
@@ -162,7 +165,7 @@ func _open() -> void:
 	state = State.OPEN
 	collision_layer = LAYER
 	var chunks := ParticleBurst.Spec.new()
-	chunks.color = CHUNK_COLOR
+	chunks.color = _look.chunk
 	chunks.amount = 8
 	chunks.lifetime = 0.5
 	chunks.speed_min = 2.5
@@ -223,7 +226,7 @@ func _apply_tile_look() -> void:
 				# 手繪風：磚面只有暗磚色與警告紅兩種，一拍換一次；裂縫跳著長（最後一階長到底）。
 				flash = 1.0 if flash >= 0.5 else 0.0
 				grown = minf(floorf(ratio * (SKETCH_CRACK_STEPS + 1)) / SKETCH_CRACK_STEPS, 1.0)
-			var tint := TILE_WARN_DARK.lerp(TILE_WARN_RED, flash)
+			var tint := _look.warn_dark.lerp(_look.warn_red, flash)
 			tint.a = lerpf(TILE_WARN_DARK_MIX, TILE_WARN_RED_MIX, flash)
 			_arena.set_tile_look(_cell, 0.0, lerpf(TILE_SHAKE_START, 1.0, ratio), 0.25 + 0.75 * grown, tint)
 		State.OPEN:
@@ -232,7 +235,7 @@ func _apply_tile_look() -> void:
 				# 手繪風：磚一階一階往下跳（一變成坑就先跳第一階）。
 				fall = minf(floorf(fall * SKETCH_DROP_STEPS) + 1.0, SKETCH_DROP_STEPS) / SKETCH_DROP_STEPS
 			# 越掉越快。
-			_arena.set_tile_look(_cell, fall * fall, 0.0, 1.0, Color(TILE_WARN_DARK, TILE_WARN_DARK_MIX))
+			_arena.set_tile_look(_cell, fall * fall, 0.0, 1.0, Color(_look.warn_dark, TILE_WARN_DARK_MIX))
 		State.CLOSING:
 			var ratio := clampf((_time - _crack_time - _open_time) / CLOSE_TIME, 0.0, 1.0)
 			if _sketch:
@@ -240,4 +243,4 @@ func _apply_tile_look() -> void:
 				ratio = floorf(ratio * SKETCH_CLOSE_STEPS) / SKETCH_CLOSE_STEPS
 			# 升回來：先快後慢，回到原位時是一塊完好的新磚。
 			var left := (1.0 - ratio) * (1.0 - ratio)
-			_arena.set_tile_look(_cell, left, 0.0, 0.0, Color(TILE_WARN_DARK, TILE_WARN_DARK_MIX * left))
+			_arena.set_tile_look(_cell, left, 0.0, 0.0, Color(_look.warn_dark, TILE_WARN_DARK_MIX * left))

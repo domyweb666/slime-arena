@@ -242,6 +242,11 @@ func _build_crates() -> void:
 		_crates.append(crate)
 
 
+## 換了整體風格（水燈夜、木版畫、果凍玩具）：水面、圍牆、角柱、牆外的東西由 LookScenery 蓋。「原本」與其他畫風照舊。
+func _has_own_look() -> bool:
+	return not Art.skin().is_classic()
+
+
 func _build_ground() -> void:
 	# 場外跟場內用同一支地面 shader，但亮度、對比、飽和都不動，照原圖畫出來。
 	_build_outer_ground()
@@ -250,6 +255,8 @@ func _build_ground() -> void:
 
 ## 牆外地面：兩種畫風都用各自的 floor_outside 圖（多米看了 3D 場景版，比較喜歡舊的外圍地面）；平塗舊場景改成池塘水面。
 func _build_outer_ground() -> void:
+	if _has_own_look():
+		return
 	var outer_material := ShaderMaterial.new()
 	outer_material.shader = GROUND_SHADER
 	# 平塗舊場景的場外是池塘水面；其他畫風／新場景照舊。
@@ -305,11 +312,13 @@ func _build_floor_tiles() -> void:
 	material.shader = FLOOR_TILE_SHADER
 	material.set_shader_parameter(&"top_color", FLOOR_TILE_COLOR)
 	material.set_shader_parameter(&"use_floor_pattern", true)
-	material.set_shader_parameter(&"floor_pattern", FLOOR_PATTERN_TEXTURE)
+	# 整體風格各有一張整個場地的地板圖，掉洞的顏色也跟著換（原本的風格拿到的就是上面那幾個常數）。
+	var look := LookArena.current()
+	material.set_shader_parameter(&"floor_pattern", look.texture("tiles/floor.png") if _has_own_look() else FLOOR_PATTERN_TEXTURE)
 	material.set_shader_parameter(&"arena_half", _half)
-	material.set_shader_parameter(&"wall_color", FLOOR_PIT_WALL_COLOR)
-	material.set_shader_parameter(&"wall_side_color", FLOOR_PIT_WALL_SIDE_COLOR)
-	material.set_shader_parameter(&"crack_color", FLOOR_PIT_WALL_SIDE_COLOR)
+	material.set_shader_parameter(&"wall_color", look.pit_wall)
+	material.set_shader_parameter(&"wall_side_color", look.pit_wall_side)
+	material.set_shader_parameter(&"crack_color", look.crack)
 	material.set_shader_parameter(&"tile_size", size)
 	material.set_shader_parameter(&"tile_depth", FLOOR_PIT_DEPTH)
 	material.set_shader_parameter(&"drop_distance", FLOOR_TILE_DROP_DISTANCE)
@@ -346,7 +355,7 @@ func _build_floor_tiles() -> void:
 
 	var bottom_material := StandardMaterial3D.new()
 	bottom_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bottom_material.albedo_color = FLOOR_PIT_BOTTOM_COLOR
+	bottom_material.albedo_color = look.pit_bottom
 	var bottom_mesh := PlaneMesh.new()
 	bottom_mesh.size = Vector2(_half * 2.0, _half * 2.0)
 	var bottom := MeshInstance3D.new()
@@ -439,6 +448,9 @@ func _add_wall(center: Vector3, size: Vector3) -> void:
 	collider.shape = shape
 	body.add_child(collider)
 	add_child(body)
+	if _has_own_look():
+		# 換了整體風格：四面牆的石頭在 LookWalls（一個網格）。
+		return
 	if _block_fence():
 		_add_wall_blocks(body, size)
 		return
@@ -590,6 +602,12 @@ func _build_decorations() -> void:
 			LushScenery.ROCK_FENCE_CLEARANCE,
 		)
 		add_child(lush)
+		return
+	if _has_own_look():
+		var scenery := LookScenery.new()
+		scenery.name = "LookScenery"
+		scenery.setup(_half, WALL_THICKNESS)
+		add_child(scenery)
 		return
 	if Art.is_flat():
 		# 平塗舊場景：四角方塊角柱（圍牆是 _add_wall_blocks）＋牆外池塘（石基、荷葉、鯉魚）。
