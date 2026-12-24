@@ -35,7 +35,7 @@ const OUTER_TEXTURE_PATH := "tiles/floor_outside.png"
 const OUTER_TEXTURE_WORLD_SIZE := 8.0
 ## 平塗舊場景的場外是池塘（B 版陶土庭院，2026-12-22）：池水底色加短弧水紋，tools/art/draw_flat_env.py 畫的。
 ## 一張蓋 16 公尺（畫面上牆外只看得到幾公尺，看不出重複）。只有平塗舊場景用，所以不走 Art.tex。
-## 石基、荷葉、鯉魚、樹腳下的小島在 PondScenery。
+## 石基、荷葉、鯉魚在 PondScenery。
 const POND_WATER_TEXTURE := preload("res://assets/flat/tiles/pond_water.png")
 const POND_WATER_WORLD_SIZE := 16.0
 ## 圍牆與角落柱子共用：側面一張、頂面一張的貼圖方塊。
@@ -575,10 +575,10 @@ func _build_grass() -> void:
 ## 場外裝飾：四角的柱子，加上幾個水晶、大石頭、樹。都在牆外，不影響走位。
 func _build_decorations() -> void:
 	if Art.is_new_scene():
-		# 新場景：石頭圍欄（NatureScenery 只蓋圍欄）＋牆外花草樹叢、場內牆邊碎石（LushScenery）。
+		# 新場景：石頭圍欄（NatureScenery）＋牆外花草樹叢、場內牆邊碎石（LushScenery）。
 		var fence := NatureScenery.new()
 		fence.name = "NatureScenery"
-		fence.setup(_half, WALL_THICKNESS, true, false)
+		fence.setup(_half, WALL_THICKNESS)
 		add_child(fence)
 		var lush := LushScenery.new()
 		lush.name = "LushScenery"
@@ -592,18 +592,14 @@ func _build_decorations() -> void:
 		add_child(lush)
 		return
 	if Art.is_flat():
-		# 平塗舊場景：四角方塊角柱（圍牆是 _add_wall_blocks）＋牆外池塘（石基、荷葉、鯉魚）＋池塘裡小島上的樹（NatureScenery 不蓋石頭圍欄）。
+		# 平塗舊場景：四角方塊角柱（圍牆是 _add_wall_blocks）＋牆外池塘（石基、荷葉、鯉魚）。
 		var corner_at := _half + WALL_THICKNESS * 0.5
 		for sign_pair: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 			_add_flat_post(Vector3(sign_pair.x * corner_at, 0.0, sign_pair.y * corner_at))
 		var pond := PondScenery.new()
 		pond.name = "PondScenery"
-		pond.setup(_half, WALL_THICKNESS, NatureScenery.tree_spots(_half))
+		pond.setup(_half, WALL_THICKNESS)
 		add_child(pond)
-		var scenery := NatureScenery.new()
-		scenery.name = "NatureScenery"
-		scenery.setup(_half, WALL_THICKNESS, false, true)
-		add_child(scenery)
 		return
 	var corner := _half + WALL_THICKNESS * 0.5
 	for sign_pair: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:

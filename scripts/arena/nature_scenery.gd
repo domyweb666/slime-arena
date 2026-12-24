@@ -1,11 +1,12 @@
 class_name NatureScenery
 extends Node3D
-## 平塗畫風的場景外觀（2026-12-17 多米：場景大改造）：四周圍欄改成石頭自然擺放，圍欄外點綴幾棵樹、灌木與草。
+## 平塗畫風的場景外觀（2026-12-17 多米：場景大改造）：四周圍欄改成石頭自然擺放。只有平塗新場景用
+## （2026-12-24 多米：舊場景牆外是池塘了，原本點綴的低多邊形樹與小島拿掉）。
 ## 只管外觀：碰撞照舊是 Arena 的四面看不見的牆，石頭全部貼著牆內面往外長，不會凸進場內擋到人。
-## 模型見 NatureKit：圍欄是石頭包 Rocks 的石牆（rockform）與岩壁（rockwall），樹、灌木、草是 EEE 葉子包。固定亂數種子：每場擺得一樣。
+## 模型見 NatureKit：圍欄是石頭包 Rocks 的石牆（rockform）與岩壁（rockwall）。固定亂數種子：每場擺得一樣。
 ##
 ## 鏡頭從畫面下方斜看過去（俯角 55 度），所以：
-## - 上面那排（離鏡頭遠）放高的石牆，後面再疊一排更高的石牆跟樹；
+## - 上面那排（離鏡頭遠）放高的石牆，後面再疊一排更高的石牆；
 ## - 左右兩排中等高度，越靠下面（鏡頭這側）越矮，接到下面的矮岩壁；
 ## - 下面那排（離鏡頭近）只放矮岩壁，不然會擋住靠下牆的人。
 ## 四個角用轉角件接起來（上面兩角石牆轉角、下面兩角岩壁轉角），先擺角、再用直段把中間補滿。
@@ -51,60 +52,26 @@ const SHADES: Array[String] = ["_medium", "_medium", "_medium", "_light", "_dark
 const BACK_SHADES: Array[String] = ["_medium", "_dark"]
 const BACK_ROW_MIN_HEIGHT := 2.4
 const BACK_ROW_MAX_HEIGHT := 2.9
-## 牆外的樹只是點綴（多米：樹不要太多，前一版六棵的量剛好）：照舊版六個位置各一棵，旁邊配一點灌木與草。
-## 位置是（X, Z）占「半邊長＋這麼多公尺」的比例，見 tree_spots。
-## 2026-12-22 B 版陶土庭院：牆外是池塘，每棵樹腳下一塊小島（PondScenery 畫），灌木與草都長在樹旁邊的小島上，不會長在水裡。
-const TREE_SPOTS: Array[Vector2] = [
-	Vector2(-1.0, -0.36), Vector2(1.0, 0.27), Vector2(-0.41, -1.0),
-	Vector2(0.45, -1.05), Vector2(-1.05, 0.5), Vector2(1.0, -0.55),
-]
-## 樹（EEE 樹 4 細長、樹 5 更細更高、樹 6 松樹）與各自多高（公尺；原檔 8.8～13.6 太高，縮到 4～6 公尺）。
-const TREES: Array[String] = ["Low_Poly_Tree_004", "Low_Poly_Tree_005", "Low_Poly_Tree_006"]
-const TREE_HEIGHTS: Array[float] = [5.0, 5.8, 4.4]
-const FOREST_BUSHES: Array[String] = ["Low_Poly_Bush_001", "Low_Poly_Bush_002"]
-const FOREST_GRASS: Array[String] = ["Low_Poly_Grass_001", "Low_Poly_Grass_002"]
-## 牆外灌木、草多高（公尺）。
-const BUSH_MIN_HEIGHT := 0.7
-const BUSH_MAX_HEIGHT := 1.1
-const OUTER_GRASS_MIN_HEIGHT := 0.6
-const OUTER_GRASS_MAX_HEIGHT := 0.9
-## 樹離場地邊多遠（公尺，TREE_SPOTS 的比例乘上「半邊長＋這個數」）。下面（鏡頭這側）不種樹。
-## 原本 2.6；改成池塘後往外挪一點，小島跟牆外的石基之間才留得出一道水。
-const FOREST_START := 3.0
-## 灌木、草離樹幹多遠（公尺）：都在樹腳下的小島上（PondScenery.ISLET_SIZE 的小島半徑約 1.2 公尺）。
-const BESIDE_TREE_MIN := 0.55
-const BESIDE_TREE_MAX := 0.9
-const BUSH_COUNT := 6
-const GRASS_COUNT := 8
 const SEED := 20261217
 
 var _half := 8.0
 var _wall_thickness := 1.0
-## 蓋不蓋石頭圍欄（四角轉角件、四排直段、上排後面那排高石牆）、蓋不蓋牆外的樹林。
-## 多米 2026-12-17 深夜舊、新場景圍欄互換：舊場景只要樹林（圍欄改方塊），新場景只要石頭圍欄（牆外是 LushScenery）。
-var _with_fence := true
-var _with_forest := true
 var _rng := RandomNumberGenerator.new()
 ## 四個角的轉角件沿牆蓋到哪裡（離中心多遠，公尺）：鍵是角的方向（X, Z 各 ±1），值的 x 是沿 X 牆、y 是沿 Z 牆。
 var _corner_reach: Dictionary[Vector2, Vector2] = {}
 
 
-func setup(half: float, wall_thickness: float, with_fence: bool, with_forest: bool) -> void:
+func setup(half: float, wall_thickness: float) -> void:
 	_half = half
 	_wall_thickness = wall_thickness
-	_with_fence = with_fence
-	_with_forest = with_forest
 
 
 func _ready() -> void:
 	_rng.seed = SEED
-	if _with_fence:
-		# 先擺四個角，直段才知道要從哪裡排到哪裡。
-		_build_corners()
-		_build_fence()
-		_build_back_rocks()
-	if _with_forest:
-		_build_forest()
+	# 先擺四個角，直段才知道要從哪裡排到哪裡。
+	_build_corners()
+	_build_fence()
+	_build_back_rocks()
 
 
 ## 四個角各一塊轉角件：L 形兩條手臂的內面分別貼著兩面牆的內面（最多凸 INNER_BULGE），兩排直段在這裡接起來。
@@ -228,39 +195,3 @@ func _build_back_rocks() -> void:
 		var position := Vector3(at, 0.0, -(_half + _wall_thickness + depth * 0.5 + _rng.randf_range(0.0, 0.3)))
 		NatureKit.spawn(self, model, position, PI if _rng.randf() < 0.5 else 0.0, scale, NatureKit.Look.STONE)
 		at += length * 0.5 * (1.0 - ROCK_OVERLAP)
-
-
-## 六棵樹的位置（X, Z，公尺）。PondScenery 也照這個在每棵樹腳下放小島。
-static func tree_spots(half: float) -> Array[Vector2]:
-	var spots: Array[Vector2] = []
-	for spot in TREE_SPOTS:
-		spots.append(spot * (half + FOREST_START))
-	return spots
-
-
-## 牆外的點綴：六棵樹（照舊版六個位置），每棵旁邊配一點灌木與草（都在樹腳下的小島上）。
-func _build_forest() -> void:
-	var spots := tree_spots(_half)
-	for i in spots.size():
-		var kind := i % TREES.size()
-		var height := TREE_HEIGHTS[kind] * _rng.randf_range(0.9, 1.1)
-		_spawn_by_height(TREES[kind], Vector3(spots[i].x, 0.0, spots[i].y), height)
-	for i in BUSH_COUNT:
-		var spot := _beside_tree(spots[i % spots.size()])
-		var height := _rng.randf_range(BUSH_MIN_HEIGHT, BUSH_MAX_HEIGHT)
-		_spawn_by_height(FOREST_BUSHES[_rng.randi() % FOREST_BUSHES.size()], Vector3(spot.x, 0.0, spot.y), height)
-	for i in GRASS_COUNT:
-		var spot := _beside_tree(spots[i % spots.size()])
-		var height := _rng.randf_range(OUTER_GRASS_MIN_HEIGHT, OUTER_GRASS_MAX_HEIGHT)
-		_spawn_by_height(FOREST_GRASS[_rng.randi() % FOREST_GRASS.size()], Vector3(spot.x, 0.0, spot.y), height)
-
-
-## 放一個牆外的樹、灌木或草，縮到指定高度（公尺）。
-func _spawn_by_height(model: String, position: Vector3, height: float) -> void:
-	var scale := height / NatureKit.size_of(model).y
-	NatureKit.spawn(self, model, position, _rng.randf() * TAU, scale, NatureKit.Look.FOREST)
-
-
-## 樹旁邊隨機一點（X, Z）：離樹幹 BESIDE_TREE_MIN 到 BESIDE_TREE_MAX 公尺，還在小島上。
-func _beside_tree(tree: Vector2) -> Vector2:
-	return tree + Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(BESIDE_TREE_MIN, BESIDE_TREE_MAX)

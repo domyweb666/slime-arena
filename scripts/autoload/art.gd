@@ -8,7 +8,7 @@ extends Node
 ## 命令列可以覆寫（自動測試用）：godot --path . -- --art=flat|cartoon，值不合法就報錯並結束程式。
 ## F2 切換風格：存起來、時間速度歸 1、重新載入目前場景。
 ## 場景版本（2026-12-17 多米：舊場景＝極簡石頭版，另外搭一個新場景來比）：只有平塗畫風有兩版，卡通照舊。
-## F3 切換舊／新場景（存在同一個存檔），命令列 --scene=old|new 覆寫。新場景：石頭圍欄、堆疊草叢、牆外花草樹叢（LushScenery）；舊場景：方塊圍牆＋牆外樹林（2026-12-17 深夜多米要兩邊圍欄互換）。
+## F3 切換舊／新場景（存在同一個存檔），命令列 --scene=old|new 覆寫。新場景：石頭圍欄、堆疊草叢、牆外花草樹叢（LushScenery）；舊場景：方塊圍牆＋牆外池塘（2026-12-17 深夜多米要兩邊圍欄互換）。
 
 enum Style { CARTOON, FLAT }
 
@@ -33,7 +33,7 @@ const SCENE_FLAG := "--scene"
 const SCENE_NAMES: Array[String] = ["old", "new"]
 
 var style := Style.FLAT
-## 平塗畫風用新場景（石頭圍欄＋堆疊草叢＋牆外花草）還是舊場景（方塊圍牆＋樹林，極簡）。
+## 平塗畫風用新場景（石頭圍欄＋堆疊草叢＋牆外花草）還是舊場景（方塊圍牆＋池塘）。
 var new_scene := false
 ## 拿過的貼圖（相對路徑 → 貼圖），換風格時清掉。缺平塗圖的報錯也因此每張只報一次。
 var _textures: Dictionary[String, Texture2D] = {}

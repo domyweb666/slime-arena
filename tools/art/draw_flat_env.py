@@ -79,7 +79,6 @@ SPEC = {
     "env/pond_lily.png": (256, 256, False),
     "env/pond_lily_flower.png": (256, 256, False),
     "env/pond_koi.png": (256, 128, False),
-    "env/pond_islet.png": (512, 512, False),
     **{f"env/floor_deco_{i}.png": (256, 256, False) for i in range(1, 7)},
     "env/prop_boulder.png": (512, 512, False),
     "env/prop_crystal.png": (512, 512, False),
@@ -322,7 +321,7 @@ def post():
 
 # ═══ 池塘（B 版陶土庭院補完，2026-12-22；只有平塗舊場景用，arena.gd 與 pond_scenery.gd 直接 preload）══════
 # 目標圖 .uiux/目標畫面-2026-12-22 的 scene_b，顏色換成最接近的 AAP-64：
-#   池水 143464（色票的場外水域，明度低，場地才跳得出來）、水紋 477d85、荷葉用草的三階、荷葉與小島的影子 122020、
+#   池水 143464（色票的場外水域，明度低，場地才跳得出來）、水紋 477d85、荷葉用草的三階、荷葉的影子 122020、
 #   小粉花 f5a097（花心琥珀亮面）、鯉魚 fa6a0a（橘，避開小黃的 ffd541／f9a31b）加奶油白的斑。
 POND_RIPPLE = "477d85"      # AAP-64：水紋的灰青
 POND_KOI = AMBER[1]         # fa6a0a
@@ -332,7 +331,7 @@ POND_FLOWER = PAL.FX_RED[2]  # f5a097
 def pond_water():
     """池塘水面（1024，一張蓋 16 公尺，上下左右無縫）：池水底色，散一些往上拱的短弧水紋。
     畫面上牆外只看得到左右各約 4 公尺、上下不到 2 公尺的水，16 公尺才重複一次，看不出重複。
-    荷葉、鯉魚、樹腳下的小島是另外擺的平面（pond_scenery.gd），不畫在這張裡。"""
+    荷葉、鯉魚是另外擺的平面（pond_scenery.gd），不畫在這張裡。"""
     s = POND_WATER_PX
     k = K_POND_WATER
     px_m = s / POND_WATER_WORLD_M
@@ -424,22 +423,6 @@ def ellipse_lens(x0, x1, cy, half_height, n=40):
         top.append((px, cy - half))
         bottom.append((px, cy + half))
     return top + bottom[::-1]
-
-
-def pond_islet():
-    """樹腳下的小島（512，從上往下看）：圓滾滾的一塊草地，外緣一圈深色的岸，右下一塊影子，左上一片亮一階的草。
-    影子畫在圖裡（朝畫面右下），擺的時候不能轉。"""
-    k = 512 / 3.0 / PX_PER_M
-    cx, cy = 246.0, 240.0
-    blobs = [(0, 0, 168), (-70, -52, 110), (84, -40, 104), (74, 66, 112), (-64, 70, 116)]
-    land = union([circle(cx + bx, cy + by, br) for bx, by, br in blobs]).rounded(20 * k)
-    cv = Canvas(512, 512)
-    cv.paint(land.shift(16, 22), OUTSIDE[1])
-    cv.paint(land, PAL.GRASS_DEEP)
-    top = land.shrink(5 * k)
-    cv.paint(top, GRASS[1])
-    cv.paint((top.shrink(9 * k).shift(-5 * k, -6 * k) & top).rounded(8 * k), GRASS[0])
-    save("env/pond_islet.png", finish(cv, 512, 512))
 
 
 # ═══ 地上點綴（256，平貼在地上；跟地板一樣不描深色邊，用地板和草的色，要很低調）══════
@@ -742,7 +725,6 @@ def main():
     pond_lily()
     pond_lily_flower()
     pond_koi()
-    pond_islet()
     deco_rock()
     deco_crack()
     deco_sprout()

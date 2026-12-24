@@ -1,15 +1,14 @@
 class_name PondScenery
 extends Node3D
 ## 平塗舊場景牆外的池塘（2026-12-22 對戰畫面 B 版「陶土庭院補完」，目標圖 .uiux/目標畫面-2026-12-22 的 scene_b）：
-## 圍牆外緣一圈石基（場地像蓋在池塘中間的庭院）、石基落在水面的影子、荷葉（幾片帶小粉花）、鯉魚、樹腳下的小島。
+## 圍牆外緣一圈石基（場地像蓋在池塘中間的庭院）、石基落在水面的影子、荷葉（幾片帶小粉花）、鯉魚。
 ## 只管外觀，都在牆外、不影響走位。水面本身是 Arena 的 OuterGround（pond_water.png）。
 ## 圖是 tools/art/draw_flat_env.py 畫的，只有平塗舊場景用，所以不走 Art.tex。
-## 手機效能：石基與影子合成一個網格；荷葉兩種、鯉魚、小島各一個 MultiMesh，一共五次繪製，都不會動。
+## 手機效能：石基與影子合成一個網格；荷葉兩種、鯉魚各一個 MultiMesh，一共四次繪製，都不會動。
 
 const LILY_TEXTURE := preload("res://assets/flat/env/pond_lily.png")
 const LILY_FLOWER_TEXTURE := preload("res://assets/flat/env/pond_lily_flower.png")
 const KOI_TEXTURE := preload("res://assets/flat/env/pond_koi.png")
-const ISLET_TEXTURE := preload("res://assets/flat/env/pond_islet.png")
 
 ## 石基：從牆外面再往外凸多少、比地板高多少（公尺）；內緣塞進牆裡多少（牆擋著看不到，不會露縫）。
 const BASE_REACH := 0.4
@@ -32,43 +31,46 @@ const RENDER_PRIORITY := -2
 
 ## 荷葉的圖：葉子半徑占整張圖邊長的比例（draw_flat_env.py 的 _lily：256 的圖、葉子半徑 92）。
 const LILY_RADIUS_IN_TEXTURE := 92.0 / 256.0
-## 沒開花的荷葉（X, Z, 半徑；公尺）。位置是手擺的：畫面上看得到的牆外一圈，避開石基與樹腳下的小島。
+## 沒開花的荷葉（X, Z, 半徑；公尺）。位置是手擺的：三三兩兩、大小不一，避開石基。
+## 鏡頭會跟著玩家移動（CameraRig），最寬的手機看得到左右 23 公尺、上面 11 公尺、下面 10.5 公尺，所以遠處也要有，不能只擺牆邊。
 const LILIES: Array[Vector3] = [
+	# 左邊，由近到遠。
 	Vector3(-10.6, 0.1, 0.32), Vector3(-12.2, 2.6, 0.36), Vector3(-12.4, -7.6, 0.42), Vector3(-10.5, -8.4, 0.3),
+	Vector3(-11.5, -4.1, 0.46), Vector3(-10.7, -4.9, 0.26), Vector3(-10.9, 4.7, 0.28), Vector3(-15.0, -5.7, 0.4),
+	Vector3(-14.4, 1.1, 0.42), Vector3(-14.2, 7.0, 0.36), Vector3(-15.1, 6.4, 0.24), Vector3(-17.9, -2.4, 0.38),
+	Vector3(-15.4, 1.8, 0.28), Vector3(-18.6, -8.3, 0.46), Vector3(-19.5, -7.7, 0.28), Vector3(-21.6, -4.2, 0.36),
+	# 右邊，由近到遠。
 	Vector3(11.7, -1.6, 0.46), Vector3(12.3, 0.4, 0.34), Vector3(12.1, 7.8, 0.3), Vector3(11.9, -8.6, 0.36),
-	Vector3(0.3, -10.7, 0.34), Vector3(1.5, -11.2, 0.24),
-	Vector3(-3.9, 11.2, 0.26), Vector3(3.4, 10.7, 0.34), Vector3(-0.5, 11.7, 0.3),
+	Vector3(10.7, 2.5, 0.26), Vector3(11.0, -5.9, 0.42), Vector3(14.6, -6.8, 0.4), Vector3(15.2, -0.7, 0.44),
+	Vector3(14.3, -0.1, 0.24), Vector3(14.1, 5.2, 0.38), Vector3(16.8, 7.1, 0.34), Vector3(15.0, 5.9, 0.26),
+	Vector3(19.7, -7.3, 0.28), Vector3(20.7, -8.1, 0.44), Vector3(21.2, -1.9, 0.32),
+	# 上面、下面。
+	Vector3(0.3, -10.7, 0.34), Vector3(1.5, -11.2, 0.24), Vector3(-4.7, -10.8, 0.38), Vector3(8.6, -10.5, 0.3),
+	Vector3(-3.9, 11.2, 0.26), Vector3(3.4, 10.7, 0.34), Vector3(-0.5, 11.7, 0.3), Vector3(-12.8, 9.7, 0.36),
 ]
 ## 開小粉花的荷葉（X, Z, 半徑；公尺）。
 const FLOWER_LILIES: Array[Vector3] = [
 	Vector3(-11.6, -1.2, 0.5), Vector3(-10.6, 7.7, 0.4), Vector3(10.7, -3.0, 0.3), Vector3(10.7, 6.5, 0.44),
-	Vector3(-8.3, -10.6, 0.3), Vector3(-5.2, 10.5, 0.4), Vector3(7.0, 11.2, 0.42),
+	Vector3(-8.3, -10.6, 0.3), Vector3(-5.2, 10.5, 0.4), Vector3(7.0, 11.2, 0.42), Vector3(11.7, 3.3, 0.46),
+	Vector3(-12.0, 5.5, 0.44), Vector3(4.9, -10.7, 0.34), Vector3(-15.9, -1.0, 0.34), Vector3(15.9, -9.4, 0.36),
+	Vector3(13.3, 9.4, 0.38), Vector3(-15.6, -10.1, 0.32),
 ]
 ## 鯉魚（X, Z, 朝向；公尺、度）。圖的魚頭朝 -X，朝向是繞直立軸轉幾度。
 const KOI: Array[Vector3] = [Vector3(-11.4, 1.4, 30.0), Vector3(12.0, -3.9, -140.0), Vector3(1.2, 10.9, 200.0)]
 ## 鯉魚整張圖在世界裡多長（公尺；圖是 2:1，魚身約占八成長）。
 const KOI_LENGTH := 1.15
-## 樹腳下的小島：整張圖在世界裡的邊長（公尺；草地半徑約占四成，1.2 公尺左右）。影子畫在圖裡，所以不轉。
-const ISLET_SIZE := 3.0
 
 var _half := 8.0
 var _wall_thickness := 1.0
-var _islet_spots: Array[Vector2] = []
 
 
-## islet_spots：每棵樹的位置（X, Z），腳下各放一塊小島（NatureScenery.tree_spots）。
-func setup(half: float, wall_thickness: float, islet_spots: Array[Vector2]) -> void:
+func setup(half: float, wall_thickness: float) -> void:
 	_half = half
 	_wall_thickness = wall_thickness
-	_islet_spots = islet_spots
 
 
 func _ready() -> void:
 	_build_base()
-	var islets: Array[Transform3D] = []
-	for spot in _islet_spots:
-		islets.append(_flat_transform(Vector2(ISLET_SIZE, ISLET_SIZE), 0.0, Vector3(spot.x, UNDERWATER_HEIGHT, spot.y)))
-	_add_flat_group("Islets", ISLET_TEXTURE, islets)
 	var koi: Array[Transform3D] = []
 	for fish in KOI:
 		koi.append(_flat_transform(Vector2(KOI_LENGTH, KOI_LENGTH * 0.5), deg_to_rad(fish.z), Vector3(fish.x, UNDERWATER_HEIGHT, fish.y)))

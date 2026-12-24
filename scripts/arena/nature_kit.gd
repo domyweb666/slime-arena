@@ -35,7 +35,7 @@ const CRAFTPIX_ATLAS_PATH := "res://assets/nature/craftpix/Ekfs_bush_map.png"
 const PAINTED_SATURATION := 1.4
 const PAINTED_BRIGHTNESS := 1.1
 const STONE_BRIGHTNESS := 1.08
-## 會加外框的樣子：只剩場外的樹與灌木（FOREST，舊場景也在用，照舊）。
+## 會加外框的樣子：只剩場外的樹（FOREST，新場景用）。
 const OUTLINED_LOOKS: Array[Look] = [Look.FOREST]
 ## 石頭包裡只留這幾種開頭的子物件（小石子、洞穴石等用不到，載完就丟，省記憶體）。
 const ROCK_PREFIXES: Array[String] = ["rockform_", "rockwall_"]
