@@ -100,6 +100,8 @@ const FLY_RISE_PULL := 0.3
 ## 攤平：軀幹的厚度算進去，離地這麼近（公尺）就算碰到地了；最晚第幾秒開始拉。
 const LAY_TOUCH := 0.08
 const LAY_LATEST := 0.6
+## 原地癱下去的：腰掉到站著的這麼多成以下、又不再往下掉，就算癱到底了。
+const SLUMP_LOW := 0.5
 const LAY_DAMP := 5.0
 ## 身體已經翻到另一面超過這麼多，就改成往那一面攤。
 const LAY_TURN := 0.1
@@ -165,6 +167,8 @@ var _lay_heading := Vector3.RIGHT
 var _lay_spots := PackedVector2Array()
 ## 現在離攤平最遠的那個質點還差多遠（公尺）。
 var _lay_gap := 0.0
+## 這次沒有受力方向，是原地癱下去的。
+var _slumping := false
 var _sword_loose := false
 ## 脫手的大劍，劍身的面朝哪。
 var _blade := Vector3.UP
@@ -329,7 +333,8 @@ func die(direction: Vector3, distance: float, finale := false) -> bool:
 	_sword_loose = config.drop_sword
 	_blade_spin = _random.randf_range(-14.0, 14.0)
 	var flat := Vector3(direction.x, 0.0, direction.z)
-	if flat.length() < 0.05:
+	_slumping = flat.length() < 0.05
+	if _slumping:
 		_spin(Vector3.RIGHT.rotated(Vector3.UP, _random.randf() * TAU), 1.2, 0.0)
 		return true
 	flat = flat.normalized()
@@ -765,12 +770,21 @@ func _start_laying(delta: float) -> void:
 	var touched := _time > LAY_LATEST
 	for i: int in [HIP_L, HIP_R, MID, SHOULDER_L, SHOULDER_R, HEAD]:
 		touched = touched or (_time > 0.15 and _points[i].y < POINT_RADIUS[i] * _scale + LAY_TOUCH)
-	if not touched:
+	# 癱成蹲著的樣子時，折起來的腿會把腰撐在離地一點點的地方，碰不到地；不趁這時候開始攤平，腿會把人往旁邊彈開一公尺多。
+	if not touched and not (_slumping and _slump_bottomed()):
 		return
 	_lay_time = 0.0
 	_lay_side = 1.0 if _facing_up() + _random.randf_range(-0.3, 0.3) >= 0.0 else -1.0
 	_lay_heading = _fly_heading()
 	_pick_lay_spots()
+
+
+## 原地癱下去的人癱到底了：腰已經很低，而且不再往下掉。
+func _slump_bottomed() -> bool:
+	return (
+		_time > 0.15 and _velocities[HIP_L].y + _velocities[HIP_R].y >= 0.0
+		and (_points[HIP_L].y + _points[HIP_R].y) * 0.5 < _hip_height * _scale * SLUMP_LOW
+	)
 
 
 ## 胸口和骨盆朝上多少：正的是仰、負的是趴。

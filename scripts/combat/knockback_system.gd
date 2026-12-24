@@ -10,6 +10,8 @@ const WALL_TOUCH_MARGIN := 0.02
 const WALL_MIN_HEADING := 0.15
 ## 連鎖碰撞：被撞的人飛的方向 = 我飛的方向 + 「從我指向他」× 這個比例（撞偏一點就會往旁邊開）。
 const CRASH_SIDE_SHARE := 0.6
+## 距離以每秒 60 格飛出來的為準，手機慢、格數少也飛一樣遠（_travelled）。
+const REFERENCE_STEP := 1.0 / 60.0
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -85,20 +87,44 @@ func progress() -> float:
 
 ## 每幀呼叫。回傳 true 代表擊飛結束。
 func update(delta: float) -> bool:
+	var before := _travelled(progress())
+	var from := _character.global_position
 	_time += delta
 	var ratio := progress()
-	# 位移曲線是 1-(1-u)²，所以速度是它的微分：一開始最快，線性降到 0。
+	# 這一格走「曲線上這一格的起點到終點」那麼長。拿這一格最後的速度乘時間的話，格子越長走得越短。
+	_character.velocity = _direction * (_distance * maxf(_travelled(ratio) - before, 0.0) / maxf(delta, 0.0001))
+	# 現在飛多快（連鎖碰撞用）：一開始最快，線性降到 0。
 	var speed := _distance * 2.0 * (1.0 - ratio) / _duration
-	_character.velocity = _direction * speed
 	# 撞到方塊圍牆或木箱只會被擋住（沿著滑），不扣血。
 	_character.move_and_slide()
 	_character.keep_in_arena()
 	var arc := 4.0 * ratio * (1.0 - ratio)
 	_character.visual_height = _height * arc + _start_height * (1.0 - ratio)
+	_crash_on_the_way(from, delta)
 	if _crash_armed and speed >= _cfg.exp_crash_min_speed:
 		_bounce_off_walls()
-		_crash_into_others()
+		_crash_into_others(_character.global_position)
 	return ratio >= 1.0
+
+
+## 格數少的時候一格會飛過兩公尺多，只看落點會從人身上跳過去：這一格每 1/60 秒的地方都補看一次。
+## 每秒 60 格以上中間沒有點要補，跟只看落點一樣。
+func _crash_on_the_way(from: Vector3, delta: float) -> void:
+	if not _crash_armed or _duration <= 0.0:
+		return
+	var to := _character.global_position
+	var steps := roundi(delta / REFERENCE_STEP)
+	for step in range(1, steps):
+		var share := float(step) / steps
+		var ratio := clampf((_time - delta * (1.0 - share)) / _duration, 0.0, 1.0)
+		if _distance * 2.0 * (1.0 - ratio) / _duration >= _cfg.exp_crash_min_speed:
+			_crash_into_others(from.lerp(to, share))
+
+
+## 飛到 ratio 的時候走了全程的幾成：先快後慢。每秒 60 格一格一格加起來剛好就是這條，
+## 所以飛完會比全程少一格的份（1 - REFERENCE_STEP / 飛幾秒），數值都是照這樣調的，不要補回去。
+func _travelled(ratio: float) -> float:
+	return ratio * (2.0 - ratio - REFERENCE_STEP / _duration)
 
 
 ## 撞牆反彈：貼到圓牆、而且還在往外飛，就照那一點的法線彈開，剩下的距離打折。
@@ -114,19 +140,19 @@ func _bounce_off_walls() -> void:
 	GameEvents.wall_bounced.emit(_character)
 
 
-## 飛的路上碰到別人：把他撞飛（大致順著我飛的方向），我自己剩下的距離打折。一個人一趟只撞一次。
-func _crash_into_others() -> void:
+## 飛到 at 的時候碰到別人：把他撞飛（大致順著我飛的方向），我自己剩下的距離打折。一個人一趟只撞一次。
+func _crash_into_others(at: Vector3) -> void:
 	if _crash_depth >= _cfg.exp_crash_max_depth:
 		return
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
 		if other == _character or other in _crash_skip:
 			continue
-		if not other.is_alive() or other.is_invulnerable() or other.items.has_shield() or other.blocks_from(_character.global_position):
+		if not other.is_alive() or other.is_invulnerable() or other.items.has_shield() or other.blocks_from(at):
 			continue
 		if other.state == SlimeCharacter.State.KNOCKBACK:
 			continue
-		var offset := other.global_position - _character.global_position
+		var offset := other.global_position - at
 		offset.y = 0.0
 		if offset.length() >= _character.current_body_radius() + other.current_body_radius():
 			continue

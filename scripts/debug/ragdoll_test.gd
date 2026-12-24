@@ -730,6 +730,9 @@ func _shot_list() -> Array[Array]:
 		["3打倒_普攻往左", Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.3), &"kill_melee", 35, ["sword_swift", "helmet_wing", "armor_light"]],
 		["3打倒_撞牆", Vector3(5.5, 0.0, 0.0), Vector3.RIGHT, &"kill", 35, []],
 		["3打倒_往左", Vector3(2.0, 0.0, 0.0), Vector3.LEFT, &"kill", 35, []],
+		["3打倒_原地癱下甲", Vector3.ZERO, Vector3.ZERO, &"kill", 35, []],
+		["3打倒_原地癱下乙", Vector3.ZERO, Vector3.ZERO, &"kill", 35, ["sword_heavy", "helmet_wall", "armor_plate"]],
+		["3打倒_原地癱下丙", Vector3.ZERO, Vector3.ZERO, &"kill", 35, []],
 		["3打倒_往鏡頭", Vector3(0.0, 0.0, -3.0), Vector3.BACK, &"kill", 35, []],
 		["實機_1輕推", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"flinch", 10, []],
 		["實機_1踉蹌", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"push", 10, []],
@@ -790,6 +793,9 @@ func _strip(shot: Array) -> void:
 	for i in shot[4]:
 		var focus := _bone_at(_me if shot[3] == &"crowd" else _foe, &"hips")
 		focus.y = 0.9
+		# 原地癱下去的鏡頭不跟著動，滑走才看得出來。
+		if shot[2] == Vector3.ZERO:
+			focus = shot[1] + Vector3.UP * 0.9
 		lens.look_at_from_position(focus + Vector3(0.0, 4.0, 5.6), focus)
 		await DrawnFrame.wait(get_tree())
 		var picture := get_viewport().get_texture().get_image()
