@@ -159,6 +159,7 @@ func _run() -> void:
 		_set_classic_rules(true)
 		await _test_aim_keeps_shape()
 		_set_classic_rules(false)
+		await _test_camera_follow()
 		await _test_knockback_toward_edge()
 		await _test_knockback_hurt_scaling()
 		await _test_pickup_modes()
@@ -2573,6 +2574,70 @@ func _check_cast_shape(who: String, shape: Dictionary) -> void:
 		shape["tallest"] > 1.25 and shape["rate"] < SHAPE_MAX_RATE,
 		"%s離地後才拉長（%.2f 倍），中間沒有跳格（最快每秒變 %.1f 倍）" % [who, shape["tallest"], shape["rate"]],
 	)
+
+
+## 鏡頭稍微跟著自己：場中央附近小碎步不動；站到四個角偏到上限、自己整隻都在畫面裡；
+## 換位置（走路、復活）是滑過去不是跳過去；決勝特寫從現在的位置推出去，也不會跳一下。
+func _test_camera_follow() -> void:
+	_park_enemies()
+	await _settle()
+	var rig := _gm.camera_rig
+	_ready_fighter(_player, Vector3.ZERO)
+	rig.snap_to_target()
+	var rest := rig.position
+	var drift := 0.0
+	for step: Vector3 in [Vector3(0.8, 0, 0), Vector3(-0.8, 0, 0.8), Vector3(0, 0, -0.8), Vector3.ZERO]:
+		_place(_player, step)
+		await _wait(0.15)
+		drift = maxf(drift, rig.position.distance_to(rest))
+	_check(drift < 0.01, "場中央附近小碎步：鏡頭不動（最多動 %.3f 公尺）" % drift)
+
+	var wall := _cfg.arena_half_size - _cfg.body_radius
+	var view := get_viewport().get_visible_rect()
+	var reaches_limit := true
+	var in_view := true
+	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		_place(_player, Vector3(corner.x * wall, 0, corner.y * wall))
+		await _wait(1.0)
+		var depth := _cfg.camera_follow_down if corner.y > 0.0 else _cfg.camera_follow_up
+		var wanted := rest + Vector3(corner.x * _cfg.camera_follow_side, 0, corner.y * depth)
+		reaches_limit = reaches_limit and rig.position.distance_to(wanted) < 0.05
+		var middle := _player.global_position + Vector3.UP * _cfg.body_radius
+		for offset: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
+			in_view = in_view and view.has_point(rig.camera.unproject_position(middle + rig.camera.global_basis * offset * _cfg.body_radius))
+	_check(reaches_limit, "走到四個角：鏡頭偏到上限（左右 %.1f、上 %.1f、下 %.1f 公尺）" % [_cfg.camera_follow_side, _cfg.camera_follow_up, _cfg.camera_follow_down])
+	_check(in_view, "站在四個角：自己整隻都在畫面裡")
+
+	# 從右下角一下子換到左上角（復活就是這樣），鏡頭滑過去，不超過最快速度。
+	var from := rig.position
+	_place(_player, Vector3(-wall, 0, -wall))
+	var fastest := 0.0
+	var last := from
+	var last_clock := _game_clock
+	var until := _game_clock + 1.5
+	while _game_clock < until:
+		await get_tree().process_frame
+		if _game_clock > last_clock:
+			fastest = maxf(fastest, rig.position.distance_to(last) / (_game_clock - last_clock))
+		last = rig.position
+		last_clock = _game_clock
+	var whole := from.distance_to(rig.position)
+	_check(
+		whole > 5.0 and fastest < _cfg.camera_follow_max_speed * 1.1,
+		"換到對面角落：鏡頭滑過去，沒有瞬間跳（全程 %.1f 公尺，最快每秒 %.1f 公尺）" % [whole, fastest],
+	)
+
+	# 鏡頭還在半路上就開始決勝特寫。
+	_place(_player, Vector3(wall, 0, wall))
+	await _wait(0.1)
+	last = rig.position
+	last_clock = _game_clock
+	rig.set_finale_focus(Vector3.ZERO, 0.001, _cfg.finale_zoom)
+	await _frames(2)
+	var speed := rig.position.distance_to(last) / maxf(_game_clock - last_clock, 0.0001)
+	_check(speed < _cfg.camera_follow_max_speed * 1.1, "鏡頭還在移動時開始決勝特寫：從現在的位置推出去（每秒 %.1f 公尺）" % speed)
+	rig.set_finale_focus(Vector3.ZERO, 0.0, 1.0)
+	await _settle()
 
 
 ## 腳下的圈：只有自己有（奶油白圓盤加外環、深色描邊，不是四個角色色），貼在地上、比身體大一圈；跳起來時留在地上跟著走。

@@ -402,10 +402,18 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export_range(30.0, 90.0) var camera_pitch_deg := 55.0
 ## 鏡頭垂直視角（度）。越小越接近平行投影，越大遠近感越強。
 @export_range(20.0, 70.0) var camera_fov_deg := 30.0
-## 2026-12-22：6 → 11，鏡頭跟得緊一點，手一動畫面就跟著動。
-@export var camera_follow_speed := 11.0
-## 鏡頭最多可以看到場外幾公尺。
-@export var camera_margin := 1.5
+## 鏡頭稍微跟著玩家（2026-12-24 多米：不要固定的）：玩家貼到牆邊時，畫面中心往那邊偏幾公尺。
+## 左右一個數，往上、往下各一個；越大跟得越明顯，但對面角落的人越容易出畫面。0 = 那個方向不跟。
+## 左右 3.5：16:9 的手機上，調到 3 以下人站在右下角會被道具鈕蓋住半個身體。
+@export var camera_follow_side := 3.5
+@export var camera_follow_up := 1.6
+@export var camera_follow_down := 1.0
+## 離場中央這麼近（公尺，左右、上下分開算）鏡頭不動，在中間小碎步時畫面才不會晃。
+@export var camera_follow_dead_zone := 1.0
+## 鏡頭跟上去的速度（每秒，越大越緊；7 大約 0.3 秒跟到九成）。
+@export var camera_follow_speed := 7.0
+## 鏡頭每秒最多移幾公尺。走路、跳斬都到不了這麼快；復活換到對面角落時才會碰到，畫面是滑過去不是甩過去。
+@export var camera_follow_max_speed := 14.0
 
 @export_group("突然死亡")
 ## 時間到，活著的人裡擊殺數最高的有好幾個人同分：這幾個人進突然死亡，其他活著的人出局。

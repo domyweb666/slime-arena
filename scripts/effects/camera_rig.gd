@@ -1,6 +1,8 @@
 class_name CameraRig
 extends Node3D
-## 固定斜俯視的透視鏡頭（參考荒野亂鬥）：平滑跟著目標、限制在場地範圍內，並負責畫面震動。
+## 斜俯視的透視鏡頭（參考荒野亂鬥）：角度固定，稍微跟著目標偏過去，並負責畫面震動。
+## 2026-12-24 多米：鏡頭不要固定的，稍微跟著史萊姆。目標離場中央越遠偏越多，貼到牆邊剛好偏到上限（camera_follow_* 那幾個數），
+## 場地大半都還在畫面裡，看得到對面的人；站在場中央附近（camera_follow_dead_zone）鏡頭不動。
 ## 透視讓跳起來的角色靠近鏡頭變大，跳斬看得出高度。
 ## 玩家不能旋轉鏡頭。畫面往上 = 世界 -Z，畫面往右 = 世界 +X。
 
@@ -15,6 +17,10 @@ var _noise := FastNoiseLite.new()
 var _noise_clock := 0.0
 ## 鏡頭離看著的那一點多遠（不含拉近）。
 var _base_distance := 0.0
+## 目標站在場中央時，鏡頭看著的那一點的 Z（場地上下兩邊離畫面邊緣一樣遠）。
+var _rest_z := 0.0
+## 平滑跟隨走到哪（不含決勝特寫的推近，特寫從這裡出發、結束也回到這裡）。
+var _follow := Vector3.ZERO
 ## 擊殺拉近：還剩幾秒、總長、往哪偏（世界座標，已經算好上限）。
 var _punch_left := 0.0
 var _punch_time := 0.0
@@ -40,6 +46,7 @@ func _ready() -> void:
 	camera.far = distance * 3.0
 	camera.position = Vector3(0.0, 0.0, distance)
 	_base_distance = distance
+	_rest_z = _centered_z()
 	add_child(camera)
 	camera.make_current()
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
@@ -50,13 +57,11 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	# 鏡頭用真實時間，慢動作時一樣順。
 	var real_delta := delta / maxf(Engine.time_scale, 0.001)
-	if _finale_weight > 0.0:
-		# 決勝特寫：直接對準擊殺點（推近之後畫面小，不用再管場地邊界），不做平滑跟隨。
-		var base := position if target == null else _clamp_focus(target.global_position)
-		position = base.lerp(_finale_point, _finale_weight)
-	elif target != null:
-		var focus := _clamp_focus(target.global_position)
-		position = position.lerp(focus, 1.0 - exp(-_cfg.camera_follow_speed * real_delta))
+	if target != null:
+		var step := (_focus_for(target.global_position) - _follow) * (1.0 - exp(-_cfg.camera_follow_speed * real_delta))
+		_follow += step.limit_length(_cfg.camera_follow_max_speed * real_delta)
+		# 決勝特寫：從現在跟到的地方往擊殺點推過去（weight 0 = 沒有特寫）。
+		position = _follow.lerp(_finale_point, _finale_weight)
 	_update_shake(real_delta)
 	_update_punch(real_delta)
 
@@ -96,36 +101,43 @@ func add_shake(amount: float) -> void:
 ## 直接把鏡頭擺到目標位置（開場用）。
 func snap_to_target() -> void:
 	if target != null:
-		position = _clamp_focus(target.global_position)
+		_follow = _focus_for(target.global_position)
+		position = _follow
 
 
-## 鏡頭中心能移動的範圍：畫面邊緣最多超出場地 camera_margin 公尺。
-## 透視鏡頭的畫面在地上是梯形：下緣近、窄，上緣遠、寬。所以用畫面上下緣的視線
-## 實際打到地面的位置來算前後範圍，左右範圍用最窄的下緣算（角落的人才不會被切掉）。
-func _clamp_focus(point: Vector3) -> Vector3:
-	var view := get_viewport().get_visible_rect().size
-	var aspect := view.x / maxf(view.y, 1.0)
+## 目標站在 point 時，鏡頭該看著哪一點。
+func _focus_for(point: Vector3) -> Vector3:
+	return Vector3(
+		_follow_shift(point.x, _cfg.camera_follow_side, _cfg.camera_follow_side),
+		0.0,
+		_rest_z + _follow_shift(point.z, _cfg.camera_follow_up, _cfg.camera_follow_down),
+	)
+
+
+## 一個方向要偏多少：場中央 camera_follow_dead_zone 公尺內不偏，再往外照比例加，貼到牆邊剛好偏到上限
+## （往負的那邊最多 negative_max 公尺，往正的那邊最多 positive_max 公尺）。
+func _follow_shift(at: float, negative_max: float, positive_max: float) -> float:
+	var dead_zone := _cfg.camera_follow_dead_zone
+	var wall := _cfg.arena_half_size - _cfg.body_radius
+	assert(dead_zone < wall, "camera_follow_dead_zone %.1f 不能大於場中央到牆邊的距離 %.1f" % [dead_zone, wall])
+	var ratio := clampf((absf(at) - dead_zone) / (wall - dead_zone), 0.0, 1.0)
+	return -negative_max * ratio if at < 0.0 else positive_max * ratio
+
+
+## 透視鏡頭的畫面在地上是梯形，上緣看得比較遠：看著的點要往下（+Z）挪這麼多，場地上下兩邊才會離畫面邊緣一樣遠。
+func _centered_z() -> float:
 	var pitch := deg_to_rad(_cfg.camera_pitch_deg)
 	var half_fov := deg_to_rad(_cfg.camera_fov_deg) * 0.5
 	if pitch - half_fov <= 0.0:
 		push_error("鏡頭俯角 %.1f 度小於半個視角 %.1f 度，畫面上緣看不到地面" % [_cfg.camera_pitch_deg, _cfg.camera_fov_deg * 0.5])
-		return point
-	var distance := _base_distance
-	var height := distance * sin(pitch)
+		return 0.0
+	var height := _base_distance * sin(pitch)
 	# 鏡頭在看著那一點的 +Z 方向（畫面下方）多遠。
-	var behind := distance * cos(pitch)
+	var behind := _base_distance * cos(pitch)
 	# 畫面下緣打到地面的點在看著那一點的 +Z 方向多遠；上緣在 -Z 方向多遠。
 	var near_reach := behind - height / tan(pitch + half_fov)
 	var far_reach := height / tan(pitch - half_fov) - behind
-	# 畫面下緣那一排在地上的半寬。
-	var near_depth := height / sin(pitch + half_fov) * cos(half_fov)
-	var half_width := near_depth * tan(half_fov) * aspect
-	var reach := _cfg.arena_half_size + _cfg.camera_margin
-	var limit_x := maxf(reach - half_width, 0.0)
-	var z_min := far_reach - reach
-	var z_max := reach - near_reach
-	var z := (z_min + z_max) * 0.5 if z_min > z_max else clampf(point.z, z_min, z_max)
-	return Vector3(clampf(point.x, -limit_x, limit_x), 0.0, z)
+	return (far_reach - near_reach) * 0.5
 
 
 func _update_punch(real_delta: float) -> void:
