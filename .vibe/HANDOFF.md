@@ -20,28 +20,27 @@
 - 布娃娃陷地、出牆、反折 `27890b7`；結算截圖（視窗縮小不畫）`e307938`；結算與成就小字 `6a07674`
 - 從全新存檔走到結局沒有會卡關的問題；截圖與 10 人錄影在 `.autotest/playthrough/`
 
-## 剩下的工作（派出去的先看有沒有交件）
+## 剩下的工作
 
-- [ ] 平衡：交 `<暫存>/balance.patch`。每場地至少 100 場，沒有場地事件下量。目標在菁英規格最後一節。另外兩個現象要看：羅馬開場 1 秒內就會被砸 50 血、突然死亡解鎖後約 0.2 秒就分勝負
-- [ ] 不穩的測試：交 `<暫存>/flaky/flaky.patch`，含 `run_all_tests.sh` 每次用獨立 APPDATA
-- [x] 突然死亡停手、橫幅疊字、十人撞色、名牌疊字 `07946fe`
-- [x] 突然死亡開打前平均分開站：中位 0.55 → 2.07 秒，炸彈 40 場只有 8 場等得到掉
-- [ ] 上面三包合起來後，整套 `sh tools/run_all_tests.sh`（菁英、外觀、出場三組測試要加進去），全過才交給他玩
-- [ ] 新畫風合併（場地、特效與介面已交件，圖在 `.uiux/羅馬競技場-2026-12-24/風格二全套/`；人物還在做）。順序：
-  1. `s2_fx/fx.patch` 加 `s2_fx/fx_shaders_in_assets_gladiator.patch`，兩個要一起，只套前者角色會變暗
-  2. 照 `tools/art/style2/README.md` 把 payload 裡 `assets/arena/`、`assets/gladiator/` 的檔案蓋進來（fx.patch 不含這兩塊）
-  3. `s2_arena/out/` 照 `files.txt` 蓋進來，再套 `out/arena.patch`
-  4. `s2_hero/out/` 照 `files.txt` 蓋進來；`gladiator_team.gdshader` 若跟第 1 步打架，兩邊都要保留
-  5. 圈外顏色：多米 2026-12-19 定的是深紅 `73172d`、純色、不透明，特效包改成深紫霧。**沒回之前改回深紅純色**（`safe_zone.gd` 的 `OUTSIDE_COLOR`、對應 shader 與圈邊線）
-  6. `--headless --import`、整套測試、四個場地與十人場截圖看過，分幾筆提交
-  - 還沒換的：測試場的草叢；沒看過的：出場牌子、小手機版面
-- [ ] App 圖示用新畫風做幾個給他選（走 domi-icon-control）
+交件都另存一份在 `.autotest/交件/`（C 槽快滿，暫存那份可能不在）。
 
-菁英測試「獵人拉到面前」在新畫風副本失敗過，改前的副本也失敗，要查是不是偶爾失敗。
+- [ ] 1. 特效與介面、四個場地併進專案：子代理正在做，會自己分筆提交。先看 `git log` 有沒有「特效與介面」「場地」「圈外顏色」三筆；沒做完就照這個順序接：`s2_fx/fx.patch` 加 `fx_shaders_in_assets_gladiator.patch` 一起套 → `tools/art/style2/payload` 的 `assets/arena/`、`assets/gladiator/` → `s2_arena/out/`（照 files.txt）與 `arena.patch` → 圈外改回多米定的深紅 `73172d` 純色 → 匯入、測試、截圖
+- [ ] 2. 人物：`s2_hero/out/` 照 `files.txt` 蓋進來（一定在 1 之後，順序反了會蓋回舊版；不要再跑 `5_fighter.py`；要保留 fx 包對著色器的修正；`shaders/style2/hero_light.gdshaderinc` 要在）。`Style2Shot` 要拿掉已刪的 `stage_events`
+- [ ] 3. `flaky.patch`（不穩的測試、屍體躺平、每次用獨立存檔資料夾、`--fixed-fps 60`），套完先 `--import`
+- [ ] 4. `balance.patch`（菁英數字、警示補滿 0.5 秒、模擬蓋掉菁英血量的錯）。套完把 `docs/菁英對手規格-2026-12-24.md` 的舊數字更新
+- [ ] 5. 菁英、外觀、出場、突然死亡、選單、成就加進 `tools/run_all_tests.sh`，整套連跑兩次；四個場地、十人場、出場牌子、小手機版面截圖看過
+- [ ] 6. 清掉 `tools/art/style2/payload` 與舊畫風沒人用的檔，量安裝包大小；更新素材授權清單
+- [ ] 7. App 圖示用新畫風做幾個給他選（走 domi-icon-control）
+- 還沒查：「沒有方向就原地癱下去」約 1.7% 會滑超過 1.2 公尺；菁英測試「獵人拉到面前」在副本失敗過（合併的子代理在查）
 
-`<暫存>` = `C:\Users\fcharlie\AppData\Local\Temp\claude\s\070297894254\scratchpad`
+平衡結果（各 120 場，沒有場地事件）：代打第一 沙坑 70%、木造 51%、石造 43%、羅馬 35%；一場 36、47、72、81 秒，沙坑比沒菁英時少 8 秒，木造、羅馬各少 17 秒，原因是菁英算 2～3 殺。
+
+`<暫存>` = `C:\Users\fcharlie\AppData\Local\Temp\claude\s\070297894254\scratchpad`。裡面的專案副本都用完了，但刪專案外的資料夾要先問他。C 槽 2026-12-25 只剩 2.3 GB，新副本改放 E 槽。
 
 ## 等多米
+
+- C 槽暫存副本能不能刪
+- 一場時間變短，要不要加「先拿幾殺」（數字是他定的，不要自己改）
 
 - 縮圈圈外要維持深紅，還是改成深紫（圖已傳）
 - `.vibe/hooks/bash-guard.sh` 2026-12-23 03:05 被改成只剩 `exit 0`，要不要還原。不要提交也不要自己還原
