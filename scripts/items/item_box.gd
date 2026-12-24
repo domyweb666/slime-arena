@@ -12,11 +12,11 @@ const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 ## 平塗模式外框幾個螢幕像素（720p）：貼圖最外緣已經畫了 1 像素描邊色，合起來是規格的 3 像素。
 const FLAT_OUTLINE_PIXELS := 2.0
 ## 平塗模式頂面往白色推幾成（六面貼同一張圖，規格要頂面亮一階；色票琥珀本色→亮面約四成）。
-const FLAT_TOP_LIGHTEN := 0.4
+const FLAT_TOP_LIGHTEN := 0.25
 ## 一面的圖（金色箱面加白色「?」），六面都貼同一張。
-const BOX_TEXTURE_PATH := "props/itembox.png"
+const BOX_TEXTURE_PATH := "res://assets/arena/style2/props/itembox.png"
 
-## 金色方塊，跟技能書（扁的書、五種顏色）一眼分得出來；腳下的圈用這個顏色（平塗模式用 FlatPalette.AMBER）。
+## 金色方塊，跟技能書（扁的書、五種顏色）一眼分得出來；腳下的圈用這個顏色（平塗模式用 FlatPalette.GOLD）。
 const BOX_COLOR := Color(1.0, 0.82, 0.12)
 const BOX_SIZE := 0.75
 const OUTLINE_THICKNESS := 0.045
@@ -87,7 +87,7 @@ func _build_ring() -> void:
 	ring.set_radius(_cfg.item_pickup_radius)
 	ring.set_ring_width(0.1)
 	ring.set_dashes(16.0)
-	var color := FlatPalette.AMBER if Art.is_flat() else BOX_COLOR
+	var color := FlatPalette.GOLD if Art.is_flat() else BOX_COLOR
 	ring.set_colors(Color(color, 0.95), Color(color, 0.22))
 	add_child(ring)
 
@@ -108,7 +108,7 @@ func _build_box() -> void:
 	# 每一面剛好一張圖（貼圖大小填跟面一樣大），「?」直接畫在圖上，箱子怎麼轉都看得到。
 	var material := ShaderMaterial.new()
 	material.shader = TEXTURED_BOX_SHADER
-	var box_texture := Art.tex(BOX_TEXTURE_PATH)
+	var box_texture := load(BOX_TEXTURE_PATH) as Texture2D
 	material.set_shader_parameter(&"side_texture", box_texture)
 	material.set_shader_parameter(&"top_texture", box_texture)
 	material.set_shader_parameter(&"box_size", Vector3.ONE * BOX_SIZE)
@@ -117,7 +117,8 @@ func _build_box() -> void:
 	# 平塗：朝畫面右邊的面暗一階、朝上的面亮一階，正面照貼圖原色。
 	material.set_shader_parameter(&"flat_style", Art.is_flat())
 	material.set_shader_parameter(&"flat_top_lighten", FLAT_TOP_LIGHTEN)
-	material.next_pass = outline_material
+	if not Art.is_flat():
+		material.next_pass = outline_material
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE * BOX_SIZE
 	_cube = MeshInstance3D.new()

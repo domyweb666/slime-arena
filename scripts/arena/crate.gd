@@ -8,11 +8,10 @@ extends StaticBody3D
 ## 兩種畫風用同一套圖（tools/art/draw_flat_blocks.py）。位置由 Arena 擺（CRATE_CELLS）。
 
 const GROUP := &"crates"
-const TOP_TEXTURE_PATH := "props/crate_top.png"
-const SIDE_TEXTURE_PATH := "props/crate_side.png"
-const BROKEN_TEXTURE_PATH := "props/crate_broken.png"
+const TOP_TEXTURE_PATH := "res://assets/arena/style2/props/crate_top.png"
+const SIDE_TEXTURE_PATH := "res://assets/arena/style2/props/crate_side.png"
+const BROKEN_TEXTURE_PATH := "res://assets/arena/style2/props/crate_broken.png"
 const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
-const OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 const ITEM_BOX_SCENE := preload("res://scenes/items/ItemBox.tscn")
 
 ## 木箱多大（公尺）：比一格（約 1.22）小一圈。改了要一起改 tools/art/draw_flat_blocks.py 的 CRATE_M（貼圖照這個比例畫）。
@@ -175,20 +174,16 @@ func _spot_clear() -> bool:
 func _build_visual() -> void:
 	var material := ShaderMaterial.new()
 	material.shader = BOX_SHADER
-	material.set_shader_parameter(&"side_texture", Art.tex(SIDE_TEXTURE_PATH))
-	material.set_shader_parameter(&"top_texture", Art.tex(TOP_TEXTURE_PATH))
+	material.set_shader_parameter(&"side_texture", load(SIDE_TEXTURE_PATH) as Texture2D)
+	material.set_shader_parameter(&"top_texture", load(TOP_TEXTURE_PATH) as Texture2D)
 	material.set_shader_parameter(&"box_size", SIZE)
 	material.set_shader_parameter(&"side_tile", Vector2(SIZE.x, SIZE.y))
 	material.set_shader_parameter(&"top_tile", Vector2(SIZE.x, SIZE.z))
 	# 兩種畫風都照平塗算：頂面、正面照貼圖原色，朝畫面右邊的面暗一階（樣板的木箱）。
 	material.set_shader_parameter(&"flat_style", true)
-	var outline_material := ShaderMaterial.new()
-	outline_material.shader = OUTLINE_SHADER
-	outline_material.set_shader_parameter(&"box_mode", true)
 	# 毒圈外的部分不畫（圈外要一片純深紅，木箱不能凸出來）：箱子本體與外框都裁。
 	material.set_shader_parameter(&"zone_clip_on", true)
-	outline_material.set_shader_parameter(&"zone_clip_on", true)
-	material.next_pass = outline_material
+	# 風格二：稜線畫在貼圖裡，不另外加描邊。
 	var mesh := BoxMesh.new()
 	mesh.size = SIZE
 	_visual = MeshInstance3D.new()
@@ -212,7 +207,7 @@ func _spawn_debris() -> void:
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.albedo_texture = Art.tex(BROKEN_TEXTURE_PATH)
+	material.albedo_texture = load(BROKEN_TEXTURE_PATH) as Texture2D
 	ShaderKeeper.keep("unlit_alpha_two_sided", material)
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(DEBRIS_SIZE, DEBRIS_SIZE)
@@ -236,7 +231,7 @@ func _spawn_flat_debris() -> void:
 		_debris_flat_shader.code = DEBRIS_FLAT_SHADER_CODE
 	var material := ShaderMaterial.new()
 	material.shader = _debris_flat_shader
-	material.set_shader_parameter(&"albedo_texture", Art.tex(BROKEN_TEXTURE_PATH))
+	material.set_shader_parameter(&"albedo_texture", load(BROKEN_TEXTURE_PATH) as Texture2D)
 	material.set_shader_parameter(&"noise_cells", float(DEBRIS_FLAT_NOISE_CELLS))
 	material.set_shader_parameter(&"hole", 0.0)
 	var mesh := PlaneMesh.new()

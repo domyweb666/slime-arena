@@ -7,7 +7,7 @@ from arena_common import TILE
 from s2 import *
 
 TILE = dict(TILE, rope=TILE["mosaic"], bone=TILE["carpet"], vine=TILE["earth"])
-src = np.asarray(Image.open(os.path.join(REPO, "assets/arena/arena_atlas.png")).convert("RGB"), np.float32) / 255
+src = np.asarray(Image.open(os.path.join(REPO, "tools/art/style2/arena_atlas_v1.png")).convert("RGB"), np.float32) / 255
 lum = src @ np.array((.3, .59, .11), np.float32)
 A = np.clip(lum[..., None] + (src - lum[..., None]) * 1.25, 0, 1)
 A = A ** 1.18 * (.96, .95, 1.0)                    # 沒重畫的格子：加飽和、壓暗

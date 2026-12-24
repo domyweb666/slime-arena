@@ -5,6 +5,7 @@ extends Node3D
 
 const GROUP := &"book_pickups"
 const TOON_SHADER := preload("res://shaders/toon.gdshader")
+const PROP_SHADER := preload("res://shaders/style2/hero_prop.gdshader")
 const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
 ## 平塗模式的外框：描邊色、螢幕上固定像素粗細，方塊模式撐開轉角不裂（數值寫在 shader 的 uniform 預設值）。
 const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
@@ -16,11 +17,11 @@ const LABEL_FONT := preload("res://default_font.tres")
 const BOOK_SIZE := Vector3(0.72, 1.08, 0.26)
 ## 每一本的封面圖（整張就是平的封面），前後兩面都貼。
 const COVER_TEXTURE_PATHS := {
-	SkillBook.Type.INSTANT: "props/book_instant.png",
-	SkillBook.Type.DOUBLE: "props/book_double.png",
-	SkillBook.Type.SHOCK: "props/book_shock.png",
-	SkillBook.Type.LETHAL: "props/book_lethal.png",
-	SkillBook.Type.CHAIN: "props/book_chain.png",
+	SkillBook.Type.INSTANT: "res://assets/arena/style2/props/book_instant.png",
+	SkillBook.Type.DOUBLE: "res://assets/arena/style2/props/book_double.png",
+	SkillBook.Type.SHOCK: "res://assets/arena/style2/props/book_shock.png",
+	SkillBook.Type.LETHAL: "res://assets/arena/style2/props/book_lethal.png",
+	SkillBook.Type.CHAIN: "res://assets/arena/style2/props/book_chain.png",
 }
 ## 封面圖離書皮多遠，貼太近會跟書皮搶著畫、一閃一閃。
 const COVER_ART_GAP := 0.003
@@ -57,7 +58,8 @@ func _ready() -> void:
 	add_to_group(GROUP)
 	_clock = randf() * 10.0
 	var color := SkillBook.color(book_type)
-	_build_ring(color)
+	# 風格二：撿得到的東西腳下都是金圈，紅色只留給警示（致命那本書的紅只在封面上）。
+	_build_ring(FlatPalette.GOLD if Art.is_flat() else color)
 	_build_book(color)
 	_build_label(color)
 	# 出現時從小長到大，才不會憑空冒出來。
@@ -121,9 +123,10 @@ func _build_book(color: Color) -> void:
 		outline_material.shader = OUTLINE_SHADER
 		outline_material.set_shader_parameter(&"thickness", OUTLINE_THICKNESS)
 	var cover_material := ShaderMaterial.new()
-	cover_material.shader = TOON_SHADER
+	cover_material.shader = PROP_SHADER if Art.is_flat() else TOON_SHADER
 	cover_material.set_shader_parameter(&"albedo", color)
-	cover_material.next_pass = outline_material
+	if not Art.is_flat():
+		cover_material.next_pass = outline_material
 	var cover_mesh := BoxMesh.new()
 	cover_mesh.size = BOOK_SIZE
 	var cover := MeshInstance3D.new()
@@ -134,7 +137,7 @@ func _build_book(color: Color) -> void:
 
 	# 書頁：比封面薄一點、上下與翻頁那一側凸出來一點，看起來才像書不像磚塊。
 	var page_material := ShaderMaterial.new()
-	page_material.shader = TOON_SHADER
+	page_material.shader = PROP_SHADER if Art.is_flat() else TOON_SHADER
 	page_material.set_shader_parameter(&"albedo", FlatPalette.CREAM if Art.is_flat() else PAGE_COLOR)
 	var page_mesh := BoxMesh.new()
 	page_mesh.size = Vector3(BOOK_SIZE.x, BOOK_SIZE.y + 0.05, BOOK_SIZE.z * 0.55)
@@ -151,7 +154,7 @@ func _build_book(color: Color) -> void:
 	assert(COVER_TEXTURE_PATHS.has(book_type), "這本技能書沒有封面圖：%d" % book_type)
 	var art_material := StandardMaterial3D.new()
 	art_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	art_material.albedo_texture = Art.tex(COVER_TEXTURE_PATHS[book_type])
+	art_material.albedo_texture = load(COVER_TEXTURE_PATHS[book_type]) as Texture2D
 	art_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	ShaderKeeper.keep("book_cover", art_material)
 	var art_mesh := QuadMesh.new()

@@ -1,7 +1,7 @@
 class_name ArenaDressing
 extends Node3D
 ## 圓形場地的外觀：沙地、一圈矮牆、牆外的階梯看台。只管看得到的，不擋路、不影響判定（碰撞在 Arena）。
-## 入口只有 build()：這個直徑有正式模型（assets/arena/arena_<直徑>.glb，16／20／24／28）就載入它，沒有就用替身。
+## 入口只有 build()：這個直徑有正式模型（assets/arena/style2/arena_<直徑>.glb，16／20／24／28）就載入它，沒有就用替身。
 ## 替身全部是不打光的頂點色，烤成一個網格、一個材質（一次繪製）。
 
 ## 正式場地要用它載入，不能直接 instantiate glb（原因寫在那支檔案裡）。
