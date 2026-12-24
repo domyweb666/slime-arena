@@ -418,9 +418,9 @@ func _check_page(page: AchievementPage) -> void:
 		for other in boxes:
 			clean = clean and not other.intersects(box)
 		boxes.append(box)
-	_check(clean, "成就頁：15 格都在安全區裡、沒有互疊")
+	_check(clean, "成就頁：每一格都在安全區裡、沒有互疊")
 	_check_layout("成就頁")
-	for id: String in ["thief", "again"]:
+	for id: String in ["five", "again"]:
 		var index := Achievements.LIST.find(Achievements.find(id))
 		_touch(TAP_FINGER, page.cell_center(index), true)
 		_touch(TAP_FINGER, page.cell_center(index), false)

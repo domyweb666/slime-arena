@@ -176,6 +176,9 @@ func _run() -> void:
 		await _test_lives_and_elimination()
 		_cfg.lives = saved_lives
 		_gm.match_manager.rules.kill_target = saved_kill_target
+		# 前面單項測試累積的擊殺歸零，不然目標一調回來，下一殺就結束了。
+		for character in _gm.characters:
+			character.kills = 0
 		_set_match_clock_enabled(true)
 		_set_classic_rules(true)
 		await _test_finisher_orb()
@@ -3254,6 +3257,8 @@ func _test_ai_styles() -> void:
 		"穩健：對手沒破綻就守在圈心附近不出手（離圈心 %.1f 公尺，出手 %d 次）" % [home_gap, casts[0]],
 	)
 	_cast(near, near.global_position + Vector3(0, 0, 1.5))
+	# 存的格子全部用光才算冷卻中。
+	near.slash.cooldown_left = near.stats.slash_charge_time * near.stats.slash_charges
 	await _until(func() -> bool: return casts[0] > 0, 2.5)
 	_check(casts[0] > 0, "穩健：對手跳斬落空、還在冷卻就反擊")
 	_set_ai_enabled_for(ai, false)
@@ -3948,7 +3953,9 @@ func _test_full_match() -> void:
 	_check(rule_broken.is_empty(), "完整對戰：每次死亡都照規則出局（命用完或第 %d 圈之後）%s" % [
 		_cfg.no_respawn_from_round, "" if rule_broken.is_empty() else "：" + "；".join(rule_broken),
 	])
-	_check(eliminations[0] > 0, "完整對戰：有人出局（共 %d 人）" % eliminations[0])
+	# 目標殺數低的時候，殺滿結束之前常常還沒有人用完 5 條命；出局規則有自己的測試。
+	var filled := _gm.match_manager.winner != null and _gm.match_manager.winner.kills >= _gm.match_manager.rules.kill_target
+	_check(eliminations[0] > 0 or filled, "完整對戰：有人出局，或有人先殺滿（出局 %d 人）" % eliminations[0])
 	var eliminated_alive := false
 	for character in _gm.characters:
 		eliminated_alive = eliminated_alive or (mm.is_eliminated(character) and character.is_alive())
