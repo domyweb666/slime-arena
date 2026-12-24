@@ -8,3 +8,6 @@ dl/
 .autotest/
 # hook 的輪數計數
 .vibe/.turn-count
+# Python 快取、畫圖腳本沒指定輸出位置時寫的副本
+__pycache__/
+tools/art/style2/payload/

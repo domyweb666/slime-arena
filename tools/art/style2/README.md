@@ -81,15 +81,6 @@
 | 8 | `python 8_icons.py` | 聯賽的板子、按鈕、全部圖示、書、問號箱、捕獸夾（形狀沿用 `league/make_ui.py`） |
 | 9 | `python imports.py` | 新圖的匯入設定 |
 
-2026-12-25 全面套用後，特效與介面的圖以 `assets/` 裡的為準，`payload/` 與 `code.patch` 是樣張那一版。重畫直接寫進遊戲：`STYLE2_OUT=<專案根目錄>`。
+2026-12-25 已全面套用，圖以 `assets/` 裡的為準。樣張那一版的副本（`payload/` 與 `code.patch`）已刪，要看到 git 裡找（`c1c17c8`）。重畫直接寫進遊戲：`STYLE2_OUT=<專案根目錄>`；不設的話會寫到 `payload/`（不進版本庫）。
 
-## 套進遊戲
-
-1. 把 `payload/` 裡的東西照原本的資料夾蓋進專案根目錄
-2. 專案根目錄執行 `git apply --ignore-whitespace tools/art/style2/code.patch`（以 `7c84353` 為底，換行格式不同所以要加這個參數）
-3. `godot --headless --path . --import`
-4. 看畫面：`godot --path . --resolution 2532x1170 res://scenes/debug/Style2Shot.tscn -- --autotest-style2`，圖在 `.autotest/style2/`
-
-`code.patch` 改到的行為只有畫面：特效支援預乘顏色、火星改相加、柔影子、腳下光圈、閃白變淡、介面換貼圖、角色的三盞即時燈拿掉。判定、時間、大小都沒動。
-
-其他三個場地還沒有風格二的檔案，載入器會自動用舊的。
+寫完執行 `godot --headless --path . --import`，再看畫面：`godot --path . --resolution 2532x1170 res://scenes/debug/Style2Shot.tscn -- --autotest-style2`，圖在 `.autotest/style2/`。
