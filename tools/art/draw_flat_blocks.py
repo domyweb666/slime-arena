@@ -3,7 +3,7 @@
 # 多米 2026-12-17 點頭的樣板：素材原圖/第四版樣板_草方塊箱子.png（腳本 draw_style_samples_grid.py）。
 #   木箱：米色立體方塊（牆的三階＋琥珀角鐵），被跳斬踩扁後碎掉、浮出問號箱。
 #   同日補充：整體配色要極簡、場景寧可素 → 木箱只留最必要的板條。
-#   （草方塊同日拿掉、改回圓形草叢，草叢的圖改由 draw_flat_grass.py 畫；舊的 grass_block_* 圖還留在 assets/ 沒有程式在用。）
+#   （草方塊同日拿掉；舊的 grass_block_* 圖還留在 assets/ 沒有程式在用。）
 #
 # 遊戲裡怎麼用（crate.gd）：
 #   木箱 = 一個 BoxMesh（頂面 crate_top、側面 crate_side），碎掉時地上留一張 crate_broken 一下子。

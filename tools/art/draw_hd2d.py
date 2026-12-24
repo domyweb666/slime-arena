@@ -261,98 +261,6 @@ def post():
     out(cv, "tiles/post.png", 4, opaque=True)
 
 
-# ═══ 草叢 ═══════════════════════════════════════
-def jagged(size, cx, cy, r, amp, seed, lobes=17):
-    rng = random.Random(seed)
-    ph = [rng.uniform(0, 6.28) for _ in range(3)]
-    pts = set()
-    for y in range(size):
-        for x in range(size):
-            a = math.atan2(y + 0.5 - cy, x + 0.5 - cx)
-            rr = r + amp * (math.sin(a * lobes + ph[0]) * 0.5 + math.sin(a * 9 + ph[1]) * 0.3 + math.sin(a * 23 + ph[2]) * 0.2)
-            if math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= rr:
-                pts.add((x, y))
-    return pts
-
-
-def grass_base():
-    """俯視的圓形草皮（128 → 512，直徑約等於圖寬）：橄欖綠，一撮撮葉尖往左上受光，邊緣暗。"""
-    s = 128
-    cv = Canvas(s, s)
-    disc = jagged(s, 64, 64, 59, 3.2, 1)
-    n = fbm(s, 71)
-    dist = edge_dist(disc, 10)
-    for x, y in disc:
-        v = 0.3 + (n[y][x] - 0.5) * 0.4 - 0.18 * (1 - dist[(x, y)] / 10)
-        cv.set(x, y, ramp_pick(MOSS, v, x, y))
-    rng = random.Random(5)
-    for _ in range(900):  # 一撮撮葉子：短短往上的葉片，尖端亮
-        x, y = rng.randrange(4, 124), rng.randrange(4, 124)
-        if (x, y) not in disc or dist[(x, y)] < 2:
-            continue
-        h = rng.randrange(2, 5)
-        lean = rng.choice((-1, 0, 0, 1))
-        base_v = 0.35 + n[y][x] * 0.35
-        for k in range(h):
-            px, py = x + (lean if k == h - 1 else 0), y - k
-            cv.set(px, py, ramp_pick(MOSS, base_v + 0.12 * k, px, py))
-        cv.set(x, y + 1, MOSS[1])
-    out(cv, "env/grass_base.png", 4)
-
-
-def grass_flat():
-    """被壓平的草皮：同一個圓，草橫躺、暗一階，夾一點枯草色。"""
-    s = 128
-    cv = Canvas(s, s)
-    disc = jagged(s, 64, 64, 59, 3.2, 1)
-    n = fbm(s, 72)
-    for x, y in disc:
-        cv.set(x, y, ramp_pick(MOSS, 0.15 + (n[y][x] - 0.5) * 0.3, x, y))
-    rng = random.Random(9)
-    for _ in range(420):
-        x, y = rng.randrange(4, 124), rng.randrange(4, 124)
-        ln = rng.randrange(3, 8)
-        dx = rng.choice((1, -1))
-        if not all((x + dx * i, y) in disc for i in range(ln)):
-            continue
-        dry = rng.random() < 0.15
-        for i in range(ln):
-            v = 0.25 + 0.3 * i / ln
-            cv.set(x + dx * i, y, ramp_pick(DIRT if dry else MOSS, v + (0.3 if dry else 0), x + dx * i, y))
-    out(cv, "env/grass_flat.png", 4)
-
-
-def tuft(seed, n_blades, h_min, h_max, spread, rel):
-    """一撮草的側面（64 → 512，底貼下緣、左右置中）：後排暗、前排亮，葉片從根部暗到葉尖亮。"""
-    s = 64
-    cv = Canvas(s, s)
-    rng = random.Random(seed)
-    blades = []
-    for _ in range(n_blades):
-        bx = 32 + rng.gauss(0, spread)
-        h = rng.uniform(h_min, h_max)
-        lean = rng.uniform(-10, 10) + (bx - 32) * 0.7
-        blades.append((rng.random(), bx, h, lean, rng.uniform(2.2, 3.6)))
-    blades.sort()
-    for depth, bx, h, lean, w0 in blades:
-        steps = int(h * 2.5)
-        for k in range(steps + 1):
-            t = k / steps
-            x = bx + lean * t * t
-            y = 63.5 - h * t
-            wdt = w0 * (1 - t) + 0.5
-            for dx in range(-3, 4):
-                px = int(math.floor(x)) + dx
-                if abs(px + 0.5 - x) <= wdt / 2:
-                    side = (px + 0.5 - x) / max(wdt, 0.6)  # 左邊受光
-                    v = 0.12 + depth * 0.35 + t * 0.45 - side * 0.12
-                    cv.set(px, int(y), ramp_pick(MOSS, v, px, int(y)))
-    for x in range(s):
-        if cv.get(x, 63):
-            cv.set(x, 63, MOSS[0])
-    out(cv, rel, 8)
-
-
 # ═══ 地面點綴（32 → 256，平貼在地上）══════════════
 def deco_rock():
     cv = Canvas(32, 32)
@@ -1095,10 +1003,6 @@ def preview():
 
 if __name__ == "__main__":
     floor(); floor_outside(); wall_side(); wall_top(); post()
-    grass_base(); grass_flat()
-    tuft(1, 26, 18, 30, 9, "env/grass_tuft_1.png")
-    tuft(2, 22, 32, 54, 6, "env/grass_tuft_2.png")
-    tuft(3, 26, 24, 40, 8, "env/grass_tuft_3.png")
     deco_rock(); deco_crack(); deco_flower(); deco_leaves(); deco_pebbles(); deco_dry_grass()
     prop_boulder(); prop_crystal(); prop_tree()
     for n, (s, c) in BOOKS.items():

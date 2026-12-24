@@ -380,29 +380,6 @@ class Fx:
             o += G(s.hit(u * 1.5, 1.05, True), transform='translate(0,-12)')
         return o
 
-    def flame(s, i):
-        """草叢的火：六格循環，錨點在底。"""
-        rng = random.Random(50 + i)
-        cols = {'night': ('#FF7A2E', '#FFB24D', '#FFF0C2'), 'wood': ('#DB4B32', '#EFB935', '#F2E4C4'), 'gummy': ('#FF6A3D', '#FFB52E', '#FFF6C8')}[s.key]
-        o = E(0, -34, 46, 52, fill='url(#warm)', opacity='.7') if s.key == 'night' else ''
-        for k, col in zip((1.0, .7, .38), cols):
-            t, m = rng.uniform(-9, 9), rng.uniform(-4, 4)
-            h = (92 + rng.uniform(-8, 8)) * (k ** .85)
-            w = 27 * k
-            d = 'M0,0C%s,0 %s,%s %s,%sC%s,%s %s,%s %s,%sC%s,%s %s,%s %s,%sC%s,%s %s,0 0,0Z' % tuple(f1(v) for v in (
-                -w * 1.2, -w * 1.3, -h * .38, -w * .7 + m, -h * .6, -w * .5, -h * .5, -w * .1, -h * .72, t * k, -h,
-                w * .3 + t * k, -h * .8, w * .9, -h * .66, w * .85 - m, -h * .42, w * 1.25, -h * .2, w * .9))
-            o += P(d, fill=col, **(dict(stroke=s.st.ink, stroke_width=3.6, stroke_linejoin='round') if s.key == 'wood' and k == 1.0 else {}))
-        return o
-
-    def smoke(s, u):
-        """火上面的煙：往上飄、變小不見。"""
-        o = ''
-        for i, (x, q) in enumerate(((-9, 12), (10, 10), (0, 15))):
-            t = u * 1.1 + i * .07
-            o += s.puff(x * (1 + t * .5), -18 - 92 * t - i * 5, q * min(1, .4 + u * 2.4) * (fade(u, .45) ** .8), .35 + .5 * fade(u, .4))
-        return o
-
     def fuse(s, i):
         pts = star(6, 20 - (i % 2) * 5, 8, turn=i * .4)
         cols = {'night': ('#FFB24D', '#FFF3C4'), 'wood': ('#EFB935', '#F2E4C4'), 'gummy': ('#FF9D1E', '#FFF6C8')}[s.key]
@@ -615,8 +592,6 @@ def sheets(fx):
         'respawn-shimmer': dict(n=10, cols=5, px=(192, 192), size=(128, 128), pivot=(64, 102), ms=75, was=2.3, draw=seq(fx.respawn)),
         'star-burst-pickup': dict(n=8, cols=4, px=(192, 192), size=(108, 108), ms=60, was=1.6, draw=seq(fx.pickup)),
         'bomb-blast': dict(n=10, cols=5, px=(256, 256), size=(256, 256), pivot=(128, 150), ms=70, was=256 / S, draw=seq(fx.bomb)),
-        'fire-flame': dict(n=6, cols=6, px=(144, 192), size=(96, 128), pivot=(48, 116), ms=90, was=96 / S, draw=loop(fx.flame)),
-        'fire-smoke': dict(n=9, cols=9, px=(144, 240), size=(96, 160), pivot=(48, 150), ms=100, was=96 / S, draw=seq(fx.smoke)),
         'fuse-spark': dict(n=4, cols=4, px=(96, 96), size=(48, 48), ms=60, was=48 / S, draw=loop(fx.fuse)),
         'orb-halo': dict(n=6, cols=6, px=(256, 256), size=(192, 192), ms=110, was=192 / S, draw=loop(fx.orb)),
         'wind-streak-a': dict(n=3, cols=3, px=(256, 64), size=(256, 64), ms=110, was=256 / S, draw=loop(fx.wind, 0)),
