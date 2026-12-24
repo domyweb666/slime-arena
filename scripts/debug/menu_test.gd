@@ -10,7 +10,7 @@ const SHOT_DIR := "res://.autotest/"
 const STICK_FINGER := 0
 const TAP_FINGER := 1
 ## 會動到的存檔，測完還原。
-const SAVE_PATHS: Array[String] = [MatchSetup.SAVE_PATH, PlayerNames.SAVE_PATH]
+const SAVE_PATHS: Array[String] = [MatchSetup.TEST_PATH, PlayerNames.SAVE_PATH]
 const LONG_NAME := "阿嬤的拖鞋最厲害"
 ## 模擬的鍵盤高度（畫布座標）：iPhone 橫拿的中文鍵盤連選字列大約佔畫面六成。
 const KEYBOARD_HEIGHT := 430.0
@@ -100,6 +100,10 @@ func _test_start_screen() -> void:
 	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.EASY, "開始畫面：點「簡單」有存")
 	await _tap(start.difficulty_buttons[MatchSetup.Difficulty.HARD])
 	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "開始畫面：改選「困難」有存")
+	await _tap(start.elite_buttons[false])
+	_check(not MatchSetup.load_elites() and MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "開始畫面：菁英選「沒有」有存，難度還在")
+	await _tap(start.elite_buttons[true])
+	_check(MatchSetup.load_elites(), "開始畫面：菁英改回「有」有存")
 	_check_layout("開始畫面")
 	await _shot("1b_practice")
 	await _test_rename(start)
@@ -316,7 +320,7 @@ func _check_stage(gm: GameManager, result: GameResult) -> void:
 			cheering.append(character)
 	_check(cheering.size() == 1 and cheering[0] == gm.player, "結算：只有贏家舉劍")
 	_check(gm.player.visual.stage_face == &"happy" and result._title.text == "你贏了！", "贏：大字「你贏了！」、自己是開心的臉")
-	var reason := "第一個打倒 %d 個人" % gm.match_manager.rules.kill_target
+	var reason := "第一個拿到 %d 殺" % gm.match_manager.rules.kill_target
 	_check(result._reason.text == reason, "贏：寫怎麼贏的（%s）" % result._reason.text)
 	_check(gm.achievements.fresh.size() >= 1 and _column_text(result).contains("拿到 %d 個成就" % gm.achievements.fresh.size()), "結算：列出這局拿到的成就")
 	_check_tags(result, "結算")
@@ -367,7 +371,7 @@ func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
 	var order: Array[SlimeCharacter] = [rival, gm.characters[2], gm.player, gm.characters[3]]
 	var kills := gm.player.kills
 	gm.player.kills = 4
-	_check(result._reason_text(rival, order) == "再打倒 %d 個人就贏了" % (gm.match_manager.rules.kill_target - 4), "輸：寫還差幾隻")
+	_check(result._reason_text(rival, order) == "再拿 %d 殺就贏了" % (gm.match_manager.rules.kill_target - 4), "輸：寫還差幾隻")
 	gm.player.kills = kills
 
 
@@ -557,7 +561,7 @@ func _gm() -> GameManager:
 ## 玩家一擊打死 victim。
 func _kill(gm: GameManager, victim: SlimeCharacter) -> void:
 	victim.invuln_left = 0.0
-	victim.receive_hit(gm.player, Cfg.data.max_hp, Vector3.RIGHT)
+	victim.receive_hit(gm.player, victim.health.max_hp, Vector3.RIGHT)
 
 
 func _wait_start() -> StartScreen:

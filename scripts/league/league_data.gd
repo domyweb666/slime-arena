@@ -108,9 +108,11 @@ static func player_stats(cards: Array[String], gear_ids: Array[String]) -> Fight
 	return stats
 
 
-static func match_rules(venue: Dictionary) -> MatchRules:
+## with_elites 關掉就沒有菁英，那幾個位子換成一般對手，人數不變（單場練習的選項，聯賽一律有）。
+static func match_rules(venue: Dictionary, with_elites := true) -> MatchRules:
 	var rules := MatchRules.create(venue["fighters"], venue["kills"], venue["diameter"], venue["lives"])
-	rules.elites.assign(venue["elites"])
+	if with_elites:
+		rules.elites.assign(venue["elites"])
 	return rules
 
 

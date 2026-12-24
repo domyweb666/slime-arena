@@ -28,6 +28,8 @@ const BACK_SIZE := Vector2(180.0, 88.0)
 const CAPTION_WIDTH := 132.0
 ## 四種人數平分跟三個難度一樣寬的一排。
 const FIGHTERS_SIZE := Vector2(132.0, 84.0)
+## 有、沒有平分同樣寬的一排。
+const ELITES_SIZE := Vector2(276.0, 84.0)
 const SECTION_GAP := 20.0
 const TITLE_GAP := 34.0
 ## 大劍客跟右邊那一欄隔多遠。
@@ -60,11 +62,16 @@ var rename_confirm: TouchButton
 ## 難度 → 那顆按鈕。
 var difficulty_buttons: Dictionary[MatchSetup.Difficulty, TouchButton] = {}
 
+## 單場練習有沒有菁英 → 那顆按鈕。
+var elite_buttons: Dictionary[bool, TouchButton] = {}
+
 var _menu: Control
 var _safe: CenterContainer
 var _corner: Control
 var _difficulty := MatchSetup.Difficulty.NORMAL
 var _fighters := 4
+var _elites := true
+var _title: Control
 var _main_page: VBoxContainer
 var _practice_page: VBoxContainer
 
@@ -80,6 +87,7 @@ func _ready() -> void:
 	_build_menu()
 	_select(MatchSetup.load_difficulty())
 	_select_fighters(_fighters)
+	_select_elites(MatchSetup.load_elites())
 	if MENU_TEST_FLAG in arguments:
 		_start_test("MenuTest", MENU_TEST_SCRIPT)
 
@@ -122,7 +130,8 @@ func _build_menu() -> void:
 	_safe.add_child(front)
 	front.add_child(StartTitle.make_hero())
 	front.add_child(column)
-	column.add_child(StartTitle.new())
+	_title = StartTitle.new()
+	column.add_child(_title)
 
 	_main_page = _add_page(column, "MainPage")
 	league_button = LeagueStyle.button("進聯賽", true, LEAGUE_SIZE, LEAGUE_FONT_SIZE)
@@ -145,10 +154,14 @@ func _add_page(parent: Control, page_name: String) -> VBoxContainer:
 	return made
 
 
-## 單場練習：幾個人（場地大小與要打倒幾個照聯賽那一級）、電腦多強。不吃聯賽的卡片與裝備。
+## 單場練習：幾個人（場地大小與要打倒幾個照聯賽那一級）、電腦多強、要不要有菁英。不吃聯賽的卡片與裝備。
+## 三排選項加大標題放不下，這一頁換成小橫幅。
 func _build_practice(column: Control) -> void:
 	_practice_page = _add_page(column, "PracticePage")
 	_practice_page.hide()
+	var heading := LeagueStyle.banner("單場練習")
+	heading.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_practice_page.add_child(heading)
 	var people := _add_choice_row("幾個人", "Fighters")
 	for venue in LeagueData.VENUES:
 		var count: int = venue["fighters"]
@@ -164,6 +177,12 @@ func _build_practice(column: Control) -> void:
 		button.pressed.connect(_on_difficulty_pressed.bind(value))
 		row.add_child(button)
 		difficulty_buttons[value] = button
+	var elites := _add_choice_row("菁英對手", "Elites")
+	for value: bool in [true, false]:
+		var button := TouchButton.create("有" if value else "沒有", TouchButton.Look.OPTION, ELITES_SIZE, DIFFICULTY_FONT_SIZE)
+		button.pressed.connect(_on_elites_pressed.bind(value))
+		elites.add_child(button)
+		elite_buttons[value] = button
 
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_END
@@ -193,6 +212,7 @@ func _add_choice_row(caption: String, row_name: String) -> HBoxContainer:
 
 
 func _show_practice(shown: bool) -> void:
+	_title.visible = not shown
 	_main_page.visible = not shown
 	_practice_page.visible = shown
 
@@ -207,7 +227,7 @@ func _start_practice() -> void:
 	LeagueProgress.playing = false
 	for venue in LeagueData.VENUES:
 		if venue["fighters"] == _fighters:
-			MatchRules.next = LeagueData.match_rules(venue)
+			MatchRules.next = LeagueData.match_rules(venue, _elites)
 	_enter_match()
 
 
@@ -327,6 +347,17 @@ func _select(value: MatchSetup.Difficulty) -> void:
 func _on_difficulty_pressed(value: MatchSetup.Difficulty) -> void:
 	_select(value)
 	MatchSetup.save_difficulty(value)
+
+
+func _select_elites(value: bool) -> void:
+	_elites = value
+	for key in elite_buttons:
+		elite_buttons[key].set_look(TouchButton.Look.OPTION_SELECTED if key == value else TouchButton.Look.OPTION)
+
+
+func _on_elites_pressed(value: bool) -> void:
+	_select_elites(value)
+	MatchSetup.save_elites(value)
 
 
 func _enter_match() -> void:

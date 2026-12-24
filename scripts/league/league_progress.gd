@@ -2,6 +2,7 @@ class_name LeagueProgress
 extends RefCounted
 ## 聯賽打到哪：場地、贏幾場、拿到的卡片與裝備、還沒選的那三張卡、看過哪些故事。存在 user://league.cfg，讀寫只在這支。
 ## 每贏一場、每選一次就存。打到一半離開不存，等於沒打；輸了也不變，重打同一場。
+## 打倒過的菁英（beaten）：一場分出勝負時才記，輸了也算；打到一半離開不記，跟上面同一個規矩。只有聯賽算，從頭開始也不會清掉。
 ## 存檔壞掉：大聲報錯，把壞的那份另外留著，從頭開始，聯賽畫面會寫出來（notice）。壞檔搬不走就不再存，免得蓋掉它。
 ## 跑測試、截圖時一律用另一個檔（跟成就存檔同一套判斷）。
 
@@ -36,17 +37,24 @@ var gear: Array[String] = []
 ## 贏了還沒選的三張卡；空的就是沒有要選的。
 var offered: Array[String] = []
 var seen: Array[String] = []
+## 自己在聯賽打倒過的菁英（EliteData 的 id）。
+var beaten: Array[String] = []
 ## 要讓玩家知道的事（壞檔、存不進去），沒事是空的。
 var notice := ""
 
 var _path := ""
 var _blocked := false
+## 這一場打倒、還沒分出勝負所以還沒存的菁英，以及是哪一場（MatchManager 的 instance id）。
+var _downed: Array[String] = []
+var _downed_match := 0
 
 
 ## 整個遊戲共用一份，第一次用到才讀檔。
 static func current() -> LeagueProgress:
 	if _current == null:
 		_current = load_saved()
+		if not GameEvents.character_died.is_connected(_on_character_died):
+			GameEvents.character_died.connect(_on_character_died)
 	return _current
 
 
@@ -149,15 +157,47 @@ func pick_gear(id: String) -> void:
 	save()
 
 
+## 聯賽裡自己打倒了菁英：先記著，等這一場分出勝負。算誰打倒的跟擊殺數同一套（推下洞也算）。
+## 比 MatchManager 早收到（GameManager 先叫 current() 才建它），所以決勝那一殺在這裡還算比賽中。
+static func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
+	if victim.elite_id.is_empty() or killer == null or not killer.is_local_player:
+		return
+	var game := victim.get_tree().current_scene as GameManager
+	if game == null or game.league == null or not game.match_manager.is_running():
+		return
+	game.league._note_downed(victim.elite_id, game.match_manager)
+
+
+func _note_downed(id: String, match_manager: MatchManager) -> void:
+	if _downed_match != match_manager.get_instance_id():
+		_downed_match = match_manager.get_instance_id()
+		_downed = []
+		# 跟勝場一樣，決勝特寫一開始就存。
+		match_manager.decisive_kill.connect(_keep_downed.unbind(3))
+		match_manager.match_ended.connect(_keep_downed.unbind(1))
+	if not id in _downed:
+		_downed.append(id)
+
+
+func _keep_downed() -> void:
+	var fresh := _downed.filter(func(id: String) -> bool: return not id in beaten)
+	_downed = []
+	if not fresh.is_empty():
+		beaten.append_array(fresh)
+		save()
+
+
 func mark_story_seen(story: String) -> void:
 	if not story in seen:
 		seen.append(story)
 		save()
 
 
-## 從頭開始：場地、卡片、裝備全部清掉。
+## 從頭開始：場地、卡片、裝備全部清掉。打倒過的菁英留著。
 func restart() -> void:
+	var kept := beaten
 	_clear()
+	beaten = kept
 	save()
 
 
@@ -175,6 +215,7 @@ func save() -> bool:
 	file.set_value(SECTION, "gear", Array(gear, TYPE_NIL, &"", null))
 	file.set_value(SECTION, "offered", Array(offered, TYPE_NIL, &"", null))
 	file.set_value(SECTION, "seen", Array(seen, TYPE_NIL, &"", null))
+	file.set_value(SECTION, "beaten", Array(beaten, TYPE_NIL, &"", null))
 	var error := file.save(_path + TEMP_SUFFIX)
 	if error == OK:
 		error = DirAccess.rename_absolute(_path + TEMP_SUFFIX, _path)
@@ -195,6 +236,7 @@ func _clear() -> void:
 	gear = []
 	offered = []
 	seen = []
+	beaten = []
 
 
 func _load() -> void:
@@ -226,15 +268,17 @@ func _read(file: ConfigFile) -> String:
 	var venue_id: Variant = file.get_value(SECTION, "venue", null)
 	venue = LeagueData.venue_index(venue_id) if venue_id is String else -1
 	if venue < 0:
-		return "不認得的場地 %s" % venue_id
+		return "不認得的場地 %s" % str(venue_id)
 	var saved_wins: Variant = file.get_value(SECTION, "wins", null)
 	if not saved_wins is int or saved_wins < 0 or saved_wins > MAX_WINS:
-		return "勝場不對 %s" % saved_wins
+		return "勝場不對 %s" % str(saved_wins)
 	wins = saved_wins
 	var saved_finished: Variant = file.get_value(SECTION, "finished", null)
 	if not saved_finished is bool or (saved_finished and not is_last_venue()):
-		return "有沒有破關不對 %s" % saved_finished
+		return "有沒有破關不對 %s" % str(saved_finished)
 	finished = saved_finished
+	if is_last_venue() and wins_left() == 0 and not finished:
+		return "最後一個場地打贏了卻沒有破關"
 	for key: String in ["cards", "gear", "offered", "seen"]:
 		var list: Variant = file.get_value(SECTION, key, null)
 		if not list is Array or not list.all(func(item: Variant) -> bool: return item is String):
@@ -250,4 +294,17 @@ func _read(file: ConfigFile) -> String:
 	for i in gear.size():
 		if LeagueData.gear(gear[i]).get("slot") != LeagueData.SLOTS[i]:
 			return "裝備不對 %s" % gear[i]
+	_read_beaten(file.get_value(SECTION, "beaten", []))
 	return ""
+
+
+## 舊存檔沒有這一欄，就是還沒打倒過。這一欄壞了只丟掉看不懂的，不為了打勾把整份進度當壞檔。
+func _read_beaten(list: Variant) -> void:
+	if not list is Array:
+		push_error("[LeagueProgress] 打倒過的菁英不是一串名字：%s，當作沒打倒過" % str(list))
+		return
+	for id: Variant in list:
+		if not id is String or EliteData.entry(id).is_empty():
+			push_error("[LeagueProgress] 打倒過的菁英裡有不認得的：%s，不算" % str(id))
+		elif not id in beaten:
+			beaten.append(id)

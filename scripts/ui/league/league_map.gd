@@ -1,6 +1,6 @@
 class_name LeagueMap
 extends Control
-## 聯賽畫面：左邊由下到上四個場地（現在在哪、贏了幾場），右邊是手上的裝備、卡片、還要贏幾場，和「開打」。
+## 聯賽畫面：左邊由下到上四個場地（現在在哪、贏了幾場、有哪些菁英），右邊是手上的裝備、卡片、還要贏幾場，和「開打」。
 ## 「從頭開始」會清掉進度，要再按一次確認。
 
 signal fight_requested
@@ -9,7 +9,9 @@ signal restart_requested
 
 const TOP_HEIGHT := LeagueStyle.BUTTON_HEIGHT
 const FIGHT_HEIGHT := 92.0
-const PICTURE_SIZE := Vector2(168.0, 104.0)
+const PICTURE_SIZE := Vector2(112.0, 69.0)
+## 左邊比右邊寬：羅馬那一排要放得下三個菁英。
+const VENUES_STRETCH := 1.28
 const GEAR_SIDE := 84.0
 const CARD_SIDE := 40.0
 const LOCKED_TINT := Color(0.55, 0.5, 0.47)
@@ -19,6 +21,8 @@ var restart_button: TouchButton
 var fight_button: TouchButton
 ## 場地 id → 那一排。
 var venue_rows: Dictionary[String, PanelContainer] = {}
+## 菁英 id → 頭像那一格。
+var elite_badges: Dictionary[String, EliteBadge] = {}
 var goal_label: Label
 var notice_label: Label
 var confirm: Control
@@ -91,6 +95,7 @@ func _make_venues() -> Control:
 	var column := VBoxContainer.new()
 	column.mouse_filter = MOUSE_FILTER_IGNORE
 	column.size_flags_horizontal = SIZE_EXPAND_FILL
+	column.size_flags_stretch_ratio = VENUES_STRETCH
 	column.add_theme_constant_override(&"separation", LeagueStyle.GAP_SMALL)
 	# 由下往上打：最後一個場地在最上面。
 	for i in range(LeagueData.VENUES.size() - 1, -1, -1):
@@ -108,10 +113,13 @@ func _make_venue(index: int) -> PanelContainer:
 	panel.name = "Venue_%s" % venue["id"]
 	panel.mouse_filter = MOUSE_FILTER_IGNORE
 	panel.size_flags_vertical = SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override(&"panel", LeagueStyle.stone(true, 18.0) if here else LeagueStyle.board(18.0))
+	var frame := LeagueStyle.stone(true, 18.0) if here else LeagueStyle.board(18.0)
+	# 右邊多留一點，菁英的名字才不會貼到銅邊。
+	frame.content_margin_right = 26.0
+	panel.add_theme_stylebox_override(&"panel", frame)
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", LeagueStyle.GAP_LARGE)
+	row.add_theme_constant_override(&"separation", LeagueStyle.GAP)
 	panel.add_child(row)
 	row.add_child(LeagueStyle.picture(LeagueStyle.texture("venue_" + venue["id"]), PICTURE_SIZE))
 	var words := VBoxContainer.new()
@@ -133,7 +141,21 @@ func _make_venue(index: int) -> PanelContainer:
 		line.add_child(state)
 	else:
 		panel.modulate = LOCKED_TINT
+	row.add_child(_make_elites(venue, here))
 	return panel
+
+
+func _make_elites(venue: Dictionary, on_stone: bool) -> Control:
+	var row := HBoxContainer.new()
+	row.name = "Elites"
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_theme_constant_override(&"separation", LeagueStyle.GAP_SMALL)
+	for id: String in venue["elites"]:
+		var badge := EliteBadge.new(id, id in _progress.beaten, LeagueStyle.INK if on_stone else LeagueStyle.CREAM)
+		row.add_child(badge)
+		elite_badges[id] = badge
+	return row
 
 
 # ---------- 右邊：裝備、卡片、開打 ----------

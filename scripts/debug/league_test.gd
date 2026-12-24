@@ -1,6 +1,6 @@
 extends Node
 ## 聯賽測試（正常遊玩不會載入）：從第一場一路贏到破關、輸了重打、選卡進到屬性、卡片上限、壞存檔、選到一半關掉再開、
-## 死掉後招式卡還在、單場練習不吃聯賽的卡片與裝備、設定檔不被改到。勝負用 MatchManager._finish 直接判。
+## 死掉後招式卡還在、單場練習不吃聯賽的卡片與裝備、設定檔不被改到、打倒菁英的勾、練習要不要菁英。勝負用 MatchManager._finish 直接判。
 ## 用法：godot --headless --path . res://scenes/debug/LeagueTest.tscn -- --menutest-league
 ## 參數用 --menutest 開頭，成就與聯賽才會寫到測試用的存檔。
 
@@ -12,6 +12,9 @@ const MAIN_SCENE_PATH := "res://scenes/main/Main.tscn"
 var _passes := 0
 var _failures: Array[String] = []
 var _real_files: Dictionary[String, PackedByteArray] = {}
+## 成就每一場都當場驗，不只看頭尾的差：測試存檔是每個 Godot 共用的，別的 Godot 同時跑測試會把總數蓋掉。
+var _counted := 0
+var _last_plays := -1
 
 
 func _ready() -> void:
@@ -26,7 +29,7 @@ func _ready() -> void:
 
 
 func _run() -> void:
-	for path: String in [LeagueProgress.SAVE_PATH, AchievementProgress.SAVE_PATH]:
+	for path: String in [LeagueProgress.SAVE_PATH, AchievementProgress.SAVE_PATH, MatchSetup.SAVE_PATH]:
 		_real_files[path] = FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
 	_check(LeagueProgress.path_for_run() == LeagueProgress.TEST_PATH, "測試用另一個存檔")
 	_clean()
@@ -35,10 +38,13 @@ func _run() -> void:
 	_test_cards()
 	_test_offers()
 	_test_saves()
+	_test_beaten_saves()
+	_test_setup_saves()
 	_clean()
 	await _test_full_run()
 	await _test_books()
 	await _test_practice()
+	await _test_practice_elites()
 	_check(_config_print() == config, "整輪打完，GameConfig 一個數字都沒變")
 	for path in _real_files:
 		var now := FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
@@ -129,6 +135,9 @@ func _test_saves() -> void:
 		"勝場不是數字": _save_text({"wins": "\"很多\""}),
 		"三張裡有重複": _save_text({"offered": "[\"hp\", \"hp\", \"heal\"]"}),
 		"裝備跟場地對不上": _save_text({"gear": "[\"helmet_wing\"]"}),
+		"場地是一串": _save_text({"venue": "[\"pit\", \"wood\"]"}),
+		"勝場是一串": _save_text({"wins": "[1, 2]"}),
+		"決賽贏了卻沒破關": _save_text({"venue": "\"rome\"", "gear": "[\"sword_heavy\", \"helmet_wing\", \"armor_plate\"]"}),
 	}
 	for case in cases:
 		_clean()
@@ -143,6 +152,50 @@ func _test_saves() -> void:
 		)
 		_check(kept.size() == 1 and FileAccess.get_file_as_string("user://" + kept[0]) == cases[case], "壞存檔（%s）：原本那份留著" % case)
 		_check(loaded.save() and LeagueProgress.load_saved().notice.is_empty(), "壞存檔（%s）：之後照常能存" % case)
+
+
+## 打倒過的菁英：舊存檔沒有這一欄、這一欄壞掉，其他進度都要在。
+func _test_beaten_saves() -> void:
+	var cases: Dictionary[String, Array] = {
+		"舊存檔沒有這一欄": [_save_text({}), []],
+		"有兩個": [_save_text({"beaten": "[\"bull\", \"spin\"]"}), ["bull", "spin"]],
+		"不是一串": [_save_text({"beaten": "\"bull\""}), []],
+		"是數字": [_save_text({"beaten": "7"}), []],
+		"是空值": [_save_text({"beaten": "null"}), []],
+		"混到不認得的": [_save_text({"beaten": "[\"bull\", \"dragon\", 3, [\"net\"], null, \"bull\"]"}), ["bull"]],
+	}
+	for case in cases:
+		_clean()
+		var file := FileAccess.open(LeagueProgress.TEST_PATH, FileAccess.WRITE)
+		file.store_string(cases[case][0])
+		file.close()
+		var loaded := LeagueProgress.load_saved()
+		_check(loaded.beaten == _ids(cases[case][1]), "菁英的勾（%s）：讀到 %s" % [case, loaded.beaten])
+		_check(loaded.wins == 1 and loaded.cards == _ids(["hp"]) and loaded.notice.is_empty() and _broken_files().is_empty(), "菁英的勾（%s）：其他進度都在，不當壞檔" % case)
+		_check(loaded.save() and LeagueProgress.load_saved().beaten == loaded.beaten, "菁英的勾（%s）：存了再讀一樣" % case)
+	var progress := LeagueProgress.load_saved()
+	progress.restart()
+	_check(progress.beaten == _ids(["bull"]) and LeagueProgress.load_saved().beaten == _ids(["bull"]) and progress.cards.is_empty(), "從頭開始：卡片清掉，菁英的勾留著")
+
+
+## 難度與要不要菁英放同一個檔，互相不能蓋掉；壞掉就用預設。
+func _test_setup_saves() -> void:
+	_check(MatchSetup.path_for_run() == MatchSetup.TEST_PATH, "比賽設定：測試用另一個存檔")
+	_check(MatchSetup.load_elites() and MatchSetup.load_difficulty() == MatchSetup.Difficulty.NORMAL, "比賽設定：沒有存檔就是普通、有菁英")
+	_write_setup("[match]\n\ndifficulty=\"hard\"\n")
+	_check(MatchSetup.load_elites() and MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "比賽設定：舊存檔只有難度，菁英當作有")
+	_check(MatchSetup.save_elites(false) and not MatchSetup.load_elites() and MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "比賽設定：存菁英不會洗掉難度")
+	_check(MatchSetup.save_difficulty(MatchSetup.Difficulty.EASY) and not MatchSetup.load_elites() and MatchSetup.load_difficulty() == MatchSetup.Difficulty.EASY, "比賽設定：存難度不會洗掉菁英")
+	for text: String in ["亂碼 [[[ ===", "", "[match]\n\ndifficulty=[1, 2]\nelites=\"maybe\"\n"]:
+		_write_setup(text)
+		_check(MatchSetup.load_elites() and MatchSetup.load_difficulty() == MatchSetup.Difficulty.NORMAL, "比賽設定壞掉（%s）：用預設" % text.left(6))
+		_check(MatchSetup.save_elites(false) and not MatchSetup.load_elites(), "比賽設定壞掉（%s）：之後照常能存" % text.left(6))
+
+
+func _write_setup(text: String) -> void:
+	var file := FileAccess.open(MatchSetup.TEST_PATH, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
 
 
 func _save_text(changes: Dictionary) -> String:
@@ -161,7 +214,6 @@ func _test_full_run() -> void:
 	await _open(START_SCENE_PATH)
 	var start := get_tree().current_scene as StartScreen
 	await _press(start.league_button, "開始畫面的「進聯賽」")
-	var plays := AchievementProgress.load_saved().plays
 	var matches := 0
 	for venue_index in LeagueData.VENUES.size():
 		var venue := LeagueData.VENUES[venue_index]
@@ -172,6 +224,7 @@ func _test_full_run() -> void:
 			var map := screen.page as LeagueMap
 			_check(map != null, "%s：在場地圖上" % tag)
 			_check(screen.progress.venue == venue_index and screen.progress.wins == win, "%s：場地與勝場對" % tag)
+			_check_badges(map, tag)
 			await _press(map.fight_button, "%s的「開打」" % tag)
 			var gm := await _match()
 			_check_match(gm, venue, LeagueProgress.current(), tag)
@@ -192,7 +245,9 @@ func _test_full_run() -> void:
 	_check(LeagueProgress.current().finished, "破關後關掉再開還是破關")
 	await _open(LEAGUE_SCENE_PATH)
 	end_map = (await _league()).page as LeagueMap
-	_check(AchievementProgress.load_saved().plays == plays + matches, "成就：聯賽的 %d 場都有算" % matches)
+	_check(_counted == matches, "成就：聯賽的 %d 場都有算（當場驗到 %d 場）" % [matches, _counted])
+	_check(LeagueProgress.current().beaten == _ids(["bull", "spin", "net", "wall", "crack"]), "菁英：打倒過的都存著 %s" % [LeagueProgress.current().beaten])
+	_check_badges(end_map, "破關後")
 
 	# 從頭開始要再確認一次。
 	await _press(end_map.fight_button, "破關後的「從頭開始」")
@@ -204,6 +259,22 @@ func _test_full_run() -> void:
 	await _story(LeagueProgress.STORY_START)
 	var saved := LeagueProgress.load_saved()
 	_check(saved.venue == 0 and not saved.finished and saved.cards.is_empty() and saved.gear.is_empty(), "全部清掉：從第一個場地重來")
+	_check(saved.beaten.size() == 5, "全部清掉：打倒過的菁英還留著")
+
+
+## 四個場地的菁英都列出來，名字沒被切、整格在畫面裡，打倒過的才有勾。
+func _check_badges(map: LeagueMap, tag: String) -> void:
+	var wanted := 0
+	var right := true
+	for venue in LeagueData.VENUES:
+		for id: String in venue["elites"]:
+			wanted += 1
+			var badge := map.elite_badges[id]
+			var row := map.venue_rows[venue["id"]].get_global_rect()
+			right = right and row.encloses(badge.get_global_rect()) and SafeArea.rect().grow(0.5).encloses(row)
+			right = right and badge.name_label.text == EliteData.entry(id)["name"] and badge.name_label.get_minimum_size().x <= EliteBadge.WIDTH
+			right = right and badge.icon.texture != null and badge.beaten == (id in LeagueProgress.current().beaten) and badge.beaten == (badge.find_child("Tick", true, false) != null)
+	_check(right and map.elite_badges.size() == wanted, "%s：%d 個菁英都列出來，打倒過的才有勾（%d 個）" % [tag, wanted, LeagueProgress.current().beaten.size()])
 
 
 func _check_match(gm: GameManager, venue: Dictionary, progress: LeagueProgress, tag: String) -> void:
@@ -228,11 +299,12 @@ func _check_match(gm: GameManager, venue: Dictionary, progress: LeagueProgress, 
 
 func _leave_midway(gm: GameManager) -> GameManager:
 	var before := FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH)
-	gm.player.kills = 3
+	_take_down(gm, "bull", gm.player)
+	_check(gm.player.kills == 2 and gm.match_manager.is_running(), "打到一半離開：先打倒了瘋牛")
 	gm.pause_match()
 	gm.pause_menu.home_requested.emit()
 	await _until(func() -> bool: return get_tree().current_scene is StartScreen)
-	_check(FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH) == before, "打到一半離開：進度檔沒變，不算輸也不算贏")
+	_check(FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH) == before, "打到一半離開：進度檔沒變，不算輸也不算贏，打倒的菁英也不算")
 	await _press((get_tree().current_scene as StartScreen).league_button, "離開後再進聯賽")
 	var screen := await _league()
 	_check(screen.page is LeagueMap, "離開後再進來：直接到場地圖，故事不重播")
@@ -245,8 +317,18 @@ func _lose(gm: GameManager, tag: String) -> GameManager:
 	var cards := progress.cards.duplicate()
 	var wins := progress.wins
 	var old_id := gm.get_instance_id()
+	if progress.venue == 0:
+		_take_down(gm, "bull", gm.characters[2])
+	elif progress.venue == 1:
+		_take_down(gm, "spin", gm.player)
+		_check(not "spin" in LeagueProgress.load_saved().beaten, "%s：打倒陀螺，還沒分出勝負先不存" % tag)
 	gm.characters[1].kills = 2
+	_watch_plays(gm)
 	gm.match_manager._finish(gm.characters[1])
+	if progress.venue == 0:
+		_check(progress.beaten.is_empty() and LeagueProgress.load_saved().beaten.is_empty(), "%s輸了：瘋牛是別人打倒的，不打勾" % tag)
+	elif progress.venue == 1:
+		_check(LeagueProgress.load_saved().beaten == _ids(["bull", "spin"]), "%s輸了：自己打倒的陀螺照樣打勾，存好了" % tag)
 	await _until(func() -> bool: return gm.hud._result.visible)
 	var result := gm.hud._result
 	result.skip()
@@ -270,7 +352,9 @@ func _win(gm: GameManager, venue_index: int, win: int, tag: String) -> void:
 	gm.player.kills = mm.rules.kill_target - 1
 	var victim := gm.characters[1]
 	victim.invuln_left = 0.0
+	_watch_plays(gm)
 	victim.receive_hit(gm.player, victim.health.max_hp, Vector3.RIGHT)
+	_check(victim.elite_id in LeagueProgress.load_saved().beaten, "%s贏了：最後一擊打倒的%s也打勾，特寫沒播完就存好" % [tag, EliteData.entry(victim.elite_id)["name"]])
 	var is_final := venue_index == LeagueData.VENUES.size() - 1
 	var saved := LeagueProgress.load_saved()
 	_check(saved.wins == win + 1 and saved.finished == is_final, "%s贏了：特寫還沒播完就已經存好" % tag)
@@ -314,6 +398,29 @@ func _win(gm: GameManager, venue_index: int, win: int, tag: String) -> void:
 	await _press(pick.confirm_button, "「就選這個」（裝備）")
 	saved = LeagueProgress.load_saved()
 	_check(saved.venue == venue_index + 1 and saved.wins == 0 and saved.gear.back() == gear_id, "%s：換到下一個場地，裝備存好了（%s）" % [tag, gear_id])
+
+
+func _take_down(gm: GameManager, id: String, by: SlimeCharacter) -> void:
+	for character in gm.characters:
+		if character.elite_id == id:
+			character.invuln_left = 0.0
+			character.receive_hit(by, character.health.max_hp, Vector3.RIGHT)
+			_check(not character.is_alive(), "打倒了%s" % character.display_name)
+			return
+	_check(false, "場上沒有 %s" % id)
+
+
+## 接在成就之後（同一個訊號，後接的後收到）：分出勝負的那一刻就看有沒有多一場、有沒有存進檔案。
+func _watch_plays(gm: GameManager) -> void:
+	var tracker := gm.achievements
+	var before := tracker.progress.plays
+	if _last_plays >= 0 and before != _last_plays:
+		print("[leaguetest] 注意：成就的測試存檔在兩場之間被動過（%d → %d），有別的 Godot 在用同一個檔" % [_last_plays, before])
+	gm.match_manager.match_ended.connect(func(_winner: SlimeCharacter) -> void:
+		_last_plays = tracker.progress.plays
+		if _last_plays == before + 1 and AchievementProgress.load_saved().plays == _last_plays:
+			_counted += 1
+	)
 
 
 func _story(id: String) -> void:
@@ -364,7 +471,6 @@ func _test_practice() -> void:
 	for venue in LeagueData.VENUES:
 		await _open(START_SCENE_PATH)
 		var before := FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH)
-		var plays := AchievementProgress.load_saved().plays
 		var start := get_tree().current_scene as StartScreen
 		await _press(start.practice_button, "「單場練習」")
 		await _press(start.fighter_buttons[venue["fighters"]], "%d 人" % venue["fighters"])
@@ -381,11 +487,50 @@ func _test_practice() -> void:
 				clean = clean and character.stats.get(stat) == plain.get(stat)
 		_check(clean, "%s：沒吃聯賽的卡片與裝備，一般人都是基本數字" % tag)
 		_check(gm.characters.size() == venue["fighters"] and gm.match_manager.rules.kill_target == venue["kills"], "%s：人數與殺數對" % tag)
+		_check(_elite_ids(gm) == _ids(venue["elites"]), "%s：預設有菁英 %s" % [tag, _elite_ids(gm)])
+		_take_down(gm, venue["elites"][0], gm.player)
+		_watch_plays(gm)
+		var counted := _counted
 		gm.match_manager._finish(gm.player)
 		await _until(func() -> bool: return gm.hud._result.visible)
 		_check(gm.hud._result.again_button.text == "再來一局" and not gm.hud._result._league_line.visible, "%s：結算是一般的" % tag)
-		_check(FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH) == before, "%s：贏了不算聯賽的場次" % tag)
-		_check(AchievementProgress.load_saved().plays == plays + 1, "%s：成就照樣累計" % tag)
+		_check(FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH) == before, "%s：贏了不算聯賽的場次，打倒的菁英也不打勾" % tag)
+		_check(_counted == counted + 1, "%s：成就照樣累計" % tag)
+
+
+## 關掉菁英：那一場一個都沒有、人數不變、下次打開還記得；聯賽照樣有。
+func _test_practice_elites() -> void:
+	for venue in LeagueData.VENUES:
+		await _open(START_SCENE_PATH)
+		var start := get_tree().current_scene as StartScreen
+		await _press(start.practice_button, "「單場練習」")
+		_check(start._elites == (venue == LeagueData.VENUES[0]), "練習的菁英選項：%s" % ("一開始是有" if venue == LeagueData.VENUES[0] else "重開畫面還是上次選的沒有"))
+		if venue == LeagueData.VENUES[0]:
+			await _press(start.elite_buttons[false], "菁英「沒有」")
+			_check(not MatchSetup.load_elites(), "練習的菁英選項：點「沒有」就存好")
+		await _press(start.fighter_buttons[venue["fighters"]], "%d 人" % venue["fighters"])
+		await _press(start.start_button, "練習的「開始」")
+		var gm := await _match()
+		_check(_elite_ids(gm).is_empty() and gm.characters.size() == venue["fighters"] and gm.match_manager.rules.kill_target == venue["kills"], "練習 %d 人、不要菁英：一個都沒有，人數不變" % venue["fighters"])
+	LeagueProgress.current().mark_story_seen(LeagueProgress.current().pending_story())
+	await _open(LEAGUE_SCENE_PATH)
+	var map := (await _league()).page as LeagueMap
+	await _press(map.fight_button, "練習關掉菁英後的「開打」")
+	_check(_elite_ids(await _match()) == _ids(LeagueProgress.current().venue_data()["elites"]), "練習關掉菁英，聯賽照樣有")
+	await _open(START_SCENE_PATH)
+	var again := get_tree().current_scene as StartScreen
+	await _press(again.practice_button, "「單場練習」")
+	await _press(again.elite_buttons[true], "菁英「有」")
+	await _press(again.start_button, "練習的「開始」")
+	_check(MatchSetup.load_elites() and _elite_ids(await _match()) == _ids(["bull"]), "練習：改回「有」，菁英就回來")
+
+
+func _elite_ids(gm: GameManager) -> Array[String]:
+	var ids: Array[String] = []
+	for character in gm.characters:
+		if not character.elite_id.is_empty():
+			ids.append(character.elite_id)
+	return ids
 
 
 # ---------- 工具 ----------
@@ -462,7 +607,7 @@ func _broken_files() -> Array[String]:
 
 ## 只清測試用的檔。
 func _clean() -> void:
-	for file in _broken_files() + _ids([LeagueProgress.TEST_PATH.get_file()]):
+	for file in _broken_files() + _ids([LeagueProgress.TEST_PATH.get_file(), MatchSetup.TEST_PATH.get_file()]):
 		if FileAccess.file_exists("user://" + file):
 			DirAccess.remove_absolute("user://" + file)
 

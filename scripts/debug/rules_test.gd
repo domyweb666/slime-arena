@@ -25,6 +25,11 @@ func _ready() -> void:
 func _run() -> void:
 	var fallback := MatchRules.for_match()
 	_check(fallback.fighter_count == 4 and fallback.kill_target == 6, "沒指定時是 4 人、6 殺")
+	for venue in LeagueData.VENUES:
+		var with_elites := LeagueData.match_rules(venue)
+		var without := LeagueData.match_rules(venue, false)
+		_check(with_elites.elites == venue["elites"] and without.elites.is_empty(), "%s：菁英可以關掉，預設有" % venue["name"])
+		_check(without.fighter_count == with_elites.fighter_count and without.kill_target == with_elites.kill_target and without.lives == with_elites.lives, "%s：關掉菁英，人數、殺數、命數不變" % venue["name"])
 	for case in CASES:
 		await _test_case(case.x, case.y)
 	print("[rulestest] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures.size()])
