@@ -51,6 +51,7 @@ func start(direction: Vector3, start_height: float, distance: float, duration :=
 	_crash_armed = false
 	_crash_attacker = null
 	_crash_skip.clear()
+	_character.visual.launched(_direction, _height)
 
 
 ## 連鎖碰撞（實驗規則）：這次擊飛路上會撞人、撞牆會反彈。要在 start() 之後呼叫。

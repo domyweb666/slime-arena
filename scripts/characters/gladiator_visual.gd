@@ -34,6 +34,8 @@ const LEGS_FADE_SPEED := 10.0
 ## 倒地播完再躺幾秒、淡掉幾秒。
 const CORPSE_HOLD := 0.15
 const CORPSE_FADE := 0.3
+## 布娃娃最晚要比復活早這麼多秒退場。
+const CORPSE_SPARE := 0.05
 const TURN_SPEED := 16.0
 ## 彈簧每一小步最多幾秒。
 const SPRING_STEP := 1.0 / 240.0
@@ -90,6 +92,7 @@ var _yaw: Node3D
 var _model: Node3D
 var _player: AnimationPlayer
 var _skeleton: Skeleton3D
+var _ragdoll: Ragdoll
 var _meshes: Array[MeshInstance3D] = []
 var _material: ShaderMaterial
 var _ghost_material: ShaderMaterial
@@ -119,6 +122,8 @@ var _ghost := 0.0
 var _ghost_on := false
 ## 倒地幾秒了（負的 = 沒倒地）。
 var _corpse := -1.0
+## 從倒地後第幾秒開始淡掉（負的 = 還沒）。
+var _fade_from := -1.0
 ## 掉進地洞的下沉畫面走到哪（0～1；負的 = 沒在播），與坑中心相對於角色的位置。
 var _pit_fall := -1.0
 var _pit_offset := Vector3.ZERO
@@ -144,6 +149,7 @@ func update_visual(delta: float) -> void:
 	_clock += delta
 	_yaw.rotation.y = lerp_angle(_yaw.rotation.y, _facing_yaw(), 1.0 - exp(-TURN_SPEED * delta))
 	_model.position = Vector3.ZERO
+	_ragdoll.restore_animation()
 	_pick_clip()
 	_player.advance(delta)
 	_step_legs(delta)
@@ -156,12 +162,15 @@ func update_visual(delta: float) -> void:
 	_step_tilt(delta)
 	if _pit_fall >= 0.0:
 		_step_pit_fall(delta, height)
+	_ragdoll.apply(delta)
 	# 復活無敵：身體快速閃爍；無敵一結束就固定顯示。
 	_model.visible = not _character.is_invulnerable() or fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
 
 	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
 	var shadow_size := _radius * lerpf(1.0, 0.6, lifted) * _grow
 	DropShadow.place(_shadow, shadow_size * SHADOW_SCALE, shadow_size * SHADOW_REACH_RATIO)
+	if _ragdoll.is_loose():
+		_shadow.position += Vector3(1.0, 0.0, 1.0) * (_ragdoll.pelvis() - global_position)
 	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
 	_foot_ring.set_radius(_radius * _foot_ring_ratio() * _grow)
 	_update_shield()
@@ -233,8 +242,12 @@ func _on_melee_swung(character: SlimeCharacter, step: int) -> void:
 		_restart(ATTACK_CLIPS[step], ATTACK_BLEND, _character.melee.speed_scale())
 
 
-## 挨了一劍但沒被推開：站著（或跑著）往後一仰。正在揮劍、跳斬的不打斷動作。
-func flinch() -> void:
+## 挨了一劍但沒被推開：上半身往 direction 推一下再彈回來，疊在正在做的動作上。
+## 布娃娃關掉就是原本的樣子：站著（或跑著）往後一仰，正在揮劍、跳斬的不打斷動作。
+func flinch(direction: Vector3) -> void:
+	if _ragdoll.config.enabled:
+		_ragdoll.nudge(direction, false)
+		return
 	if _character.state == SlimeCharacter.State.FREE and not _character.melee.is_attacking():
 		_restart(&"hit", FAST_BLEND, 1.0)
 
@@ -285,6 +298,16 @@ func _step_legs(delta: float) -> void:
 
 # ---------- 被打、倒地、復活 ----------
 
+## 開始擊飛（Knockback.start 呼叫）：往 direction 飛、會彈到 height 公尺高。
+func launched(direction: Vector3, height: float) -> void:
+	_ragdoll.launch(direction, height)
+
+
+## 布娃娃（測試與截圖用）。
+func ragdoll() -> Ragdoll:
+	return _ragdoll
+
+
 ## 被打：閃白。
 func flash() -> void:
 	_flash = 1.0
@@ -323,7 +346,7 @@ func _step_tilt(delta: float) -> void:
 	_height_pivot.basis = _tilt_basis(_wobble).scaled(_height_pivot.scale)
 	# 被打飛：飛到一半倒最多，落地剛好站直。普攻推開的那一小段離地很低，照高度比例幾乎不倒。
 	var fling_target := Vector2.ZERO
-	if _character.state == SlimeCharacter.State.KNOCKBACK:
+	if _character.state == SlimeCharacter.State.KNOCKBACK and not _ragdoll.is_active():
 		var push := Vector2(_character.velocity.x, _character.velocity.z)
 		if push.length() > 0.1:
 			var lifted := clampf(_character.visual_height / _cfg.knockback_height, 0.0, 1.0)
@@ -364,12 +387,16 @@ func _update_overlay() -> void:
 
 
 ## 倒地：播完、躺一下、淡掉才退場。腳下的圈馬上收掉（人已經不能打了）。
-func play_death() -> void:
+## direction 是最後一擊的方向，distance 是這一下原本會打飛幾公尺；布娃娃照這兩個飛出去。
+func play_death(direction: Vector3, distance: float) -> void:
 	_foot_ring.visible = false
 	if _pit_fall >= 0.0:
 		_leave()
 		return
 	_corpse = 0.0
+	_fade_from = -1.0
+	_ragdoll.die(direction, distance)
+	# 布娃娃蓋在上面；沒接手（關掉、名額滿了）就看得到這段。
 	_restart(&"death", FAST_BLEND, 1.0)
 
 
@@ -382,7 +409,9 @@ func _step_corpse(delta: float) -> void:
 	if _corpse < 0.0 or not _height_pivot.visible:
 		return
 	_corpse += delta
-	var fading := (_corpse - _clip_length(&"death") - CORPSE_HOLD) / CORPSE_FADE
+	if _fade_from < 0.0 and _corpse >= _corpse_time():
+		_fade_from = _corpse
+	var fading := (_corpse - _fade_from) / CORPSE_FADE if _fade_from >= 0.0 else 0.0
 	if fading <= 0.0:
 		return
 	_use_ghost_material(1.0 - fading)
@@ -391,7 +420,18 @@ func _step_corpse(delta: float) -> void:
 		_leave()
 
 
+## 倒地幾秒之後開始淡掉。布娃娃：停下來之後再躺 hold_time 秒，但一定在復活之前淡完。
+func _corpse_time() -> float:
+	if not _ragdoll.is_loose():
+		return _clip_length(&"death") + CORPSE_HOLD
+	var latest := _cfg.respawn_delay - _cfg.hitstop_kill - CORPSE_FADE - CORPSE_SPARE
+	if _ragdoll.rested_for() < 0.0:
+		return latest
+	return minf(_corpse - _ragdoll.rested_for() + _ragdoll.config.hold_time, latest)
+
+
 func _leave() -> void:
+	_ragdoll.reset()
 	_height_pivot.visible = false
 	_shadow.visible = false
 
@@ -430,6 +470,7 @@ func _step_pit_fall(delta: float, height: float) -> void:
 
 
 func play_respawn() -> void:
+	_ragdoll.reset()
 	_corpse = -1.0
 	_pit_fall = -1.0
 	_pit_offset = Vector3.ZERO
@@ -566,6 +607,10 @@ func _build_model() -> void:
 		mesh.material_override = _material
 		mesh.layers = FighterLight.LAYER
 		_meshes.append(mesh)
+	_ragdoll = Ragdoll.new()
+	_ragdoll.name = "Ragdoll"
+	add_child(_ragdoll)
+	_ragdoll.setup(_skeleton, _character)
 	_play(&"idle", 0.0)
 	_player.advance(randf() * _clip_length(&"idle"))
 

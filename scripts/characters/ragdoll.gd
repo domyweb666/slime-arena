@@ -1,0 +1,990 @@
+class_name Ragdoll
+extends Node
+## 大劍客的布娃娃，只動外觀：把骨頭當成十六個質點用固定長度連起來自己算（Verlet／PBD），算完寫回 Skeleton3D。
+## 掛在 GladiatorVisual 底下，由它每幀呼叫，所以受擊停頓、慢動作、暫停時會跟著停或變慢。
+##
+## 沒有用 PhysicalBone3D：場上沒有地板的碰撞體、受擊停頓只凍一隻（物理伺服器只能全部一起停）、
+## 擊飛時腰要貼著遊戲算好的位置走。這裡只跟平地、圓牆、木箱碰，碰不到角色與掉落物。
+##
+## 三級：nudge()（輕推，彈回來）、launch()（打飛，腰跟著角色、其他癱軟）、die()（整個放掉）。
+## 數值都在 resources/ragdoll_config.tres。
+
+enum Mode { OFF, FLY, RECOVER, DEAD }
+## 名額的順位，大的先。
+enum Tier { FLY, PIT, DEAD, FINALE }
+
+const CONFIG_PATH := "res://resources/ragdoll_config.tres"
+
+## 質點編號。L 是模型的左邊（+X）。
+enum { HIP_L, HIP_R, MID, SHOULDER_L, SHOULDER_R, HEAD, ELBOW_L, HAND_L, ELBOW_R, HAND_R, KNEE_L, FOOT_L, KNEE_R, FOOT_R, TIP, POMMEL }
+const POINT_COUNT := 16
+## 身體的質點（不含劍尖、劍柄）。
+const BODY_POINTS := 14
+
+## 每個質點取自哪根骨頭、在那根骨頭裡的偏移。
+const POINT_BONES: Array[StringName] = [
+	&"upperleg.l", &"upperleg.r", &"chest", &"upperarm.l", &"upperarm.r", &"head", &"lowerarm.l", &"hand.l",
+	&"lowerarm.r", &"hand.r", &"lowerleg.l", &"foot.l", &"lowerleg.r", &"foot.r", &"handslot.r", &"handslot.r",
+]
+const HEAD_OFFSET := Vector3(0.0, 0.2, 0.0)
+const TIP_OFFSET := Vector3(0.0, 1.5, 0.0)
+const POMMEL_OFFSET := Vector3(0.0, -0.43, 0.0)
+## 每個質點離地、離牆至少多遠（身體的厚度，公尺）。
+const POINT_RADIUS: Array[float] = [0.17, 0.17, 0.19, 0.2, 0.2, 0.21, 0.1, 0.11, 0.1, 0.11, 0.11, 0.15, 0.11, 0.15, 0.05, 0.05]
+## 越大越容易被拉動（質量的倒數）。
+const POINT_WEIGHT: Array[float] = [0.5, 0.5, 0.5, 0.6, 0.6, 0.9, 1.4, 1.8, 1.4, 1.8, 1.1, 1.5, 1.1, 1.5, 1.2, 1.2]
+
+## 固定長度的連線。
+const STICKS: Array[Vector2i] = [
+	Vector2i(HIP_L, HIP_R), Vector2i(HIP_L, MID), Vector2i(HIP_R, MID),
+	Vector2i(SHOULDER_L, SHOULDER_R), Vector2i(SHOULDER_L, MID), Vector2i(SHOULDER_R, MID),
+	Vector2i(SHOULDER_L, ELBOW_L), Vector2i(ELBOW_L, HAND_L), Vector2i(SHOULDER_R, ELBOW_R), Vector2i(ELBOW_R, HAND_R),
+	Vector2i(HIP_L, KNEE_L), Vector2i(KNEE_L, FOOT_L), Vector2i(HIP_R, KNEE_R), Vector2i(KNEE_R, FOOT_R),
+]
+## 長度可以在一個範圍內的連線：[甲, 乙, 最短是原長的幾倍, 最長幾倍]。腰可以折、可以扭一點，頭可以點、可以仰。
+const RANGES: Array[Array] = [
+	[HIP_L, SHOULDER_L, 0.72, 1.02], [HIP_R, SHOULDER_R, 0.72, 1.02], [HIP_L, SHOULDER_R, 0.76, 1.03], [HIP_R, SHOULDER_L, 0.76, 1.03],
+	[HEAD, SHOULDER_L, 0.92, 1.04], [HEAD, SHOULDER_R, 0.92, 1.04], [HEAD, MID, 0.86, 1.02],
+]
+## 不能靠得比這更近（公尺）：手不穿過肚子、兩條腿不疊在一起。
+const KEEP_APART: Array[Array] = [
+	[HAND_L, MID, 0.3], [HAND_R, MID, 0.3], [ELBOW_L, MID, 0.3], [ELBOW_R, MID, 0.3], [HAND_L, HEAD, 0.28], [HAND_R, HEAD, 0.28],
+	[KNEE_L, KNEE_R, 0.2], [FOOT_L, FOOT_R, 0.2], [HAND_L, HIP_L, 0.2], [HAND_R, HIP_R, 0.2],
+]
+
+## 上臂、大腿能轉到哪：在胸口（骨盆）座標裡繞這個方向的圓錐，半角幾度。左邊的；右邊 X 反過來。
+const ARM_CONE_AXIS := Vector3(0.75, -0.35, 0.55)
+const ARM_CONE_DEGREES := 92.0
+const LEG_CONE_AXIS := Vector3(0.28, -0.8, 0.45)
+const LEG_CONE_DEGREES := 62.0
+## 膝蓋、手肘最多彎到大腿（上臂）反方向的這個餘弦；反折最多這麼一點點；往旁邊歪最多這麼多。
+const HINGE_FOLD_COS := -0.7
+const HINGE_BACK := 0.04
+const KNEE_SIDE := 0.12
+const ELBOW_SIDE := 0.6
+## 大劍還握在手上時，最多偏離原本握法幾度。
+const SWORD_CONE_DEGREES := 40.0
+
+## 一步幾秒、每步解幾輪、一幀最多幾步、速度上限（公尺／秒）。
+const STEP := 1.0 / 120.0
+const ITERATIONS := 3
+const MAX_STEPS := 8
+const MAX_SPEED := 16.0
+const AIR_DRAG := 0.5
+## 著地的地方滑得比這慢（公尺／秒）就算黏住，每步去掉幾成速度。
+const STICK_SPEED := 0.7
+const STICK_GRIP := 0.4
+const SETTLE_DRAG := 40.0
+## 擊飛時上半身離「該倒的角度」幾度以內不管，超過的每輪拉回幾成。
+const FLY_LEAN_SLACK := 20.0
+const FLY_LEAN_PULL := 0.12
+## 劍一頭著地之後，另一頭多快倒下來（公尺／秒平方）。
+const SWORD_TOPPLE := 30.0
+## 腳尖的骨頭至少離地多高。
+const TOE_CLEARANCE := 0.03
+## 剛接手時從原本動作混進來要幾秒，才不會跳一格。
+const BLEND_IN := 0.06
+## 整體比這慢（公尺／秒，方均根）、連續這麼久，就算停了。
+const REST_SPEED := 0.45
+const REST_TIME := 0.1
+## 往前探木箱的距離（公尺）。
+const OBSTACLE_REACH := 0.45
+
+## 布娃娃寫的骨頭，照父子順序。
+const BONES: Array[StringName] = [
+	&"hips", &"spine", &"chest", &"head", &"upperarm.l", &"lowerarm.l", &"upperarm.r", &"lowerarm.r",
+	&"upperleg.l", &"lowerleg.l", &"upperleg.r", &"lowerleg.r", &"cloth_f", &"cloth_b",
+	&"shoulder.l", &"shoulder.r", &"foot.l", &"foot.r",
+]
+enum {
+	B_HIPS, B_SPINE, B_CHEST, B_HEAD, B_ARM_L, B_FORE_L, B_ARM_R, B_FORE_R,
+	B_LEG_L, B_SHIN_L, B_LEG_R, B_SHIN_R, B_CLOTH_F, B_CLOTH_B,
+	B_COLLAR_L, B_COLLAR_R, B_ANKLE_L, B_ANKLE_R, B_SWORD,
+}
+
+## 正在算物理的（全場共用的名額）。
+static var _running: Array[Ragdoll] = []
+
+var config: RagdollConfig
+
+var _skeleton: Skeleton3D
+var _character: SlimeCharacter
+var _mode := Mode.OFF
+var _tier := Tier.FLY
+var _time := 0.0
+var _left_over := 0.0
+var _resting := false
+var _rest_clock := 0.0
+var _rested_at := -1.0
+var _weight := 0.0
+
+var _points := PackedVector3Array()
+var _before := PackedVector3Array()
+var _velocities := PackedVector3Array()
+var _shown := PackedVector3Array()
+var _scale := 1.0
+## 腰該在的地方（擊飛時由角色的位置決定）。
+var _anchor := Vector3.ZERO
+var _anchor_before := Vector3.ZERO
+## 接手那一刻，腰離「該在的地方」差多少（原本的動作腰會高高低低），飛的途中慢慢補回去。
+var _anchor_slip := Vector3.ZERO
+## 這次往哪飛、飛到幾成了。
+var _fly_direction := Vector3.RIGHT
+var _fly_progress := 0.0
+var _sword_loose := false
+## 脫手的大劍，劍身的面朝哪。
+var _blade := Vector3.UP
+var _blade_spin := 0.0
+## 前面有木箱：這一幀不能越過的平面。
+var _obstacle_normal := Vector3.ZERO
+var _obstacle_at := 0.0
+
+## 骨架的靜止姿勢算出來的常數。
+var _rest_points := PackedVector3Array()
+var _stick_lengths := PackedFloat32Array()
+var _range_lengths := PackedFloat32Array()
+var _rest_leg: Array[Vector3] = []
+var _rest_arm: Array[Vector3] = []
+## 腳踝到腳尖（小腿座標）。
+var _rest_toe: Array[Vector3] = []
+var _corrections: Array[Basis] = []
+var _sword_in_hand := Basis.IDENTITY
+var _bones := PackedInt32Array()
+var _point_bones := PackedInt32Array()
+var _touched := PackedInt32Array()
+var _hip_height := 1.0
+## 兩個髖關節的中點到腰骨頭（骨盆座標）。
+var _hips_above_joints := Vector3.ZERO
+var _root_inverse := Transform3D.IDENTITY
+var _handslot := -1
+var _hand := -1
+
+## 動作播完、布娃娃還沒蓋上去時的姿勢，下一幀推進動作前要還回去。
+var _animated: Array[Quaternion] = []
+var _animated_hips := Vector3.ZERO
+var _animated_slot := Transform3D.IDENTITY
+var _dirty := false
+## 接手那一刻（或開始混回站姿那一刻）的姿勢。
+var _held: Array[Quaternion] = []
+var _held_hips := Vector3.ZERO
+## 上一次寫出去的姿勢（混回站姿從這裡接）。
+var _shown_rotations: Array[Quaternion] = []
+var _shown_hips := Vector3.ZERO
+
+## 輕推：胸口、頭與手臂各一組臨界阻尼彈簧（x、z 是世界方向，長度是弧度）。
+var _torso := Vector2.ZERO
+var _torso_velocity := Vector2.ZERO
+var _whip := Vector2.ZERO
+var _whip_velocity := Vector2.ZERO
+var _spring_rate := 20.0
+
+## 同一具每次翻得有點不一樣。自己一份亂數，不動到遊戲規則用的那份。
+var _random := RandomNumberGenerator.new()
+
+
+func setup(skeleton: Skeleton3D, character: SlimeCharacter) -> void:
+	config = load(CONFIG_PATH) as RagdollConfig
+	assert(config != null, "讀不到布娃娃設定 %s" % CONFIG_PATH)
+	_skeleton = skeleton
+	_character = character
+	_random.randomize()
+	for bone in BONES:
+		_bones.append(_find(bone))
+	for bone in POINT_BONES:
+		_point_bones.append(_find(bone))
+	_hand = _find(&"hand.r")
+	_handslot = _find(&"handslot.r")
+	_touched = _bones.duplicate()
+	_touched.append(_handslot)
+	_animated.resize(_touched.size())
+	_held.resize(_touched.size())
+	_measure_rest_pose()
+
+
+func _exit_tree() -> void:
+	_running.erase(self)
+
+
+## 正在算物理的有幾具（測試用）。
+static func running_count() -> int:
+	return _running.size()
+
+
+func mode() -> Mode:
+	return _mode
+
+
+## 身體現在由布娃娃接手（含正在混回站姿）。
+func is_active() -> bool:
+	return _mode != Mode.OFF
+
+
+## 整個人已經放掉（倒地），身體不在角色的位置上。
+func is_loose() -> bool:
+	return _mode == Mode.DEAD
+
+
+## 停下來多久了（還沒停是負的）。
+func rested_for() -> float:
+	return -1.0 if _rested_at < 0.0 else _time - _rested_at
+
+
+## 腰在哪（世界座標）。
+func pelvis() -> Vector3:
+	return (_shown[HIP_L] + _shown[HIP_R]) * 0.5
+
+
+# ---------- 三級 ----------
+
+## 往受力方向推一下上半身再彈回來，疊在原本動作上。
+func nudge(direction: Vector3, stagger: bool) -> void:
+	if not config.enabled or _mode in [Mode.FLY, Mode.DEAD]:
+		return
+	var push := Vector2(direction.x, direction.z)
+	if push.length() < 0.05:
+		return
+	# 臨界阻尼彈簧：給初速 v，最多歪到 v／(e × rate)；歪回來剩一成大約要 4／rate 秒。
+	_spring_rate = 4.0 / maxf(config.stagger_time if stagger else config.flinch_time, 0.02)
+	var angle := deg_to_rad(config.stagger_degrees if stagger else config.flinch_degrees)
+	var kick := push.normalized() * angle * exp(1.0) * _spring_rate
+	_torso_velocity = (_torso_velocity + kick).limit_length(kick.length() * 1.3)
+	_whip_velocity = (_whip_velocity + kick * config.whip_scale).limit_length(kick.length() * config.whip_scale * 1.3)
+
+
+## 被打飛。height 是會彈多高；太矮的只踉蹌。要在角色離開地面之前呼叫（姿勢從現在這一刻接手）。
+func launch(direction: Vector3, height: float) -> void:
+	if not config.enabled or _mode == Mode.DEAD:
+		return
+	if height < config.limp_min_height:
+		if _mode != Mode.FLY:
+			nudge(direction, true)
+		return
+	if _mode != Mode.FLY:
+		if not _claim(Tier.FLY):
+			return
+		_capture()
+		_mode = Mode.FLY
+	_time = 0.0
+	_anchor_slip = (_points[HIP_L] + _points[HIP_R]) * 0.5 - _anchor_target(0.0)
+	_anchor = _anchor_target(0.0) + _anchor_slip
+	_anchor_before = _anchor
+	_fly_progress = 0.0
+	_fly_direction = Vector3(direction.x, 0.0, direction.z).normalized()
+	_spin(direction, config.fly_spin, 0.25)
+
+
+## 被打倒：整個放掉。direction 是受力方向（可以是零，就原地癱下去），distance 是這一下原本會打飛幾公尺。
+## 回傳有沒有接手；沒有就照原本的動作倒。
+func die(direction: Vector3, distance: float) -> bool:
+	if not config.enabled or not _claim(Tier.DEAD):
+		return false
+	# 飛到一半被打死就接著現在的姿勢往下算。
+	if _mode != Mode.FLY:
+		_capture()
+	_mode = Mode.DEAD
+	_time = 0.0
+	_rested_at = -1.0
+	_blade = _bases_from(_points)[B_SWORD].z
+	_sword_loose = config.drop_sword
+	_blade_spin = _random.randf_range(-14.0, 14.0)
+	var flat := Vector3(direction.x, 0.0, direction.z)
+	if flat.length() < 0.05:
+		_spin(Vector3.RIGHT.rotated(Vector3.UP, _random.randf() * TAU), 1.2, 0.0)
+		return true
+	flat = flat.normalized()
+	var speed := clampf(distance * config.death_speed_per_meter, config.death_min_speed, config.death_max_speed)
+	var push := flat * speed + Vector3.UP * (config.death_lift + speed * config.death_lift_share)
+	for i in POINT_COUNT:
+		_velocities[i] = _velocities[i] * 0.3 + push
+	_spin(flat, speed * config.death_spin_per_speed, 0.35)
+	if _sword_loose:
+		var toss := flat * speed * 0.25 + Vector3.UP * 1.5 + Vector3.UP.cross(flat) * _random.randf_range(-1.5, 1.5)
+		_velocities[TIP] += toss * 1.6
+		_velocities[POMMEL] += toss * 0.6
+	return true
+
+
+## 馬上變回原本的動作，什麼都不留（復活、上結算台）。
+func reset() -> void:
+	restore_animation()
+	_running.erase(self)
+	_mode = Mode.OFF
+	_time = 0.0
+	_resting = false
+	_rested_at = -1.0
+	_sword_loose = false
+	_weight = 0.0
+	_torso = Vector2.ZERO
+	_torso_velocity = Vector2.ZERO
+	_whip = Vector2.ZERO
+	_whip_velocity = Vector2.ZERO
+
+
+# ---------- 每幀 ----------
+
+## 推進動作之前呼叫：把上一幀蓋上去的姿勢拿掉，動作的混合才不會吃到布娃娃的姿勢。
+func restore_animation() -> void:
+	if not _dirty:
+		return
+	_dirty = false
+	for i in _touched.size():
+		_skeleton.set_bone_pose_rotation(_touched[i], _animated[i])
+	_skeleton.set_bone_pose_position(_bones[B_HIPS], _animated_hips)
+	_skeleton.set_bone_pose_position(_handslot, _animated_slot.origin)
+
+
+## 動作推進之後呼叫：算一步、蓋到骨架上。
+func apply(delta: float) -> void:
+	_step_springs(delta)
+	if _mode == Mode.OFF:
+		_apply_springs()
+		return
+	_time += delta
+	match _mode:
+		Mode.FLY:
+			if _character.state != SlimeCharacter.State.KNOCKBACK:
+				_begin_recover()
+				_apply_recover()
+				return
+			_simulate(delta)
+			_weight = clampf(maxf(_weight, _time / BLEND_IN), 0.0, 1.0)
+			_write_pose()
+		Mode.DEAD:
+			if not _resting:
+				_simulate(delta)
+				_check_rest(delta)
+			_weight = clampf(maxf(_weight, _time / BLEND_IN), 0.0, 1.0)
+			_write_pose()
+		Mode.RECOVER:
+			_apply_recover()
+
+
+## 要一個名額。滿了就把順位比我低的趕走；都不比我低就回傳 false。
+func _claim(tier: Tier) -> bool:
+	if self in _running:
+		_tier = tier
+		return true
+	if _running.size() >= config.max_active:
+		var lowest: Ragdoll = null
+		for other in _running:
+			if lowest == null or other._rank(other._tier) < lowest._rank(lowest._tier):
+				lowest = other
+		if lowest == null or lowest._rank(lowest._tier) >= _rank(tier):
+			return false
+		lowest._yield_place()
+	_tier = tier
+	_running.append(self)
+	return true
+
+
+func _rank(tier: Tier) -> int:
+	return int(tier) * 2 + int(_character.is_local_player)
+
+
+## 名額被搶走：混回底下一直在播的原本動作。
+func _yield_place() -> void:
+	_begin_recover()
+
+
+## 物理停掉，從現在的姿勢混回動作。
+func _begin_recover() -> void:
+	_running.erase(self)
+	for i in _touched.size():
+		_held[i] = _shown_rotations[i]
+	_held_hips = _shown_hips
+	_mode = Mode.RECOVER
+	_time = 0.0
+
+
+func _apply_recover() -> void:
+	var at := clampf(_time / maxf(config.recover_time, 0.01), 0.0, 1.0)
+	if at >= 1.0:
+		_mode = Mode.OFF
+		_weight = 0.0
+		return
+	_remember_animation()
+	var keep := 1.0 - smoothstep(0.0, 1.0, at)
+	for i in _touched.size():
+		_put_rotation(i, _animated[i].slerp(_held[i], keep))
+	_put_hips(_animated_hips.lerp(_held_hips, keep))
+	_skeleton.set_bone_pose_position(_handslot, _animated_slot.origin)
+	_lift_out_of_ground()
+
+
+# ---------- 物理 ----------
+
+## 從現在看得到的姿勢接手。
+func _capture() -> void:
+	for i in _touched.size():
+		_held[i] = _skeleton.get_bone_pose_rotation(_touched[i])
+	_held_hips = _skeleton.get_bone_pose_position(_bones[B_HIPS])
+	_shown_rotations = _held.duplicate()
+	_shown_hips = _held_hips
+	var at := _skeleton.global_transform
+	_scale = at.basis.get_scale().x
+	_points = PackedVector3Array()
+	for i in POINT_COUNT:
+		_points.append(at * (_skeleton.get_bone_global_pose(_point_bones[i]) * _point_offset(i)))
+	_velocities = PackedVector3Array()
+	_velocities.resize(POINT_COUNT)
+	_left_over = 0.0
+	_resting = false
+	_rest_clock = 0.0
+	_weight = 0.0
+	_sword_loose = false
+	_obstacle_normal = Vector3.ZERO
+	# 原本的動作可能超出關節的限制，先擺正，不然第一步就會彈開。
+	for i in 6:
+		_solve()
+	_before = _points.duplicate()
+	_shown = _points.duplicate()
+
+
+## 全身繞著腰往 direction 倒的轉動，加一點每次不同的側翻（wild 是佔幾成）。
+func _spin(direction: Vector3, speed: float, wild: float) -> void:
+	var flat := Vector3(direction.x, 0.0, direction.z).normalized()
+	var axis := Vector3.UP.cross(flat) * speed
+	axis += (Vector3.UP * _random.randf_range(-1.0, 1.0) + flat * _random.randf_range(-1.0, 1.0)) * speed * wild
+	var center := (_points[HIP_L] + _points[HIP_R]) * 0.5
+	for i in POINT_COUNT:
+		_velocities[i] += axis.cross((_points[i] - center).limit_length(1.0))
+
+
+## 擊飛時腰該在哪：角色的位置加上離地高度，越接近落地腰越低。
+func _anchor_target(progress: float) -> Vector3:
+	var hip := _hip_height * _scale * lerpf(1.0, config.fly_landing_hip, smoothstep(0.0, 0.8, progress))
+	return _character.global_position + Vector3.UP * (_character.visual_height + hip)
+
+
+func _simulate(delta: float) -> void:
+	# 身體可能正在變大、縮回（道具、剛復活），每段長度跟著變。
+	_scale = _skeleton.global_transform.basis.get_scale().x
+	if _mode == Mode.FLY:
+		_fly_progress = _character.knockback.progress()
+		_anchor = _anchor_target(_fly_progress) + _anchor_slip * (1.0 - smoothstep(0.0, 0.6, _fly_progress))
+	else:
+		_find_obstacle(delta)
+	_left_over = minf(_left_over + delta, STEP * MAX_STEPS)
+	var steps := int(_left_over / STEP)
+	_left_over -= steps * STEP
+	var hop := (_anchor - _anchor_before) / maxf(steps, 1.0)
+	for i in steps:
+		_step(hop)
+	if steps > 0:
+		_anchor_before = _anchor
+	# 畫面停在兩步之間：照剩下的零頭內插，慢動作才不會一格一格跳。
+	var between := _left_over / STEP
+	for i in POINT_COUNT:
+		_shown[i] = _before[i].lerp(_points[i], between)
+	if _mode == Mode.FLY:
+		# 腰一定剛好在遊戲算的位置上。
+		var fix := _anchor - pelvis()
+		for i in POINT_COUNT:
+			_shown[i] = _keep_inside(_shown[i] + fix, POINT_RADIUS[i] * _scale)
+	if _sword_loose:
+		_turn_blade(delta)
+	assert(_shown[MID].is_finite() and _shown[TIP].is_finite(), "布娃娃的位置算壞了")
+
+
+## 脫手的劍在空中繞著劍身轉，落地就平躺。
+func _turn_blade(delta: float) -> void:
+	var along := (_points[TIP] - _points[POMMEL]).normalized()
+	if minf(_points[TIP].y, _points[POMMEL].y) > 0.15 * _scale:
+		_blade = _blade.rotated(along, _blade_spin * delta)
+		return
+	# 一頭插在地上會慢慢才倒，把高的那頭往外推一把。
+	var high := TIP if along.y > 0.0 else POMMEL
+	var away := along if high == TIP else -along
+	away.y = 0.0
+	if _points[high].y > 0.25 * _scale and away.length() > 0.01:
+		_velocities[high] += (away.normalized() * 0.4 + Vector3.DOWN) * SWORD_TOPPLE * delta
+	var flat := Vector3.UP if _blade.y >= 0.0 else Vector3.DOWN
+	_blade = _blade.lerp(flat, 1.0 - exp(-18.0 * delta)).normalized()
+
+
+func _step(hop: Vector3) -> void:
+	var fall := Vector3.DOWN * (config.fly_gravity if _mode == Mode.FLY else config.gravity) * STEP
+	var keep := exp(-AIR_DRAG * STEP)
+	var carried := hop * config.fly_carry if _mode == Mode.FLY else Vector3.ZERO
+	for i in POINT_COUNT:
+		var velocity := ((_velocities[i] + fall) * keep).limit_length(MAX_SPEED)
+		_before[i] = _points[i] + carried
+		_points[i] = _before[i] + velocity * STEP
+	for i in ITERATIONS:
+		if _mode == Mode.FLY:
+			_guide_torso()
+			_pin_hips(_anchor_before + hop)
+		_solve()
+		_collide()
+	if _mode == Mode.FLY:
+		_anchor_before += hop
+		_pin_hips(_anchor_before)
+	var slide := 1.0 - exp(-config.ground_friction * STEP)
+	# 倒地久了越來越懶得動，一定會在限定的時間內停下來。
+	var tire := 1.0
+	if _mode == Mode.DEAD:
+		tire = exp(-SETTLE_DRAG * maxf(_time - config.settle_after, 0.0) * STEP)
+	for i in POINT_COUNT:
+		var velocity := (_points[i] - _before[i]) / STEP
+		velocity.x *= tire
+		velocity.z *= tire
+		if _points[i].y <= POINT_RADIUS[i] * _scale + 0.01:
+			var grip := slide if Vector2(velocity.x, velocity.z).length() > STICK_SPEED else STICK_GRIP
+			velocity.x -= velocity.x * grip
+			velocity.z -= velocity.z * grip
+			velocity.y = minf(velocity.y, 1.0)
+		_velocities[i] = velocity
+		# _before 留著給畫面內插用，擊飛時要是上一步真正的位置。
+		_before[i] -= carried
+
+
+func _pin_hips(at: Vector3) -> void:
+	var fix := at - (_points[HIP_L] + _points[HIP_R]) * 0.5
+	_points[HIP_L] += fix
+	_points[HIP_R] += fix
+
+
+func _solve() -> void:
+	for i in STICKS.size():
+		var pair := STICKS[i]
+		_pull(pair.x, pair.y, _stick_lengths[i] * _scale)
+	for i in RANGES.size():
+		var a: int = RANGES[i][0]
+		var b: int = RANGES[i][1]
+		var full := _range_lengths[i] * _scale
+		var now := _points[a].distance_to(_points[b])
+		var want := clampf(now, full * float(RANGES[i][2]), full * float(RANGES[i][3]))
+		if want != now:
+			_pull(a, b, want)
+	for limit in KEEP_APART:
+		var closest: float = limit[2] * _scale
+		if _points[limit[0]].distance_squared_to(_points[limit[1]]) < closest * closest:
+			_pull(limit[0], limit[1], closest)
+	_pull(TIP, POMMEL, (TIP_OFFSET.y - POMMEL_OFFSET.y) * _scale)
+	_limit_joints()
+
+
+## 擊飛時上半身順著飛的方向往後倒，但不會整個翻過去頭下腳上：這麼短的時間裡翻過去，落地就來不及站好。
+func _guide_torso() -> void:
+	var lean := deg_to_rad(config.fly_lean_degrees) * smoothstep(0.0, 0.35, _fly_progress)
+	var axis := Vector3.UP * cos(lean) + _fly_direction * sin(lean)
+	var waist := _points[MID]
+	var chest := (_points[SHOULDER_L] + _points[SHOULDER_R]) * 0.5 - waist
+	var angle := chest.angle_to(axis)
+	var spare := angle - deg_to_rad(FLY_LEAN_SLACK)
+	if spare <= 0.0 or angle > PI - 0.01:
+		return
+	var turn := Quaternion(chest.cross(axis).normalized(), spare * FLY_LEAN_PULL)
+	for i: int in [SHOULDER_L, SHOULDER_R, HEAD]:
+		_points[i] = waist + turn * (_points[i] - waist)
+
+
+## 把兩點拉到（推到）指定的距離，輕的動得多。
+func _pull(a: int, b: int, length: float) -> void:
+	var offset := _points[b] - _points[a]
+	var now := offset.length()
+	if now < 0.0001:
+		offset = Vector3.UP
+		now = 1.0
+	var total := POINT_WEIGHT[a] + POINT_WEIGHT[b]
+	var fix := offset * ((now - length) / now / total)
+	_points[a] += fix * POINT_WEIGHT[a]
+	_points[b] -= fix * POINT_WEIGHT[b]
+
+
+func _limit_joints() -> void:
+	var pelvis_basis := _pelvis_basis(_points)
+	var chest_basis := _chest_basis(_points)
+	for side in 2:
+		var flip := Vector3(1.0 if side == 0 else -1.0, 1.0, 1.0)
+		var hip := HIP_L + side
+		var knee := KNEE_L + side * 2
+		_limit_cone(hip, knee, pelvis_basis * (LEG_CONE_AXIS * flip).normalized(), deg_to_rad(LEG_CONE_DEGREES))
+		var thigh := (_points[knee] - _points[hip]).normalized()
+		_limit_hinge(knee, knee + 1, thigh, _carried_front(pelvis_basis, _rest_leg[side], thigh), -1.0, KNEE_SIDE)
+		var shoulder := SHOULDER_L + side
+		var elbow := ELBOW_L + side * 2
+		_limit_cone(shoulder, elbow, chest_basis * (ARM_CONE_AXIS * flip).normalized(), deg_to_rad(ARM_CONE_DEGREES))
+		var arm := (_points[elbow] - _points[shoulder]).normalized()
+		_limit_hinge(elbow, elbow + 1, arm, _carried_front(chest_basis, _rest_arm[side], arm), 1.0, ELBOW_SIDE)
+	if _sword_loose:
+		return
+	# 握在手上的劍：劍柄跟著手，劍尖不能離開原本握法太遠。
+	var held := _limb_basis(_points, ELBOW_R, HAND_R, _arm_pole(_points, chest_basis, 1)) * _sword_in_hand
+	_points[POMMEL] = _points[HAND_R] + (_points[POMMEL] - _points[TIP]).normalized() * -POMMEL_OFFSET.y * _scale
+	_limit_cone(HAND_R, TIP, held.y, deg_to_rad(SWORD_CONE_DEGREES))
+	_pull(HAND_R, TIP, TIP_OFFSET.y * _scale)
+
+
+## 從 joint 到 tip 的方向不能離 axis 超過 angle。
+func _limit_cone(joint: int, tip: int, axis: Vector3, angle: float) -> void:
+	var offset := _points[tip] - _points[joint]
+	var length := offset.length()
+	if length < 0.0001:
+		return
+	var along := offset.dot(axis) / length
+	if along >= cos(angle):
+		return
+	var aside := offset / length - axis * along
+	if aside.length() < 0.0001:
+		aside = axis.cross(Vector3.RIGHT if absf(axis.x) < 0.9 else Vector3.UP)
+	_move_tip(joint, tip, (axis * cos(angle) + aside.normalized() * sin(angle)) * length - offset)
+
+
+## 膝蓋、手肘：只能往 front × sign 那一側彎，不反折、不彎過頭、不往旁邊歪。
+func _limit_hinge(joint: int, tip: int, upper: Vector3, front: Vector3, bend_sign: float, side_limit: float) -> void:
+	var offset := _points[tip] - _points[joint]
+	var length := offset.length()
+	if length < 0.0001:
+		return
+	var direction := offset / length
+	var side := upper.cross(front)
+	var along := direction.dot(upper)
+	var bend := direction.dot(front) * bend_sign
+	var aside := direction.dot(side)
+	var folded := along < HINGE_FOLD_COS
+	if bend >= -HINGE_BACK and absf(aside) <= side_limit and not folded:
+		return
+	if along < 0.0 and bend < 0.0:
+		# 整個反折過去：從彎的那一側拉回來。
+		bend = -bend
+	bend = maxf(bend, -HINGE_BACK)
+	aside = clampf(aside, -side_limit, side_limit)
+	if folded:
+		along = HINGE_FOLD_COS
+		bend = maxf(bend, sqrt(1.0 - along * along - aside * aside))
+	var allowed := (upper * along + front * bend * bend_sign + side * aside).normalized()
+	_move_tip(joint, tip, allowed * length - offset)
+
+
+## 關節限制的修正：大部分動末端，一小部分反推關節，身體才不會憑空得到力。
+func _move_tip(joint: int, tip: int, fix: Vector3) -> void:
+	_points[tip] += fix * 0.75
+	_points[joint] -= fix * 0.25
+
+
+## 地面、圓牆、木箱。
+func _collide() -> void:
+	for i in POINT_COUNT:
+		var radius := POINT_RADIUS[i] * _scale
+		var point := _keep_inside(_points[i], radius)
+		if _obstacle_normal != Vector3.ZERO:
+			var inside := _obstacle_at + radius - point.dot(_obstacle_normal)
+			if inside > 0.0:
+				point += _obstacle_normal * minf(inside, 0.1)
+		_points[i] = point
+
+
+## 離地面、圓牆至少 radius 公尺。
+static func _keep_inside(point: Vector3, radius: float) -> Vector3:
+	var reach := ArenaBounds.radius - radius
+	var out := Vector2(point.x, point.z)
+	if out.length_squared() > reach * reach:
+		out = out.normalized() * reach
+	return Vector3(out.x, maxf(point.y, radius), out.y)
+
+
+## 腰往前進的方向探一下有沒有木箱、方塊牆。
+func _find_obstacle(delta: float) -> void:
+	_obstacle_normal = Vector3.ZERO
+	var center := (_points[HIP_L] + _points[HIP_R]) * 0.5
+	var speed := (_velocities[HIP_L] + _velocities[HIP_R]) * 0.5
+	speed.y = 0.0
+	if speed.length() < 0.3:
+		return
+	var to := center + speed * delta + speed.normalized() * OBSTACLE_REACH * _scale
+	var query := PhysicsRayQueryParameters3D.create(center, to, SlimeCharacter.WALL_LAYER)
+	var hit := _skeleton.get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var normal: Vector3 = hit["normal"]
+	normal.y = 0.0
+	if normal.length() > 0.1:
+		_obstacle_normal = normal.normalized()
+		_obstacle_at = (hit["position"] as Vector3).dot(_obstacle_normal)
+
+
+func _check_rest(delta: float) -> void:
+	var energy := 0.0
+	for velocity in _velocities:
+		energy += velocity.length_squared() / POINT_COUNT
+	_rest_clock = _rest_clock + delta if energy < REST_SPEED * REST_SPEED else 0.0
+	if _rest_clock < REST_TIME and _time < config.max_simulate_time:
+		return
+	_resting = true
+	_rested_at = _time
+	_running.erase(self)
+
+
+# ---------- 質點 → 骨頭 ----------
+
+func _write_pose() -> void:
+	_remember_animation()
+	var into := _skeleton.global_transform.affine_inverse()
+	var local := PackedVector3Array()
+	local.resize(POINT_COUNT)
+	for i in POINT_COUNT:
+		local[i] = into * _shown[i]
+	var bases := _bases_from(local)
+	for side in 2:
+		bases[B_ANKLE_L + side] = _toe_above_ground(side, bases[B_ANKLE_L + side])
+	for i in bases.size():
+		bases[i] = bases[i] * _corrections[i]
+
+	var root := _root_inverse.basis
+	var turns: Array[Quaternion] = []
+	turns.resize(_touched.size())
+	turns[B_HIPS] = (root * bases[B_HIPS]).get_rotation_quaternion()
+	turns[B_SPINE] = _between(bases[B_HIPS], bases[B_SPINE])
+	turns[B_CHEST] = _between(bases[B_SPINE], bases[B_CHEST])
+	turns[B_HEAD] = _between(bases[B_CHEST], bases[B_HEAD])
+	for side in 2:
+		var arm := B_ARM_L + side * 2
+		turns[B_COLLAR_L + side] = _between(bases[B_CHEST], bases[B_COLLAR_L + side])
+		turns[arm] = _between(bases[B_COLLAR_L + side], bases[arm])
+		turns[arm + 1] = _between(bases[arm], bases[arm + 1])
+		var leg := B_LEG_L + side * 2
+		turns[leg] = _between(bases[B_HIPS], bases[leg])
+		turns[leg + 1] = _between(bases[leg], bases[leg + 1])
+		turns[B_ANKLE_L + side] = _between(bases[leg + 1], bases[B_ANKLE_L + side])
+		turns[B_CLOTH_F + side] = _between(bases[B_HIPS], bases[B_CLOTH_F + side])
+	# 腰的骨頭在兩個髖關節連線的上面一點。
+	var hips := (local[HIP_L] + local[HIP_R]) * 0.5 + _pelvis_basis(local) * _hips_above_joints
+	for i in B_SWORD:
+		_put_rotation(i, _held[i].slerp(turns[i], _weight))
+	_put_hips(_held_hips.lerp(_root_inverse * hips, _weight))
+	_write_sword(local, bases[B_SWORD])
+
+
+## 腳尖會戳進沙裡的話，把腳踝往上扳到剛好貼地。
+func _toe_above_ground(side: int, foot: Basis) -> Basis:
+	var up := (_skeleton.global_transform.basis.inverse() * Vector3.UP).normalized()
+	var toe := foot * _rest_toe[side]
+	var room := (TOE_CLEARANCE - _shown[FOOT_L + side * 2].y / _scale)
+	var rise := toe.dot(up)
+	if rise >= room:
+		return foot
+	var length := toe.length()
+	var axis := toe.cross(up)
+	if axis.length() < 0.0001:
+		axis = foot.x
+	var angle := asin(clampf(room / length, -1.0, 1.0)) - asin(clampf(rise / length, -1.0, 1.0))
+	return Basis(axis.normalized(), angle) * foot
+
+
+func _write_sword(local: PackedVector3Array, blade: Basis) -> void:
+	var hand := _skeleton.get_bone_global_pose(_hand)
+	var turn := (hand.basis.inverse() * blade).get_rotation_quaternion()
+	_put_rotation(B_SWORD, _held[B_SWORD].slerp(turn, _weight))
+	if not _sword_loose:
+		_skeleton.set_bone_pose_position(_handslot, _animated_slot.origin)
+		return
+	var grip := local[POMMEL].lerp(local[TIP], -POMMEL_OFFSET.y / (TIP_OFFSET.y - POMMEL_OFFSET.y))
+	_skeleton.set_bone_pose_position(_handslot, _animated_slot.origin.lerp(hand.affine_inverse() * grip, _weight))
+
+
+## 照質點擺出每根骨頭的方向（還沒乘上各骨頭自己的軸）。跟 BONES 同樣順序，最後一個是大劍。
+func _bases_from(points: PackedVector3Array) -> Array[Basis]:
+	var pelvis_basis := _pelvis_basis(points)
+	var chest_basis := _chest_basis(points)
+	var bases: Array[Basis] = []
+	bases.resize(BONES.size() + 1)
+	bases[B_HIPS] = pelvis_basis
+	bases[B_CHEST] = chest_basis
+	bases[B_SPINE] = pelvis_basis.slerp(chest_basis, 0.5)
+	bases[B_HEAD] = _frame(points[HEAD] - (points[SHOULDER_L] + points[SHOULDER_R]) * 0.5, chest_basis.z)
+	for side in 2:
+		var elbow := ELBOW_L + side * 2
+		var arm_pole := _arm_pole(points, chest_basis, side)
+		bases[B_ARM_L + side * 2] = _frame(points[elbow] - points[SHOULDER_L + side], arm_pole)
+		bases[B_FORE_L + side * 2] = _limb_basis(points, elbow, elbow + 1, arm_pole)
+		var knee := KNEE_L + side * 2
+		var thigh := (points[knee] - points[HIP_L + side]).normalized()
+		var shin := points[knee + 1] - points[knee]
+		var leg_pole := _carried_front(pelvis_basis, _rest_leg[side], thigh) * 0.3 - (shin - thigh * shin.dot(thigh))
+		bases[B_LEG_L + side * 2] = _frame(thigh, leg_pole)
+		bases[B_SHIN_L + side * 2] = _limb_basis(points, knee, knee + 1, leg_pole, thigh)
+		bases[B_ANKLE_L + side] = bases[B_SHIN_L + side * 2]
+	# 前後腰布不算物理，順著兩條大腿的方向垂。
+	var legs := bases[B_LEG_L].y + bases[B_LEG_R].y
+	bases[B_CLOTH_F] = _frame(legs, bases[B_LEG_L].z + bases[B_LEG_R].z)
+	bases[B_CLOTH_B] = bases[B_CLOTH_F]
+	# 鎖骨不會動，跟著胸口。
+	bases[B_COLLAR_L] = chest_basis
+	bases[B_COLLAR_R] = chest_basis
+	if _sword_loose:
+		bases[B_SWORD] = _frame(points[TIP] - points[POMMEL], _skeleton.global_transform.basis.inverse() * _blade)
+	else:
+		var held := bases[B_FORE_R] * _sword_in_hand
+		bases[B_SWORD] = _frame(points[TIP] - points[HAND_R], held.z)
+	return bases
+
+
+## 手肘往哪邊彎：照現在實際彎的方向，幾乎打直時就照胸口的前面。
+func _arm_pole(points: PackedVector3Array, chest_basis: Basis, side: int) -> Vector3:
+	var elbow := ELBOW_L + side * 2
+	var arm := (points[elbow] - points[SHOULDER_L + side]).normalized()
+	var fore := points[elbow + 1] - points[elbow]
+	return _carried_front(chest_basis, _rest_arm[side], arm) * 0.3 + (fore - arm * fore.dot(arm))
+
+
+## 前臂、小腿：順著上一節的彎曲面轉過去，不會自己扭。
+func _limb_basis(points: PackedVector3Array, joint: int, tip: int, pole: Vector3, upper := Vector3.ZERO) -> Basis:
+	var direction := (points[tip] - points[joint]).normalized()
+	if upper == Vector3.ZERO:
+		upper = (points[joint] - points[SHOULDER_L if joint == ELBOW_L else SHOULDER_R]).normalized()
+	var flat := (pole - upper * pole.dot(upper)).normalized()
+	return _frame(direction, Quaternion(upper, direction) * flat)
+
+
+## 大腿（上臂）從靜止方向轉到 now 時，身體的正面跟著轉到哪。
+func _carried_front(body: Basis, rest: Vector3, now: Vector3) -> Vector3:
+	var front := Quaternion((body * rest).normalized(), now) * body.z
+	return (front - now * front.dot(now)).normalized()
+
+
+## 兩個髖關節、腰中間 → 骨盆的方向（X 左、Y 上、Z 前）。
+func _pelvis_basis(points: PackedVector3Array) -> Basis:
+	return _body_basis(points[HIP_L] - points[HIP_R], points[MID] - (points[HIP_L] + points[HIP_R]) * 0.5)
+
+
+func _chest_basis(points: PackedVector3Array) -> Basis:
+	return _body_basis(points[SHOULDER_L] - points[SHOULDER_R], (points[SHOULDER_L] + points[SHOULDER_R]) * 0.5 - points[MID])
+
+
+static func _body_basis(left: Vector3, up: Vector3) -> Basis:
+	var x := left.normalized()
+	var y := (up - x * up.dot(x)).normalized()
+	return Basis(x, y, x.cross(y))
+
+
+## Y 對準 direction、Z 盡量朝 pole。
+static func _frame(direction: Vector3, pole: Vector3) -> Basis:
+	var y := direction.normalized()
+	var z := pole - y * pole.dot(y)
+	if z.length_squared() < 0.000001:
+		z = y.cross(Vector3.RIGHT if absf(y.x) < 0.9 else Vector3.UP)
+	z = z.normalized()
+	return Basis(y.cross(z), y, z)
+
+
+static func _between(parent: Basis, child: Basis) -> Quaternion:
+	return (parent.inverse() * child).get_rotation_quaternion()
+
+
+## 混回站姿的途中腳或手低於地面：整個人抬高一點。
+func _lift_out_of_ground() -> void:
+	var at := _skeleton.global_transform
+	var sunk := 0.0
+	for i in BODY_POINTS:
+		var y := (at * (_skeleton.get_bone_global_pose(_point_bones[i]).origin)).y
+		sunk = minf(sunk, y - 0.06 * _scale)
+	if sunk < 0.0:
+		_put_hips(_shown_hips + _root_inverse.basis * (at.basis.inverse() * Vector3.UP * -sunk))
+
+
+# ---------- 輕推 ----------
+
+func _step_springs(delta: float) -> void:
+	if _torso == Vector2.ZERO and _torso_velocity == Vector2.ZERO:
+		return
+	var fade := exp(-_spring_rate * delta)
+	var pull := _torso_velocity + _torso * _spring_rate
+	_torso = (_torso + pull * delta) * fade
+	_torso_velocity = (_torso_velocity - pull * _spring_rate * delta) * fade
+	# 頭與手臂慢半拍，像被甩出去。
+	var slow := _spring_rate * 0.8
+	fade = exp(-slow * delta)
+	pull = _whip_velocity + _whip * slow
+	_whip = (_whip + pull * delta) * fade
+	_whip_velocity = (_whip_velocity - pull * slow * delta) * fade
+	if _torso.length() + _whip.length() < 0.002 and _torso_velocity.length() < 0.05:
+		_torso = Vector2.ZERO
+		_torso_velocity = Vector2.ZERO
+		_whip = Vector2.ZERO
+		_whip_velocity = Vector2.ZERO
+
+
+func _apply_springs() -> void:
+	if _torso == Vector2.ZERO and _whip == Vector2.ZERO:
+		return
+	_remember_animation()
+	_lean(B_SPINE, _torso * 0.45)
+	_lean(B_CHEST, _torso * 0.55)
+	_lean(B_HEAD, _whip * 0.6)
+	_lean(B_ARM_L, _whip * 0.5)
+	_lean(B_ARM_R, _whip * 0.35)
+
+
+## 把一根骨頭往世界方向 tilt（x、z，長度是弧度）歪過去。
+func _lean(index: int, tilt: Vector2) -> void:
+	if tilt.length() < 0.0005:
+		return
+	var parent := (_skeleton.global_transform * _skeleton.get_bone_global_pose(_skeleton.get_bone_parent(_bones[index]))).basis
+	var axis := (parent.inverse() * Vector3.UP.cross(Vector3(tilt.x, 0.0, tilt.y))).normalized()
+	_put_rotation(index, Quaternion(axis, tilt.length()) * _animated[index])
+
+
+# ---------- 骨架 ----------
+
+func _remember_animation() -> void:
+	_dirty = true
+	for i in _touched.size():
+		_animated[i] = _skeleton.get_bone_pose_rotation(_touched[i])
+	_animated_hips = _skeleton.get_bone_pose_position(_bones[B_HIPS])
+	_animated_slot = _skeleton.get_bone_pose(_handslot)
+
+
+func _put_rotation(index: int, turn: Quaternion) -> void:
+	_shown_rotations[index] = turn
+	_skeleton.set_bone_pose_rotation(_touched[index], turn)
+
+
+func _put_hips(at: Vector3) -> void:
+	_shown_hips = at
+	_skeleton.set_bone_pose_position(_bones[B_HIPS], at)
+
+
+func _find(bone: StringName) -> int:
+	var index := _skeleton.find_bone(bone)
+	assert(index >= 0, "大劍客模型少了骨頭 %s" % bone)
+	return index
+
+
+static func _point_offset(point: int) -> Vector3:
+	match point:
+		HEAD:
+			return HEAD_OFFSET
+		TIP:
+			return TIP_OFFSET
+		POMMEL:
+			return POMMEL_OFFSET
+	return Vector3.ZERO
+
+
+## 從靜止姿勢量出每段多長、每根骨頭自己的軸跟質點方向差多少。
+func _measure_rest_pose() -> void:
+	for i in POINT_COUNT:
+		_rest_points.append(_skeleton.get_bone_global_rest(_point_bones[i]) * _point_offset(i))
+	for pair in STICKS:
+		_stick_lengths.append(_rest_points[pair.x].distance_to(_rest_points[pair.y]))
+	for limit in RANGES:
+		_range_lengths.append(_rest_points[limit[0]].distance_to(_rest_points[limit[1]]))
+	var pelvis_basis := _pelvis_basis(_rest_points)
+	var chest_basis := _chest_basis(_rest_points)
+	for side in 2:
+		_rest_leg.append(pelvis_basis.inverse() * (_rest_points[KNEE_L + side * 2] - _rest_points[HIP_L + side]).normalized())
+		_rest_arm.append(chest_basis.inverse() * (_rest_points[ELBOW_L + side * 2] - _rest_points[SHOULDER_L + side]).normalized())
+	var fore := _limb_basis(_rest_points, ELBOW_R, HAND_R, _arm_pole(_rest_points, chest_basis, 1))
+	_sword_in_hand = fore.inverse() * _skeleton.get_bone_global_rest(_handslot).basis.orthonormalized()
+	var bases := _bases_from(_rest_points)
+	for side in 2:
+		var toe := _skeleton.get_bone_global_rest(_find([&"toes.l", &"toes.r"][side])).origin
+		_rest_toe.append(bases[B_SHIN_L + side * 2].inverse() * (toe - _rest_points[FOOT_L + side * 2]))
+	for i in _touched.size():
+		_corrections.append(bases[i].inverse() * _skeleton.get_bone_global_rest(_touched[i]).basis.orthonormalized())
+	var joints := (_rest_points[HIP_L] + _rest_points[HIP_R]) * 0.5
+	_hip_height = joints.y
+	_hips_above_joints = pelvis_basis.inverse() * (_skeleton.get_bone_global_rest(_bones[B_HIPS]).origin - joints)
+	_root_inverse = _skeleton.get_bone_global_rest(_skeleton.get_bone_parent(_bones[B_HIPS])).affine_inverse()
+	_shown_rotations.resize(_touched.size())

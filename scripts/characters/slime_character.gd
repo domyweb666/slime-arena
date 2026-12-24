@@ -53,6 +53,8 @@ var _stun_left := 0.0
 ## 這次擊飛落地後要暈多久（震盪跳斬寫進來，用完歸零）。
 var _knockback_stun := 0.0
 var _death_direction := Vector3.ZERO
+## 打倒我的那一下原本會把我打飛幾公尺（布娃娃照這個決定飛多快）。
+var _death_push := 0.0
 var _death_shown := true
 ## 最近一次用跳斬把我打飛的人，與「死在圈外還算他的擊殺」的時窗還剩幾秒（擊飛中不倒數，落地才開始倒數）。
 var _ring_out_attacker: SlimeCharacter
@@ -183,7 +185,7 @@ func receive_hit(
 	visual.hit_wobble(push_direction, lethal)
 	GameEvents.character_hit.emit(self, attacker, damage, lethal)
 	if lethal:
-		_enter_dead(attacker, push_direction)
+		_enter_dead(attacker, push_direction, _cfg.knockback_distance if knock_distance < 0.0 else knock_distance)
 	else:
 		state = State.KNOCKBACK
 		knockback.start(push_direction, visual_height, _cfg.knockback_distance if knock_distance < 0.0 else knock_distance)
@@ -204,7 +206,7 @@ func receive_melee(attacker: SlimeCharacter, damage: int, push_direction: Vector
 	GameEvents.character_hit.emit(self, attacker, damage, lethal)
 	if lethal:
 		slash.interrupt()
-		_enter_dead(attacker, push_direction)
+		_enter_dead(attacker, push_direction, _cfg.attack_push_distance)
 	elif push_distance > 0.0:
 		slash.interrupt()
 		state = State.KNOCKBACK
@@ -212,7 +214,7 @@ func receive_melee(attacker: SlimeCharacter, damage: int, push_direction: Vector
 		_ring_out_attacker = attacker
 		_ring_out_credit_left = _cfg.zone_kill_credit_window
 	else:
-		visual.flinch()
+		visual.flinch(push_direction)
 	return lethal
 
 
@@ -407,7 +409,7 @@ func _update_dead(delta: float) -> void:
 			return
 	# 走到這裡代表擊殺停頓（或掉坑的下沉）已經結束：開始倒地（掉坑的直接收掉身體）。
 	_death_shown = true
-	visual.play_death()
+	visual.play_death(_death_direction, _death_push)
 	GameEvents.death_burst.emit(self, _death_direction)
 
 
@@ -419,10 +421,11 @@ func _end_knockback() -> void:
 	_knockback_stun = 0.0
 
 
-func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
+func _enter_dead(killer: SlimeCharacter, push_direction: Vector3, push_distance := 0.0) -> void:
 	state = State.DEAD
 	velocity = Vector3.ZERO
 	_death_direction = push_direction
+	_death_push = push_distance
 	# 倒地是往後倒：先轉成面向打他的人，才會順著被打的方向倒。
 	if push_direction.length() > 0.05:
 		facing = -Vector3(push_direction.x, 0.0, push_direction.z).normalized()
@@ -481,6 +484,7 @@ func retire() -> void:
 	velocity = Vector3.ZERO
 	_knockback_stun = 0.0
 	_death_direction = Vector3.ZERO
+	_death_push = 0.0
 	# 下一幀 _update_dead 播爆開、發 death_burst。
 	_death_shown = false
 
@@ -496,7 +500,7 @@ func take_bomb_hit(damage: int, push_direction: Vector3) -> void:
 	visual.hit_wobble(push_direction, lethal)
 	GameEvents.bomb_damaged.emit(self, damage)
 	if lethal:
-		_enter_dead(null, push_direction)
+		_enter_dead(null, push_direction, _cfg.bomb_knockback_distance)
 	else:
 		state = State.KNOCKBACK
 		knockback.start(push_direction, visual_height, _cfg.bomb_knockback_distance)
