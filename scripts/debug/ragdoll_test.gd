@@ -911,8 +911,10 @@ func _film() -> void:
 	_gm.camera_rig.snap_to_target()
 	_open_pit()
 	await _frames(20)
-	_me.slash.release_toward(_foe.global_position + Vector3(-1.0, 0.0, 0.0))
-	while _foe.state != SlimeCharacter.State.KNOCKBACK:
+	_me.slash.release_toward(_foe.global_position + Vector3(-1.0, 0.0, 0.0) - _me.global_position)
+	for i in 120:
+		if _foe.state == SlimeCharacter.State.KNOCKBACK:
+			break
 		await _frames(1)
 	# 剛好落在洞裡。
 	_foe.knockback._distance = 3.5
@@ -938,9 +940,12 @@ func _film_kill(gear: Array, length: int) -> void:
 	_foe.health.hp = 5
 	_gm.camera_rig.snap_to_target()
 	await _frames(20)
-	_me.slash.release_toward(Vector3(-1.0, 0.0, 0.1))
-	while _foe.is_alive():
+	_me.slash.release_toward(Vector3(-1.0, 0.0, 0.1) - _me.global_position)
+	for i in 120:
+		if not _foe.is_alive():
+			break
 		await _frames(1)
+	assert(not _foe.is_alive(), "短片的跳斬沒打中")
 	if gear.is_empty():
 		_gm.finale.play(_foe, _me, _me)
 	await _frames(length)
