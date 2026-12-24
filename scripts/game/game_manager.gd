@@ -54,6 +54,8 @@ var haptics: Haptics
 var finale: DecisiveFinale
 var hud: GameHUD
 var pause_menu: PauseMenu
+## 開打前的菁英出場，放完就沒了；沒有菁英、測試、模擬時是 null。
+var elite_intro: EliteIntro
 ## 這一場是聯賽就是聯賽進度（卡片、裝備、對手血量、記勝場都看它）；單場練習、測試是 null。
 var league: LeagueProgress
 var _league_recorded := false
@@ -222,6 +224,24 @@ func _ready() -> void:
 		_start_autotest()
 	if sim != null:
 		add_child(sim)
+	elif not rules.elites.is_empty() and EliteIntro.allowed():
+		_play_elite_intro(rules)
+
+
+## 出場時整棵樹停住，HUD 收起來，放完才開打。
+func _play_elite_intro(rules: MatchRules) -> void:
+	# 同一場＝同樣的菁英、人數、場地；聯賽再看打到第幾場。
+	var match_key := "%s %d %.0f" % [rules.elites, rules.fighter_count, rules.arena_diameter]
+	if league != null:
+		match_key += " 聯賽 %d-%d" % [league.venue, league.wins]
+	elite_intro = EliteIntro.new()
+	elite_intro.setup(characters, camera_rig.camera, match_key)
+	elite_intro.finished.connect(func() -> void:
+		elite_intro = null
+		hud.show()
+	)
+	hud.hide()
+	add_child(elite_intro)
 
 
 ## 自己出局之後鏡頭改跟還沒出局的人（排名最前面的），那個人也出局就換下一個：大場地停在原地會看不到比賽。

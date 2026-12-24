@@ -104,6 +104,9 @@ var move_stick: TouchStick
 var aim_stick: TouchStick
 var item_button: ItemButton
 var attack_button: AttackButton
+## 被網住、暈眩時蓋在兩顆按鈕上（變灰加小圖示）。
+var aim_blocked: BlockedMark
+var attack_blocked: BlockedMark
 var pause_button: TouchButton
 
 var _cfg: GameConfig
@@ -136,6 +139,7 @@ var _result: GameResult
 ## 畫面上現在列的書、每一行排名現在寫的內容：沒變就不重畫。
 var _shown_books: Array[SkillBook.Type] = []
 var _shown_ranks: Array[String] = []
+var _stunned := false
 
 
 func _ready() -> void:
@@ -207,6 +211,7 @@ func _process(delta: float) -> void:
 	_update_ranking()
 	_fade_ranking(delta)
 	_update_cooldown()
+	_update_blocked()
 	_update_item_button()
 	_update_respawn()
 	_update_notice(delta)
@@ -288,6 +293,16 @@ func _update_cooldown() -> void:
 	aim_stick.charge_slots = _player.stats.slash_charges
 	aim_stick.charges = slash.charges()
 	aim_stick.charge_progress = slash.charge_progress()
+
+
+## 暈眩時跳斬、普攻都不能按；被網住只有跳斬不能按。
+func _update_blocked() -> void:
+	# 一般被打落地那一下很短，不變灰，不然按鈕會一直閃；變灰了就到暈完才恢復。
+	var stun := _player.stun_left()
+	_stunned = stun > 0.0 and (_stunned or stun > WorldOverlay.STUN_TEXT_MIN_TIME)
+	var netted := _player.is_alive() and _player.limits.has(StatusLimits.Kind.NETTED)
+	attack_blocked.set_reason(BlockedMark.Reason.STUN if _stunned else BlockedMark.Reason.NONE)
+	aim_blocked.set_reason(BlockedMark.Reason.NET if netted and not _stunned else attack_blocked.reason)
 
 
 ## 道具鈕：模式沒有道具或對戰結束就收起來；有道具時顯示是哪一個。
@@ -596,6 +611,8 @@ func _build_sticks() -> void:
 	attack_button.radius = screen_height * ATTACK_BUTTON_RADIUS_RATIO
 	_root.add_child(attack_button)
 	aim_stick.excluded = [item_button, attack_button]
+	aim_blocked = BlockedMark.attach(aim_stick, aim_stick.knob_radius)
+	attack_blocked = BlockedMark.attach(attack_button, attack_button.radius)
 
 
 ## 右上角的暫停鈕：石板色的圓形按鈕（深色描邊、底下一彎厚度）、兩條深色直線。

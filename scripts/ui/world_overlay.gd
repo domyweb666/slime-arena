@@ -22,6 +22,15 @@ const OWN_ARROW_HALF_WIDTH := 13.0
 const OWN_ARROW_OUTLINE := 3.0
 ## 箭頭在名字上方占掉的高度：自己的技能書色點、「暈」、「隱身」往上讓這麼多；在場地最上緣時血條也多往下讓這麼多。
 const OWN_ARROW_ROOM := OWN_ARROW_GAP + OWN_ARROW_HEIGHT + OWN_ARROW_OUTLINE + 1.0
+## 菁英名字上方的小金冠：平底，不是箭頭，也比自己的箭頭小。底離名字多遠、多寬、多高、描邊多粗。
+const ELITE_MARK_GAP := 4.0
+const ELITE_MARK_SIZE := Vector2(20.0, 13.0)
+const ELITE_MARK_OUTLINE := 2.5
+const ELITE_MARK_ROOM := ELITE_MARK_GAP + ELITE_MARK_SIZE.y + ELITE_MARK_OUTLINE + 1.0
+## 金冠的形狀，(0, 0) 是底邊中點，寬高各當 1。
+const ELITE_MARK_SHAPE: Array[Vector2] = [
+	Vector2(-0.4, 0.0), Vector2(-0.5, -0.8), Vector2(-0.22, -0.45), Vector2(0.0, -1.0), Vector2(0.22, -0.45), Vector2(0.5, -0.8), Vector2(0.4, 0.0),
+]
 ## 名牌跟時間牌至少隔幾像素；名牌橫向靠近時間牌這麼近（像素）就開始慢慢往下讓，走過去時才不會突然跳一下。
 const PLATE_GAP := 6.0
 const PLATE_APPROACH := 40.0
@@ -190,7 +199,7 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
 	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM) * character.visual.grow_scale() + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
-	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + (OWN_ARROW_ROOM if character.is_local_player else 0.0))
+	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + _mark_room(character))
 	if top_plate != null and top_plate.is_visible_in_tree():
 		var plate := top_plate.get_global_rect()
 		var tag := _tag_rect_at(character, anchor)
@@ -214,8 +223,15 @@ func tag_rect(character: SlimeCharacter) -> Rect2:
 func _tag_rect_at(character: SlimeCharacter, anchor: Vector2) -> Rect2:
 	var name_width := get_theme_default_font().get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, NAME_FONT_SIZE).x
 	var side := maxf(name_width, BAR_SIZE.x + BAR_BORDER * 2.0) * 0.5
-	var above := BAR_SIZE.y + 6.0 + NAME_FONT_SIZE + (OWN_ARROW_ROOM if character.is_local_player else 0.0)
+	var above := BAR_SIZE.y + 6.0 + NAME_FONT_SIZE + _mark_room(character)
 	return Rect2(anchor.x - side, anchor.y - above, side * 2.0, above + BAR_BORDER)
+
+
+## 名字上方的標記（自己的箭頭、菁英的金冠）占掉多高。
+func _mark_room(character: SlimeCharacter) -> float:
+	if character.is_local_player:
+		return OWN_ARROW_ROOM
+	return 0.0 if character.elite_id.is_empty() else ELITE_MARK_ROOM
 
 
 ## 自己在畫面上占的兩塊：身體、頭上的名牌（箭頭、名字、血條）。
@@ -252,11 +268,13 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 			font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
 			NAME_FONT_SIZE, Color(look.field_text if character.elite_id.is_empty() else EliteVfx.GOLD, name_alpha)
 		)
-	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」或「隱身」。自己的先畫箭頭，其他的往上讓。
+	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」或「隱身」。自己的先畫箭頭、菁英先畫金冠，其他的往上讓。
 	var top_center := top_left + Vector2(BAR_SIZE.x * 0.5, 0.0)
 	if character.is_local_player:
 		_draw_own_arrow(top_center - Vector2(0.0, 6.0 + NAME_FONT_SIZE + OWN_ARROW_GAP))
-		top_center.y -= OWN_ARROW_ROOM
+	elif not character.elite_id.is_empty() and name_alpha > 0.0:
+		_draw_elite_mark(top_center - Vector2(0.0, 6.0 + NAME_FONT_SIZE + ELITE_MARK_GAP), name_alpha)
+	top_center.y -= _mark_room(character)
 	var books := character.inventory.list()
 	var stun_lift := BOOK_DOT_LIFT - BOOK_DOT_RADIUS
 	if not books.is_empty():
@@ -281,6 +299,17 @@ func _draw_own_arrow(tip: Vector2) -> void:
 	# 描邊：沿三邊畫一圈粗線（多繞一段，起點那個角才接得起來），再蓋上奶油白的三角形。
 	draw_polyline(PackedVector2Array([tip, left, right, tip, left]), UiStyle.skin().own_arrow_halo, OWN_ARROW_OUTLINE * 2.0)
 	draw_colored_polygon(PackedVector2Array([tip, left, right]), UiStyle.skin().own_arrow)
+
+
+## 菁英名字上方的小金冠，bottom 是底邊中點。跟名字一起淡掉，擠在一起時才不會壓到別人的名牌。
+func _draw_elite_mark(bottom: Vector2, alpha: float) -> void:
+	var points := PackedVector2Array()
+	for corner in ELITE_MARK_SHAPE:
+		points.append(bottom + corner * ELITE_MARK_SIZE)
+	var edge := points.duplicate()
+	edge.append_array([points[0], points[1]])
+	draw_polyline(edge, Color(UiStyle.skin().own_arrow_halo, alpha), ELITE_MARK_OUTLINE * 2.0)
+	draw_colored_polygon(points, Color(EliteVfx.GOLD, alpha))
 
 
 ## 以 center 為中心橫排畫一列色點。
