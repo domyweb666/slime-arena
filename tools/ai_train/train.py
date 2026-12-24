@@ -23,7 +23,7 @@ from simlib import STYLES, timed_print
 # 打法的特色寫死在範圍裡（獵人一定重視殘血、穩健一定守圈心……），練再久也不會四種練成同一種。
 COMMON = {
     "aim_time_min": (0.2, 0.45), "aim_span": (0.0, 0.4), "aim_error": (0.3, 1.4), "lead_factor": (0.0, 1.0),
-    "attack_range_ratio": (0.45, 1.0), "dodge_chance": (0.3, 0.95), "dodge_reaction": (0.18, 0.3),
+    "attack_range_ratio": (0.45, 1.0), "dodge_chance": (0.3, 0.95), "dodge_reaction": (0.2, 0.3),
     "retarget_interval": (0.3, 2.5), "keep_distance_ratio": (0.4, 1.5), "strafe_time": (0.4, 3.5),
     "punish_weight": (0.0, 8.0),
 }

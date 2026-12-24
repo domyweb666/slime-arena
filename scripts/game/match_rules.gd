@@ -1,6 +1,6 @@
 class_name MatchRules
 extends Resource
-## 一場比賽的設定：幾個人、先拿幾殺贏、場地直徑幾公尺。
+## 一場比賽的設定：幾個人、先拿幾殺贏、場地直徑幾公尺、每人幾條命。
 ## 要指定下一場：換到對戰場景之前設 MatchRules.next（「再來一局」沿用同一份）；沒指定就用 GameConfig 的預設。
 
 const MIN_FIGHTERS := 4
@@ -8,6 +8,8 @@ const MAX_FIGHTERS := 10
 const MIN_ARENA_DIAMETER := 12.0
 const MAX_ARENA_DIAMETER := 40.0
 const DEFAULT_ARENA_DIAMETER := 16.0
+## lives 寫這個就是照 GameConfig.lives。
+const DEFAULT_LIVES := 0
 
 static var next: MatchRules
 
@@ -16,11 +18,14 @@ static var next: MatchRules
 @export var kill_target := 6
 ## 圓形場地的直徑（公尺，牆內面到牆內面）。聯賽是 16、20、24、28。
 @export var arena_diameter := DEFAULT_ARENA_DIAMETER
+## 每人幾條命。人越多、要拿的殺數越多就要給越多，不然命先用完，沒人拿得滿（docs/聯賽平衡-2026-12-24.md）。
+@export var lives := DEFAULT_LIVES
 
 
-static func create(fighters: int, kills: int, diameter := DEFAULT_ARENA_DIAMETER) -> MatchRules:
+static func create(fighters: int, kills: int, diameter := DEFAULT_ARENA_DIAMETER, life_count := DEFAULT_LIVES) -> MatchRules:
 	assert(fighters >= MIN_FIGHTERS and fighters <= MAX_FIGHTERS, "人數要在 %d～%d 之間：%d" % [MIN_FIGHTERS, MAX_FIGHTERS, fighters])
 	assert(kills >= 1, "獲勝擊殺數至少要 1：%d" % kills)
+	assert(life_count >= 0, "命數不可以是負的：%d" % life_count)
 	assert(
 		diameter >= MIN_ARENA_DIAMETER and diameter <= MAX_ARENA_DIAMETER,
 		"場地直徑要在 %.0f～%.0f 公尺之間：%.1f" % [MIN_ARENA_DIAMETER, MAX_ARENA_DIAMETER, diameter],
@@ -29,11 +34,12 @@ static func create(fighters: int, kills: int, diameter := DEFAULT_ARENA_DIAMETER
 	rules.fighter_count = fighters
 	rules.kill_target = kills
 	rules.arena_diameter = diameter
+	rules.lives = life_count
 	return rules
 
 
 ## 這一場用的設定（每場一份新的，場上改了不會帶到下一場）。
 static func for_match() -> MatchRules:
 	if next != null:
-		return create(next.fighter_count, next.kill_target, next.arena_diameter)
+		return create(next.fighter_count, next.kill_target, next.arena_diameter, next.lives)
 	return create(Cfg.data.fighter_count, Cfg.data.kill_target, Cfg.data.arena_diameter)

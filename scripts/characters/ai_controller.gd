@@ -10,8 +10,14 @@ extends Node
 ## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
 ## 前面有木箱就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
 ## 看不到躲在草叢裡的人（跟玩家一樣，同一叢草裡才看得到）、身上有道具就照簡單規則用掉。
-## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
+## 普攻：跳斬是主要打法，普攻用在貼身、跳斬還沒回來、對手露出破綻或剩幾下就倒的時候；揮完一組就退開，不站著互砍。
+## 人多時：同一個人最多被 max_on_target 隻同時盯上，其他的去找別人打；被圍住會先跳開。
+## 只透過 move_input、MeleeAttack.request_attack() 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
 ## 所以血量、傷害、冷卻跟玩家完全同一套規則。
+
+const GROUP := &"ai_controllers"
+## 全場的人每隔這麼多秒才掃一次（_scan），中間都用掃到的名單；人越多越省。
+const SCAN_INTERVAL := 0.1
 
 ## 閃避時多跑出圈外幾公尺。
 const DODGE_MARGIN := 0.8
@@ -71,6 +77,24 @@ const AMBUSH_EXPOSED_RANGE_RATIO := 0.55
 ## 挑草叢時，草叢離最近的敵人每遠一公尺抵自己多走幾公尺（要躲在有人會經過的地方）。
 const AMBUSH_ENEMY_WEIGHT := 0.6
 
+## 普攻：對手進到「劍的長度 × 這個比例」才揮（太邊緣的他退一步就揮空）；靠到「× CLOSE」就不再往前擠。
+const SWING_RANGE_RATIO := 0.95
+const SWING_CLOSE_RATIO := 0.75
+## 停這麼多秒沒揮，就當作新的一組。
+const SWING_GROUP_GAP := 0.8
+## 跳斬再這麼多秒就回來，不為了普攻特地靠過去。
+const MELEE_SKIP_READY_IN := 0.3
+## 被圍：這麼近之內有 2 個以上打得到的人（血還多就要 3 個），跳到離大家最遠的地方；試幾個方向、跳射程的幾成。
+const CROWD_DISTANCE := 3.2
+const CROWD_HURT_RATIO := 0.6
+const CROWD_JUMP_DIRECTIONS := 12
+const CROWD_JUMP_RATIO := 0.85
+const CROWD_WAIT := 3.0
+## 挑目標時，他身邊這麼近每多一個別人就當作遠了幾公尺（不要全部擠成一團）。
+const CROWD_PENALTY := 1.0
+## 發呆多久一次：照 daze_interval 乘上這個範圍裡隨機的倍數。
+const DAZE_SPREAD := Vector2(0.6, 1.4)
+
 var _character: SlimeCharacter
 var _cfg: GameConfig
 var _profile: AIProfile
@@ -117,6 +141,21 @@ var _ambush_rest_left := 0.0
 var _safe_center := Vector3.ZERO
 var _safe_radius := INF
 var _zone_urgent := false
+## 上次掃到的、打得到的敵人，幾秒後再掃；正在跳斬的別人（出手時記下來，落地就拿掉）。
+var _enemies: Array[SlimeCharacter] = []
+var _scan_left := 0.0
+var _casters: Array[SlimeCharacter] = []
+## 找不到目標時，過幾秒再找。
+var _search_wait := 0.0
+## 普攻：這一組揮了幾下、距離上一下幾秒、還要休息幾秒才再揮。
+var _swings := 0
+var _since_swing := INF
+var _melee_rest_left := 0.0
+## 被圍之後幾秒內不再判斷要不要跳開。
+var _crowd_wait := 0.0
+## 幾秒後開始發呆、還要發呆幾秒。
+var _daze_in := INF
+var _daze_left := 0.0
 
 
 func _ready() -> void:
@@ -126,7 +165,11 @@ func _ready() -> void:
 	process_priority = -10
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
 	_pick_wander_point()
+	add_to_group(GROUP)
+	_scan_left = randf() * SCAN_INTERVAL
 	GameEvents.slash_started.connect(_on_slash_started)
+	GameEvents.melee_swung.connect(_on_melee_swung)
+	GameEvents.character_hit.connect(_on_character_hit)
 
 
 ## 由 GameManager 把安全區與草叢隱身的規則交進來。
@@ -136,6 +179,7 @@ func setup(safe_zone: SafeZone, stealth: StealthSystem, profile: AIProfile) -> v
 	_profile = profile
 	_character.melee.can_see = func(other: SlimeCharacter) -> bool: return _stealth.can_see(_character, other)
 	_retarget_left = randf() * _profile.retarget_interval
+	_plan_daze()
 	var manager := _character.get_parent() as GameManager
 	assert(manager != null, "AI 角色要直接放在 GameManager 底下（埋伏要問場地有哪些草叢）")
 	_patches = manager.arena.get_grass_patches()
@@ -146,6 +190,9 @@ func _process(delta: float) -> void:
 	_character.move_input = Vector2.ZERO
 	_update_memory(delta)
 	if not _character.can_act():
+		# 倒下就放掉目標，把位子讓給別人盯；復活後重挑。
+		if not _character.is_alive():
+			_target = null
 		_stuck_timer = 0.0
 		_stuck_intent = Vector3.ZERO
 		_unstick_left = 0.0
@@ -156,8 +203,12 @@ func _process(delta: float) -> void:
 	_update_strafe(delta)
 
 	_update_safe_circle()
+	if _is_dazed(delta):
+		_character.slash.cancel_aim()
+		_set_move(_by_priority(Vector3.ZERO, _zone_return_direction(), Vector3.ZERO))
+		return
 	var dodge_move := _dodge_direction(delta)
-	if _jump_out_of_danger(dodge_move):
+	if _jump_out_of_danger(dodge_move) or _jump_out_of_crowd():
 		return
 	_use_item_if_useful()
 	var zone_move := _zone_return_direction()
@@ -187,29 +238,167 @@ func _process(delta: float) -> void:
 	var sideways := Vector3(-toward.z, 0.0, toward.x) * _strafe_sign
 	var move := Vector3.ZERO
 
-	if _character.can_slash() and _should_engage():
+	if _is_mid_combo(distance):
+		# 這一組還沒揮完：先揮完再接跳斬。
+		_character.slash.cancel_aim()
+		move = _melee_move(distance, toward, sideways)
+	elif _character.can_slash() and _should_engage():
 		move = _update_attack(delta, distance, toward, sideways)
 	else:
 		_character.slash.cancel_aim()
-		# 冷卻中（或復活無敵還放不出來、還在等對手露出破綻）：太近就退開，其餘時間繞著目標走。
-		var keep_distance := _character.stats.slash_range * _profile.keep_distance_ratio
-		move = sideways
-		if distance < keep_distance:
-			move = (sideways * 0.6 - toward).normalized()
-		move = _stay_home(move)
-		# 附近有還沒拿過的技能書（或身上沒道具時的問號箱）就先去撿。
-		var pickup_move := _pickup_direction()
-		if pickup_move != Vector3.ZERO:
-			move = pickup_move
+		if _wants_melee(distance):
+			move = _melee_move(distance, toward, sideways)
+		else:
+			move = _cooldown_move(distance, toward, sideways)
 
-	_attack_if_close(distance)
+	if dodge_move == Vector3.ZERO:
+		_swing_if_close()
 	_set_move(_by_priority(move, zone_move, dodge_move))
 
 
-## 普攻最簡單的用法：跳斬還沒好、對手就在劍的範圍內，就揮。
-func _attack_if_close(distance: float) -> void:
-	if distance <= _character.stats.attack_range and not _character.slash.is_ready():
+## 冷卻中（或復活無敵還放不出來、還在等對手露出破綻）：太近就退開，其餘時間繞著目標走。
+## 附近有還沒拿過的技能書（或身上沒道具時的問號箱）就先去撿。
+func _cooldown_move(distance: float, toward: Vector3, sideways: Vector3) -> Vector3:
+	var pickup_move := _pickup_direction()
+	if pickup_move != Vector3.ZERO:
+		return pickup_move
+	var keep_distance := _character.stats.slash_range * _profile.keep_distance_ratio
+	if distance < keep_distance:
+		return _stay_home((sideways * 0.6 - toward).normalized())
+	return _stay_home(sideways)
+
+
+# ---------- 普攻 ----------
+
+func _on_melee_swung(attacker: SlimeCharacter, _step: int) -> void:
+	if attacker != _character:
+		return
+	_swings += 1
+	_since_swing = 0.0
+	if _swings >= roundi(_profile.melee_combo):
+		_swings = 0
+		_melee_rest_left = _character.melee.swing_length() + _profile.melee_rest
+
+
+## 貼著對手、這一組還沒揮完（跳斬留到揮完再接）；最後一下要等劍真的揮到人。已經在瞄準就不插進來。
+func _is_mid_combo(distance: float) -> bool:
+	if _character.slash.finisher.is_active():
+		return false
+	var melee := _character.melee
+	if melee.is_attacking() and melee.swing_time() < MeleeAttack.HIT_TIMES[melee.step] / melee.speed_scale():
+		return true
+	return (
+		_melee_rest_left <= 0.0 and melee.can_attack() and not _character.slash.is_aiming
+		and distance <= _character.stats.attack_range * SWING_RANGE_RATIO
+	)
+
+
+## 要不要靠過去普攻：跳斬一時回不來，而且對手貼著我、露出破綻，或剩幾下普攻就倒。
+func _wants_melee(distance: float) -> bool:
+	if _melee_rest_left > 0.0 or not _character.melee.can_attack():
+		return false
+	var reach := _character.stats.attack_range
+	if distance <= reach:
+		return true
+	if distance > _profile.melee_chase or _character.slash.ready_in() < MELEE_SKIP_READY_IN:
+		return false
+	return (
+		_is_cooling_down(_target) or _target.state == SlimeCharacter.State.STUNNED
+		or _target.health.hp <= _character.stats.attack_damage * _profile.melee_finish_swings
+	)
+
+
+func _melee_move(distance: float, toward: Vector3, sideways: Vector3) -> Vector3:
+	if distance > _character.stats.attack_range * SWING_CLOSE_RATIO:
+		return toward
+	return sideways * 0.5
+
+
+## 有人在劍的範圍裡就揮。
+func _swing_if_close() -> void:
+	if _melee_rest_left > 0.0 or _character.slash.is_aiming or not _character.melee.can_attack():
+		return
+	if _nearest_enemy_distance() <= _character.stats.attack_range * SWING_RANGE_RATIO:
 		_character.melee.request_attack()
+
+
+# ---------- 人多時 ----------
+
+## 被圍住（近處好幾個人）而且放得出跳斬：看機率決定，跳到離大家最遠、在圈內、沒有坑火炸彈的地方。
+func _jump_out_of_crowd() -> bool:
+	if _crowd_wait > 0.0 or not _character.can_slash() or _character.slash.finisher.is_active():
+		return false
+	var near := 0
+	for other in _enemies:
+		if _can_be_hit(other) and _character.flat_distance_to(other.global_position) < CROWD_DISTANCE:
+			near += 1
+	if near < (2 if _character.health.ratio() <= CROWD_HURT_RATIO else 3):
+		return false
+	_crowd_wait = CROWD_WAIT
+	if randf() >= _profile.escape_chance:
+		return false
+	var here := _character.global_position
+	var best := here
+	var best_gap := CROWD_DISTANCE
+	for k in CROWD_JUMP_DIRECTIONS:
+		var direction := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / CROWD_JUMP_DIRECTIONS)
+		var wanted := here + direction * _character.stats.slash_range * CROWD_JUMP_RATIO
+		var landing := _character.slash.clamp_target(_landing_inside_zone(wanted))
+		if _landing_is_deadly(landing):
+			continue
+		var gap := INF
+		for other in _enemies:
+			gap = minf(gap, other.flat_distance_to(landing))
+		if gap > best_gap:
+			best_gap = gap
+			best = landing
+	if best == here:
+		return false
+	_character.slash.cancel_aim()
+	return _character.slash.release_toward(best - here)
+
+
+## 除了我，還有幾隻電腦正盯著他。
+func _watchers_of(other: SlimeCharacter) -> int:
+	var count := 0
+	for node in get_tree().get_nodes_in_group(GROUP):
+		var controller := node as AIController
+		if controller != self and controller._target == other and controller._character.is_alive():
+			count += 1
+	return count
+
+
+## 他身邊（CROWD_DISTANCE 內）除了我還有幾個人。
+func _neighbors_of(other: SlimeCharacter) -> int:
+	var count := 0
+	for third in _enemies:
+		if third != other and other.flat_distance_to(third.global_position) < CROWD_DISTANCE:
+			count += 1
+	return count
+
+
+# ---------- 發呆（低難度） ----------
+
+func _plan_daze() -> void:
+	_daze_in = _profile.daze_interval * randf_range(DAZE_SPREAD.x, DAZE_SPREAD.y) if _profile.daze_time > 0.0 else INF
+
+
+## 每隔一陣子站著不動一下；被打到就醒（_on_character_hit）。
+func _is_dazed(delta: float) -> bool:
+	if _daze_left > 0.0:
+		_daze_left -= delta
+		return true
+	_daze_in -= delta
+	if _daze_in > 0.0:
+		return false
+	_plan_daze()
+	_daze_left = _profile.daze_time * randf_range(DAZE_SPREAD.x, DAZE_SPREAD.y)
+	return true
+
+
+func _on_character_hit(victim: SlimeCharacter, _attacker: SlimeCharacter, _damage: int, _lethal: bool) -> void:
+	if victim == _character:
+		_daze_left = 0.0
 
 
 ## 移動的優先順序：貼到圈邊時回安全區 > 閃落點圈 > 其他（追擊、繞圈、撿書、閒晃）。
@@ -259,12 +448,18 @@ func _is_cooling_down(other: SlimeCharacter) -> bool:
 func _stay_home(move: Vector3) -> Vector3:
 	if _profile.style != AIProfile.Style.STEADY:
 		return move
-	var to_center := _safe_center - _character.global_position
+	var to_center := _home_center() - _character.global_position
 	to_center.y = 0.0
 	var distance := to_center.length()
 	if distance <= minf(_profile.home_radius, _safe_radius):
 		return move
 	return (to_center / distance + move * 0.4).normalized()
+
+
+## 穩健守的地方：平常是圈心；人多時每隻偏一點（home_offset），才不會全部擠在正中間。
+func _home_center() -> Vector3:
+	var room := maxf(minf(_safe_radius, ArenaBounds.radius) - ZONE_RETURN_MARGIN - _profile.home_radius, 0.0)
+	return _safe_center + Vector3(_profile.home_offset.x, 0.0, _profile.home_offset.y) * room
 
 
 ## 冷卻好了：不在射程就衝過去；在射程內就瞄準一小段時間後出手。回傳這一幀要往哪走。
@@ -312,19 +507,23 @@ func _update_target(delta: float) -> void:
 	)
 	if not target_lost and _retarget_left > 0.0:
 		return
+	_search_wait -= delta
+	if _search_wait > 0.0:
+		return
+	_scan()
 	_retarget_left = _profile.retarget_interval
 	var previous := _target
 	_target = null
 	var best := INF
-	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-		var other := node as SlimeCharacter
-		# 復活無敵中的人打不到、躲在草叢裡的人看不到，都不當目標。
-		if not _is_valid_enemy(other):
+	# 復活無敵中的人打不到、躲在草叢裡的人看不到，都不在名單裡；已經有夠多隻盯著的人留給他們。
+	for other in _enemies:
+		if _watchers_of(other) >= roundi(_profile.max_on_target):
 			continue
 		var score := _target_score(other, previous)
 		if score < best:
 			best = score
 			_target = other
+	_search_wait = SCAN_INTERVAL if _target == null else 0.0
 	if _target != previous:
 		_same_target_time = 0.0
 
@@ -339,6 +538,7 @@ func _target_score(other: SlimeCharacter, previous: SlimeCharacter) -> float:
 		score += SHIELDED_PENALTY
 	if other == previous:
 		score += FOCUS_PENALTY if _same_target_time > FOCUS_SAME_TIME else -STICKY_BONUS
+	score += CROWD_PENALTY * _neighbors_of(other)
 	var attackers: Dictionary = _attacked_by.get(other, {})
 	for attacker: SlimeCharacter in attackers:
 		if attacker != _character and _clock - float(attackers[attacker]) < FOCUS_WINDOW:
@@ -349,6 +549,8 @@ func _target_score(other: SlimeCharacter, previous: SlimeCharacter) -> float:
 ## 有人出手（出手的人一定會現形，大家都看得到）：記下時間，以及他這一下朝著誰。
 func _on_slash_started(attacker: SlimeCharacter, at: Vector3) -> void:
 	_last_slash_at[attacker] = _clock
+	if attacker != _character and not _casters.has(attacker):
+		_casters.append(attacker)
 	var reach := attacker.slash.cast_radius() + FOCUS_AIM_MARGIN
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
@@ -367,10 +569,27 @@ func _update_memory(delta: float) -> void:
 	_same_target_time += delta
 	_ready_time = _ready_time + delta if _character.can_slash() else 0.0
 	_ambush_rest_left = maxf(_ambush_rest_left - delta, 0.0)
+	_melee_rest_left = maxf(_melee_rest_left - delta, 0.0)
+	_crowd_wait = maxf(_crowd_wait - delta, 0.0)
+	_since_swing += delta
+	if _since_swing > SWING_GROUP_GAP and not _character.melee.is_attacking():
+		_swings = 0
+	_scan_left -= delta
+	if _scan_left <= 0.0:
+		_scan()
+
+
+## 掃一次全場：記下看得到的人在哪，留下打得到的敵人（活著、不在復活無敵、看得到）。
+func _scan() -> void:
+	_scan_left = SCAN_INTERVAL
+	_enemies.clear()
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if _stealth.can_see(_character, other):
-			_last_seen_at[other] = other.global_position
+		if other == _character or not _stealth.can_see(_character, other):
+			continue
+		_last_seen_at[other] = other.global_position
+		if _can_be_hit(other):
+			_enemies.append(other)
 
 
 func _update_strafe(delta: float) -> void:
@@ -414,9 +633,10 @@ func _jump_out_of_danger(dodge_move: Vector3) -> bool:
 
 
 func _find_threat() -> SlimeCharacter:
-	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-		var other := node as SlimeCharacter
-		if other == _character or not other.slash.is_casting():
+	for i in range(_casters.size() - 1, -1, -1):
+		var other := _casters[i]
+		if not other.slash.is_casting():
+			_casters.remove_at(i)
 			continue
 		# 對方吃了「變大」，這一下的攻擊圈比較大，要閃遠一點。
 		var danger_radius := other.slash.cast_radius() + _cfg.slash_hit_leniency + DODGE_MARGIN
@@ -460,9 +680,7 @@ func _zone_return_direction() -> Vector3:
 
 ## 這個圈是不是把整個地板（角色走得到的範圍）都蓋住了。
 func _covers_floor(circle_center: Vector3, circle_radius: float) -> bool:
-	var limit := _cfg.arena_half_size - _cfg.body_radius
-	var far := Vector2(absf(circle_center.x) + limit, absf(circle_center.z) + limit)
-	return far.length() <= circle_radius
+	return Vector2(circle_center.x, circle_center.z).length() + ArenaBounds.reach(_cfg.body_radius) <= circle_radius
 
 
 ## 跳斬的落點拉回要待的圈裡（離圈邊至少 ZONE_LANDING_MARGIN）：落地還在圈外就死。
@@ -546,9 +764,8 @@ func _can_hide_in(patch: GrassPatch) -> bool:
 			return false
 	if StageEvents.hazard_at(get_tree(), at, _cfg.body_radius):
 		return false
-	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-		var other := node as SlimeCharacter
-		if _is_valid_enemy(other) and patch.contains(other.global_position):
+	for other in _enemies:
+		if _can_be_hit(other) and patch.contains(other.global_position):
 			return false
 	return true
 
@@ -561,9 +778,8 @@ func _pick_ambush_patch() -> GrassPatch:
 		if not _can_hide_in(patch):
 			continue
 		var nearest_enemy := INF
-		for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-			var other := node as SlimeCharacter
-			if _is_valid_enemy(other):
+		for other in _enemies:
+			if _can_be_hit(other):
 				nearest_enemy = minf(nearest_enemy, other.flat_distance_to(patch.global_position))
 		var score := _character.flat_distance_to(patch.global_position)
 		if nearest_enemy < INF:
@@ -639,17 +855,19 @@ func _use_item_if_useful() -> void:
 
 ## 打得到的敵人：活著、不在復活無敵、看得到（草叢）。
 func _is_valid_enemy(other: SlimeCharacter) -> bool:
-	if other == _character or not other.is_alive() or other.is_invulnerable():
-		return false
-	return _stealth.can_see(_character, other)
+	return other != _character and _can_be_hit(other) and _stealth.can_see(_character, other)
+
+
+## 名單（_enemies）是上一次掃到的，用之前再看一眼：他還活著、不在復活無敵。
+func _can_be_hit(other: SlimeCharacter) -> bool:
+	return other.is_alive() and not other.is_invulnerable()
 
 
 ## 最近一個打得到的敵人有多遠（沒有就是 INF）。grounded_only：只算站在地上的（震地推得到的）。
 func _nearest_enemy_distance(grounded_only := false) -> float:
 	var nearest := INF
-	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-		var other := node as SlimeCharacter
-		if not _is_valid_enemy(other):
+	for other in _enemies:
+		if not _can_be_hit(other):
 			continue
 		if grounded_only and not other.is_grounded():
 			continue
@@ -659,9 +877,8 @@ func _nearest_enemy_distance(grounded_only := false) -> float:
 
 ## 這個距離內有沒有（算起來）冷卻好了、能出手的敵人。
 func _ready_enemy_near(reach: float) -> bool:
-	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-		var other := node as SlimeCharacter
-		if not _is_valid_enemy(other) or _is_cooling_down(other):
+	for other in _enemies:
+		if not _can_be_hit(other) or _is_cooling_down(other):
 			continue
 		if _character.flat_distance_to(other.global_position) < reach:
 			return true
@@ -670,9 +887,8 @@ func _ready_enemy_near(reach: float) -> bool:
 
 ## 被追：附近有敵人正朝我跑過來。
 func _being_chased() -> bool:
-	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-		var other := node as SlimeCharacter
-		if not _is_valid_enemy(other) or other.state != SlimeCharacter.State.FREE:
+	for other in _enemies:
+		if not _can_be_hit(other) or other.state != SlimeCharacter.State.FREE:
 			continue
 		var offset := _character.global_position - other.global_position
 		offset.y = 0.0
@@ -700,8 +916,7 @@ func _pick_wander_point() -> void:
 	if _zone != null:
 		_wander_point = _zone.random_point_safe(ZONE_RETURN_MARGIN + 1.0)
 		return
-	var reach := _cfg.arena_half_size * 0.7
-	_wander_point = Vector3(randf_range(-reach, reach), 0.0, randf_range(-reach, reach))
+	_wander_point = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * ArenaBounds.radius * 0.7 * sqrt(randf())
 
 
 ## 沒人可打時要去打的木箱：有出問號箱的模式、身上沒道具、放得出跳斬，射程內最近一個立著、在安全區裡的木箱。
@@ -918,13 +1133,12 @@ func _avoid_stage_hazards(direction: Vector3) -> Vector3:
 
 ## 從危險區裡往外最近的出口方向：由近到遠、繞一圈找第一個不在危險區、還在場地裡的點。都找不到就往場地中心走。
 func _hazard_exit_direction(here: Vector3) -> Vector3:
-	var limit := _cfg.arena_half_size - _cfg.body_radius
 	for i in range(1, HAZARD_EXIT_STEPS + 1):
 		for k in HAZARD_EXIT_DIRECTIONS:
 			var angle := TAU * k / HAZARD_EXIT_DIRECTIONS
 			var direction := Vector3(cos(angle), 0.0, sin(angle))
 			var point := here + direction * HAZARD_EXIT_STEP * i
-			if absf(point.x) > limit or absf(point.z) > limit:
+			if not ArenaBounds.contains(point, _cfg.body_radius):
 				continue
 			if not StageEvents.hazard_at(get_tree(), point, _cfg.body_radius * 0.5):
 				return direction
@@ -983,13 +1197,12 @@ func _steer_around_bombs(here: Vector3, direction: Vector3, margin: float) -> Ve
 
 ## 由近到遠、繞一圈找第一個不在任何預告圈裡、還在安全區與場地裡的點，往那裡走。都找不到就直直離開這顆炸彈。
 func _bomb_exit_direction(here: Vector3, bomb: SuddenDeathBomb, margin: float) -> Vector3:
-	var limit := _cfg.arena_half_size - _cfg.body_radius
 	for i in range(1, BOMB_EXIT_STEPS + 1):
 		for k in BOMB_EXIT_DIRECTIONS:
 			var angle := TAU * k / BOMB_EXIT_DIRECTIONS
 			var exit_direction := Vector3(cos(angle), 0.0, sin(angle))
 			var point := here + exit_direction * BOMB_EXIT_STEP * i
-			if absf(point.x) > limit or absf(point.z) > limit or not _zone.is_inside(point):
+			if not ArenaBounds.contains(point, _cfg.body_radius) or not _zone.is_inside(point):
 				continue
 			if SuddenDeathBomb.danger_at(get_tree(), point, margin) != null:
 				continue

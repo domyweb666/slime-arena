@@ -8,6 +8,10 @@ extends Node
 ## 一格寫 {"style": "hunter", "difficulty": "hard", "params": {"aim_error": 0.5}, "tuning": {"dodge_scale": 0.5}, "label": "隨便取"}：
 ## 從 resources/ai/ 那種打法的參數開始，params 蓋掉個別參數，再照 difficulty 調（tuning 可以蓋掉難度表的個別數字）。
 ## "style": "plain" 是沒有特色的普通電腦（AIProfile 的預設值）。除了 style 都可以不寫，difficulty 不寫就是 hard。
+## --sim-venue=pit|wood|stone|rome 照聯賽的場地打（人數、殺數、大小、命數、對手血量、電腦強度）：第一格是代打玩家 PROXY，
+## 帶這一級合理的卡片與裝備（VENUE_KIT，每場照遊戲裡的抽卡規則隨機抽三選一再隨機選）。--sim-proxy=rookie 換成像新手的代打玩家。
+## --sim-kit=hp,hp,sword_heavy 代打玩家固定帶這幾張卡、這幾件裝備（比哪張卡強；none = 都不帶）。
+## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}}）。
 ## --sim-out=名字 結果改寫到 .autotest/sim_<名字>.json（平行跑才不會互相蓋掉）。任何參數不合法都報錯結束。
 ## 加 --sim-cooldown=秒數 可以只在這次模擬改跳斬冷卻（比較不同冷卻用，不動設定檔）。跑完把每場明細與彙總寫到
 ## .autotest/sim_<模式>.json 後結束程式。
@@ -24,8 +28,29 @@ const SEED_FLAG := "--sim-seed"
 const DIFFICULTY_FLAG := "--sim-difficulty"
 const PROFILES_FLAG := "--sim-profiles"
 const OUT_FLAG := "--sim-out"
-const VALUE_FLAGS: Array[String] = [MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG]
+const VENUE_FLAG := "--sim-venue"
+const PROXY_FLAG := "--sim-proxy"
+const KIT_FLAG := "--sim-kit"
+const OVERRIDE_FLAG := "--sim-override"
+const VALUE_FLAGS: Array[String] = [MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG]
 const AUTOTEST_FLAG := "--autotest"
+## 代打玩家：固定的打法，四個場地都一樣，拿來比難度。middle 是中等玩家，rookie 是第一次玩的人。只是近似，沒有拿真人比過。
+const PROXY := {
+	"middle": {
+		"aim_time_min": 0.45, "aim_time_max": 0.95, "aim_error": 1.6, "lead_factor": 0.35, "hesitation": 0.45,
+		"dodge_chance": 0.3, "dodge_reaction": 0.36, "bomb_dodge_reaction": 0.36, "retarget_interval": 1.5,
+		"melee_rest": 0.7, "low_hp_weight": 3.0, "escape_chance": 0.4,
+	},
+	"rookie": {
+		"aim_time_min": 0.5, "aim_time_max": 1.1, "aim_error": 2.0, "lead_factor": 0.2, "hesitation": 0.5,
+		"dodge_chance": 0.15, "dodge_reaction": 0.4, "bomb_dodge_reaction": 0.4, "retarget_interval": 2.0,
+		"melee_rest": 1.2, "escape_chance": 0.1,
+	},
+}
+## 打到這個場地時手上有幾張卡（最少、最多）、幾件裝備。
+const VENUE_KIT := {"pit": [0, 1, 0], "wood": [2, 3, 1], "stone": [4, 6, 2], "rome": [7, 7, 3]}
+## 「擠成一團」：這麼近之內有幾個人（含自己），每幀取最擠的那一團。
+const CLUMP_DISTANCE := 4.0
 const PLAIN_STYLE := "plain"
 const SEAT_KEYS: Array[String] = ["style", "difficulty", "params", "tuning", "label"]
 ## 「想走卻走不動」：搖桿推超過這麼多、速度卻低於 STUCK_SPEED。跟埋伏時故意站著不動分開算。
@@ -79,6 +104,12 @@ static var _difficulty := MatchSetup.Difficulty.NORMAL
 ## --sim-profiles 讀進來、驗過的名單：每筆是四個 AIProfile；同一個位置的名稱在 _lineup_labels。
 static var _lineups: Array = []
 static var _lineup_labels: Array = []
+## --sim-venue：這個場地的資料、代打玩家的打法；--sim-override 改過的難度調整（空的就照難度表）。
+static var _venue := {}
+static var _proxy := "middle"
+## --sim-kit 指定的卡片與裝備；沒指定就每場照 VENUE_KIT 抽。
+static var _fixed_kit: PackedStringArray = []
+static var _tuning := {}
 
 var _gm: GameManager
 var _cfg: GameConfig
@@ -116,6 +147,14 @@ var _pit_deaths := 0
 var _pit_kills := 0
 ## 每筆 [時間, 擊殺者編號]
 var _kill_log: Array = []
+var _melee_kills := 0
+var _melee_swings := 0
+var _cards: Array[String] = []
+var _gear: Array[String] = []
+## 每一格：活著時有幾隻電腦盯著他（人 × 秒）、最多同時幾隻；全場最擠的一團有幾個人（人 × 秒）。
+var _watched_sum: Array[float] = []
+var _watched_max: Array[int] = []
+var _clump_sum := 0.0
 var _kills: Array[int] = []
 var _leader := -1
 var _lead_changes := 0
@@ -202,12 +241,59 @@ func prepare_match() -> bool:
 		_run_started_ms = Time.get_ticks_msec()
 	_index += 1
 	seed(_match_seed())
-	if _lineups.is_empty():
+	if not _venue.is_empty():
+		_prepare_venue()
+	elif _lineups.is_empty():
 		AIProfile.sim_lineup = []
 		AIProfile.sim_lineup = AIProfile.pick_for_match(MatchRules.for_match().fighter_count, _difficulty)
 	else:
 		AIProfile.sim_lineup.assign(_lineups[(_index - 1) % _lineups.size()])
 	return true
+
+
+## 聯賽場地的一場：第一格代打玩家，其他照這個場地的難度抽。
+func _prepare_venue() -> void:
+	MatchRules.next = LeagueData.match_rules(_venue)
+	AIProfile.sim_lineup = []
+	var opponents := AIProfile.pick_tuned(_venue["fighters"] - 1, _tuning)
+	var proxy := AIProfile.new()
+	for key: String in PROXY[_proxy]:
+		proxy.set(key, PROXY[_proxy][key])
+	var lineup: Array[AIProfile] = [proxy]
+	lineup.append_array(opponents)
+	AIProfile.sim_lineup = lineup
+	if not _fixed_kit.is_empty():
+		for id in _fixed_kit:
+			if not LeagueData.card(id).is_empty():
+				_cards.append(id)
+			elif not LeagueData.gear(id).is_empty():
+				_gear.append(id)
+		return
+	var kit: Array = VENUE_KIT[_venue["id"]]
+	for i in kit[2]:
+		_gear.append(LeagueData.gear_choices(LeagueData.SLOTS[i]).pick_random()["id"])
+	for i in randi_range(kit[0], kit[1]):
+		_cards.append(LeagueData.draw_offer(_cards, _gear).pick_random())
+
+
+## 讀 --sim-override，改這次模擬用的數字。沒問題回傳空字串，有問題回傳說明。
+func _apply_overrides(path: String) -> String:
+	var root: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+	if not root is Dictionary:
+		return "%s 讀不到，或不是合法的 JSON 物件" % path
+	for part: String in root:
+		for key: String in root[part]:
+			var value: Variant = root[part][key]
+			match part:
+				"venue" when _venue.has(key):
+					_venue[key] = int(value) if _venue[key] is int else value
+				"tuning" when _tuning.has(key) and value is float:
+					_tuning[key] = value
+				"config" when key in Cfg.data:
+					Cfg.data.set(key, value)
+				_:
+					return "不認得的項目：%s.%s" % [part, key]
+	return ""
 
 
 ## 這一場的亂數種子。
@@ -259,6 +345,29 @@ func _parse_arguments() -> bool:
 		if found == null:
 			return _reject("--sim-difficulty 要是 easy、normal 或 hard，收到：%s" % values[DIFFICULTY_FLAG])
 		_difficulty = found
+	if values.has(VENUE_FLAG):
+		if values.has(PROFILES_FLAG) or values.has(DIFFICULTY_FLAG):
+			return _reject("--sim-venue 不能跟 --sim-profiles、--sim-difficulty 一起用")
+		var index := LeagueData.venue_index(values[VENUE_FLAG])
+		if index < 0:
+			return _reject("--sim-venue 沒有這個場地：%s" % values[VENUE_FLAG])
+		_venue = LeagueData.VENUES[index].duplicate()
+		_tuning = AIProfile.DIFFICULTY_TUNING[_venue["difficulty"]].duplicate()
+	if values.has(PROXY_FLAG):
+		_proxy = values[PROXY_FLAG]
+		if not PROXY.has(_proxy):
+			return _reject("--sim-proxy 要是 %s，收到：%s" % ["、".join(PROXY.keys()), _proxy])
+	if values.has(KIT_FLAG):
+		_fixed_kit = values[KIT_FLAG].split(",")
+		for id in _fixed_kit:
+			if id != "none" and LeagueData.card(id).is_empty() and LeagueData.gear(id).is_empty():
+				return _reject("--sim-kit 不認得：%s" % id)
+	if values.has(OVERRIDE_FLAG):
+		if _venue.is_empty():
+			return _reject("--sim-override 要跟 --sim-venue 一起用")
+		var override_problem := _apply_overrides(values[OVERRIDE_FLAG])
+		if override_problem != "":
+			return _reject("--sim-override：" + override_problem)
 	if values.has(PROFILES_FLAG):
 		var problem := _load_lineups(values[PROFILES_FLAG])
 		if problem != "":
@@ -365,6 +474,10 @@ func _ready() -> void:
 			table.append(0)
 		for table: Array in [_grass_time, _center_time, _gang_time, _gang_run, _gang_longest, _gang_possible_time, _blocked_run, _blocked_longest]:
 			table.append(0.0)
+		_watched_sum.append(0.0)
+		_watched_max.append(0)
+		if not _venue.is_empty():
+			_equip(character)
 		_prev_hp.append(character.health.ratio())
 		_kills.append(0)
 		_deaths.append(0)
@@ -388,6 +501,7 @@ func _ready() -> void:
 		_item_hold_times[type] = []
 	GameEvents.slash_started.connect(_on_slash_started)
 	GameEvents.slash_landed.connect(_on_slash_landed)
+	GameEvents.melee_swung.connect(func(_who: SlimeCharacter, _step: int) -> void: _melee_swings += 1)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.zone_killed.connect(_on_zone_killed)
 	GameEvents.pit_killed.connect(_on_pit_killed)
@@ -398,6 +512,8 @@ func _ready() -> void:
 	GameEvents.shield_blocked.connect(_on_shield_blocked)
 	GameEvents.mine_triggered.connect(_on_mine_triggered)
 	_match.match_ended.connect(_on_match_ended)
+	# 模擬沒有自己的成就，結算畫面算不出來，也不用看：不讓 HUD 跳結算。
+	_match.match_ended.disconnect(_gm.hud._on_match_ended)
 	_match.sudden_death_started.connect(func(_fighters: Array[SlimeCharacter]) -> void: _overtime = true)
 	var director := _gm.finisher_director
 	director.orb_warned.connect(_on_orb_warned)
@@ -407,6 +523,20 @@ func _ready() -> void:
 	director.finisher_ended.connect(_on_finisher_ended)
 	GameEvents.slash_landed.connect(_on_finisher_landed)
 	print("[sim] 第 %d/%d 場開始（模式 %s，種子 %d）" % [_index, _total, _mode_name(), _match_seed()])
+
+
+## 聯賽場地：第一格換上卡片與裝備的屬性，其他人換上這個場地的對手血量。
+func _equip(character: SlimeCharacter) -> void:
+	if character == _chars[0]:
+		character.stats = LeagueData.player_stats(_cards, _gear)
+		var books: Array[SkillBook.Type] = []
+		for id in _cards:
+			if LeagueData.card(id).has("book"):
+				books.append(LeagueData.card(id)["book"])
+		character.inventory.keep_for_match(books)
+	else:
+		character.stats = LeagueData.opponent_stats(_venue)
+	character.health.setup(character.stats.max_hp)
 
 
 func _find_ai(character: SlimeCharacter) -> AIController:
@@ -437,6 +567,7 @@ func _process(delta: float) -> void:
 		_track_style(i, character, delta)
 		_prev_hp[i] = character.health.ratio()
 	_track_pickups_on_field()
+	_track_clump(delta)
 	if _windowed and _clock >= _next_shot:
 		_shoot(int(round(_next_shot)))
 		_next_shot += SHOT_INTERVAL
@@ -518,6 +649,8 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 		var k := _chars.find(killer)
 		assert(k >= 0, "擊殺者不在名單裡")
 		_slash_kills += 1
+		if killer.melee.is_striking():
+			_melee_kills += 1
 		_kills[k] += 1
 		_kill_log.append([_clock, k])
 		_update_leader()
@@ -716,6 +849,28 @@ func _count_aim(caster: int) -> void:
 			_casts_at_low[caster] += 1
 
 
+func _track_clump(delta: float) -> void:
+	var most := 0
+	for one in _chars:
+		if not one.is_alive():
+			continue
+		var count := 0
+		for other in _chars:
+			if other.is_alive() and one.flat_distance_to(other.global_position) <= CLUMP_DISTANCE:
+				count += 1
+		most = maxi(most, count)
+	_clump_sum += most * delta
+
+
+## 怎麼結束的：有人拿滿、剩一個人、時間到、突然死亡。
+func _ended_by() -> String:
+	if _overtime:
+		return "sudden_death"
+	if _match.winner != null and _match.winner.kills >= _match.rules.kill_target:
+		return "kills"
+	return "time_up" if _match.time_left <= 0.0 else "last_one"
+
+
 ## 每幀累計：躲草、離圈心、被圍毆、想走卻走不動。
 func _track_style(i: int, character: SlimeCharacter, delta: float) -> void:
 	var blocked := character.state == SlimeCharacter.State.FREE and character.move_input.length() > BLOCKED_INPUT
@@ -738,6 +893,8 @@ func _track_style(i: int, character: SlimeCharacter, delta: float) -> void:
 		others += 1
 		if _ais[j]._target == character:
 			on_me += 1
+	_watched_sum[i] += on_me * delta
+	_watched_max[i] = maxi(_watched_max[i], on_me)
 	if others >= GANG_MIN:
 		_gang_possible_time[i] += delta
 	if others >= GANG_MIN and on_me == others:
@@ -891,6 +1048,8 @@ func _build_record() -> Dictionary:
 			"style": AIProfile.STYLE_IDS[_ais[i]._profile.style],
 			"place": order.find(_chars[i]) + 1,
 			"self_deaths": _self_deaths[i],
+			"watched_mean": _watched_sum[i] / maxf(_alive_time[i], 0.001),
+			"watched_max": _watched_max[i],
 			"grass_time": _grass_time[i],
 			"pickups": _pickups[i],
 			"casts": _cast_count[i],
@@ -947,6 +1106,13 @@ func _build_record() -> Dictionary:
 		"real_seconds": (Time.get_ticks_msec() - _match_started_ms) / 1000.0,
 		"aborted": _aborted,
 		"time_up": _match.time_left <= 0.0,
+		"ended_by": _ended_by(),
+		"kills_total": _slash_kills,
+		"melee_kills": _melee_kills,
+		"melee_swings": _melee_swings,
+		"clump_mean": _clump_sum / maxf(_duration, 0.001),
+		"cards": _cards,
+		"gear": _gear,
 		"overtime": _overtime,
 		"winner_index": winner_index,
 		"winner_name": _chars[winner_index].display_name if winner_index >= 0 else "",

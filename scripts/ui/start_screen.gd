@@ -212,7 +212,7 @@ func _start_practice() -> void:
 	LeagueProgress.playing = false
 	for venue in LeagueData.VENUES:
 		if venue["fighters"] == _fighters:
-			MatchRules.next = MatchRules.create(venue["fighters"], venue["kills"], venue["diameter"])
+			MatchRules.next = LeagueData.match_rules(venue)
 	_enter_match()
 
 

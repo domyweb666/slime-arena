@@ -3,24 +3,24 @@ extends RefCounted
 ## 聯賽的數值表：四個場地、卡片、裝備。要調數字都改這裡，別的檔不要另外寫一份。
 ## 規格在 docs/羅馬競技場改造計畫-2026-12-24.md。
 
-## 四個場地，由下往上打。win_goal 是贏幾場升級（最後一個場地是贏幾場破關）。
+## 四個場地，由下往上打。win_goal 是贏幾場升級（最後一個場地是贏幾場破關）。lives 是每人幾條命，照 docs/聯賽平衡-2026-12-24.md 量的。
 ## difficulty 是這個場地的電腦多強（AIProfile.DIFFICULTY_TUNING 的哪一格），調 AI 的人改這一欄。
 const VENUES: Array[Dictionary] = [
 	{
-		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 6, "diameter": 16.0, "win_goal": 2, "opponent_hp": 100,
+		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 6, "diameter": 16.0, "lives": 5, "win_goal": 2, "opponent_hp": 100,
 		"difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
-		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 8, "diameter": 20.0, "win_goal": 2, "opponent_hp": 120,
+		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 8, "diameter": 20.0, "lives": 7, "win_goal": 2, "opponent_hp": 120,
 		"difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
-		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 10, "diameter": 24.0, "win_goal": 3, "opponent_hp": 140,
+		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 10, "diameter": 24.0, "lives": 8, "win_goal": 3, "opponent_hp": 140,
 		"difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
-		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 12, "diameter": 28.0, "win_goal": 1, "opponent_hp": 160,
-		"difficulty": MatchSetup.Difficulty.HARD,
+		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 12, "diameter": 28.0, "lives": 9, "win_goal": 1, "opponent_hp": 160,
+		"difficulty": MatchSetup.Difficulty.FINAL,
 	},
 ]
 
@@ -106,6 +106,10 @@ static func player_stats(cards: Array[String], gear_ids: Array[String]) -> Fight
 		stats.set(stat, roundi(value) if stats.get(stat) is int else value)
 	stats.slash_charge_time = maxf(stats.slash_charge_time, SLASH_WAIT_MIN)
 	return stats
+
+
+static func match_rules(venue: Dictionary) -> MatchRules:
+	return MatchRules.create(venue["fighters"], venue["kills"], venue["diameter"], venue["lives"])
 
 
 static func opponent_stats(venue: Dictionary) -> FighterStats:

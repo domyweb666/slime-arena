@@ -3,7 +3,8 @@ extends RefCounted
 ## 開戰前選的東西：目前只有電腦難度。存在 user://match_setup.cfg，重開遊戲還在。
 ## 開始畫面寫進來，GameManager 開場時讀。存檔壞掉或值不認得就大聲報錯、用普通。
 
-enum Difficulty { EASY, NORMAL, HARD }
+## 四級，對應聯賽的四個場地。FINAL 只給決賽用，開始畫面沒有這個選項（不在 DIFFICULTY_NAMES 裡）。
+enum Difficulty { EASY, NORMAL, HARD, FINAL }
 
 const SAVE_PATH := "user://match_setup.cfg"
 const SECTION := "match"
@@ -12,6 +13,7 @@ const DIFFICULTY_IDS := {
 	Difficulty.EASY: "easy",
 	Difficulty.NORMAL: "normal",
 	Difficulty.HARD: "hard",
+	Difficulty.FINAL: "final",
 }
 const DIFFICULTY_NAMES := {
 	Difficulty.EASY: "簡單",

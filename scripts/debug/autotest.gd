@@ -3153,12 +3153,12 @@ func _test_ai_profiles() -> void:
 	for style: AIProfile.Style in AIProfile.Style.values():
 		var base := AIProfile.load_style(style)
 		var previous: AIProfile = null
-		for difficulty: MatchSetup.Difficulty in [MatchSetup.Difficulty.EASY, MatchSetup.Difficulty.NORMAL, MatchSetup.Difficulty.HARD]:
+		for difficulty: MatchSetup.Difficulty in MatchSetup.Difficulty.values():
 			var tuned := base.tuned(AIProfile.DIFFICULTY_TUNING[difficulty])
-			var title := "%s（%s）" % [AIProfile.STYLE_NAMES[style], MatchSetup.DIFFICULTY_NAMES[difficulty]]
+			var title := "%s（%s）" % [AIProfile.STYLE_NAMES[style], MatchSetup.DIFFICULTY_IDS[difficulty]]
 			if tuned.find_problem() != "":
 				problems.append(title + tuned.find_problem())
-			if tuned.dodge_reaction < 0.18 or tuned.bomb_dodge_reaction < 0.18 or tuned.aim_time_min < 0.2:
+			if tuned.dodge_reaction < 0.2 or tuned.bomb_dodge_reaction < 0.2 or tuned.aim_time_min < 0.2:
 				problems.append(title + "反應快過下限")
 			if previous != null and not (
 				tuned.aim_time_max < previous.aim_time_max and tuned.aim_error < previous.aim_error
@@ -3169,13 +3169,21 @@ func _test_ai_profiles() -> void:
 	_check(problems.is_empty(), "電腦難度：四種打法從簡單到困難都更準更快更會閃，反應不低於下限%s" % _joined(problems))
 	var seen := {}
 	var repeated := false
+	var count := _gm.characters.size() - 1
+	var problem_picked := ""
 	for i in 40:
-		var picked := {}
-		for profile in AIProfile.pick_for_match((_gm.characters.size() - 1), MatchSetup.Difficulty.NORMAL):
-			picked[profile.style] = true
+		var used := {}
+		for profile in AIProfile.pick_for_match(count, MatchSetup.Difficulty.NORMAL):
+			used[profile.style] = used.get(profile.style, 0) + 1
 			seen[profile.style] = true
-		repeated = repeated or picked.size() != (_gm.characters.size() - 1)
-	_check(not repeated and seen.size() == AIProfile.Style.size(), "電腦打法：每場 %d 隻不重複，抽 40 場四種都出現過" % (_gm.characters.size() - 1))
+			problem_picked += profile.find_problem()
+		# 打法只有四種：四隻以內都不一樣，超過就平均分（最多跟最少只差一隻）。
+		var most: int = used.values().max()
+		repeated = repeated or used.size() != mini(count, AIProfile.Style.size()) or most > ceili(count / float(AIProfile.Style.size()))
+	_check(
+		not repeated and seen.size() == AIProfile.Style.size() and problem_picked == "",
+		"電腦打法：每場 %d 隻平均分到四種，抽 40 場四種都出現過%s" % [count, problem_picked],
+	)
 
 
 func _joined(problems: Array[String]) -> String:
@@ -3191,6 +3199,9 @@ func _test_ai_styles() -> void:
 	var controller := _gm._find_ai_controller(ai)
 	var near := _gm.characters[2]
 	var far := _gm.characters[3]
+	# 超過四個人時，用不到的人先倒下離場，不然他們站在旁邊會被當成目標、也會被草叢裡的人看到。
+	for character in _gm.characters.slice(4):
+		character.retire()
 	var casts := [0]
 	var count_cast := func(character: SlimeCharacter, _at: Vector3) -> void:
 		if character == ai:
@@ -3234,7 +3245,7 @@ func _test_ai_styles() -> void:
 	_ready_fighter(ai, grass + Vector3(0, 0, 3.2))
 	for character in [_player, near, far]:
 		# 離每一叢草都最遠的牆邊：太近的話他會躲進旁邊那叢、直接跳出來打。
-		_ready_fighter(character, _edge_spot(Vector3(7.3, 0, -1), 0.7))
+		_ready_fighter(character, _edge_spot(Vector3(4.2, 0, -6.0), 0.7))
 	_use_style(ai, AIProfile.Style.AMBUSHER)
 	controller._ambush_rest_left = 0.0
 	casts[0] = 0

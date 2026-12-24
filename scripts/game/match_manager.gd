@@ -45,7 +45,7 @@ func setup(characters: Array[SlimeCharacter], match_rules: MatchRules) -> void:
 func _ready() -> void:
 	assert(not _characters.is_empty(), "MatchManager 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
-	assert(_cfg.lives >= 1, "lives 至少要 1")
+	assert(max_lives() >= 1, "lives 至少要 1")
 	assert(rules.kill_target >= 1, "kill_target 至少要 1")
 	assert(
 		_cfg.no_respawn_from_round >= 1 and _cfg.no_respawn_from_round <= _cfg.zone_round_shrink_at.size(),
@@ -84,7 +84,7 @@ func respawn_open() -> bool:
 
 ## 這個人（剛死的話，用他現在的死亡次數算）還能不能復活。突然死亡裡死了一律出局。
 func can_respawn(character: SlimeCharacter) -> bool:
-	return character.deaths < _cfg.lives and respawn_open() and state != State.SUDDEN_DEATH
+	return character.deaths < max_lives() and respawn_open() and state != State.SUDDEN_DEATH
 
 
 ## 現在是不是突然死亡（不出技能書、問號箱的那段）。
@@ -92,9 +92,14 @@ func is_sudden_death() -> bool:
 	return state == State.SUDDEN_DEATH
 
 
+## 這一場每人幾條命：這一場有指定就照指定的，沒有就照 GameConfig。
+func max_lives() -> int:
+	return rules.lives if rules.lives != MatchRules.DEFAULT_LIVES else _cfg.lives
+
+
 ## 還剩幾條命（含現在這條）。
 func lives_left(character: SlimeCharacter) -> int:
-	return maxi(_cfg.lives - character.deaths, 0)
+	return maxi(max_lives() - character.deaths, 0)
 
 
 func is_eliminated(character: SlimeCharacter) -> bool:

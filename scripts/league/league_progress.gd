@@ -79,8 +79,7 @@ func wins_left() -> int:
 
 
 func match_rules() -> MatchRules:
-	var data := venue_data()
-	return MatchRules.create(data["fighters"], data["kills"], data["diameter"])
+	return LeagueData.match_rules(venue_data())
 
 
 func player_stats() -> FighterStats:
