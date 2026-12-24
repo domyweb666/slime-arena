@@ -18,6 +18,7 @@ enum Style { CARTOON, FLAT }
 
 const CARTOON_DIR := "res://assets/"
 const FLAT_DIR := "res://assets/flat/"
+const LOOKS_DIR := "res://assets/looks/"
 const SAVE_PATH := "user://art_style.cfg"
 const SAVE_SECTION := "art"
 const SAVE_KEY := "style"
@@ -72,7 +73,10 @@ func tex(rel: String) -> Texture2D:
 	var path := cartoon_path
 	if style == Style.FLAT:
 		var flat_path := FLAT_DIR + rel
-		if ResourceLoader.exists(flat_path):
+		var own_path := look_path(rel)
+		if not own_path.is_empty():
+			path = own_path
+		elif ResourceLoader.exists(flat_path):
 			path = flat_path
 		else:
 			push_error("[Art] 平塗貼圖還沒畫：%s，先用卡通圖頂著" % flat_path)
@@ -80,6 +84,14 @@ func tex(rel: String) -> Texture2D:
 	assert(texture != null, "貼圖載入失敗：%s" % path)
 	_textures[rel] = texture
 	return texture
+
+
+## 現在的整體風格自己有沒有畫這張圖（assets/looks/<風格>/ 底下同樣的相對路徑）；沒有就是空字串，照舊用平塗的。
+func look_path(rel: String) -> String:
+	if skin().is_classic():
+		return ""
+	var path := "%s%s/%s" % [LOOKS_DIR, skin().id, rel]
+	return path if ResourceLoader.exists(path) else ""
 
 
 func is_flat() -> bool:
@@ -100,6 +112,7 @@ func skin() -> LookSkin:
 func set_look(value: StringName) -> void:
 	assert(LookSkin.ORDER.has(value), "不認得的整體風格：%s" % value)
 	look = value
+	_textures.clear()
 	_save_style()
 	_apply_font()
 	Engine.time_scale = 1.0
@@ -146,6 +159,7 @@ func toggle_scene() -> void:
 		print("[Art] 卡通畫風沒有新場景，先按 F2 換成平塗")
 		return
 	new_scene = not new_scene
+	_textures.clear()
 	_save_style()
 	_apply_font()
 	Engine.time_scale = 1.0
