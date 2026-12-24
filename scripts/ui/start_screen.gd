@@ -12,15 +12,17 @@ const SKIP_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim"]
 ## 選單流程測試（scripts/debug/menu_test.gd）。
 const MENU_TEST_FLAG := "--menutest"
 const MENU_TEST_SCRIPT := "res://scripts/debug/menu_test.gd"
+## 切換整體風格的測試（scripts/debug/look_test.gd）。
+const LOOK_TEST_FLAG := "--looktest"
+const LOOK_TEST_SCRIPT := "res://scripts/debug/look_test.gd"
 
 const TITLE_TEXT := "跳斬大戰"
 const TITLE_FONT_SIZE := 150
 const TITLE_OUTLINE := 26
 const TITLE_SHADOW_OFFSET := Vector2i(6, 10)
-## 字跟字中心隔多遠、字後面的史萊姆多大、中心比字的中心高多少（下半截被字擋住）。
+## 字跟字中心隔多遠、字後面的史萊姆多大（下半截被字擋住；中心比字的中心高多少在 LookSkin.title_slime_lift）。
 const TITLE_SPACING := 176.0
 const SLIME_SIZE := 168.0
-const SLIME_LIFT := 92.0
 const SLIME_TEXTURES: Array[String] = [
 	"ui/avatar_player.png", "ui/avatar_red.png", "ui/avatar_blue.png", "ui/avatar_yellow.png",
 ]
@@ -43,11 +45,23 @@ const LOOK_BUTTON_TEXT := "風格：%s"
 const LOOK_BUTTON_SIZE := Vector2(232.0, 60.0)
 const LOOK_BUTTON_FONT_SIZE := 26
 const CORNER_MARGIN := Vector2(28.0, 18.0)
+## 左上角自己的名字與改名（鍵盤從下面跳出來也蓋不到）；右上角的成就。
+const TOP_BUTTON_HEIGHT := 60.0
+const NAME_FONT_SIZE := 30
+const NAME_EDIT_WIDTH := 300.0
+const TOP_GAP := 14
+const ACHIEVEMENTS_SIZE := Vector2(132.0, 60.0)
 
 var start_button: TouchButton
 var license_button: TouchButton
 var look_button: TouchButton
 var license_page: LicensePage
+var achievements_button: TouchButton
+var achievement_page: AchievementPage
+var name_label: Label
+var rename_button: TouchButton
+var name_edit: LineEdit
+var rename_confirm: TouchButton
 ## 難度 → 那顆按鈕。
 var difficulty_buttons: Dictionary[MatchSetup.Difficulty, TouchButton] = {}
 
@@ -68,7 +82,9 @@ func _ready() -> void:
 	_build_menu()
 	_select(MatchSetup.load_difficulty())
 	if MENU_TEST_FLAG in arguments:
-		_start_menu_test()
+		_start_test("MenuTest", MENU_TEST_SCRIPT)
+	if LOOK_TEST_FLAG in arguments:
+		_start_test("LookTest", LOOK_TEST_SCRIPT)
 
 
 func _build_background() -> void:
@@ -95,6 +111,8 @@ func _build_menu() -> void:
 	_menu.add_child(_safe)
 	_build_license()
 	_build_look_button()
+	_build_name()
+	_build_achievements()
 	SafeArea.changed.connect(_apply_safe_area)
 	_apply_safe_area()
 
@@ -166,6 +184,82 @@ func _build_look_button() -> void:
 	look_button.pressed.connect(Art.next_look)
 
 
+## 自己的名字與改名：按「改名」換成輸入框＋「確定」，存起來下一場就用新的。
+func _build_name() -> void:
+	var row := HBoxContainer.new()
+	row.name = "NameRow"
+	row.add_theme_constant_override(&"separation", TOP_GAP)
+	_corner.add_child(row)
+	name_label = Label.new()
+	name_label.name = "NameLabel"
+	name_label.text = PlayerNames.player_name()
+	name_label.add_theme_font_size_override(&"font_size", NAME_FONT_SIZE)
+	UiStyle.outlined_text(name_label, UiStyle.skin().field_text, UiStyle.skin().field_outline)
+	row.add_child(name_label)
+	rename_button = TouchButton.create("改名", TouchButton.Look.OPTION, Vector2(104.0, TOP_BUTTON_HEIGHT), 26)
+	rename_button.name = "RenameButton"
+	row.add_child(rename_button)
+	name_edit = LineEdit.new()
+	name_edit.name = "NameEdit"
+	name_edit.max_length = PlayerNames.MAX_LENGTH
+	name_edit.custom_minimum_size = Vector2(NAME_EDIT_WIDTH, TOP_BUTTON_HEIGHT)
+	name_edit.add_theme_font_size_override(&"font_size", 28)
+	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiStyle.style_line_edit(name_edit)
+	row.add_child(name_edit)
+	rename_confirm = TouchButton.create("確定", TouchButton.Look.PRIMARY, Vector2(120.0, TOP_BUTTON_HEIGHT), 28)
+	rename_confirm.name = "RenameConfirm"
+	row.add_child(rename_confirm)
+	_show_rename(false)
+	rename_button.pressed.connect(func() -> void:
+		name_edit.text = PlayerNames.player_name()
+		_show_rename(true)
+		# 只拿焦點不會進入輸入狀態（手機鍵盤不會跳出來），要再叫 edit()。
+		name_edit.grab_focus()
+		name_edit.edit()
+		name_edit.select_all()
+	)
+	rename_confirm.pressed.connect(_submit_name)
+	name_edit.text_submitted.connect(func(_text: String) -> void: _submit_name())
+
+
+func _submit_name() -> void:
+	if PlayerNames.save_player_name(name_edit.text):
+		name_label.text = PlayerNames.player_name()
+	_show_rename(false)
+
+
+func _show_rename(editing: bool) -> void:
+	name_label.visible = not editing
+	rename_button.visible = not editing
+	name_edit.visible = editing
+	rename_confirm.visible = editing
+
+
+func _build_achievements() -> void:
+	achievements_button = TouchButton.create("成就", TouchButton.Look.OPTION, ACHIEVEMENTS_SIZE, 28)
+	achievements_button.name = "AchievementsButton"
+	_corner.add_child(achievements_button)
+	achievements_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	achievements_button.offset_left = -ACHIEVEMENTS_SIZE.x
+	achievements_button.offset_top = 0.0
+	achievements_button.offset_right = 0.0
+	achievements_button.offset_bottom = ACHIEVEMENTS_SIZE.y
+	var progress := AchievementProgress.load_saved()
+	var dot := AchievementBadge.add_dot(achievements_button)
+	dot.visible = progress.has_unseen()
+
+	achievement_page = AchievementPage.new()
+	achievement_page.name = "AchievementPage"
+	add_child(achievement_page)
+	achievements_button.pressed.connect(func() -> void:
+		_menu.hide()
+		dot.hide()
+		achievement_page.open(progress)
+	)
+	achievement_page.closed.connect(_menu.show)
+
+
 ## 遊戲名：一個字一個字擺，每個字後面一隻史萊姆。先畫全部史萊姆再畫字，字才不會被隔壁的蓋到。
 func _make_title() -> Control:
 	var holder := Control.new()
@@ -179,7 +273,7 @@ func _make_title() -> Control:
 		slime.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		slime.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		slime.size = Vector2.ONE * SLIME_SIZE
-		slime.position = Vector2(TITLE_SPACING * (i + 0.5), text_y - SLIME_LIFT) - slime.size * 0.5
+		slime.position = Vector2(TITLE_SPACING * (i + 0.5), text_y - UiStyle.skin().title_slime_lift) - slime.size * 0.5
 		holder.add_child(slime)
 	for i in TITLE_TEXT.length():
 		var letter := Label.new()
@@ -226,10 +320,10 @@ func _enter_match() -> void:
 
 
 ## 測試掛在整棵樹的最上層，換場景時才不會跟著不見；回到開始畫面時它已經在了，不重複掛。
-func _start_menu_test() -> void:
-	if get_tree().root.has_node(^"MenuTest"):
+func _start_test(node_name: String, script_path: String) -> void:
+	if get_tree().root.has_node(NodePath(node_name)):
 		return
 	var test := Node.new()
-	test.name = "MenuTest"
-	test.set_script(load(MENU_TEST_SCRIPT))
+	test.name = node_name
+	test.set_script(load(script_path))
 	get_tree().root.add_child.call_deferred(test)
