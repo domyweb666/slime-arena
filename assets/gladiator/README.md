@@ -1,0 +1,96 @@
+# 大劍客模型
+
+程式接這份就好，檔名、動作名、骨頭名定了不會再改。原始腳本在 `tools/art/gladiator/`。
+
+## 檔案
+
+| 檔案 | 內容 |
+|---|---|
+| `gladiator.glb` | 骨架、五個網格、十一段動作 |
+| `gladiator_base.png` | 1024 貼圖，隊伍色的地方是灰階 |
+| `gladiator_mask.png` | 1024 遮罩，白色的地方換隊伍色 |
+| `gladiator_team.gdshader` | 隊伍色材質，換 `team_color` 就換隊 |
+
+## 尺寸與方向
+
+- 單位公尺，腳底在 y = 0。光頭高 2.0，含頭盔羽冠約 2.17，肩甲全寬約 1.25（A 字站姿）
+- Godot 裡模型正面朝 **+Z**。遊戲如果用 -Z 當前方，外面包一層 Node3D 轉 180 度
+- 大劍從柄頭到劍尖 1.93，右手握把中心到劍尖 1.50，刃最寬 0.28
+- 全身 5549 個三角形，29 根骨頭，貼圖 1024
+
+## 網格（同一張貼圖，共用骨架）
+
+| 節點 | 可拆 | 說明 |
+|---|---|---|
+| `Body` | 否 | 身體、圍巾、皮帶、皮條裙、護腕、綁腿、涼鞋 |
+| `Helmet` | 可 | 頭盔加羽冠。藏起來底下有頭髮和臉 |
+| `Pauldron_L`、`Pauldron_R` | 可 | 肩甲。藏起來底下有肩膀 |
+| `Sword` | 可 | 大劍，綁在 `handslot.r` |
+
+要拆就把節點 `visible = false`。換別的武器，掛 `BoneAttachment3D` 到 `handslot.r`。
+
+## 武器掛點
+
+`handslot.r`：原點在右手握把中心，骨頭的 **+Y 指向劍尖**，X 是刃寬，Z 是劍身厚度。
+`handslot.l` 同樣規格，給左手拿盾或短刀用。左手平常握在右手後面 0.25 公尺的劍柄上。
+
+## 骨頭
+
+沿用 KayKit 的命名，另外加了 `shoulder`、`pauldron`、`cloth_f`、`cloth_b`。Godot 匯入後點會變底線（`hand.r` 變 `hand_r`）。
+
+```
+root
+└ hips
+  ├ spine ─ chest
+  │   ├ head
+  │   └ shoulder.l/r
+  │       ├ pauldron.l/r
+  │       └ upperarm.l/r ─ lowerarm.l/r ─ wrist.l/r ─ hand.l/r ─ handslot.l/r
+  ├ upperleg.l/r ─ lowerleg.l/r ─ foot.l/r ─ toes.l/r
+  ├ cloth_f
+  └ cloth_b
+```
+
+## 動作（30 fps，全部原地，位移由程式做）
+
+| 名稱 | 長度（秒） | 循環 | 備註 |
+|---|---|---|---|
+| `idle` | 2.0 | 是 | |
+| `run` | 0.667 | 是 | 對應每秒約 5.5 公尺，快慢用播放速度調 |
+| `attack_1` | 0.5 | 否 | 右往左橫掃，0.2 秒打到 |
+| `attack_2` | 0.5 | 否 | 左往右反掃，0.2 秒打到 |
+| `attack_3` | 0.667 | 否 | 斜劈到底，0.267 秒打到 |
+| `leap_start` | 0.2 | 否 | 蹲下、舉劍過頭，最後一格離地 |
+| `leap_air` | 0.4 | 是 | 空中舉劍。高度由程式給 |
+| `leap_slam` | 0.6 | 否 | 0.1 秒砸到地，之後收回 `idle` |
+| `hit` | 0.333 | 否 | 往後一仰 |
+| `death` | 1.2 | 否 | 往後倒地，停在最後一格 |
+| `victory` | 2.0 | 是 | 單手舉劍 |
+
+三段普攻的頭尾都接 `idle`，要連揮就在 0.35 秒左右切下一段，混合時間 0.08 秒。
+
+## 隊伍色
+
+把 `gladiator_team.gdshader` 做成材質，貼上兩張圖，設 `team_color`，蓋到五個網格上。
+羽冠、圍巾、前後布片、肩甲最下面那片會變色。
+
+## 授權
+
+- 網格、貼圖、動作都是腳本自己產生的，沒有用別人的模型
+- 骨頭命名與階層參考 KayKit Character Animations 1.1（Kay Lousberg，CC0），動作姿勢有拿它的雙手武器動作當參考，沒有搬檔案
+
+## 重做一次
+
+```
+cd tools/art/gladiator
+python 1_body_sdf.py
+blender --background --python 2_build.py
+python 3_paint.py
+blender --background --python 4_anim.py     # 匯出 gladiator.glb
+python 5_ground.py
+blender --background --python 6_shots.py    # 樣張
+python 7_compose.py
+```
+
+中間檔放在系統暫存的 `gladiator_work`，可用環境變數 `GLAD_WORK` 改位置。場地目前只在 Blender 裡，還沒做成遊戲用的檔案。
+沙地是黃的，隊伍色用黃色會跟青銅混在一起，建議避開。
