@@ -546,7 +546,7 @@ func _film() -> void:
 		_me.slash.reset()
 		_foe.health.hp = 100 if i == 0 else 10
 		await _frames(12)
-		_me.slash.release_toward(Vector3(0.2, 0.0, 0.0))
+		_me.slash.release_toward(Vector3(3.8, 0.0, 0.0))
 		await _frames(100 if i == 0 else 130)
 	await _open_match(10)
 	_start_brawl()
