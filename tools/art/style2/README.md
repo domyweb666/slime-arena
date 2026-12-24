@@ -53,3 +53,29 @@
 - 匯入設定 `process/fix_alpha_border=false`、不壓縮；材質用 `BLEND_MODE_PREMULT_ALPHA`
 - 光的顏色由裡到外：白 → 淡黃 → 橘 → 暗紅，最外圈一定淡到 0，不能有硬邊
 - 蓋在人身上的部分 alpha 不超過 0.35
+
+## 檔案與重做順序
+
+`STYLE2_WORK`、`GLAD_WORK` 放中間檔，`STYLE2_OUT` 可改輸出位置（預設 `payload/`）。
+
+| 順序 | 腳本 | 產出 |
+|---|---|---|
+| 1 | `python 1_tiles.py` | 泥地、草皮兩張地磚（1024，alpha＝高度） |
+| 2 | `python 2_atlas.py` | 場地貼圖集 2048 |
+| 3 | `blender --background --python 3_pit.py` | 沙坑網格與烘好的光影 |
+| 4 | `python 4_ground.py` | 地面光影圖 2048、`arena_16.glb` |
+| 5 | `python 5_fighter.py` | 大劍客 glb、貼圖、遮罩（要先跑 `gladiator/` 的 1、2 步） |
+| 6 | `python 6_vfx.py` | 14 組特效序列圖與火星碎片 |
+| 7 | `python 7_ui.py` | 石牌、鐵框、寶石 |
+| 8 | `python imports.py` | 新圖的匯入設定 |
+
+## 套進遊戲
+
+1. 把 `payload/` 裡的東西照原本的資料夾蓋進專案根目錄
+2. 專案根目錄執行 `git apply --ignore-whitespace tools/art/style2/code.patch`（以 `7c84353` 為底，換行格式不同所以要加這個參數）
+3. `godot --headless --path . --import`
+4. 看畫面：`godot --path . --resolution 2532x1170 res://scenes/debug/Style2Shot.tscn -- --autotest-style2`，圖在 `.autotest/style2/`
+
+`code.patch` 改到的行為只有畫面：特效支援預乘顏色、火星改相加、柔影子、腳下光圈、閃白變淡、介面換貼圖、角色的三盞即時燈拿掉。判定、時間、大小都沒動。
+
+其他三個場地還沒有風格二的檔案，載入器會自動用舊的。

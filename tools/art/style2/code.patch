@@ -1,0 +1,481 @@
+diff --git a/scenes/debug/Style2Shot.tscn b/scenes/debug/Style2Shot.tscn
+new file mode 100644
+index 0000000..03f6cb5
+--- /dev/null
++++ b/scenes/debug/Style2Shot.tscn
+@@ -0,0 +1,6 @@
++[gd_scene load_steps=2 format=3]
++
++[ext_resource type="Script" path="res://scripts/debug/style2_shot.gd" id="1_root"]
++
++[node name="Style2Shot" type="Node"]
++script = ExtResource("1_root")
+diff --git a/scripts/characters/fighter_light.gd b/scripts/characters/fighter_light.gd
+index 56642cb..2f0eb6e 100644
+--- a/scripts/characters/fighter_light.gd
++++ b/scripts/characters/fighter_light.gd
+@@ -1,25 +1,23 @@
+-class_name FighterLight
+-extends Node3D
+-## 只照角色的兩盞燈（場地是自己畫好明暗的，不吃燈光）：一盞暖的主燈從畫面左上前方打下來，一盞冷的補光。
+-## 用圖層分開，角色的網格放在 LAYER，別的東西不會被照到。沒有投影，影子是 DropShadow 畫的。
+-
+-const LAYER := 1 << 9
+-
+-
+-func _ready() -> void:
+-	name = "FighterLight"
+-	top_level = true
+-	_add_light(Vector3(-50.0, -35.0, 0.0), Color("fff1d6"), 2.3)
+-	_add_light(Vector3(-25.0, 120.0, 0.0), Color("b9cdf0"), 0.9)
+-	_add_light(Vector3(-20.0, 30.0, 0.0), Color("e8dccb"), 0.8)
+-
+-
+-func _add_light(degrees: Vector3, color: Color, energy: float) -> void:
+-	var light := DirectionalLight3D.new()
+-	light.rotation_degrees = degrees
+-	light.light_color = color
+-	light.light_energy = energy
+-	light.light_cull_mask = LAYER
+-	light.shadow_enabled = false
+-	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+-	add_child(light)
++class_name FighterLight
++extends Node3D
++## 只照角色的兩盞燈（場地是自己畫好明暗的，不吃燈光）：一盞暖的主燈從畫面左上前方打下來，一盞冷的補光。
++## 用圖層分開，角色的網格放在 LAYER，別的東西不會被照到。沒有投影，影子是 DropShadow 畫的。
++
++const LAYER := 1 << 9
++
++
++func _ready() -> void:
++	name = "FighterLight"
++	top_level = true
++	# 風格二：角色的光在 shaders/style2/hero_light.gdshaderinc 裡算，不放即時燈。要退回舊材質時把三盞燈加回來。
++
++
++func _add_light(degrees: Vector3, color: Color, energy: float) -> void:
++	var light := DirectionalLight3D.new()
++	light.rotation_degrees = degrees
++	light.light_color = color
++	light.light_energy = energy
++	light.light_cull_mask = LAYER
++	light.shadow_enabled = false
++	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
++	add_child(light)
+diff --git a/scripts/characters/gladiator_visual.gd b/scripts/characters/gladiator_visual.gd
+index 17df256..6033a5e 100644
+--- a/scripts/characters/gladiator_visual.gd
++++ b/scripts/characters/gladiator_visual.gd
+@@ -71,9 +71,9 @@ const PIT_FALL_TURNS := 0.75
+ ## 掉洞時身體用的材質：低於地面的部分也看得到，但被洞緣擋住。
+ const PIT_SHADER := preload("res://shaders/gladiator_pit.gdshader")
+ ## 閃白與殘血變紅蓋上去多濃。
+-const FLASH_ALPHA := 0.85
++const FLASH_ALPHA := 0.55
+ ## 自己被打時閃得淡一點，才一直認得出自己在哪。
+-const OWN_FLASH_ALPHA := 0.45
++const OWN_FLASH_ALPHA := 0.35
+ const HURT_ALPHA := 0.4
+ 
+ ## 結算舞台（ResultStage）指定的：身體幾倍大（0 = 沒上台，照平常）、開心還是難過。
+@@ -777,12 +777,15 @@ func _build_foot_ring() -> void:
+ 		_foot_ring.visible = false
+ 		return
+ 	_foot_ring.set_ring_width(OWN_MARK_RING_WIDTH)
+-	_foot_ring.set_colors(FlatPalette.CREAM, Color(FlatPalette.CREAM, OWN_MARK_FILL_ALPHA))
++	_foot_ring.material.shader = preload("res://shaders/style2/glow_ring.gdshader")
++	_foot_ring.set_colors(_character.body_color.lightened(0.15), Color(FlatPalette.CREAM, OWN_MARK_FILL_ALPHA))
+ 	# 影子是預設的 0；描邊畫在影子上面，奶油白再畫在描邊上面。
+ 	_foot_ring.material.render_priority = 2
+ 	var outline := GroundRing.new()
+ 	outline.name = "Outline"
+ 	outline.set_radius(1.0 + OWN_MARK_OUTLINE)
++	# 風格二：柔光圈不用深色描邊，節點留著給測試找。
++	outline.visible = false
+ 	outline.set_ring_width((OWN_MARK_RING_WIDTH + OWN_MARK_OUTLINE * 2.0) / (1.0 + OWN_MARK_OUTLINE))
+ 	outline.set_colors(FlatPalette.INK, Color(FlatPalette.INK, 0.0))
+ 	outline.material.render_priority = 1
+diff --git a/scripts/debug/style2_shot.gd b/scripts/debug/style2_shot.gd
+new file mode 100644
+index 0000000..6a8d53c
+--- /dev/null
++++ b/scripts/debug/style2_shot.gd
+@@ -0,0 +1,94 @@
++extends Node
++## 風格二樣張截圖（開發用）：混戰跳斬落地、上緣、正面特寫、背面特寫。存到 .autotest/style2/。
++## godot --path . --resolution 2532x1170 res://scenes/debug/Style2Shot.tscn -- --autotest-style2
++const PLACES := [Vector3(-0.6, 0, 0.6), Vector3(1.5, 0, 0.1), Vector3(-1.9, 0, -1.4), Vector3(2.9, 0, 2.2)]
++var gm: GameManager
++
++
++func _ready() -> void:
++	get_parent().remove_child.call_deferred(self)
++	get_tree().root.add_child.call_deferred(self)
++	_run.call_deferred()
++
++
++func _run() -> void:
++	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://.autotest/style2/"))
++	seed(7)
++	MatchRules.next = MatchRules.create(4, 6, 16.0)
++	get_tree().change_scene_to_file("res://scenes/main/Main.tscn")
++	await _wait(0.3)
++	while not get_tree().current_scene is GameManager:
++		await get_tree().process_frame
++	gm = get_tree().current_scene
++	for c in gm.characters:
++		for child in c.get_children():
++			if child is AIController:
++				child.process_mode = Node.PROCESS_MODE_DISABLED
++	for node: Node in [gm.match_manager, gm.book_spawner, gm.item_spawner, gm.stage_events, gm.finisher_director]:
++		node.process_mode = Node.PROCESS_MODE_DISABLED
++	gm.safe_zone.lethal = false
++	await _wait(1.0)
++	gm.hud._notice_left = 0.0
++	await _fight()
++	_put(0, Vector3(0.4, 0, -7.0), Vector3.BACK)
++	_put(1, Vector3(-3.4, 0, -5.4), Vector3(0.6, 0, 0.6))
++	_put(2, Vector3(3.6, 0, -5.0), Vector3(-1, 0, 0.3))
++	gm.camera_rig.snap_to_target()
++	await _shot("b_top")
++	for side in 2:
++		for i in 4:
++			_put(i, Vector3(-2.4 + 1.6 * i, 0, 0.2 * (i % 2)), Vector3.BACK if side == 0 else Vector3.FORWARD)
++		await _wait(0.5)
++		var eye := Camera3D.new()
++		gm.add_child(eye)
++		eye.fov = 30.0
++		eye.position = Vector3(0, 6.2, 7.4)
++		eye.look_at(Vector3(0, 0.95, 0))
++		eye.current = true
++		gm.hud.visible = false
++		await _shot("c_front" if side == 0 else "c_back")
++		gm.hud.visible = true
++		eye.queue_free()
++	get_tree().quit()
++
++
++func _fight() -> void:
++	for i in 4:
++		_put(i, PLACES[i], (PLACES[1] - PLACES[i]).normalized() if i != 1 else Vector3.LEFT)
++	gm.camera_rig.snap_to_target()
++	await _wait(0.3)
++	var hopper := gm.characters[3]
++	GameEvents.slash_landed.connect(func(_a, _c, _v, _k) -> void: _late_shot(), CONNECT_ONE_SHOT)
++	hopper.facing = (PLACES[1] - PLACES[3]).normalized()
++	hopper.slash._start_cast(PLACES[1] + Vector3(0.5, 0, 0.4))
++	await _wait(maxf(hopper.slash.windup_time() + 0.28, 0.1))
++	gm.characters[0].melee.request_attack()
++	gm.characters[2].melee.request_attack()
++	await _wait(1.6)
++
++
++func _late_shot() -> void:
++	for wait: float in [0.05, 0.07, 0.08]:
++		await get_tree().create_timer(wait, true, false, true).timeout
++		await _shot("a_fight_%d" % roundi(wait * 100.0), 0.0)
++
++
++func _put(i: int, at: Vector3, face: Vector3) -> void:
++	var c := gm.characters[i]
++	c.global_position = at
++	c.velocity = Vector3.ZERO
++	c.invuln_left = 0.0
++	c.health.max_hp = 999
++	c.health.hp = 999
++	c.facing = face
++
++
++func _wait(t: float) -> void:
++	await get_tree().create_timer(t, true, false, true).timeout
++
++
++func _shot(n: String, settle := 0.35) -> void:
++	if settle > 0.0:
++		await _wait(settle)
++	await RenderingServer.frame_post_draw
++	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://.autotest/style2/%s.png" % n))
+diff --git a/scripts/effects/combat_trail.gd b/scripts/effects/combat_trail.gd
+index b13b560..3d75359 100644
+--- a/scripts/effects/combat_trail.gd
++++ b/scripts/effects/combat_trail.gd
+@@ -93,11 +93,13 @@ func _ready() -> void:
+ 	_ribbon_material = StandardMaterial3D.new()
+ 	_ribbon_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+ 	_ribbon_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
++	_ribbon_material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+ 	_ribbon_material.vertex_color_use_as_albedo = true
+ 	_ribbon_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+ 	if Art.is_flat():
+ 		# 手繪特效風：不透明的硬邊色塊；色票是 sRGB 的顏色，照實畫出來。
+-		_ribbon_material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
++		# 風格二：光帶一律亮度相加，不改成不透明。
++		pass
+ 		_ribbon_material.vertex_color_is_srgb = true
+ 	_ribbon = MeshInstance3D.new()
+ 	_ribbon.name = "Ribbon"
+diff --git a/scripts/effects/drop_shadow.gd b/scripts/effects/drop_shadow.gd
+index 01aea95..5c5b1b9 100644
+--- a/scripts/effects/drop_shadow.gd
++++ b/scripts/effects/drop_shadow.gd
+@@ -9,9 +9,9 @@ extends RefCounted
+ ##   add_child(shadow)   # 掛在那個東西的節點底下，那個節點的原點要在地面、不能有旋轉與縮放
+ ## 之後大小要變（變大、跳起來）再呼叫 DropShadow.place(shadow, 半徑, 伸出去多遠)。東西不見時自己把 shadow.visible 關掉。
+ 
+-const RING_SHADER := preload("res://shaders/ring.gdshader")
++const RING_SHADER := preload("res://shaders/style2/soft_shadow.gdshader")
+ ## 影子在地上的方向（世界座標、單位長）：畫面往右是世界 +X、往下是世界 +Z（鏡頭不會轉，見 CameraRig），比例 1 : 0.6。
+-const DIRECTION := Vector3(0.8575, 0.0, 0.5145)
++const DIRECTION := Vector3(0.8976, 0.0, 0.4407)
+ ## 影子的不透明度（平塗：描邊色；卡通：黑色，照原本腳下圓影的 0.38）。
+ const ALPHA := 0.26
+ const CARTOON_ALPHA := 0.38
+@@ -39,7 +39,9 @@ static func create(radius: float, reach: float) -> MeshInstance3D:
+ ## 擺位置與大小：橢圓的一頭包住腳底的圓，另一頭朝 DIRECTION 伸出 reach 公尺。
+ static func place(shadow: MeshInstance3D, radius: float, reach: float) -> void:
+ 	assert(radius > 0.0 and reach >= 0.0, "DropShadow：半徑要大於 0、伸出去的長度不能是負的（%.2f、%.2f）" % [radius, reach])
+-	var half_reach := reach * 0.5
++	# 影子伸長一點、寬一點，邊緣是淡掉的，看起來大小跟原本差不多。
++	radius *= 1.25
++	var half_reach := reach * 0.95
+ 	shadow.position = Vector3(DIRECTION.x * half_reach, HEIGHT, DIRECTION.z * half_reach)
+ 	# 平面的 X 軸轉到影子的方向。
+ 	shadow.rotation.y = atan2(-DIRECTION.z, DIRECTION.x)
+diff --git a/scripts/effects/particle_burst.gd b/scripts/effects/particle_burst.gd
+index f283055..df09c76 100644
+--- a/scripts/effects/particle_burst.gd
++++ b/scripts/effects/particle_burst.gd
+@@ -43,8 +43,9 @@ static func spawn(parent: Node3D, origin: Vector3, spec: Spec) -> void:
+ 	if flat_chips != null:
+ 		# 手繪特效風：面向鏡頭的硬邊尖片，四種形狀隨機挑、隨機轉一個角度，一階一階變小。
+ 		material.albedo_texture = flat_chips
+-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+-		material.alpha_scissor_threshold = 0.5
++		# 發光的火星：亮度相加，邊緣自然淡掉。
++		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
++		material.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+ 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+ 		material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+ 		material.billboard_keep_scale = true
+diff --git a/scripts/effects/sprite_vfx.gd b/scripts/effects/sprite_vfx.gd
+index 25ce03f..2f03e04 100644
+--- a/scripts/effects/sprite_vfx.gd
++++ b/scripts/effects/sprite_vfx.gd
+@@ -34,6 +34,8 @@ class Sheet:
+ 	## 貼地時縱向拉長幾倍（manifest 的 ground_stretch；0 = 沒寫，照呼叫的人給的）。
+ 	## 平塗的手繪貼地特效是從正上方畫的，寫 1；卡通版素材是斜看的橢圓，沒寫。
+ 	var ground_stretch := 0.0
++	## 圖存的是預乘顏色（manifest 的 blend 寫 premultiplied）：光相加、煙塵蓋上去，一張圖兩種都有。
++	var premultiplied := false
+ 
+ 
+ static var _sheets: Dictionary = {}
+@@ -107,7 +109,10 @@ func start_at(frame: int) -> void:
+ 
+ ## 變淡（1 = 原本）。只有平塗的圖是半透明混合，卡通版用剪裁、淡不了。
+ func soften(opacity: float) -> void:
+-	if _material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
++	if _sheet.premultiplied:
++		# 預乘的圖要連顏色一起降，光才會跟著變淡。
++		_material.albedo_color *= Color(opacity, opacity, opacity, opacity)
++	elif _material.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA:
+ 		_material.albedo_color.a *= opacity
+ 
+ 
+@@ -176,6 +181,9 @@ func _setup(sheet: Sheet, width: float, facing: Facing, ground_stretch: float) -
+ 		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+ 		_material.alpha_scissor_threshold = 0.5
+ 		_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
++	if sheet.premultiplied:
++		_material.blend_mode = BaseMaterial3D.BLEND_MODE_PREMULT_ALPHA
++		_material.disable_fog = true
+ 	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+ 	_material.albedo_texture = sheet.texture
+ 	_material.uv1_scale = Vector3(
+@@ -188,7 +196,7 @@ func _setup(sheet: Sheet, width: float, facing: Facing, ground_stretch: float) -
+ 	else:
+ 		# QuadMesh 原本面向 +Z；往後倒 90 度平躺，圖的上方朝 -Z（畫面上方）。
+ 		rotation.x = -PI * 0.5
+-	ShaderKeeper.keep("vfx/%s/%s" % ["flat" if Art.is_flat() else "cartoon", Facing.keys()[facing]], _material)
++	ShaderKeeper.keep("vfx/%s/%s/%s" % ["flat" if Art.is_flat() else "cartoon", Facing.keys()[facing], sheet.premultiplied], _material)
+ 	material_override = _material
+ 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ 
+@@ -303,6 +311,7 @@ static func _load_sheet(dir: String) -> Sheet:
+ 			return null
+ 		sheet.ground_stretch = stretch
+ 	sheet.texture = texture
++	sheet.premultiplied = manifest.get("blend", "") == "premultiplied"
+ 	sheet.texture_size = texture_size
+ 	sheet.cell_size = cell_size
+ 	sheet.pivot = pivot
+diff --git a/scripts/ui/ui_style.gd b/scripts/ui/ui_style.gd
+index f1e3971..2afe1a1 100644
+--- a/scripts/ui/ui_style.gd
++++ b/scripts/ui/ui_style.gd
+@@ -72,7 +72,16 @@ static func dim() -> Color:
+ 
+ ## 牌子（排名板、時間、右上兩顆、技能書的底）。
+ ## corner 給正數就換圓角（小塊的底用），最多到這個風格原本的圓角。
+-static func slab(corner := 0) -> StyleBoxFlat:
++static func slab(corner := 0) -> StyleBox:
++	# 風格二：戰鬥中的牌子用石板加鐵框的九宮格；小牌子（corner 有給）的邊縮細一點。
++	var stone := StyleBoxTexture.new()
++	stone.texture = preload("res://assets/ui/style2/slab.png")
++	stone.set_texture_margin_all(22.0 if corner == 0 else 18.0)
++	stone.set_expand_margin_all(4.0)
++	return stone
++
++
++static func flat_slab(corner := 0) -> StyleBoxFlat:
+ 	var look := skin()
+ 	var rounded := mini(corner, look.panel_corner) if corner > 0 else look.panel_corner
+ 	return _box(look.panel_fill, look.panel_edge, look.panel_border, rounded, look.panel_shade, look.panel_depth)
+@@ -194,8 +203,14 @@ static func draw_round_button(
+ 	canvas: CanvasItem, center: Vector2, radius: float, fill: Color, shade: Color, edge: Color, alpha := 1.0,
+ 	depth := skin().round_depth,
+ ) -> void:
++	# 風格二：鐵框加寶石。外框比原本的圓多出一點點，看起來才有厚度；碰得到的範圍不變。
++	var box := Rect2(center - Vector2.ONE * radius * 1.12, Vector2.ONE * radius * 2.24)
++	canvas.draw_circle(center + Vector2(1.5, 3.0), radius * 1.10, Color(0.02, 0.01, 0.03, 0.45 * alpha), true, -1.0, true)
++	canvas.draw_texture_rect(preload("res://assets/ui/style2/gem.png"), box, false, Color(fill.lightened(0.12), alpha))
++	canvas.draw_texture_rect(preload("res://assets/ui/style2/frame.png"), box, false, Color(1.0, 1.0, 1.0, alpha))
++	if depth != Vector2.INF:
++		return
+ 	var border := skin().round_border
+-	draw_round_depth(canvas, center, radius, shade, alpha, depth)
+ 	canvas.draw_circle(center, radius - border + 0.5, Color(fill, fill.a * alpha), true, -1.0, true)
+ 	canvas.draw_arc(center, radius - border * 0.5, 0.0, TAU, ROUND_STEPS, Color(edge, edge.a * alpha), border, true)
+ 
+diff --git a/shaders/gladiator_ghost.gdshader b/shaders/gladiator_ghost.gdshader
+index f08f838..46c80ac 100644
+--- a/shaders/gladiator_ghost.gdshader
++++ b/shaders/gladiator_ghost.gdshader
+@@ -1,17 +1,18 @@
+-shader_type spatial;
+-// 大劍客的半透明版（躲在草裡、倒地後淡出）：顏色跟 assets/gladiator/gladiator_team.gdshader 一樣，多一個 opacity。
+-// 先畫一次深度，身體後面的手腳才不會從前面透出來。
+-render_mode cull_disabled, diffuse_burley, specular_disabled, depth_prepass_alpha;
+-
+-uniform sampler2D base_tex : source_color, filter_linear_mipmap;
+-uniform sampler2D mask_tex : filter_linear_mipmap;
+-uniform vec3 team_color : source_color = vec3(0.86, 0.10, 0.07);
+-uniform float opacity : hint_range(0.0, 1.0) = 1.0;
+-
+-void fragment() {
+-	vec3 base = texture(base_tex, UV).rgb;
+-	float mask = texture(mask_tex, UV).r;
+-	ALBEDO = base * mix(vec3(1.0), team_color, mask);
+-	ROUGHNESS = 0.9;
+-	ALPHA = opacity;
+-}
++shader_type spatial;
++// 大劍客的半透明版（躲在草裡、倒地後淡出）：顏色跟 assets/gladiator/gladiator_team.gdshader 一樣，多一個 opacity。
++// 先畫一次深度，身體後面的手腳才不會從前面透出來。
++render_mode unshaded, cull_disabled, depth_prepass_alpha, fog_disabled;
++
++#include "res://shaders/style2/hero_light.gdshaderinc"
++
++uniform sampler2D base_tex : source_color, filter_linear_mipmap;
++uniform sampler2D mask_tex : filter_linear_mipmap;
++uniform vec3 team_color : source_color = vec3(0.86, 0.10, 0.07);
++uniform float opacity : hint_range(0.0, 1.0) = 1.0;
++
++void fragment() {
++	vec3 base = texture(base_tex, UV).rgb;
++	vec3 mask = texture(mask_tex, UV).rgb;
++	ALBEDO = hero_light(base * mix(vec3(1.0), team_color, mask.r), max(mask.g - mask.b, 0.0), NORMAL, VIEW, INV_VIEW_MATRIX);
++	ALPHA = opacity;
++}
+diff --git a/shaders/gladiator_pit.gdshader b/shaders/gladiator_pit.gdshader
+index 84a3152..e719033 100644
+--- a/shaders/gladiator_pit.gdshader
++++ b/shaders/gladiator_pit.gdshader
+@@ -1,43 +1,43 @@
+-shader_type spatial;
+-// 大劍客掉進地洞時用的材質：地板是一整片平的，洞只是貼在上面的一張圖，低於地面的身體本來會整個被地板擋掉。
+-// 這裡把整個人沿著視線往鏡頭拉近一點（畫面上的位置不變），蓋過地板；低於地面又不在洞口裡看得到的地方就不畫，
+-// 所以近的那一側洞緣會擋住身體，越深越黑。顏色跟 assets/gladiator/gladiator_team.gdshader 一樣。
+-render_mode cull_disabled, diffuse_burley, specular_disabled;
+-
+-uniform sampler2D base_tex : source_color, filter_linear_mipmap;
+-uniform sampler2D mask_tex : filter_linear_mipmap;
+-uniform vec3 team_color : source_color = vec3(0.86, 0.10, 0.07);
+-// 洞的中心（世界）、半寬、多深之後全黑（公尺）、洞的顏色。
+-uniform vec3 pit_center;
+-uniform float pit_half = 0.6;
+-uniform float dark_depth = 1.7;
+-uniform vec3 hole_color : source_color = vec3(0.08, 0.05, 0.06);
+-// 最低的地方離地面多深：往鏡頭拉多少照這個算。
+-uniform float lowest = 2.8;
+-
+-varying vec3 at;
+-
+-void vertex() {
+-	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+-	float above = CAMERA_POSITION_WORLD.y;
+-	vec4 seen = VIEW_MATRIX * vec4(at, 1.0);
+-	seen.xyz *= (above - 0.12) / (above + lowest);
+-	POSITION = PROJECTION_MATRIX * seen;
+-}
+-
+-void fragment() {
+-	float deep = -at.y;
+-	if (deep > 0.0) {
+-		vec3 eye = CAMERA_POSITION_WORLD;
+-		vec2 mouth = eye.xz + (at.xz - eye.xz) * (eye.y / (eye.y + deep)) - pit_center.xz;
+-		if (max(abs(mouth.x), abs(mouth.y)) > pit_half) {
+-			discard;
+-		}
+-	}
+-	vec3 base = texture(base_tex, UV).rgb;
+-	float mask = texture(mask_tex, UV).r;
+-	float dark = clamp(deep / dark_depth, 0.0, 1.0);
+-	ALBEDO = base * mix(vec3(1.0), team_color, mask) * (1.0 - dark);
+-	EMISSION = hole_color * dark;
+-	ROUGHNESS = 0.9;
+-}
++shader_type spatial;
++// 大劍客掉進地洞時用的材質：地板是一整片平的，洞只是貼在上面的一張圖，低於地面的身體本來會整個被地板擋掉。
++// 這裡把整個人沿著視線往鏡頭拉近一點（畫面上的位置不變），蓋過地板；低於地面又不在洞口裡看得到的地方就不畫，
++// 所以近的那一側洞緣會擋住身體，越深越黑。顏色跟 assets/gladiator/gladiator_team.gdshader 一樣。
++render_mode unshaded, cull_disabled, fog_disabled;
++
++#include "res://shaders/style2/hero_light.gdshaderinc"
++
++uniform sampler2D base_tex : source_color, filter_linear_mipmap;
++uniform sampler2D mask_tex : filter_linear_mipmap;
++uniform vec3 team_color : source_color = vec3(0.86, 0.10, 0.07);
++// 洞的中心（世界）、半寬、多深之後全黑（公尺）、洞的顏色。
++uniform vec3 pit_center;
++uniform float pit_half = 0.6;
++uniform float dark_depth = 1.7;
++uniform vec3 hole_color : source_color = vec3(0.08, 0.05, 0.06);
++// 最低的地方離地面多深：往鏡頭拉多少照這個算。
++uniform float lowest = 2.8;
++
++varying vec3 at;
++
++void vertex() {
++	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
++	float above = CAMERA_POSITION_WORLD.y;
++	vec4 seen = VIEW_MATRIX * vec4(at, 1.0);
++	seen.xyz *= (above - 0.12) / (above + lowest);
++	POSITION = PROJECTION_MATRIX * seen;
++}
++
++void fragment() {
++	float deep = -at.y;
++	if (deep > 0.0) {
++		vec3 eye = CAMERA_POSITION_WORLD;
++		vec2 mouth = eye.xz + (at.xz - eye.xz) * (eye.y / (eye.y + deep)) - pit_center.xz;
++		if (max(abs(mouth.x), abs(mouth.y)) > pit_half) {
++			discard;
++		}
++	}
++	vec3 base = texture(base_tex, UV).rgb;
++	vec3 mask = texture(mask_tex, UV).rgb;
++	float dark = clamp(deep / dark_depth, 0.0, 1.0);
++	ALBEDO = hero_light(base * mix(vec3(1.0), team_color, mask.r), max(mask.g - mask.b, 0.0), NORMAL, VIEW, INV_VIEW_MATRIX) * (1.0 - dark) + hole_color * dark;
++}

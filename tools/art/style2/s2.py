@@ -5,8 +5,11 @@
 import os
 import sys
 import numpy as np
-from PIL import Image
-from scipy.ndimage import gaussian_filter, map_coordinates
+try:
+    from PIL import Image
+    from scipy.ndimage import gaussian_filter, map_coordinates
+except ImportError:      # Blender 自帶的 python 沒有這兩個，那邊只用色票跟光向
+    pass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
