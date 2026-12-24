@@ -12,35 +12,35 @@ const ELITES: Array[Dictionary] = [
 	{
 		"id": "bull", "name": "瘋牛", "line": "他衝過來就停不住，引他去撞牆。", "hp": 1.5, "size": 1.22, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/charge_move.gd"), "damage": 40, "warn": 0.8, "rest": 0.6, "wall_rest": 1.5,
+			"script": preload("res://scripts/elite/moves/charge_move.gd"), "damage": 35, "warn": 0.8, "rest": 0.6, "wall_rest": 1.5,
 			"length": 9.0, "width": 1.9, "speed": 17.0, "push": 6.0, "near": 2.5, "far": 8.5, "wait": Vector2(8.0, 12.0),
 		},
 	},
 	{
 		"id": "net", "name": "漁夫", "line": "被網住就跳不起來，往旁邊跑。", "hp": 1.5, "size": 1.12, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/net_move.gd"), "damage": 10, "warn": 0.6, "rest": 1.0, "hold": 1.0, "slow": 0.5,
-			"length": 7.0, "width": 1.3, "speed": 18.0, "near": 1.5, "far": 6.5, "wait": Vector2(8.0, 12.0),
+			"script": preload("res://scripts/elite/moves/net_move.gd"), "damage": 20, "warn": 0.6, "rest": 1.0, "hold": 1.5, "slow": 0.5,
+			"length": 7.0, "width": 2.0, "speed": 24.0, "near": 1.5, "far": 6.0, "wait": Vector2(8.0, 12.0),
 		},
 	},
 	{
 		"id": "spin", "name": "陀螺", "line": "他轉起來別靠近，等他頭暈。", "hp": 1.5, "size": 1.12, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/spin_move.gd"), "damage": 20, "warn": 0.7, "rest": 1.5, "time": 2.0, "every": 0.5,
+			"script": preload("res://scripts/elite/moves/spin_move.gd"), "damage": 16, "warn": 0.7, "rest": 1.5, "time": 2.0, "every": 0.5,
 			"radius": 2.4, "speed": 2.6, "near": 0.0, "far": 3.0, "wait": Vector2(8.0, 12.0),
 		},
 	},
 	{
 		"id": "wall", "name": "鐵牆", "line": "正面打不動他，繞到背後。", "hp": 1.5, "size": 1.18, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/guard_move.gd"), "damage": 25, "warn": 3.0, "red": 0.5, "rest": 0.6, "angle": 140.0,
-			"radius": 2.8, "push": 4.0, "speed": 1.6, "turn_deg": 75.0, "near": 0.0, "far": 3.8, "wait": Vector2(8.0, 12.0),
+			"script": preload("res://scripts/elite/moves/guard_move.gd"), "damage": 30, "warn": 3.0, "hold_min": 1.5, "red": 0.5, "rest": 0.6, "angle": 140.0,
+			"radius": 3.4, "push": 4.0, "speed": 3.0, "turn_deg": 120.0, "near": 0.0, "far": 3.8, "wait": Vector2(8.0, 12.0),
 		},
 	},
 	{
 		"id": "triple", "name": "三連跳", "line": "他會連跳三次，第三次落地再打。", "hp": 1.5, "size": 1.10, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/triple_move.gd"), "damage": 40, "warn": 0.5, "rest": 1.2, "jumps": 3, "next_warn": 0.35,
+			"script": preload("res://scripts/elite/moves/triple_move.gd"), "damage": 34, "warn": 0.5, "rest": 1.2, "jumps": 3, "next_warn": 0.35,
 			"near": 0.0, "far": 7.0, "wait": Vector2(8.0, 12.0),
 		},
 	},
@@ -54,15 +54,15 @@ const ELITES: Array[Dictionary] = [
 	{
 		"id": "spear", "name": "獵人", "line": "長矛會把你拉過去，丟出來就閃。", "hp": 1.5, "size": 1.12, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/spear_move.gd"), "damage": 25, "warn": 0.6, "rest": 0.4, "unarmed": 2.5,
-			"length": 9.0, "width": 0.9, "speed": 26.0, "near": 3.0, "far": 8.5, "wait": Vector2(8.0, 12.0),
+			"script": preload("res://scripts/elite/moves/spear_move.gd"), "damage": 35, "warn": 0.6, "rest": 0.4, "unarmed": 2.5,
+			"length": 9.0, "width": 1.4, "speed": 30.0, "near": 3.0, "far": 8.0, "wait": Vector2(8.0, 12.0),
 		},
 	},
 	{
 		"id": "champion", "name": "不敗冠軍", "line": "沒人打贏過他。震波來了就跳起來。", "hp": 2.0, "size": 1.30, "worth": 3,
 		"move": {
-			"script": preload("res://scripts/elite/moves/champion_move.gd"), "damage": 40, "warn": 0.5, "rest": 1.5, "jumps": 3, "next_warn": 0.35,
-			"wave_damage": 35, "wave_warn": 0.5, "wave_radius": 7.0, "wave_speed": 8.5, "hurt_wait": 0.7,
+			"script": preload("res://scripts/elite/moves/champion_move.gd"), "damage": 28, "warn": 0.5, "rest": 1.5, "jumps": 3, "next_warn": 0.35,
+			"wave_damage": 22, "wave_warn": 0.5, "wave_radius": 7.0, "wave_speed": 8.5, "hurt_wait": 0.7,
 			"near": 0.0, "far": 7.0, "wait": Vector2(8.0, 12.0),
 		},
 	},

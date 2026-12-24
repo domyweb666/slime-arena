@@ -42,6 +42,8 @@ var _dealt: Dictionary[SlimeCharacter, int] = {}
 ## 這一下已經打過的人。
 var _touched: Array[SlimeCharacter] = []
 var _ready_time := 0.0
+## 在第幾幀出招的。
+var _start_frame := -1
 
 
 static func create(move_id: String, move_data: Dictionary) -> SignatureMove:
@@ -127,6 +129,7 @@ func start(at: SlimeCharacter = null) -> bool:
 	var wait: Vector2 = data["wait"]
 	cooldown_left = randf_range(wait.x, wait.y) * _wait_scale()
 	casts += 1
+	_start_frame = Engine.get_process_frames()
 	target = at
 	direction = _character.facing
 	_ready_time = 0.0
@@ -150,6 +153,9 @@ func tick(delta: float) -> void:
 
 
 func update_cast(delta: float) -> void:
+	# 出招那一幀的 delta 是出招之前過的時間，算進去的話警示會短一幀（卡頓時短更多）。
+	if Engine.get_process_frames() == _start_frame:
+		return
 	if _character.controls_locked and not is_airborne():
 		finish()
 		return

@@ -2,10 +2,12 @@ extends Node
 ## 菁英測試（正常遊玩不會載入）：每招的警示、範圍內外、破解法、打不打得斷，同時只有一個人出招，無敵、限制保護、死亡清除、加倍殺數。
 ## 用法：godot --headless --fixed-fps 60 --path . res://scenes/debug/EliteTest.tscn -- --autotest-elite
 ## 加 --autotest-shots（不要 headless）：每招警示、出招、破綻各截一張到 .autotest/elite/。
+## 加 --autotest-warn（不要 --fixed-fps）：只量每招的紅色警示，照真實的幀時間跑。
 
 const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--autotest-elite"
 const SHOTS_FLAG := "--autotest-shots"
+const WARN_FLAG := "--autotest-warn"
 const SHOT_DIR := "res://.autotest/elite/"
 
 var _passes := 0
@@ -14,6 +16,8 @@ var _gm: GameManager
 var _elite: SlimeCharacter
 var _victim: SlimeCharacter
 var _shots := false
+## 只量警示（或截圖），其他的不測。
+var _brief := false
 
 
 func _ready() -> void:
@@ -22,6 +26,7 @@ func _ready() -> void:
 		get_tree().quit(Cfg.BAD_ARGUMENT_EXIT_CODE)
 		return
 	_shots = SHOTS_FLAG in OS.get_cmdline_user_args()
+	_brief = _shots or WARN_FLAG in OS.get_cmdline_user_args()
 	get_parent().remove_child.call_deferred(self)
 	get_tree().root.add_child.call_deferred(self)
 	_run.call_deferred()
@@ -32,6 +37,12 @@ func _run() -> void:
 	for elite in EliteData.ELITES:
 		await _load_match(elite["id"])
 		await _test_move(elite)
+		if _brief:
+			continue
+		# 每項各開一場：命數、縮圈的時間都從頭算。
+		for test: Callable in [_test_pause, _test_zone, _test_crate]:
+			await _load_match(elite["id"])
+			await test.call(elite["id"])
 	await _test_shared()
 	await _test_score()
 	print("[elitetest] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures])
@@ -83,28 +94,26 @@ func _test_move(elite: Dictionary) -> void:
 
 	# 站著不動會被打中，但打不死。
 	await _place(hit_from)
-	var red := [0.0]
-	var seen := [false]
-	var watch := func() -> void:
-		if move.area != null and move.phase == SignatureMove.Phase.WARN and not seen[0]:
-			red[0] += get_process_delta_time()
+	var reds: Array[Dictionary] = []
+	var watch := _watch_red.bind(move, reds)
 	get_tree().process_frame.connect(watch)
 	_check(_cast(), "%s：出得了招" % id)
 	await _until(func() -> bool: return move.phase == SignatureMove.Phase.WARN and move.area != null and move.progress() > 0.5, 5.0)
 	await _shot(id, "1_warn")
 	var dizzy_or_rest := false
 	await _until(func() -> bool: return move.phase != SignatureMove.Phase.WARN, 5.0)
-	seen[0] = true
-	get_tree().process_frame.disconnect(watch)
-	_check(red[0] >= 0.48, "%s：紅色警示至少半秒（%.2f）" % [id, red[0]])
 	await _until(func() -> bool: return move.phase != SignatureMove.Phase.ACTIVE or move.progress() > 0.4, 3.0)
 	await _shot(id, "2_active")
 	await _until(func() -> bool: return move.phase in [SignatureMove.Phase.REST, SignatureMove.Phase.NONE], 9.0)
 	dizzy_or_rest = move.phase == SignatureMove.Phase.REST and _elite.state == SlimeCharacter.State.SKILL
 	await _shot(id, "3_rest")
+	get_tree().process_frame.disconnect(watch)
+	_check(reds.size() == {"triple": 3, "champion": 4}.get(id, 1), "%s：紅區亮了 %d 次" % [id, reds.size()])
+	for k in reds.size():
+		_check(reds[k]["seconds"] >= 0.499, "%s：第 %d 個紅區亮起到打人至少半秒（遊戲時間 %.3f，真實時間 %.3f，起跳或出招前 %.3f）" % [id, k + 1, reds[k]["seconds"], reds[k]["real"], reds[k]["warn"]])
 	_check(dizzy_or_rest, "%s：出完招有破綻" % id)
 	_check(_victim.health.hp < _victim.health.max_hp and _victim.is_alive(), "%s：站著不動會挨打，滿血不會死（剩 %d）" % [id, _victim.health.hp])
-	if _shots:
+	if _brief:
 		return
 
 	# 破解法：看到紅區就離開（冠軍、三連跳是一直跑）。
@@ -151,6 +160,149 @@ func _test_move(elite: Dictionary) -> void:
 	await _test_special(id, move)
 
 
+## 每幀記紅區亮了多久：從亮起來算到可能打到人（跳的那幾招是落地）。reds 一個紅區一筆，real 是牆上時鐘的秒數。
+func _watch_red(move: SignatureMove, reds: Array[Dictionary]) -> void:
+	var landing := move.get(&"jump") as int if move is TripleMove else 0
+	var harmless := move.area != null and (move.phase == SignatureMove.Phase.WARN or move.is_airborne())
+	var now := Time.get_ticks_usec()
+	if not reds.is_empty() and reds[-1]["on"]:
+		reds[-1]["real"] = (now - int(reds[-1]["from"])) / 1000000.0
+		if harmless and reds[-1]["landing"] == landing:
+			reds[-1]["seconds"] += get_process_delta_time()
+			reds[-1]["warn"] += get_process_delta_time() if move.phase == SignatureMove.Phase.WARN else 0.0
+			return
+		reds[-1]["on"] = false
+	if harmless:
+		# 這一筆是上一幀畫出來的，已經亮了這一幀的 delta。
+		reds.append({"on": true, "landing": landing, "from": now, "real": 0.0, "seconds": get_process_delta_time(), "warn": get_process_delta_time()})
+
+
+# ---------- 暫停、縮圈、木箱 ----------
+
+const CAST_PHASES := {SignatureMove.Phase.WARN: "警示中", SignatureMove.Phase.ACTIVE: "出招中", SignatureMove.Phase.REST: "破綻中"}
+
+
+## 出招，等到 wanted 那個階段走到一半。
+func _cast_until(wanted: SignatureMove.Phase, distance: float) -> void:
+	var move := _elite.signature
+	await _place(distance)
+	_cast()
+	await _until(func() -> bool: return move.phase == wanted and move.progress() >= 0.4, 9.0)
+	_check(move.phase == wanted, "%s：走到%s" % [move.id, CAST_PHASES[wanted]])
+
+
+func _range_of(id: String) -> float:
+	return {"spin": 2.0, "wall": 2.0, "net": 6.0, "spear": 6.0}.get(id, 4.0)
+
+
+## 暫停時會停住的東西全部拿來比。
+func _frozen_state() -> Array:
+	var move := _elite.signature
+	return [
+		move.phase, move.phase_time, move.cooldown_left, move.casts, move.direction, move.get(&"front"), move.get(&"jump"), move.get(&"wave"),
+		_elite.state, _elite.global_position, _elite.visual_height, _elite.health.hp, _elite.limits.time_left(StatusLimits.Kind.UNARMED),
+		_victim.state, _victim.global_position, _victim.visual_height, _victim.health.hp, _victim.limits.time_left(StatusLimits.Kind.NETTED),
+	]
+
+
+func _test_pause(id: String) -> void:
+	var move := _elite.signature
+	for phase: SignatureMove.Phase in CAST_PHASES:
+		await _cast_until(phase, _range_of(id))
+		var tag := "%s：%s暫停" % [id, CAST_PHASES[phase]]
+		var before := _frozen_state()
+		_gm.pause_match()
+		var paused := get_tree().paused
+		await _wait(1.0)
+		_check(paused and _frozen_state() == before, tag + "，招式跟著停住")
+		_gm.resume_match()
+		var left := move.time_left()
+		var clock := [0.0]
+		await _until(func() -> bool: clock[0] += get_process_delta_time(); return move.phase != phase or move.phase_time < before[1], 9.0)
+		# 直線的那幾招打到人、撞到牆會提早收；鐵牆有人貼到面前會提早撞。
+		var early := id in ["bull", "net", "spear"] if phase == SignatureMove.Phase.ACTIVE else id == "wall" and phase == SignatureMove.Phase.WARN
+		_check(clock[0] < left + 0.05 and (early or clock[0] > left - 0.05), tag + "再繼續，從停住的地方接著走（剩 %.2f，走了 %.2f）" % [left, clock[0]])
+		await _until(func() -> bool: return not move.is_casting(), 12.0)
+		_check(_elite.state == SlimeCharacter.State.FREE and _elite.visual_height == 0.0 and move.area == null and move.cooldown_left > 0.0, tag + "再繼續，正常收招")
+
+
+## 死在圈外之後該有的樣子。
+func _check_zone_death(tag: String) -> void:
+	var move := _elite.signature
+	_check(not _elite.is_alive() and _elite.zone_death, tag + "，死了")
+	_check(move.phase == SignatureMove.Phase.NONE and move.area == null and not move.dizzy and _elite.limits.time_left(StatusLimits.Kind.UNARMED) == 0.0, tag + "，招式收乾淨")
+
+
+func _test_zone(id: String) -> void:
+	var move := _elite.signature
+	var zone := _gm.safe_zone
+	var full := _gm.match_manager.time_left
+	# 第一圈縮完的樣子：圈心往反方向走到圈外 1.5 公尺。
+	var center := zone.round_center(0)
+	var away := -center.normalized() if center.length() > 0.1 else Vector3.RIGHT
+	var outside := center + away * (zone.radius_of_round(0) + 1.5)
+	for phase: SignatureMove.Phase in CAST_PHASES:
+		await _place(_range_of(id))
+		_elite.global_position = outside
+		_victim.global_position = outside - away * _range_of(id)
+		_cast()
+		await _until(func() -> bool: return move.phase == phase and move.progress() >= 0.1, 9.0)
+		var tag := "%s：%s被縮圈掃到" % [id, CAST_PHASES[phase]]
+		var flying := move.is_airborne()
+		_elite.global_position = outside
+		if flying:
+			move.area.origin = outside
+		zone.lethal = true
+		_gm.match_manager.time_left = Cfg.data.match_duration - Cfg.data.zone_round_shrink_end_at[0] - 0.5
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if flying:
+			_check(_elite.is_alive(), tag + "：在空中不算")
+			await _until(func() -> bool: return not _elite.is_alive(), 2.0)
+		_check_zone_death(tag)
+		zone.lethal = false
+		_gm.match_manager.time_left = full
+		await _until(_elite.is_alive, 5.0)
+		_check(_elite.state == SlimeCharacter.State.FREE and _elite.visual_height == 0.0 and move.cooldown_left > 3.0, tag + "，會復活、冷卻重算")
+	zone.lethal = false
+
+
+## 場上現在沒擺木箱（Arena.CRATE_CELLS 是空的），自己放一個在中間。
+func _test_crate(id: String) -> void:
+	var move := _elite.signature
+	var jumps := move is TripleMove
+	var walks := id in ["spin", "wall"]
+	await _place(3.4 if walks else 6.0)
+	var crate := Crate.new()
+	crate.position = _elite.global_position + Vector3.RIGHT * (1.7 if walks else 3.0)
+	_gm.arena.add_child(crate)
+	if jumps:
+		_victim.global_position = crate.global_position + Vector3.RIGHT * 1.2
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_cast()
+	var closest := [INF]
+	var watch := func() -> void:
+		if crate.is_standing() and not move.is_airborne():
+			closest[0] = minf(closest[0], crate.distance_to_point(_elite.global_position))
+	get_tree().process_frame.connect(watch)
+	await _until(func() -> bool: return not move.is_threatening(), 9.0)
+	get_tree().process_frame.disconnect(watch)
+	_check(closest[0] > _elite.solid_radius() - 0.1, "%s：身體不會卡進木箱（最近 %.2f）" % [id, closest[0]])
+	if id == "bull":
+		_check(move.dizzy and crate.is_standing() and _victim.health.hp == _victim.health.max_hp, "bull：撞到木箱就停、頭暈，箱子後面的人沒事")
+	elif jumps:
+		_check(not crate.is_standing(), "%s：落地圈碰到木箱就碎" % id)
+	elif not walks:
+		_check(crate.is_standing() and _victim.health.hp < _victim.health.max_hp, "%s：從木箱上面過去，後面的人照樣打到" % id)
+	await _until(func() -> bool: return not move.is_casting() and _elite.can_act() and _victim.can_act(), 5.0)
+	_check(_elite.can_act() and _victim.can_act() and (not crate.is_standing() or crate.distance_to_point(_victim.global_position) > 0.4), "%s：打完兩邊都能動，沒有卡在木箱裡" % id)
+	crate.queue_free()
+	for node in get_tree().get_nodes_in_group(ItemBox.GROUP):
+		node.queue_free()
+	await get_tree().process_frame
+
+
 func _test_special(id: String, move: SignatureMove) -> void:
 	match id:
 		"bull":
@@ -178,6 +330,17 @@ func _test_special(id: String, move: SignatureMove) -> void:
 			DamageSystem.circle_attack(_victim, _elite.global_position + Vector3.RIGHT, 1.8, 30)
 			DamageSystem.cone_attack(_victim, Vector3.LEFT, 0.0)
 			_check(_elite.health.hp == hp and move.is_casting(), "wall：正面的跳斬與普攻都擋下")
+			# 前面打倒過他，遊戲自己的復活還會再來一次，會把招式清掉：等它過去。
+			await _wait(Cfg.data.respawn_delay + 0.3)
+			var waits: Array[float] = []
+			for distance: float in [2.0, 9.0]:
+				await _place(distance)
+				_elite.facing = Vector3.LEFT if distance > 5.0 else Vector3.RIGHT
+				_cast()
+				var clock := [0.0]
+				await _until(func() -> bool: clock[0] += get_process_delta_time(); return move.phase != SignatureMove.Phase.WARN, 5.0)
+				waits.append(clock[0])
+			_check(absf(waits[0] - 2.0) < 0.1 and absf(waits[1] - 3.0) < 0.1, "wall：有人貼著舉 2 秒就撞，沒人來舉滿 3 秒（%.2f、%.2f）" % waits)
 		"spear":
 			await _place(6.0)
 			_cast()

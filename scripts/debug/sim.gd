@@ -11,7 +11,7 @@ extends Node
 ## --sim-venue=pit|wood|stone|rome 照聯賽的場地打（人數、殺數、大小、命數、對手血量、電腦強度）：第一格是代打玩家 PROXY，
 ## 帶這一級合理的卡片與裝備（VENUE_KIT，每場照遊戲裡的抽卡規則隨機抽三選一再隨機選）。--sim-proxy=rookie 換成像新手的代打玩家。
 ## --sim-kit=hp,hp,sword_heavy 代打玩家固定帶這幾張卡、這幾件裝備（比哪張卡強；none = 都不帶）。
-## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}}）。
+## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}, "elite": {"bull": {"damage": 35, "wait": [8, 12]}}}）。
 ## --sim-out=名字 結果改寫到 .autotest/sim_<名字>.json（平行跑才不會互相蓋掉）。任何參數不合法都報錯結束。
 ## 加 --sim-cooldown=秒數 可以只在這次模擬改跳斬冷卻（比較不同冷卻用，不動設定檔）。跑完把每場明細與彙總寫到
 ## .autotest/sim_<模式>.json 後結束程式。
@@ -111,6 +111,8 @@ static var _proxy := "middle"
 ## --sim-kit 指定的卡片與裝備；沒指定就每場照 VENUE_KIT 抽。
 static var _fixed_kit: PackedStringArray = []
 static var _tuning := {}
+## --sim-override 改過的菁英招式參數：id → {參數: 數字}。
+static var _elite_changes := {}
 
 var _gm: GameManager
 var _cfg: GameConfig
@@ -292,8 +294,30 @@ func _apply_overrides(path: String) -> String:
 					_tuning[key] = value
 				"config" when key in Cfg.data:
 					Cfg.data.set(key, value)
+				"elite" when not EliteData.entry(key).is_empty() and value is Dictionary:
+					var problem := _read_elite_changes(key, value)
+					if problem != "":
+						return problem
 				_:
 					return "不認得的項目：%s.%s" % [part, key]
+	return ""
+
+
+## 一個菁英要改的參數：名字要是本來就有的，兩個數字的（wait）寫成陣列。
+func _read_elite_changes(id: String, changes: Dictionary) -> String:
+	var data: Dictionary = EliteData.entry(id)["move"]
+	var read := {}
+	for key: String in changes:
+		var value: Variant = changes[key]
+		if not data.has(key):
+			return "%s 沒有這個參數：%s" % [id, key]
+		if data[key] is Vector2 and value is Array and value.size() == 2:
+			read[key] = Vector2(value[0], value[1])
+		elif value is float and (data[key] is int or data[key] is float):
+			read[key] = int(value) if data[key] is int else value
+		else:
+			return "%s.%s 的寫法不對：%s" % [id, key, value]
+	_elite_changes[id] = read
 	return ""
 
 
@@ -496,6 +520,11 @@ func _ready() -> void:
 		_stuck_longest.append(0.0)
 		_stuck_long_total.append(0.0)
 		_stuck_long_count.append(0)
+	# 沒畫面就不用更新 HUD 與動作：快兩倍多，結果一模一樣。
+	if not _windowed:
+		_gm.hud.process_mode = Node.PROCESS_MODE_DISABLED
+		for character in _chars:
+			character.visual._player.active = false
 	for type in PowerItem.all_types():
 		_item_used[type] = 0
 		_item_lost_on_death[type] = 0
@@ -546,7 +575,17 @@ func _equip(character: SlimeCharacter) -> void:
 		character.inventory.keep_for_match(books)
 	else:
 		character.stats = LeagueData.opponent_stats(_venue)
+		if not character.elite_id.is_empty():
+			EliteData.apply_stats(character.stats, character.elite_id)
+			character.signature.data = _elite_data(character.elite_id)
 	character.health.setup(character.stats.max_hp)
+
+
+## 這個菁英這次用的招式參數：--sim-override 的 elite 改過的蓋上去。
+func _elite_data(id: String) -> Dictionary:
+	var data: Dictionary = EliteData.entry(id)["move"].duplicate()
+	data.merge(_elite_changes.get(id, {}), true)
+	return data
 
 
 func _find_ai(character: SlimeCharacter) -> AIController:
