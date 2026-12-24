@@ -12,7 +12,7 @@ extends Node
 
 ## 整體風格（2026-12-24 多米要切換著玩）：原本、水燈夜、木版畫、果凍玩具，顏色與數值全在 LookSkin。只有平塗舊場景能換。
 ## 開始畫面的「風格」鈕換下一個、存在同一個存檔，命令列 --look=classic|night|wood|gummy 覆寫（不存）。
-## 沒選過就是水燈夜；自動測試（--autotest、--sim、--menutest 開頭的參數）沒指定時固定用「原本」。
+## 沒選過就是水燈夜；自動測試（TEST_FLAG_PREFIXES 開頭的參數）沒指定時固定用「原本」。
 
 enum Style { CARTOON, FLAT }
 
@@ -39,7 +39,10 @@ const SCENE_NAMES: Array[String] = ["old", "new"]
 const LOOK_KEY := "look"
 const LOOK_FLAG := "--look"
 const DEFAULT_LOOK := LookSkin.NIGHT
-const TEST_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim", "--menutest"]
+const TEST_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim", "--menutest", "--looktest", "--lookshot"]
+## 固定場面截圖工具（開發用）：命令列有這個才載入。
+const LOOK_SHOT_FLAG := "--lookshot"
+const LOOK_SHOT_SCRIPT := "res://scripts/debug/look_shot.gd"
 const FONT_VARIATION_PATH := "res://default_font.tres"
 const CLASSIC_FONT_PATH := "res://assets/fonts/NotoSansTC-Bold-subset.otf"
 
@@ -61,6 +64,14 @@ func _enter_tree() -> void:
 	look = _load_saved_look()
 	_apply_look_argument()
 	_apply_font()
+
+
+func _ready() -> void:
+	if LOOK_SHOT_FLAG in OS.get_cmdline_user_args():
+		var tool := Node.new()
+		tool.name = "LookShot"
+		tool.set_script(load(LOOK_SHOT_SCRIPT))
+		get_tree().root.add_child.call_deferred(tool)
 
 
 ## 拿一張貼圖。rel 是 assets/ 底下的相對路徑，例如 "tiles/floor.png"。
