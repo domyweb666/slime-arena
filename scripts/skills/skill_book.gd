@@ -41,7 +41,7 @@ const DESCRIPTIONS := {
 	Type.DOUBLE: "一次冷卻可以跳兩下",
 	Type.SHOCK: "打中的人落地後暈住",
 	Type.LETHAL: "打中必殺",
-	Type.CHAIN: "擊殺後馬上再跳一次",
+	Type.CHAIN: "擊殺後跳斬補滿",
 }
 const LETHAL_SINGLE_USE_NOTE := "，只能用一次"
 

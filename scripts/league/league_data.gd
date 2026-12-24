@@ -37,7 +37,7 @@ const CARDS: Array[Dictionary] = [
 	{"id": "heal", "name": "打倒對手回 15 血", "desc": "每打倒一個人就補血", "stat": &"kill_heal", "add": {&"kill_heal": 15.0}, "weight": 3, "most": 0},
 	{"id": "shock", "name": "落地震盪", "desc": "被你跳斬打中的人會暈住", "book": SkillBook.Type.SHOCK, "weight": 1, "most": 1},
 	{"id": "double", "name": "第二段斬", "desc": "跳斬落地後，可以馬上再跳一次", "book": SkillBook.Type.DOUBLE, "weight": 1, "most": 1},
-	{"id": "chain", "name": "連鎖", "desc": "用跳斬打倒人，就能馬上再跳", "book": SkillBook.Type.CHAIN, "weight": 1, "most": 1},
+	{"id": "chain", "name": "連鎖", "desc": "用跳斬打倒人，跳斬次數全部補滿", "book": SkillBook.Type.CHAIN, "weight": 1, "most": 1},
 ]
 const OFFER_COUNT := 3
 ## 屬性怎麼寫給玩家看。

@@ -375,12 +375,12 @@ func _resolve_landing() -> void:
 	# 二段跳斬：冷卻好的那一下落地後，送一次額外出手（額外那一下、三連斬那幾下都不再送）。
 	if books.has_book(SkillBook.Type.DOUBLE) and not _cast_is_followup and not _cast_is_finisher:
 		_followup_ready = true
-	# 連鎖跳斬：這一下有擊殺就再送一次，可以一直連下去。
-	if books.has_book(SkillBook.Type.CHAIN) and result.kills > 0:
-		_followup_ready = true
 	# 實驗規則「連斬」：花了一格的這一下有打中人，那一格還回來。
 	if _cfg.exp_chain_on_hit and _cast_used_charge and not result.victims.is_empty():
 		cooldown_left = maxf(cooldown_left - _character.stats.slash_charge_time, 0.0)
+	# 連鎖：這一下有打倒人，跳斬次數全部補滿（上面打中只還一次）。
+	if books.has_book(SkillBook.Type.CHAIN) and result.kills > 0:
+		cooldown_left = 0.0
 	GameEvents.slash_landed.emit(_character, cast_target, result.victims, result.kills)
 
 

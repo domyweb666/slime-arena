@@ -1460,22 +1460,24 @@ func _test_book_chain() -> void:
 	_gm.camera_rig.snap_to_target()
 	_player.inventory.add(SkillBook.Type.CHAIN)
 	await _frames(2)
+	# 先只留一次：打中本來就會還一次，全部補滿才看得出是連鎖的作用。
+	_player.slash.cooldown_left = _player.stats.slash_charge_time * (_player.stats.slash_charges - 1)
 	_cast(_player, Vector3(-0.4, 0, 0))
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
 	var killed := not _dummy.is_alive()
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 4.0)
 	var slash := _player.slash
 	_check(
-		killed and slash.is_ready() and slash.has_followup() and slash.cooldown_left > 0.0,
-		"連鎖跳斬：擊殺後還在冷卻（剩 %.2f 秒）就能再出手" % slash.cooldown_left,
+		killed and slash.is_ready() and not slash.has_followup() and is_zero_approx(slash.cooldown_left),
+		"連鎖跳斬：打倒人，跳斬次數全部補滿（還要等 %.2f 秒）" % slash.cooldown_left,
 	)
 	await _shot("23_chain_ready")
 	# 接著對空地放：這一下沒有擊殺，就不會再連下去。
 	_check(_cast(_player, Vector3(-3, 0, 3)), "連鎖跳斬：擊殺後的那一下放得出來")
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.FREE, 4.0)
 	_check(
-		not slash.is_ready() and not slash.has_followup(),
-		"連鎖跳斬：那一下沒有擊殺就不再連鎖，回到冷卻（剩 %.2f 秒）" % slash.cooldown_left,
+		slash.cooldown_left > 0.0 and not slash.has_followup(),
+		"連鎖跳斬：那一下沒有擊殺就不補，照常等（剩 %.2f 秒）" % slash.cooldown_left,
 	)
 	await _settle()
 	_player.inventory.clear()
