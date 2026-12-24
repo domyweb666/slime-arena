@@ -1,0 +1,127 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-24T07:19:44Z"
+ },
+ "title": "跳斬大戰：整體風格與結算畫面",
+ "launch": {
+  "view": "canvas",
+  "page": "style"
+ },
+ "pages": [
+  {
+   "id": "style",
+   "name": "整體風格"
+  },
+  {
+   "id": "result",
+   "name": "結算畫面"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1560,
+   "h": 720,
+   "title": "1 水燈夜 對戰",
+   "page": "style"
+  },
+  "StyleNightClose.dc.html": {
+   "x": 1640,
+   "y": 0,
+   "w": 900,
+   "h": 720,
+   "title": "1 水燈夜 角色近看",
+   "page": "style"
+  },
+  "StyleWood.dc.html": {
+   "x": 0,
+   "y": 840,
+   "w": 1560,
+   "h": 720,
+   "title": "2 木版畫 對戰",
+   "page": "style"
+  },
+  "StyleWoodClose.dc.html": {
+   "x": 1640,
+   "y": 840,
+   "w": 900,
+   "h": 720,
+   "title": "2 木版畫 角色近看",
+   "page": "style"
+  },
+  "StyleGummy.dc.html": {
+   "x": 0,
+   "y": 1680,
+   "w": 1560,
+   "h": 720,
+   "title": "3 果凍玩具 對戰",
+   "page": "style"
+  },
+  "StyleGummyClose.dc.html": {
+   "x": 1640,
+   "y": 1680,
+   "w": 900,
+   "h": 720,
+   "title": "3 果凍玩具 角色近看",
+   "page": "style"
+  },
+  "ResultStage.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1560,
+   "h": 720,
+   "title": "A 場上慶祝：贏",
+   "page": "result"
+  },
+  "ResultLose.dc.html": {
+   "x": 1640,
+   "y": 0,
+   "w": 1560,
+   "h": 720,
+   "title": "A 場上慶祝：輸",
+   "page": "result"
+  },
+  "ResultJars.dc.html": {
+   "x": 0,
+   "y": 840,
+   "w": 1560,
+   "h": 720,
+   "title": "B 果凍罐",
+   "page": "result"
+  },
+  "ResultStory.dc.html": {
+   "x": 1640,
+   "y": 840,
+   "w": 1560,
+   "h": 720,
+   "title": "C 這場怎麼贏的",
+   "page": "result"
+  },
+  "Achievements.dc.html": {
+   "x": 0,
+   "y": 1680,
+   "w": 1560,
+   "h": 720,
+   "title": "成就頁",
+   "page": "result"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "StyleNightClose.dc.html",
+  "StyleWood.dc.html",
+  "StyleWoodClose.dc.html",
+  "StyleGummy.dc.html",
+  "StyleGummyClose.dc.html",
+  "ResultStage.dc.html",
+  "ResultLose.dc.html",
+  "ResultJars.dc.html",
+  "ResultStory.dc.html",
+  "Achievements.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}
