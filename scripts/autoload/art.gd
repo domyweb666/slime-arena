@@ -10,6 +10,10 @@ extends Node
 ## 場景版本（2026-12-17 多米：舊場景＝極簡石頭版，另外搭一個新場景來比）：只有平塗畫風有兩版，卡通照舊。
 ## F3 切換舊／新場景（存在同一個存檔），命令列 --scene=old|new 覆寫。新場景：石頭圍欄、堆疊草叢、牆外花草樹叢（LushScenery）；舊場景：方塊圍牆＋牆外池塘（2026-12-17 深夜多米要兩邊圍欄互換）。
 
+## 整體風格（2026-12-24 多米要切換著玩）：原本、水燈夜、木版畫、果凍玩具，顏色與數值全在 LookSkin。只有平塗舊場景能換。
+## 開始畫面的「風格」鈕換下一個、存在同一個存檔，命令列 --look=classic|night|wood|gummy 覆寫（不存）。
+## 沒選過就是水燈夜；自動測試（--autotest、--sim、--menutest 開頭的參數）沒指定時固定用「原本」。
+
 enum Style { CARTOON, FLAT }
 
 const CARTOON_DIR := "res://assets/"
@@ -31,10 +35,18 @@ const SCENE_TOGGLE_KEY := KEY_F3
 const SCENE_KEY := "scene"
 const SCENE_FLAG := "--scene"
 const SCENE_NAMES: Array[String] = ["old", "new"]
+const LOOK_KEY := "look"
+const LOOK_FLAG := "--look"
+const DEFAULT_LOOK := LookSkin.NIGHT
+const TEST_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim", "--menutest"]
+const FONT_VARIATION_PATH := "res://default_font.tres"
+const CLASSIC_FONT_PATH := "res://assets/fonts/NotoSansTC-Bold-subset.otf"
 
 var style := Style.FLAT
 ## 平塗畫風用新場景（石頭圍欄＋堆疊草叢＋牆外花草）還是舊場景（方塊圍牆＋池塘）。
 var new_scene := false
+## 選的整體風格（LookSkin.ORDER 其中一個）。實際套用的問 skin()。
+var look := DEFAULT_LOOK
 ## 拿過的貼圖（相對路徑 → 貼圖），換風格時清掉。缺平塗圖的報錯也因此每張只報一次。
 var _textures: Dictionary[String, Texture2D] = {}
 
@@ -45,6 +57,9 @@ func _enter_tree() -> void:
 	new_scene = _load_saved_scene()
 	_apply_style_argument()
 	_apply_scene_argument()
+	look = _load_saved_look()
+	_apply_look_argument()
+	_apply_font()
 
 
 ## 拿一張貼圖。rel 是 assets/ 底下的相對路徑，例如 "tiles/floor.png"。
@@ -76,6 +91,43 @@ func is_new_scene() -> bool:
 	return is_flat() and new_scene
 
 
+## 現在套用的整體風格。卡通與新場景沒有做這幾套，一律是「原本」。
+func skin() -> LookSkin:
+	return LookSkin.of(look if is_flat() and not new_scene else LookSkin.CLASSIC)
+
+
+## 換成指定的整體風格並存起來，重新載入目前場景（場地、角色、介面整個重建）。
+func set_look(value: StringName) -> void:
+	assert(LookSkin.ORDER.has(value), "不認得的整體風格：%s" % value)
+	look = value
+	_save_style()
+	_apply_font()
+	Engine.time_scale = 1.0
+	print("[Art] 整體風格換成%s，重新載入場景" % LookSkin.LABELS[value])
+	var error := get_tree().reload_current_scene()
+	if error != OK:
+		push_error("[Art] 重新載入場景失敗：%s" % error_string(error))
+
+
+## 開始畫面的「風格」鈕：換下一個。
+func next_look() -> void:
+	set_look(LookSkin.ORDER[(LookSkin.ORDER.find(look) + 1) % LookSkin.ORDER.size()])
+
+
+## 整套介面共用一份字型資源（專案設定的預設字型），換風格就換它底下的字型檔，用到的字都會跟著換。
+func _apply_font() -> void:
+	var variation := load(FONT_VARIATION_PATH) as FontVariation
+	var path := skin().font_path
+	var classic_font := load(CLASSIC_FONT_PATH) as Font
+	if path.is_empty():
+		variation.base_font = classic_font
+		variation.fallbacks = []
+		return
+	variation.base_font = load(path) as Font
+	# 風格字型沒有的字退回原本那一份，不會缺字。
+	variation.fallbacks = [classic_font]
+
+
 func _input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
@@ -95,6 +147,7 @@ func toggle_scene() -> void:
 		return
 	new_scene = not new_scene
 	_save_style()
+	_apply_font()
 	Engine.time_scale = 1.0
 	print("[Art] 切換成%s場景，重新載入場景" % ("新" if new_scene else "舊"))
 	var error := get_tree().reload_current_scene()
@@ -106,6 +159,7 @@ func toggle_scene() -> void:
 func toggle_style() -> void:
 	style = Style.FLAT if style == Style.CARTOON else Style.CARTOON
 	_save_style()
+	_apply_font()
 	_textures.clear()
 	# 擊殺慢動作中途切換的話，新場景不會有人把時間調回來。
 	Engine.time_scale = 1.0
@@ -146,10 +200,32 @@ func _load_saved_scene() -> bool:
 	return file.get_value(SAVE_SECTION, SCENE_KEY, "old") == "new"
 
 
+## 讀存檔的整體風格。沒選過就是預設；值不認得就大聲報錯、用預設。自動測試不看存檔，固定用「原本」。
+func _load_saved_look() -> StringName:
+	for argument in OS.get_cmdline_user_args():
+		for prefix in TEST_FLAG_PREFIXES:
+			if argument.begins_with(prefix):
+				return LookSkin.CLASSIC
+	return saved_look()
+
+
+## 存檔裡記的整體風格（測試也用它確認有沒有記住）。
+func saved_look() -> StringName:
+	var file := ConfigFile.new()
+	if not FileAccess.file_exists(SAVE_PATH) or file.load(SAVE_PATH) != OK or not file.has_section_key(SAVE_SECTION, LOOK_KEY):
+		return DEFAULT_LOOK
+	var value: Variant = file.get_value(SAVE_SECTION, LOOK_KEY)
+	if not value is String or not LookSkin.ORDER.has(StringName(value)):
+		push_error("[Art] 整體風格的存檔值不認得：%s（%s），先用預設" % [str(value), SAVE_PATH])
+		return DEFAULT_LOOK
+	return StringName(value)
+
+
 func _save_style() -> void:
 	var file := ConfigFile.new()
 	file.set_value(SAVE_SECTION, SAVE_KEY, _style_name(style))
 	file.set_value(SAVE_SECTION, SCENE_KEY, "new" if new_scene else "old")
+	file.set_value(SAVE_SECTION, LOOK_KEY, String(look))
 	var error := file.save(SAVE_PATH)
 	if error != OK:
 		push_error("[Art] 風格存檔寫不進去：%s（%s）" % [SAVE_PATH, error_string(error)])
@@ -180,6 +256,20 @@ func _apply_scene_argument() -> void:
 			return
 		new_scene = value == "new"
 		print("[Art] 場景版本由命令列指定：%s" % value)
+
+
+## 找命令列的 --look=xxx，有就覆寫這次的整體風格（不寫進存檔）。
+func _apply_look_argument() -> void:
+	for argument in OS.get_cmdline_user_args():
+		if argument.get_slice("=", 0) != LOOK_FLAG:
+			continue
+		var value := StringName(argument.trim_prefix(LOOK_FLAG + "="))
+		if not LookSkin.ORDER.has(value):
+			push_error("命令列參數不合法：%s（要寫成 %s=classic、night、wood 或 gummy）" % [argument, LOOK_FLAG])
+			get_tree().quit(BAD_ARGUMENT_EXIT_CODE)
+			return
+		look = value
+		print("[Art] 整體風格由命令列指定：%s" % value)
 
 
 func _reject_argument(argument: String) -> void:

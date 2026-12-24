@@ -9,7 +9,6 @@ signal home_requested
 
 ## 蓋在 HUD（1）與決勝特寫（2）上面。
 const LAYER := 3
-const DIM_COLOR := UiStyle.DIM
 const TITLE_TEXT := "暫停"
 const TITLE_FONT_SIZE := 50
 const BUTTON_SIZE := Vector2(340.0, 84.0)
@@ -33,7 +32,7 @@ func _ready() -> void:
 	# 整棵樹停住時，選單自己要能按。
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var dim := ColorRect.new()
-	dim.color = DIM_COLOR
+	dim.color = UiStyle.dim()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	_safe = CenterContainer.new()
@@ -53,7 +52,7 @@ func _ready() -> void:
 	title.text = TITLE_TEXT
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
-	title.add_theme_color_override(&"font_color", UiStyle.TEXT)
+	title.add_theme_color_override(&"font_color", UiStyle.text())
 	column.add_child(title)
 
 	var buttons := VBoxContainer.new()

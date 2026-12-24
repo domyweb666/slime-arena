@@ -46,18 +46,15 @@ func set_look(look: Look) -> void:
 	if look == Look.BARE:
 		add_theme_stylebox_override(&"normal", StyleBoxEmpty.new())
 		return
-	# 樣式都從 UiStyle 拿：石板底、深色描邊、底下一條厚度、深色字。
-	var fill := UiStyle.SLAB
-	var shade := UiStyle.SLAB_SHADE
+	# 樣式都從 UiStyle 拿：底、描邊、厚度、字色跟著現在的整體風格。
+	var kind := UiStyle.Kind.SECONDARY
 	match look:
 		Look.PRIMARY:
-			fill = UiStyle.PRIMARY
-			shade = UiStyle.PRIMARY_SHADE
+			kind = UiStyle.Kind.PRIMARY
 		Look.OPTION_SELECTED:
-			fill = UiStyle.OWN
-			shade = UiStyle.OWN_SHADE
-	add_theme_stylebox_override(&"normal", UiStyle.slab(fill, shade))
-	add_theme_color_override(&"font_color", UiStyle.TEXT)
+			kind = UiStyle.Kind.OWN
+	add_theme_stylebox_override(&"normal", UiStyle.button(kind))
+	add_theme_color_override(&"font_color", UiStyle.button_text(kind))
 
 
 ## 點得到的範圍：按鈕本身，太小的話四邊往外補到 MIN_TOUCH_SIZE。

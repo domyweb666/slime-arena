@@ -51,9 +51,6 @@ const NOTICE_FADE_TIME := 0.15
 const NOTICE_TIME := 2.5
 const GOAL_TIME := 6.0
 const RESULT_DELAY := 1.2
-## 時間下面那行小字（深色膠囊上）的顏色：死亡相關、縮圈。
-const DEATH_COLOR := UiStyle.DANGER_LIGHT
-const ZONE_COLOR := FlatPalette.PINK
 const ZONE_SHRINK_TEXT := "安全區開始縮小"
 ## 預告下一圈時的提示，%d 是幾秒後開始縮。
 const ZONE_ANNOUNCE_TEXT := "%d 秒後縮圈，留在白線裡"
@@ -235,7 +232,7 @@ func _update_player_info() -> void:
 	var lives := _lives_shown(_player)
 	_lives_label.text = str(lives)
 	# 剩最後一條命變紅。
-	_lives_label.add_theme_color_override(&"font_color", UiStyle.TEXT if lives > 1 else UiStyle.DANGER)
+	_lives_label.add_theme_color_override(&"font_color", UiStyle.text() if lives > 1 else UiStyle.danger())
 	_update_books()
 
 
@@ -319,7 +316,7 @@ func _update_crown() -> void:
 	var seconds := ceili(_jelly.crown_left)
 	var own := holder == _player
 	_crown_label.text = CROWN_OWN_TEXT % seconds if own else CROWN_OTHER_TEXT % [holder.display_name, seconds]
-	_crown_label.add_theme_color_override(&"font_color", FlatPalette.AMBER_LIGHT if own else UiStyle.TEXT_LIGHT)
+	_crown_label.add_theme_color_override(&"font_color", UiStyle.chip_accent() if own else UiStyle.chip_text())
 
 
 ## 小字時間到就收掉；等復活、觀戰、有人戴王冠時讓給那幾行。
@@ -382,15 +379,15 @@ func _on_item_acquired(character: SlimeCharacter, item_type: int) -> void:
 func _show_pickup_notice(text: String) -> void:
 	if _notice_left > 0.0 and not _notice_is_pickup:
 		return
-	_show_notice(text, UiStyle.TEXT_LIGHT)
+	_show_notice(text, UiStyle.chip_text())
 	_notice_is_pickup = true
 
 
 func _on_zone_shrink_started() -> void:
 	if not _match.respawn_open():
-		_show_notice(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
+		_show_notice(RESPAWN_CLOSED_TEXT, UiStyle.chip_danger())
 		return
-	_show_notice(ZONE_SHRINK_TEXT, ZONE_COLOR)
+	_show_notice(ZONE_SHRINK_TEXT, UiStyle.skin().chip_zone)
 
 
 func _on_next_zone_announced(seconds: float) -> void:
@@ -398,7 +395,7 @@ func _on_next_zone_announced(seconds: float) -> void:
 
 
 func _on_respawn_closed() -> void:
-	_show_notice(RESPAWN_CLOSED_TEXT, DEATH_COLOR)
+	_show_notice(RESPAWN_CLOSED_TEXT, UiStyle.chip_danger())
 
 
 ## 放掉手上壓著的搖桿與道具鈕（暫停、對戰結束時）：停住的期間收不到「手指放開」，不放掉會卡在那個方向。
@@ -443,7 +440,7 @@ func _build_top_center() -> void:
 	column.add_theme_constant_override(&"separation", NOTICE_GAP)
 	_root.add_child(column)
 	_top_center = column
-	_timer_label = _make_label(TIMER_FONT_SIZE, UiStyle.TEXT)
+	_timer_label = _make_label(TIMER_FONT_SIZE, UiStyle.text())
 	_timer_label.text = "3:00"
 	_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_timer_label.custom_minimum_size = TIMER_SIZE
@@ -462,11 +459,11 @@ func _build_top_center() -> void:
 	line.custom_minimum_size.y = NOTICE_LINE_HEIGHT
 	column.add_child(line)
 	_notice_line = line
-	_notice = _make_label(NOTICE_FONT_SIZE, UiStyle.TEXT_LIGHT)
+	_notice = _make_label(NOTICE_FONT_SIZE, UiStyle.chip_text())
 	_notice.name = "Notice"
-	_respawn_label = _make_label(NOTICE_FONT_SIZE, UiStyle.TEXT_LIGHT)
+	_respawn_label = _make_label(NOTICE_FONT_SIZE, UiStyle.chip_text())
 	_respawn_label.name = "RespawnLabel"
-	_crown_label = _make_label(NOTICE_FONT_SIZE, UiStyle.TEXT_LIGHT)
+	_crown_label = _make_label(NOTICE_FONT_SIZE, UiStyle.chip_text())
 	_crown_label.name = "CrownLabel"
 	for label: Label in [_notice, _respawn_label, _crown_label]:
 		label.hide()
@@ -478,7 +475,7 @@ func _build_top_center() -> void:
 	var goal := GOAL_TEXT % _cfg.kill_target
 	if _cfg.jelly_mode:
 		goal = JELLY_GOAL_TEXT % [_cfg.jelly_crown_target, roundi(_cfg.jelly_crown_hold)]
-	_show_notice(goal, UiStyle.TEXT_LIGHT, GOAL_TIME)
+	_show_notice(goal, UiStyle.chip_text(), GOAL_TIME)
 
 
 ## 左上排名板：米色石板，一人一行。
@@ -487,7 +484,7 @@ func _build_ranking() -> void:
 	panel.name = "Ranking"
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := UiStyle.slab()
-	style.set_content_margin_all(RANK_PADDING + UiStyle.BORDER)
+	style.set_content_margin_all(RANK_PADDING + UiStyle.skin().panel_border)
 	panel.add_theme_stylebox_override(&"panel", style)
 	_safe.add_child(panel)
 	var column := VBoxContainer.new()
@@ -516,9 +513,9 @@ func _build_score() -> void:
 	row.offset_left = row.offset_right
 	row.offset_top = 0.0
 	row.offset_bottom = PAUSE_BUTTON_SIZE
-	_kills_label = _make_label(SCORE_FONT_SIZE, UiStyle.TEXT)
+	_kills_label = _make_label(SCORE_FONT_SIZE, UiStyle.text())
 	_kills_label.name = "KillsLabel"
-	_lives_label = _make_label(SCORE_FONT_SIZE, UiStyle.TEXT)
+	_lives_label = _make_label(SCORE_FONT_SIZE, UiStyle.text())
 	_lives_label.name = "LivesLabel"
 	var score_icon: Control = _make_picture(Art.tex(KILL_ICON_PATH), SCORE_ICON_SIZE)
 	if _cfg.jelly_mode:
@@ -565,7 +562,7 @@ func _build_books() -> void:
 		var back := Panel.new()
 		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		back.show_behind_parent = true
-		back.add_theme_stylebox_override(&"panel", UiStyle.slab(UiStyle.SLAB, UiStyle.SLAB_SHADE, 12))
+		back.add_theme_stylebox_override(&"panel", UiStyle.slab(12))
 		icon.add_child(back)
 		back.set_anchors_preset(Control.PRESET_FULL_RECT)
 		back.offset_left = -BOOK_BACK_GROW
@@ -636,10 +633,14 @@ func _build_pause_button() -> void:
 func _draw_pause_button() -> void:
 	var center := pause_button.size * 0.5
 	var radius := PAUSE_BUTTON_SIZE * 0.5
-	UiStyle.draw_round_button(pause_button, center, radius, UiStyle.SLAB, UiStyle.SLAB_SHADE, 1.0, float(UiStyle.DEPTH))
+	var look := UiStyle.skin()
+	if look.pause_round:
+		UiStyle.draw_round_button(pause_button, center, radius, look.panel_fill, look.panel_shade, look.panel_edge, 1.0, look.panel_depth)
+	else:
+		pause_button.draw_style_box(UiStyle.slab(), Rect2(Vector2.ZERO, pause_button.size))
 	for side: float in [-1.0, 1.0]:
 		var bar_center := center + Vector2(side * (PAUSE_BAR_GAP + PAUSE_BAR_SIZE.x) * 0.5, 0.0)
-		pause_button.draw_rect(Rect2(bar_center - PAUSE_BAR_SIZE * 0.5, PAUSE_BAR_SIZE), UiStyle.INK)
+		pause_button.draw_rect(Rect2(bar_center - PAUSE_BAR_SIZE * 0.5, PAUSE_BAR_SIZE), look.text)
 
 
 ## 照現在的安全區把貼邊的東西重擺一次（開場、視窗大小變、手機轉向）。
@@ -752,7 +753,7 @@ func _update_finisher() -> void:
 
 
 func _orb_color() -> Color:
-	return FlatPalette.PINK if Art.is_flat() else ORB_CARTOON_COLOR
+	return UiStyle.skin().chip_zone if Art.is_flat() else ORB_CARTOON_COLOR
 
 
 func _finisher_color() -> Color:
@@ -777,7 +778,7 @@ var _bomb_victim: SlimeCharacter
 func _update_one_hit() -> void:
 	var one_hit := _player.health.one_hit and _player.is_alive()
 	if one_hit and not _was_one_hit:
-		_show_notice(ONE_HIT_TEXT, DEATH_COLOR)
+		_show_notice(ONE_HIT_TEXT, UiStyle.chip_danger())
 	_was_one_hit = one_hit
 
 
@@ -809,7 +810,7 @@ class RankRow extends Control:
 		custom_minimum_size = RANK_ROW_SIZE
 		_own_back = Panel.new()
 		_own_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_own_back.add_theme_stylebox_override(&"panel", UiStyle.flat(UiStyle.OWN, UiStyle.CORNER - 6))
+		_own_back.add_theme_stylebox_override(&"panel", UiStyle.own_row())
 		_put(_own_back, 0.0, RANK_ROW_SIZE.x)
 		var place_label := _add_label(hud, "Place", 6.0, 24.0, HORIZONTAL_ALIGNMENT_CENTER)
 		place_label.text = str(place)
@@ -835,11 +836,14 @@ class RankRow extends Control:
 			font_size -= 1
 		name_label.add_theme_font_size_override(&"font_size", font_size)
 		kills_label.text = str(character.score())
+		var color := UiStyle.row_text() if character.is_local_player else UiStyle.text()
+		for label: Label in [name_label, kills_label, lives_label]:
+			label.add_theme_color_override(&"font_color", color)
 		lives_label.text = "出局" if out else str(lives)
 		modulate.a = RANK_OUT_ALPHA if out else 1.0
 
 	func _add_label(hud: GameHUD, label_name: String, left: float, width: float, align: HorizontalAlignment) -> Label:
-		var label := hud._make_label(RANK_FONT_SIZE, UiStyle.TEXT)
+		var label := hud._make_label(RANK_FONT_SIZE, UiStyle.text())
 		label.name = label_name
 		label.horizontal_alignment = align
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

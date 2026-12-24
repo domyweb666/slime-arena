@@ -48,7 +48,7 @@ func _ready() -> void:
 	_arrow.draw.connect(_draw_arrow)
 	_row.add_child(_arrow)
 
-	_title = _make_label(FONT_SIZE, FlatPalette.AMBER_LIGHT)
+	_title = _make_label(FONT_SIZE, UiStyle.chip_accent())
 	_title.name = "StageEventTitle"
 	_row.add_child(_title)
 
@@ -95,10 +95,10 @@ func _draw_arrow() -> void:
 		neck - side * half * 0.24,
 		neck - side * half * 0.62,
 	])
-	_arrow.draw_colored_polygon(points, FlatPalette.CREAM)
+	_arrow.draw_colored_polygon(points, UiStyle.chip_text())
 	var outline := points.duplicate()
 	outline.append(points[0])
-	_arrow.draw_polyline(outline, FlatPalette.INK, 3.0, true)
+	_arrow.draw_polyline(outline, UiStyle.ink(), 3.0, true)
 
 
 ## 世界的風向在畫面上朝哪（畫面座標，長度 1）。

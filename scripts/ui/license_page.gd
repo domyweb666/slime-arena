@@ -8,7 +8,6 @@ extends CanvasLayer
 signal closed
 
 const LAYER := 2
-const DIM_COLOR := UiStyle.DIM
 const TITLE_TEXT := "授權"
 const TITLE_FONT_SIZE := 40
 const HEADER_FONT_SIZE := 28
@@ -56,7 +55,7 @@ var _list: VBoxContainer
 func _ready() -> void:
 	layer = LAYER
 	var dim := ColorRect.new()
-	dim.color = DIM_COLOR
+	dim.color = UiStyle.dim()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 	var panel_style := UiStyle.panel(PANEL_PAD.x, PANEL_PAD.y)
@@ -77,7 +76,7 @@ func _ready() -> void:
 	back_button.name = "BackButton"
 	back_button.pressed.connect(close)
 	header.add_child(back_button)
-	header.add_child(_make_label(TITLE_TEXT, TITLE_FONT_SIZE, UiStyle.TEXT))
+	header.add_child(_make_label(TITLE_TEXT, TITLE_FONT_SIZE, UiStyle.text()))
 
 	scroll = ScrollContainer.new()
 	scroll.name = "Scroll"
@@ -147,7 +146,7 @@ func _add_section(title: String, body: String, links: Array) -> void:
 		space.mouse_filter = Control.MOUSE_FILTER_PASS
 		space.custom_minimum_size.y = SECTION_GAP - ITEM_GAP
 		_list.add_child(space)
-	_list.add_child(_make_label(title, HEADER_FONT_SIZE, UiStyle.TEXT))
+	_list.add_child(_make_label(title, HEADER_FONT_SIZE, UiStyle.text()))
 	if body != "":
 		_list.add_child(_make_wrapped(body, BODY_FONT_SIZE))
 	for link: String in links:
@@ -160,7 +159,7 @@ func _add_section(title: String, body: String, links: Array) -> void:
 		button.custom_minimum_size.y = LINK_HEIGHT
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		button.add_theme_font_size_override(&"font_size", BODY_FONT_SIZE)
-		button.add_theme_color_override(&"font_color", UiStyle.LINK)
+		button.add_theme_color_override(&"font_color", UiStyle.link())
 		_list.add_child(button)
 
 
@@ -169,7 +168,7 @@ func _add_legal(text: String) -> void:
 
 
 func _make_wrapped(text: String, font_size: int) -> Label:
-	var label := _make_label(text, font_size, UiStyle.TEXT)
+	var label := _make_label(text, font_size, UiStyle.text())
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return label

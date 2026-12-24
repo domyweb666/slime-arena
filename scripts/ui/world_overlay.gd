@@ -146,14 +146,15 @@ func own_rects() -> Array[Rect2]:
 
 
 func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
+	var look := UiStyle.skin()
 	var anchor := bar_anchor(character)
 	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)
 	var border := Vector2.ONE * BAR_BORDER
-	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(FlatPalette.INK, 0.9) if Art.is_flat() else Color(0.05, 0.05, 0.08, 0.9))
+	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), look.bar_back if Art.is_flat() else Color(0.05, 0.05, 0.08, 0.9))
 	var fill_color := PLAYER_BAR_COLOR if character.is_local_player else ENEMY_BAR_COLOR
 	if Art.is_flat():
 		# 平塗：自己用玩家綠本色、敵人用特效紅（AAP-64 色盤）。
-		fill_color = FlatPalette.FOOT_PLAYER_FILL if character.is_local_player else FlatPalette.FX_RED
+		fill_color = look.bar_own if character.is_local_player else look.bar_enemy
 	var fill_size := Vector2(BAR_SIZE.x * character.health.ratio(), BAR_SIZE.y)
 	# 突然死亡（一擊就倒）：血條留一小段看得到，顏色閃奶油白。
 	if character.health.one_hit:
@@ -162,7 +163,7 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	draw_rect(Rect2(top_left, fill_size), fill_color)
 	_draw_outlined_text(
 		font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
-		NAME_FONT_SIZE, Color.WHITE
+		NAME_FONT_SIZE, look.field_text
 	)
 	if _cfg.jelly_mode:
 		_draw_jelly(font, character, anchor)
@@ -179,12 +180,12 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	if character.stun_left() > STUN_TEXT_MIN_TIME:
 		_draw_outlined_text(
 			font, top_center - Vector2(0.0, stun_lift), STUN_TEXT, STUN_FONT_SIZE,
-			FlatPalette.AMBER_LIGHT if Art.is_flat() else STUN_COLOR
+			look.pop_text if Art.is_flat() else STUN_COLOR
 		)
 	elif character == _player and _stealth.is_concealed(character):
 		_draw_outlined_text(
 			font, top_center - Vector2(0.0, stun_lift), STEALTH_TEXT, STUN_FONT_SIZE,
-			FlatPalette.FOOT_PLAYER_EDGE if Art.is_flat() else STEALTH_COLOR
+			look.stealth_text if Art.is_flat() else STEALTH_COLOR
 		)
 
 
@@ -196,20 +197,20 @@ func _draw_jelly(font: Font, character: SlimeCharacter, anchor: Vector2) -> void
 	var text := str(character.jelly)
 	var text_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, JELLY_FONT_SIZE).x
 	var text_center := Vector2(anchor.x - side - text_width * 0.5, middle)
-	UiStyle.draw_centered_text(self, font, text_center, text, JELLY_FONT_SIZE, FlatPalette.CREAM, 8)
+	UiStyle.draw_centered_text(self, font, text_center, text, JELLY_FONT_SIZE, UiStyle.chip_text(), 8)
 	var icon_center := Vector2(anchor.x - side - text_width - JELLY_ICON_GAP - JELLY_ICON_SIZE * 0.5, middle)
 	JellyIcon.paint(self, icon_center, JELLY_ICON_SIZE, 2.5)
 	if jelly == null or jelly.crown_holder != character:
 		return
 	var ring := Vector2(anchor.x + side + CROWN_RING_RADIUS, middle)
-	draw_circle(ring, CROWN_RING_RADIUS, FlatPalette.INK, true, -1.0, true)
+	draw_circle(ring, CROWN_RING_RADIUS, UiStyle.ink(), true, -1.0, true)
 	var left := 1.0 - jelly.crown_progress()
 	if left > 0.0:
 		draw_arc(
 			ring, CROWN_RING_RADIUS - CROWN_RING_WIDTH * 0.5 - 1.5, -PI * 0.5, -PI * 0.5 + TAU * left,
-			UiStyle.ROUND_STEPS, FlatPalette.AMBER, CROWN_RING_WIDTH, true
+			UiStyle.ROUND_STEPS, UiStyle.skin().crown_ring, CROWN_RING_WIDTH, true
 		)
-	UiStyle.draw_centered_text(self, font, ring, str(ceili(jelly.crown_left)), CROWN_FONT_SIZE, FlatPalette.CREAM)
+	UiStyle.draw_centered_text(self, font, ring, str(ceili(jelly.crown_left)), CROWN_FONT_SIZE, Color.WHITE if not UiStyle.skin().is_classic() else FlatPalette.CREAM)
 
 
 ## 自己名字上方的小箭頭：朝下的三角形，tip 是尖端。
@@ -217,8 +218,8 @@ func _draw_own_arrow(tip: Vector2) -> void:
 	var left := tip + Vector2(-OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
 	var right := tip + Vector2(OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
 	# 描邊：沿三邊畫一圈粗線（多繞一段，起點那個角才接得起來），再蓋上奶油白的三角形。
-	draw_polyline(PackedVector2Array([tip, left, right, tip, left]), FlatPalette.INK, OWN_ARROW_OUTLINE * 2.0)
-	draw_colored_polygon(PackedVector2Array([tip, left, right]), FlatPalette.CREAM)
+	draw_polyline(PackedVector2Array([tip, left, right, tip, left]), UiStyle.skin().own_arrow_halo, OWN_ARROW_OUTLINE * 2.0)
+	draw_colored_polygon(PackedVector2Array([tip, left, right]), UiStyle.skin().own_arrow)
 
 
 ## 以 center 為中心橫排畫一列色點。
@@ -226,7 +227,7 @@ func _draw_book_dots(center: Vector2, books: Array[SkillBook.Type]) -> void:
 	var start_x := center.x - BOOK_DOT_SPACING * (books.size() - 1) * 0.5
 	for i in books.size():
 		var dot := Vector2(start_x + BOOK_DOT_SPACING * i, center.y)
-		draw_circle(dot, BOOK_DOT_RADIUS + 2.0, FlatPalette.INK if Art.is_flat() else BOOK_DOT_BORDER)
+		draw_circle(dot, BOOK_DOT_RADIUS + 2.0, UiStyle.ink() if Art.is_flat() else BOOK_DOT_BORDER)
 		draw_circle(dot, BOOK_DOT_RADIUS, SkillBook.color(books[i]))
 
 
@@ -248,15 +249,16 @@ func _draw_outlined_text(
 ) -> void:
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
 	var origin := center_bottom - Vector2(text_size.x * 0.5, 0.0)
-	var outline := Color(0.0, 0.0, 0.0, color.a)
-	draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, 6, outline)
+	var look := UiStyle.skin()
+	var outline := Color(look.field_halo, color.a)
+	draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, look.field_outline, outline)
 	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
 
 
 func _on_character_hit(
 	victim: SlimeCharacter, _attacker: SlimeCharacter, damage: int, _lethal: bool
 ) -> void:
-	_add_damage_text(victim, damage, FlatPalette.AMBER_LIGHT if Art.is_flat() else DAMAGE_COLOR)
+	_add_damage_text(victim, damage, UiStyle.skin().pop_text if Art.is_flat() else DAMAGE_COLOR)
 
 
 func _add_damage_text(victim: SlimeCharacter, damage: int, color: Color) -> void:

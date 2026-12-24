@@ -82,7 +82,7 @@ func _build() -> void:
 	_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_band)
 	var edge := ColorRect.new()
-	edge.color = FlatPalette.INK
+	edge.color = UiStyle.ink()
 	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_band.add_child(edge)
@@ -96,12 +96,12 @@ func _build() -> void:
 
 	_title = _make_label(TITLE_TEXT, TITLE_FONT_SIZE, TITLE_OUTLINE, FlatPalette.CREAM)
 	_title.name = "Title"
-	_title.add_theme_color_override(&"font_shadow_color", FlatPalette.INK)
+	_title.add_theme_color_override(&"font_shadow_color", UiStyle.ink())
 	_title.add_theme_constant_override(&"shadow_offset_x", int(TITLE_SHADOW_OFFSET.x))
 	_title.add_theme_constant_override(&"shadow_offset_y", int(TITLE_SHADOW_OFFSET.y))
 	_title.add_theme_constant_override(&"shadow_outline_size", TITLE_OUTLINE)
 	# 小字跟對戰中其他提示同一套：深色膠囊配淺色字（UiStyle）。
-	_subtitle = _make_label(SUBTITLE_TEXT, SUBTITLE_FONT_SIZE, 0, UiStyle.TEXT_LIGHT)
+	_subtitle = _make_label(SUBTITLE_TEXT, SUBTITLE_FONT_SIZE, 0, UiStyle.chip_text())
 	_subtitle.name = "Subtitle"
 	_subtitle.add_theme_stylebox_override(&"normal", UiStyle.capsule())
 
@@ -115,7 +115,7 @@ func _make_label(text: String, font_size: int, outline: int, color: Color) -> La
 	label.add_theme_font_size_override(&"font_size", font_size)
 	label.add_theme_color_override(&"font_color", color)
 	label.add_theme_constant_override(&"outline_size", outline)
-	label.add_theme_color_override(&"font_outline_color", FlatPalette.INK)
+	label.add_theme_color_override(&"font_outline_color", UiStyle.ink())
 	add_child(label)
 	return label
 

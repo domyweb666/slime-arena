@@ -28,7 +28,6 @@ const SLIME_TEXTURES: Array[String] = [
 const TITLE_LETTER_BOX := Vector2(TITLE_SPACING, 260.0)
 ## 標題那一塊多高（含探出來的史萊姆）。
 const TITLE_HEIGHT := 280.0
-const DIM_COLOR := Color(UiStyle.INK, 0.55)
 const DIFFICULTY_SIZE := Vector2(180.0, 84.0)
 const DIFFICULTY_FONT_SIZE := 32
 const DIFFICULTY_GAP := 12.0
@@ -39,10 +38,15 @@ const TITLE_GAP := 44.0
 ## 角落的授權鈕：大小、字多大、離畫面邊多遠（左右、上下，跟對戰畫面的 HUD 一樣）。
 const LICENSE_SIZE := Vector2(96.0, 52.0)
 const LICENSE_FONT_SIZE := 22
+## 左下角的整體風格鈕：點一下換下一個，後面的場地跟著換，選了會記住。
+const LOOK_BUTTON_TEXT := "風格：%s"
+const LOOK_BUTTON_SIZE := Vector2(232.0, 60.0)
+const LOOK_BUTTON_FONT_SIZE := 26
 const CORNER_MARGIN := Vector2(28.0, 18.0)
 
 var start_button: TouchButton
 var license_button: TouchButton
+var look_button: TouchButton
 var license_page: LicensePage
 ## 難度 → 那顆按鈕。
 var difficulty_buttons: Dictionary[MatchSetup.Difficulty, TouchButton] = {}
@@ -79,7 +83,7 @@ func _build_menu() -> void:
 	canvas.name = "Menu"
 	add_child(canvas)
 	var dim := ColorRect.new()
-	dim.color = DIM_COLOR
+	dim.color = UiStyle.skin().start_dim
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(dim)
 	_menu = Control.new()
@@ -90,6 +94,7 @@ func _build_menu() -> void:
 	_safe = CenterContainer.new()
 	_menu.add_child(_safe)
 	_build_license()
+	_build_look_button()
 	SafeArea.changed.connect(_apply_safe_area)
 	_apply_safe_area()
 
@@ -144,6 +149,23 @@ func _build_license() -> void:
 	license_page.closed.connect(_menu.show)
 
 
+## 整體風格鈕：寫著現在是哪個風格。卡通、新場景沒有別的風格可換，就不放。
+func _build_look_button() -> void:
+	if not Art.is_flat() or Art.is_new_scene():
+		return
+	look_button = TouchButton.create(
+		LOOK_BUTTON_TEXT % Art.skin().label, TouchButton.Look.OPTION, LOOK_BUTTON_SIZE, LOOK_BUTTON_FONT_SIZE
+	)
+	look_button.name = "LookButton"
+	_corner.add_child(look_button)
+	look_button.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	look_button.offset_left = 0.0
+	look_button.offset_top = -LOOK_BUTTON_SIZE.y
+	look_button.offset_right = LOOK_BUTTON_SIZE.x
+	look_button.offset_bottom = 0.0
+	look_button.pressed.connect(Art.next_look)
+
+
 ## 遊戲名：一個字一個字擺，每個字後面一隻史萊姆。先畫全部史萊姆再畫字，字才不會被隔壁的蓋到。
 func _make_title() -> Control:
 	var holder := Control.new()
@@ -165,10 +187,10 @@ func _make_title() -> Control:
 		letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		letter.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
-		letter.add_theme_color_override(&"font_color", FlatPalette.AMBER)
+		letter.add_theme_color_override(&"font_color", UiStyle.skin().title)
 		letter.add_theme_constant_override(&"outline_size", TITLE_OUTLINE)
-		letter.add_theme_color_override(&"font_outline_color", FlatPalette.INK)
-		letter.add_theme_color_override(&"font_shadow_color", FlatPalette.INK)
+		letter.add_theme_color_override(&"font_outline_color", UiStyle.skin().title_halo)
+		letter.add_theme_color_override(&"font_shadow_color", UiStyle.skin().title_halo)
 		letter.add_theme_constant_override(&"shadow_offset_x", TITLE_SHADOW_OFFSET.x)
 		letter.add_theme_constant_override(&"shadow_offset_y", TITLE_SHADOW_OFFSET.y)
 		letter.add_theme_constant_override(&"shadow_outline_size", TITLE_OUTLINE)

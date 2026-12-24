@@ -95,15 +95,16 @@ func _draw() -> void:
 	var has_item := item_type != ItemSlot.NONE
 	var press_shrink := 0.92 if is_pressed else 1.0
 	var r := radius * press_shrink
+	var look := UiStyle.skin()
 	if not has_item:
-		UiStyle.draw_round_button(self, center, r, UiStyle.ITEM, UiStyle.ITEM_SHADE)
-		UiStyle.draw_centered_text(self, font, center, EMPTY_TEXT, FONT_SIZE, UiStyle.TEXT_LIGHT, NAME_OUTLINE_SIZE)
+		UiStyle.draw_round_button(self, center, r, look.item, look.item_shade, look.item_edge)
+		UiStyle.draw_centered_text(self, font, center, EMPTY_TEXT, FONT_SIZE, look.item_text, NAME_OUTLINE_SIZE)
 		return
 	var type := item_type as PowerItem.Type
 	# 圖示都是「圓填滿整張圖」而且自己有描邊，直接當按鈕的面，畫在圓的外接正方形裡；底下補同一彎厚度。
-	UiStyle.draw_round_depth(self, center, r, UiStyle.ITEM_SHADE)
+	UiStyle.draw_round_depth(self, center, r, look.item_shade)
 	draw_texture_rect(PowerItem.icon(type), Rect2(center - Vector2.ONE * r, Vector2.ONE * r * 2.0), false)
 	var name_center := center + Vector2(0.0, r * NAME_DROP_RATIO)
 	UiStyle.draw_centered_text(
-		self, font, name_center, PowerItem.short_name(type), NAME_FONT_SIZE, UiStyle.TEXT_LIGHT, NAME_OUTLINE_SIZE
+		self, font, name_center, PowerItem.short_name(type), NAME_FONT_SIZE, look.item_text, NAME_OUTLINE_SIZE
 	)

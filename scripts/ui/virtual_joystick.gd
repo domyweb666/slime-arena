@@ -32,11 +32,12 @@ const EXCLUDED_GROW := 14.0
 const CHARGE_DOT_RADIUS := 9.0
 const CHARGE_GAP := 30.0
 const CHARGE_RISE := 18.0
-const CHARGE_READY_COLOR := UiStyle.PRIMARY
-const CHARGE_EMPTY_COLOR := UiStyle.SLAB_SHADE
-const CHARGE_FILLING_COLOR := UiStyle.TEXT_LIGHT
 ## 冷卻中蓋在搖桿頭上的扇形。
-const COOLDOWN_SHADE := Color(UiStyle.INK, 0.62)
+const COOLDOWN_SHADE_ALPHA := 0.62
+## 放大的跳斬鈕（LookSkin.jump_big）：平常半徑是底盤的幾成；上面的箭頭與字照半徑縮放。
+const JUMP_BIG_RATIO := 0.75
+const JUMP_ARC: Array[Vector2] = [Vector2(-24, 20), Vector2(-22, -6), Vector2(-6, -22), Vector2(18, -18)]
+const JUMP_HEAD: Array[Vector2] = [Vector2(6, -30), Vector2(22, -17), Vector2(8, -3)]
 
 @export var base_radius := 95.0
 @export var knob_radius := 42.0
@@ -176,25 +177,59 @@ func _update_value(point: Vector2) -> void:
 
 
 func _draw() -> void:
+	var look := UiStyle.skin()
 	var center := size * 0.5 + _drawn_center() - _home_center()
-	# 底盤：半透明深色底、淺色邊，平常再淡一點（BASE_IDLE_SCALE）。
-	var base_scale := lerpf(BASE_IDLE_SCALE, 1.0, _presence)
-	var edge := UiStyle.STICK_BASE_EDGE_WIDTH
-	draw_circle(center, base_radius - edge, _faded(UiStyle.STICK_BASE_FILL, base_scale), true, -1.0, true)
-	draw_arc(center, base_radius - edge * 0.5, 0.0, TAU, 64, _faded(UiStyle.STICK_BASE_EDGE, base_scale), edge, true)
+	# 底盤：半透明深色底、淺色邊，平常再淡一點（BASE_IDLE_SCALE）。放大的跳斬鈕平常不畫底盤，按住才浮出來。
+	var big := jump_knob and look.jump_big
+	var base_scale := _presence if big else lerpf(BASE_IDLE_SCALE, 1.0, _presence)
+	var edge := look.stick_edge_width
+	draw_circle(center, base_radius - edge, _faded(look.stick_fill, base_scale), true, -1.0, true)
+	draw_arc(center, base_radius - edge * 0.5, 0.0, TAU, 64, _faded(look.stick_edge, base_scale), edge, true)
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
-	var knob_alpha := lerpf(KNOB_ALPHA_IDLE, KNOB_ALPHA_PRESSED, _presence)
-	var fill := UiStyle.PRIMARY if jump_knob else UiStyle.KNOB
-	var shade := UiStyle.PRIMARY_SHADE if jump_knob else UiStyle.SLAB_SHADE
-	UiStyle.draw_round_button(self, knob, knob_radius, fill, shade, knob_alpha)
+	var knob_alpha := lerpf(1.0 if big else KNOB_ALPHA_IDLE, KNOB_ALPHA_PRESSED, _presence)
+	var radius := lerpf(base_radius * JUMP_BIG_RATIO, knob_radius, _presence) if big else knob_radius
+	if jump_knob:
+		if look.round_glow.a > 0.0:
+			_draw_glow(knob, radius, look.round_glow)
+		UiStyle.draw_round_button(self, knob, radius, look.primary, look.primary_shade, look.primary_edge, knob_alpha)
+	else:
+		UiStyle.draw_round_button(self, knob, radius, look.knob, look.knob_shade, look.knob_edge, knob_alpha)
 
 	var font := get_theme_default_font()
+	if big:
+		_draw_jump_face(knob, radius, font, look)
 	if cooldown_ratio > 0.0:
-		_draw_cooldown(knob, font)
-	elif caption != "":
-		UiStyle.draw_centered_text(self, font, knob, caption, 24, Color(UiStyle.TEXT, knob_alpha))
+		_draw_cooldown(knob, radius, font)
+	elif caption != "" and not big:
+		UiStyle.draw_centered_text(self, font, knob, caption, 24, Color(look.primary_text if jump_knob else look.text, knob_alpha))
 	if charge_slots > 1:
-		_draw_charges(knob)
+		_draw_charges(knob, radius)
+
+
+## 按鈕外面一圈光：幾個越來越大的淡圓疊起來，不用貼圖也不用後製。
+func _draw_glow(at: Vector2, radius: float, color: Color) -> void:
+	for i in 4:
+		draw_circle(at, radius + 6.0 + 7.0 * i, Color(color, color.a * 0.22), true, -1.0, true)
+
+
+## 放大的跳斬鈕的面：上面一支跳躍箭頭、下面寫字（冷卻中不畫，讓給倒數的秒數）。
+func _draw_jump_face(at: Vector2, radius: float, font: Font, look: LookSkin) -> void:
+	var unit := radius / 71.0
+	if cooldown_ratio <= 0.0:
+		var arrow_at := at + Vector2(0.0, -13.0 * unit)
+		var arc := PackedVector2Array()
+		for i in 13:
+			var t := float(i) / 12.0
+			arc.append(arrow_at + JUMP_ARC[0].bezier_interpolate(JUMP_ARC[1], JUMP_ARC[2], JUMP_ARC[3], t) * unit)
+		var head := PackedVector2Array()
+		for point in JUMP_HEAD:
+			head.append(arrow_at + point * unit)
+		for line: PackedVector2Array in [arc, head]:
+			draw_polyline(line, look.primary_text, 9.0 * unit, true)
+			for tip: Vector2 in [line[0], line[-1]]:
+				draw_circle(tip, 4.5 * unit, look.primary_text, true, -1.0, true)
+		draw_circle(head[1], 4.5 * unit, look.primary_text, true, -1.0, true)
+		UiStyle.draw_centered_text(self, font, at + Vector2(0.0, 30.0 * unit), caption, int(27.0 * unit), look.primary_text)
 
 
 func _faded(color: Color, amount: float) -> Color:
@@ -213,25 +248,26 @@ func _square(center: Vector2, r: float) -> Rect2:
 
 
 ## 冷卻中：搖桿頭的面蓋上一塊深色扇形（越轉越小，不蓋到描邊），中間寫剩餘秒數。
-func _draw_cooldown(knob: Vector2, font: Font) -> void:
+func _draw_cooldown(knob: Vector2, radius: float, font: Font) -> void:
 	var points := PackedVector2Array([knob])
 	var steps := 32
-	var face_radius := knob_radius - UiStyle.BORDER
+	var face_radius := radius - UiStyle.skin().round_border
 	for i in steps + 1:
 		var angle := -PI * 0.5 + TAU * cooldown_ratio * float(i) / float(steps)
 		points.append(knob + Vector2(cos(angle), sin(angle)) * face_radius)
 	if points.size() >= 3:
-		draw_colored_polygon(points, COOLDOWN_SHADE)
-	UiStyle.draw_centered_text(self, font, knob, "%.1f" % cooldown_seconds, 28, UiStyle.TEXT_LIGHT, 8)
+		draw_colored_polygon(points, Color(UiStyle.skin().chip_fill, COOLDOWN_SHADE_ALPHA))
+	UiStyle.draw_centered_text(self, font, knob, "%.1f" % cooldown_seconds, 28, UiStyle.TEXT_LIGHT if UiStyle.skin().is_classic() else Color.WHITE, 8)
 
 
 ## 存格：搖桿頭上方一排圓點（深色描邊），有的那幾格琥珀，正在回的那一格裡面一顆越長越大的白點，還沒輪到的是空格。
-func _draw_charges(knob: Vector2) -> void:
-	var start := knob + Vector2(-CHARGE_GAP * float(charge_slots - 1) * 0.5, -knob_radius - CHARGE_RISE)
+func _draw_charges(knob: Vector2, radius: float) -> void:
+	var look := UiStyle.skin()
+	var start := knob + Vector2(-CHARGE_GAP * float(charge_slots - 1) * 0.5, -radius - CHARGE_RISE)
 	for i in charge_slots:
 		var at := start + Vector2(CHARGE_GAP * float(i), 0.0)
 		var fill := 1.0 if i < charges else (charge_progress if i == charges else 0.0)
-		draw_circle(at, CHARGE_DOT_RADIUS + UiStyle.BORDER, UiStyle.INK, true, -1.0, true)
-		draw_circle(at, CHARGE_DOT_RADIUS, CHARGE_READY_COLOR if fill >= 1.0 else CHARGE_EMPTY_COLOR, true, -1.0, true)
+		draw_circle(at, CHARGE_DOT_RADIUS + UiStyle.BORDER, look.chip_fill if not look.is_classic() else UiStyle.INK, true, -1.0, true)
+		draw_circle(at, CHARGE_DOT_RADIUS, look.primary if fill >= 1.0 else look.primary_shade.darkened(0.35) if not look.is_classic() else UiStyle.SLAB_SHADE, true, -1.0, true)
 		if fill > 0.0 and fill < 1.0:
-			draw_circle(at, CHARGE_DOT_RADIUS * sqrt(fill), CHARGE_FILLING_COLOR, true, -1.0, true)
+			draw_circle(at, CHARGE_DOT_RADIUS * sqrt(fill), UiStyle.TEXT_LIGHT, true, -1.0, true)
