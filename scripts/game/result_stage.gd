@@ -1,7 +1,7 @@
 class_name ResultStage
 extends Node3D
-## 結算「場上慶祝」的舞台：四隻史萊姆停掉原本的邏輯，由這裡讓牠們跳到定位、換表情、換大小，鏡頭從現在的位置順順推近。
-## 贏：自己放大站中間、戴王冠、開心地跳，另外三隻在旁邊難過。輸：自己在前面難過，贏家戴王冠在後面開心。
+## 結算「場上慶祝」的舞台：四個人停掉原本的邏輯，由這裡讓他們跳到定位、換動作、換大小，鏡頭從現在的位置順順推近。
+## 贏：自己放大站中間舉劍，另外三個站在旁邊。輸：自己站在前面，贏家在後面舉劍。
 ## 只在分出勝負之後才建（GameResult 建），不動任何規則與分數。全部用真實時間。
 ## 位置與大小照設計稿 .uiux/風格與結算-2026-12-24/results.py 的 stage()，單位是公尺，舞台在場地正中央。
 
@@ -15,9 +15,8 @@ const FOCUS_Y_NARROW := 424.0
 ## 四隻站開來一共要幾像素寬；放不下就把鏡頭拉遠一點。
 const NEEDED_WIDTH := 880.0
 const CAMERA_TIME := 0.9
-## 設計稿的倍數是「0 顆 0.8 倍」，換成身體幾倍大。「原本」的圓球比設計稿的饅頭小一點，再放大一點補回來。
-const DESIGN_UNIT := 0.8
-const CLASSIC_BOOST := 1.19
+## 設計稿是照 1.8 公尺高的饅頭畫的，換成人形（含羽冠約 2.2 公尺）要乘這個數，畫面上才一樣高。
+const BODY_SCALE := 0.82
 const OWN_SPOT := Vector3(-0.3, 0.0, 1.25)
 const OWN_WIN_SCALE := 2.0
 const OWN_LOSE_SCALE := 1.75
@@ -37,10 +36,6 @@ const JUMP_DELAY := 0.12
 const JUMP_STAGGER := 0.08
 const JUMP_TIME := 0.55
 const JUMP_HEIGHT := 1.7
-## 開心的那隻一直小跳：多久一下、多高、跳起來占幾成時間。
-const HOP_PERIOD := 0.85
-const HOP_HEIGHT := 0.3
-const HOP_SHARE := 0.55
 
 ## 台上的人，自己排第一個。每個是 {"character", "from", "to", "delay", "landed", "scale", "face", "tilt"}。
 var cast: Array[Dictionary] = []
@@ -56,10 +51,10 @@ func begin(game: GameManager, winner: SlimeCharacter, ranking: Array[SlimeCharac
 	_stop_match()
 	frame_camera(column_x, CAMERA_TIME)
 	if won:
-		_add_actor(winner, OWN_SPOT, OWN_WIN_SCALE, &"happy", 0.0, true)
+		_add_actor(winner, OWN_SPOT, OWN_WIN_SCALE, &"happy", 0.0)
 	else:
-		_add_actor(game.player, OWN_SPOT, OWN_LOSE_SCALE, &"sad", 0.0, false)
-		_add_actor(winner, WINNER_SPOT, WINNER_SCALE, &"happy", 0.0, true)
+		_add_actor(game.player, OWN_SPOT, OWN_LOSE_SCALE, &"sad", 0.0)
+		_add_actor(winner, WINNER_SPOT, WINNER_SCALE, &"happy", 0.0)
 	var spots := WIN_OTHERS if won else LOSE_OTHERS
 	var next := 0
 	for character in ranking:
@@ -68,7 +63,7 @@ func begin(game: GameManager, winner: SlimeCharacter, ranking: Array[SlimeCharac
 		if next >= spots.size():
 			character.visual.hide()
 			continue
-		_add_actor(character, spots[next][0], 1.0, spots[next][1], spots[next][2], false)
+		_add_actor(character, spots[next][0], 1.0, spots[next][1], spots[next][2])
 		next += 1
 
 
@@ -96,11 +91,7 @@ func is_settled() -> bool:
 ## 饅頭形的就是腳底；「原本」的圓球肚子會蓋過腳底，要再往鏡頭這邊挪。
 func foot_of(index: int) -> Vector3:
 	var character: SlimeCharacter = cast[index]["character"]
-	if not Art.skin().is_classic():
-		return character.global_position
-	var pitch := deg_to_rad(Cfg.data.camera_pitch_deg)
-	var radius := Cfg.data.body_radius * character.visual.stage_scale
-	return character.global_position + Vector3.BACK * radius * (1.0 - cos(pitch)) / sin(pitch)
+	return character.global_position + Vector3.BACK * Cfg.data.body_radius * 0.5 * character.visual.stage_scale
 
 
 func _settle_time() -> float:
@@ -109,11 +100,11 @@ func _settle_time() -> float:
 
 ## 自己腳下的圈跟著身體放大會變很粗，圈的寬度改回細的。
 func _thin_ring(ring: GroundRing) -> void:
-	var band := SlimeVisual.OWN_MARK_RING_WIDTH * RING_THIN
+	var band := GladiatorVisual.OWN_MARK_RING_WIDTH * RING_THIN
 	ring.set_ring_width(band)
 	var outline := ring.get_node_or_null(^"Outline") as GroundRing
 	if outline != null:
-		var edge := SlimeVisual.OWN_MARK_OUTLINE * RING_THIN
+		var edge := GladiatorVisual.OWN_MARK_OUTLINE * RING_THIN
 		outline.set_radius(1.0 + edge)
 		outline.set_ring_width((band + edge * 2.0) / (1.0 + edge))
 	# 有些整體風格把圈換成自己的畫法，寬度是另外幾個數。
@@ -141,7 +132,7 @@ func _stop_match() -> void:
 		crate.hide()
 
 
-func _add_actor(character: SlimeCharacter, spot: Vector3, size: float, face: StringName, tilt: float, crowned: bool) -> void:
+func _add_actor(character: SlimeCharacter, spot: Vector3, size: float, face: StringName, tilt: float) -> void:
 	var visual := character.visual
 	character.invuln_left = 0.0
 	character.velocity = Vector3.ZERO
@@ -150,20 +141,19 @@ func _add_actor(character: SlimeCharacter, spot: Vector3, size: float, face: Str
 	visual.set_concealed(false)
 	visual.set_ghost(false)
 	var from := character.global_position
-	if not character.is_alive() or visual.is_pit_falling():
+	if not character.is_alive():
 		# 倒下的人直接在定位冒出來。
 		visual.play_respawn()
 		from = spot
 	character.state = SlimeCharacter.State.FREE
 	character.facing = Vector3(-spot.x * 0.12, 0.0, 1.0).normalized()
-	visual.stage_scale = size / DESIGN_UNIT * (CLASSIC_BOOST if Art.skin().is_classic() else 1.0)
+	visual.stage_scale = size * BODY_SCALE
 	visual.stage_face = face
-	visual.stage_crown = crowned
 	if character == _game.player:
 		_thin_ring(visual.foot_ring())
 	cast.append({
 		"character": character, "from": Vector3(from.x, 0.0, from.z), "to": spot, "delay": JUMP_DELAY + JUMP_STAGGER * cast.size(),
-		"landed": false, "happy": face == &"happy", "tilt": tilt,
+		"landed": false, "tilt": tilt,
 	})
 
 
@@ -186,13 +176,6 @@ func _step_actor(actor: Dictionary, delta: float) -> void:
 	if at >= 1.0:
 		if not actor["landed"]:
 			actor["landed"] = true
-			character.visual.on_land(0.8)
 			Sfx.play(&"land", -4.0)
-		if actor["happy"]:
-			var beat := fmod(since - JUMP_TIME, HOP_PERIOD) / HOP_PERIOD / HOP_SHARE
-			height = 4.0 * HOP_HEIGHT * beat * (1.0 - beat) if beat < 1.0 else 0.0
-			if beat >= 1.0 and actor.get("up", false):
-				character.visual.on_land(0.35)
-			actor["up"] = beat < 1.0
 	character.visual_height = height
 	character.visual.update_visual(delta)

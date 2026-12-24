@@ -33,10 +33,8 @@ static func circle_attack(
 			continue
 		if victim.flat_distance_to(center) > reach:
 			continue
-		# 果凍護盾：這一下對他無效，護盾用掉。
-		if victim.items.absorb_hit():
+		if _blocked_by_shield(attacker, victim):
 			blocked_by = victim
-			GameEvents.shield_blocked.emit(victim, attacker)
 			continue
 		var push_direction := _push_direction(attacker, victim, center, cfg.knockback_edge_bias)
 		# 致命跳斬：傷害直接等於對方的血量上限。
@@ -51,14 +49,64 @@ static func circle_attack(
 	# 致命跳斬打中過人就用掉（這一下打中的每個人都算）。
 	if is_lethal and cfg.lethal_book_single_use and not result.victims.is_empty():
 		books.remove(SkillBook.Type.LETHAL)
-	# 撞到護盾：攻擊者從擋下他的那個人身上彈開（同時擋到好幾個，只彈一次）。
-	if blocked_by != null:
-		var bounce := attacker.global_position - blocked_by.global_position
-		bounce.y = 0.0
-		if bounce.length() < 0.05:
-			bounce = -attacker.facing
-		attacker.push_away(bounce.normalized(), cfg.shield_bounce_distance)
+	_bounce_off_shield(attacker, blocked_by)
 	return result
+
+
+## 普攻：attacker 身前 direction 方向的扇形（stats 的距離與角度）打一下。誰打不到、護盾、無敵、擊殺怎麼算跟 circle_attack 一樣。
+## push_distance 大於 0 才會把人推開（第三下）；其他兩下只扣血，不打斷對方的動作。
+## 技能書（致命、震盪）只管跳斬，這裡不套。跳得比劍還高的人砍不到。
+static func cone_attack(attacker: SlimeCharacter, direction: Vector3, push_distance: float) -> AttackResult:
+	var result := AttackResult.new()
+	var blocked_by: SlimeCharacter = null
+	for node in attacker.get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var victim := node as SlimeCharacter
+		if victim == attacker or not victim.is_alive() or victim.is_invulnerable():
+			continue
+		if victim.visual_height > Cfg.data.attack_reach_height or not in_cone(attacker, direction, victim.global_position):
+			continue
+		if _blocked_by_shield(attacker, victim):
+			blocked_by = victim
+			continue
+		var push := victim.global_position - attacker.global_position
+		push.y = 0.0
+		push = push.normalized() if push.length() > 0.05 else direction
+		result.victims.append(victim)
+		if victim.receive_melee(attacker, attacker.stats.attack_damage, push, push_distance):
+			result.kills += 1
+	_bounce_off_shield(attacker, blocked_by)
+	return result
+
+
+## point 在不在 attacker 朝 direction 的普攻扇形裡（只看地面上的位置）。
+static func in_cone(attacker: SlimeCharacter, direction: Vector3, point: Vector3) -> bool:
+	var offset := point - attacker.global_position
+	offset.y = 0.0
+	if offset.length() > attacker.stats.attack_range:
+		return false
+	# 疊在一起沒有方向可言，算打得到。
+	if offset.length() < 0.05:
+		return true
+	return offset.angle_to(direction) <= deg_to_rad(attacker.stats.attack_angle_deg * 0.5)
+
+
+## 護盾：這一下對他無效，護盾用掉。
+static func _blocked_by_shield(attacker: SlimeCharacter, victim: SlimeCharacter) -> bool:
+	if not victim.items.absorb_hit():
+		return false
+	GameEvents.shield_blocked.emit(victim, attacker)
+	return true
+
+
+## 撞到護盾：攻擊者從擋下他的那個人身上彈開（同時擋到好幾個，只彈一次）。沒人擋（null）就不動。
+static func _bounce_off_shield(attacker: SlimeCharacter, blocked_by: SlimeCharacter) -> void:
+	if blocked_by == null:
+		return
+	var bounce := attacker.global_position - blocked_by.global_position
+	bounce.y = 0.0
+	if bounce.length() < 0.05:
+		bounce = -attacker.facing
+	attacker.push_away(bounce.normalized(), Cfg.data.shield_bounce_distance)
 
 
 ## 被打的人要往哪個方向飛（已正規化）：「從落點往外」與「從場地中心往外」照 edge_bias 加權混合。

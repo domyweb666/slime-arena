@@ -145,7 +145,22 @@ func cast_progress() -> float:
 	return clampf(elapsed / total, 0.0, 1.0)
 
 
-## 滯空進度 0～1（翻滾動畫用）。
+## 少等幾秒（普攻打中人）。
+func shorten_cooldown(seconds: float) -> void:
+	assert(seconds >= 0.0, "跳斬少等的秒數不可以是負的：%.2f" % seconds)
+	cooldown_left = maxf(cooldown_left - seconds, 0.0)
+
+
+## 這一下的蓄勢總共幾秒、還有幾秒落地（外觀配動作用）。
+func windup_time() -> float:
+	return _windup_time
+
+
+func air_time_left() -> float:
+	return maxf(_air_time - _cast_time, 0.0)
+
+
+## 滯空進度 0～1。
 func air_progress() -> float:
 	if _air_time <= 0.0:
 		return 1.0
@@ -299,7 +314,6 @@ func update_cast(delta: float) -> void:
 			if _cast_time >= _windup_time:
 				_cast_time -= _windup_time
 				_character.state = SlimeCharacter.State.AIRBORNE
-				_character.visual.on_takeoff()
 				GameEvents.slash_jumped.emit(_character)
 		SlimeCharacter.State.AIRBORNE:
 			var ratio := air_progress()
@@ -352,7 +366,6 @@ func _land() -> void:
 	_character.visual_height = 0.0
 	_character.state = SlimeCharacter.State.RECOVERY
 	_cast_time = 0.0
-	_character.visual.on_land(1.0)
 	# 同一刻落地的人要互相都打得到：這一幀所有落地的人先全部落地，這一幀最後才一起結算。
 	# （直接結算的話，先算到的人會把同一幀還沒算到的人當成空中的人打下來，變成看排列順序決定誰贏。）
 	_resolve_landing.call_deferred()

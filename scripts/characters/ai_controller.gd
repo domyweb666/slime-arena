@@ -134,6 +134,7 @@ func setup(safe_zone: SafeZone, stealth: StealthSystem, profile: AIProfile) -> v
 	_zone = safe_zone
 	_stealth = stealth
 	_profile = profile
+	_character.melee.can_see = func(other: SlimeCharacter) -> bool: return _stealth.can_see(_character, other)
 	_retarget_left = randf() * _profile.retarget_interval
 	var manager := _character.get_parent() as GameManager
 	assert(manager != null, "AI 角色要直接放在 GameManager 底下（埋伏要問場地有哪些草叢）")
@@ -201,7 +202,14 @@ func _process(delta: float) -> void:
 		if pickup_move != Vector3.ZERO:
 			move = pickup_move
 
+	_attack_if_close(distance)
 	_set_move(_by_priority(move, zone_move, dodge_move))
+
+
+## 普攻最簡單的用法：跳斬還沒好、對手就在劍的範圍內，就揮。
+func _attack_if_close(distance: float) -> void:
+	if distance <= _character.stats.attack_range and not _character.slash.is_ready():
+		_character.melee.request_attack()
 
 
 ## 移動的優先順序：貼到圈邊時回安全區 > 閃落點圈 > 其他（追擊、繞圈、撿書、閒晃）。

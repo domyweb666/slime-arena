@@ -32,6 +32,10 @@ const STICK_BASE_RADIUS_RATIO := 0.13
 const MOVE_KNOB_RADIUS_RATIO := 0.058
 const AIM_KNOB_RADIUS_RATIO := 0.07
 const ITEM_BUTTON_RADIUS_RATIO := 0.065
+## 普攻鈕：在跳斬搖桿正下方偏左（拇指往下一勾就到），比跳斬鈕小一號；離跳斬搖桿的外圈幾像素。
+const ATTACK_BUTTON_RADIUS_RATIO := 0.066
+const ATTACK_BUTTON_ANGLE_DEG := 98.0
+const ATTACK_BUTTON_GAP := 14.0
 ## 手指推多遠算推到底（畫面高的幾成）：移動小、換方向快；瞄準大、落點抓得準（原本兩支都是 0.13）。
 const MOVE_TRAVEL_RATIO := 0.085
 const AIM_TRAVEL_RATIO := 0.18
@@ -99,6 +103,7 @@ const BOOK_BACK_GROW := 3.0
 var move_stick: TouchStick
 var aim_stick: TouchStick
 var item_button: ItemButton
+var attack_button: AttackButton
 var pause_button: TouchButton
 
 var _cfg: GameConfig
@@ -377,12 +382,14 @@ func release_touches() -> void:
 	move_stick.release_touch()
 	aim_stick.release_touch()
 	item_button.release_touch()
+	attack_button.release_touch()
 
 
 func _on_match_ended(winner: SlimeCharacter) -> void:
 	release_touches()
 	move_stick.hide()
 	aim_stick.hide()
+	attack_button.hide()
 	# 用真實時間等一下再跳結算，讓最後一擊的演出播完。決勝特寫已經播完了，就直接跳。
 	# 用掛在自己身上的 tween 等，不用 await：這段時間場景被換掉的話它跟著消失，不會醒來報錯。
 	if _match.ended_by_finale:
@@ -577,7 +584,11 @@ func _build_sticks() -> void:
 	item_button.visible = _cfg.items_enabled()
 	aim_stick.float_from = 0.5
 	aim_stick.float_to = 1.0
-	aim_stick.excluded = [item_button]
+	attack_button = AttackButton.new()
+	attack_button.name = "AttackButton"
+	attack_button.radius = screen_height * ATTACK_BUTTON_RADIUS_RATIO
+	_root.add_child(attack_button)
+	aim_stick.excluded = [item_button, attack_button]
 
 
 ## 右上角的暫停鈕：石板色的圓形按鈕（深色描邊、底下一彎厚度）、兩條深色直線。
@@ -615,6 +626,9 @@ func _apply_safe_area() -> void:
 	# 跳斬搖桿被推開多少，道具鈕就跟著挪多少，兩顆的相對位置不變、不會疊在一起。
 	var aim_push := _place_centered(aim_stick, AIM_STICK_CENTER, aim_stick.base_radius)
 	_place_centered(item_button, ITEM_BUTTON_CENTER, item_button.radius, aim_push)
+	var reach := aim_stick.base_radius + ATTACK_BUTTON_GAP + attack_button.radius
+	var below := Vector2.from_angle(deg_to_rad(ATTACK_BUTTON_ANGLE_DEG)) * reach
+	_place_centered(attack_button, AIM_STICK_CENTER, attack_button.radius, aim_push + below)
 	_place_books()
 	if _finisher_label != null:
 		_place_finisher_label()

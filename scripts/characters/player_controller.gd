@@ -3,8 +3,8 @@ extends Node
 ## 玩家輸入：把鍵盤滑鼠與手機雙搖桿都翻成同一組指令（移動向量＋瞄準點），交給角色。
 ## 戰鬥邏輯只有一套，在 SlimeCharacter / JumpSlash 裡；這裡不做任何判定。
 ##
-## 電腦：WASD 或方向鍵移動；按住滑鼠右鍵瞄準、放開施放；Q 用道具。
-## 手機：左搖桿移動；右搖桿拖曳瞄準、放開施放（拉出去再拉回中心放開 = 取消）；點道具鈕用道具。
+## 電腦：WASD 或方向鍵移動；按住滑鼠右鍵瞄準、放開施放；按住滑鼠左鍵或 J 普攻；Q 用道具。
+## 手機：左搖桿移動；右搖桿拖曳瞄準、放開施放（拉出去再拉回中心放開 = 取消）；按住普攻鈕揮劍；點道具鈕用道具。
 ##       右搖桿點一下不拉 = 直接跳向射程內最近的敵人，附近沒人就往面前跳一小段（2026-12-22 多米：出招很彆扭）。
 
 const ACTIONS := {
@@ -13,6 +13,7 @@ const ACTIONS := {
 	&"move_up": [KEY_W, KEY_UP],
 	&"move_down": [KEY_S, KEY_DOWN],
 	&"use_item": [KEY_Q],
+	&"attack": [KEY_J],
 }
 ## 右搖桿拉不到這個比例就放開，視為取消。
 const AIM_CANCEL_THRESHOLD := 0.16
@@ -24,11 +25,15 @@ var _cfg: GameConfig
 var _camera: Camera3D
 var _move_stick: TouchStick
 var _aim_stick: TouchStick
+var _attack_button: AttackButton
 var _zone: SafeZone
 var _stealth: StealthSystem
 var _stage_events: StageEvents
 var _mouse_position := Vector2.ZERO
 var _mouse_held := false
+## 滑鼠左鍵按著；_attack_clicked 是點得比一幀還快的那一下。
+var _attack_held := false
+var _attack_clicked := false
 
 
 func _ready() -> void:
@@ -40,11 +45,14 @@ func _ready() -> void:
 	_register_actions()
 
 
-## 由 GameManager 把鏡頭、兩支搖桿、道具鈕交進來。
-func setup(camera: Camera3D, move_stick: TouchStick, aim_stick: TouchStick, item_button: ItemButton) -> void:
+## 由 GameManager 把鏡頭、兩支搖桿、道具鈕、普攻鈕交進來。
+func setup(
+	camera: Camera3D, move_stick: TouchStick, aim_stick: TouchStick, item_button: ItemButton, attack_button: AttackButton,
+) -> void:
 	_camera = camera
 	_move_stick = move_stick
 	_aim_stick = aim_stick
+	_attack_button = attack_button
 	_aim_stick.released.connect(_on_aim_stick_released)
 	item_button.tapped.connect(_use_item)
 
@@ -53,6 +61,7 @@ func setup(camera: Camera3D, move_stick: TouchStick, aim_stick: TouchStick, item
 func setup_tap(safe_zone: SafeZone, stealth: StealthSystem, stage_events: StageEvents) -> void:
 	_zone = safe_zone
 	_stealth = stealth
+	_character.melee.can_see = func(other: SlimeCharacter) -> bool: return _stealth.can_see(_character, other)
 	_stage_events = stage_events
 
 
@@ -61,6 +70,14 @@ func _process(_delta: float) -> void:
 		return
 	_update_move()
 	_update_aim()
+	_update_attack()
+
+
+func _notification(what: int) -> void:
+	# 暫停時收不到放開：先當作放開了，恢復後才不會一直揮。
+	if what == NOTIFICATION_PAUSED:
+		_attack_held = false
+		_attack_clicked = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -69,6 +86,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		_mouse_position = event.position
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		# 手機的手指會模擬成滑鼠左鍵：那不是普攻。
+		if event.device != InputEvent.DEVICE_ID_EMULATION:
+			_attack_held = event.pressed
+			_attack_clicked = _attack_clicked or event.pressed
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		_mouse_position = event.position
 		if event.pressed:
@@ -90,6 +112,14 @@ func _update_move() -> void:
 	if _move_stick.value != Vector2.ZERO:
 		move = _move_stick.value.normalized()
 	_character.move_input = move
+
+
+## 按住就每幀要求出手，節奏由 MeleeAttack 管。
+func _update_attack() -> void:
+	var wanted := _attack_button.take_press() or _attack_held or _attack_clicked or Input.is_action_pressed(&"attack")
+	_attack_clicked = false
+	if wanted:
+		_character.melee.request_attack()
 
 
 func _update_aim() -> void:

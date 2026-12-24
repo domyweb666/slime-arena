@@ -23,11 +23,10 @@ const SHADERS: Array[Shader] = [
 	preload("res://shaders/textured_box.gdshader"),
 	preload("res://shaders/finisher_orb.gdshader"),
 	preload("res://shaders/finisher_halo.gdshader"),
-	preload("res://shaders/slime_ghost.gdshader"),
+	preload("res://shaders/gladiator_ghost.gdshader"),
+	preload("res://shaders/slash_arc.gdshader"),
 	preload("res://shaders/ring.gdshader"),
-	preload("res://shaders/slime_accessory.gdshader"),
 ]
-const FACES: Array[String] = ["normal", "aim", "hurt", "dead"]
 ## 縮到這麼小（看不見），畫幾幀就收掉。
 const TINY := 0.001
 const LIVE_FRAMES := 4
@@ -37,8 +36,6 @@ var _frames_left := LIVE_FRAMES
 
 func _ready() -> void:
 	name = "EffectWarmup"
-	for face in FACES:
-		Art.tex("characters/face_%s.png" % face)
 	for type in SkillBook.all_types():
 		SkillBook.icon(type)
 	for type: PowerItem.Type in PowerItem.Type.values():
@@ -58,7 +55,6 @@ func _ready() -> void:
 	if look != null:
 		look.warmup_props()
 		shaders.append_array(LookFx.warmup_shaders())
-		shaders.append_array(LookSlime.warmup_shaders())
 		shaders.append_array(LookArena.warmup_shaders())
 	for shader: Shader in shaders:
 		var material := ShaderMaterial.new()

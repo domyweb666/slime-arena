@@ -1,6 +1,6 @@
 class_name SlimeCharacter
 extends CharacterBody3D
-## 史萊姆角色本體：狀態、地面移動、受擊、死亡、復活。
+## 角色本體（大劍客；類別名沿用史萊姆時期的，還沒改）：狀態、地面移動、受擊、死亡、復活。
 ## 玩家與 AI 用同一份，差別只在底下掛哪個控制器（PlayerController / AIController）。
 ## 角色真正的位置只在 XZ 平面；跳起來的高度是 visual_height，只給畫面用。
 
@@ -13,8 +13,10 @@ const SLIME_LAYER := 2
 const TURN_MIN_SPEED := 0.5
 ## 落點離自己超過這個距離才轉向落點。
 const AIM_FACE_MIN_DISTANCE := 0.3
+## 在空中被打死：身體往下掉多快（公尺／秒）。
+const CORPSE_FALL_SPEED := 14.0
 
-@export var display_name := "史萊姆"
+@export var display_name := "劍客"
 @export var body_color := Color(0.35, 0.85, 0.45)
 @export var is_local_player := false
 
@@ -41,9 +43,10 @@ var health: HealthComponent
 var inventory: SkillInventory
 var items: ItemSlot
 var slash: JumpSlash
+var melee: MeleeAttack
 var knockback: Knockback
 var hit_stop: HitStop
-var visual: SlimeVisual
+var visual: GladiatorVisual
 
 var _cfg: GameConfig
 var _stun_left := 0.0
@@ -100,7 +103,11 @@ func _ready() -> void:
 	slash.name = "JumpSlash"
 	add_child(slash)
 
-	visual = SlimeVisual.new()
+	melee = MeleeAttack.new()
+	melee.name = "MeleeAttack"
+	add_child(melee)
+
+	visual = GladiatorVisual.new()
 	visual.name = "Visual"
 	add_child(visual)
 
@@ -113,6 +120,7 @@ func _process(delta: float) -> void:
 		return
 
 	slash.tick_cooldown(delta)
+	melee.tick(delta)
 	items.tick(delta)
 	invuln_left = maxf(invuln_left - delta, 0.0)
 	if state != State.KNOCKBACK:
@@ -128,7 +136,7 @@ func _process(delta: float) -> void:
 		State.STUNNED:
 			_update_stunned(delta)
 		State.DEAD:
-			_update_dead()
+			_update_dead(delta)
 	visual.update_visual(delta)
 
 
@@ -186,6 +194,28 @@ func receive_hit(
 	return lethal
 
 
+## 被普攻砍中。push_distance 是 0 就只扣血、不打斷他正在做的事；大於 0（第三下）才推開一小段。回傳這一下是否致命。
+func receive_melee(attacker: SlimeCharacter, damage: int, push_direction: Vector3, push_distance: float) -> bool:
+	if not is_alive():
+		return false
+	var lethal := health.take_damage(damage)
+	visual.flash()
+	visual.hit_wobble(push_direction, lethal)
+	GameEvents.character_hit.emit(self, attacker, damage, lethal)
+	if lethal:
+		slash.interrupt()
+		_enter_dead(attacker, push_direction)
+	elif push_distance > 0.0:
+		slash.interrupt()
+		state = State.KNOCKBACK
+		knockback.start(push_direction, visual_height, push_distance, _cfg.attack_push_time, _cfg.attack_push_height)
+		_ring_out_attacker = attacker
+		_ring_out_credit_left = _cfg.zone_kill_credit_window
+	else:
+		visual.flinch()
+	return lethal
+
+
 ## 連鎖碰撞（實驗規則）：被飛過來的 flyer 撞到。扣血、往 push_direction 飛，擊殺算 attacker（最一開始出手的人）。
 ## depth 是第幾層（直接被打飛的人撞到的是第 1 層），越後面飛越近。回傳這一下是否致命。
 func receive_crash(attacker: SlimeCharacter, flyer: SlimeCharacter, push_direction: Vector3, depth: int) -> bool:
@@ -213,9 +243,14 @@ func body_scale() -> float:
 	return _cfg.grow_body_scale if items.is_grown() else 1.0
 
 
-## 走路最快幾公尺／秒。
+## 走路最快幾公尺／秒（揮劍時比較慢）。
 func current_move_speed() -> float:
-	return stats.move_speed
+	return stats.move_speed * (stats.attack_move_scale if melee.is_attacking() else 1.0)
+
+
+## 胸口離腳底多高（打擊特效噴在這裡）。
+func chest_height() -> float:
+	return _cfg.body_height * 0.55 * body_scale()
 
 
 ## 現在的身體半徑（空中互撞、連鎖碰撞的判定用）。
@@ -243,7 +278,7 @@ func die_in_zone() -> void:
 
 
 ## 掉進地洞（StageEvents 呼叫，pit_center 是掉進去的那一格坑的中心）：立刻死一次，復活無敵也擋不住。
-## 擊殺算誰的跟圈外即死同一套。身體不爆開，改成往坑中心滑過去、縮小沉下去（SlimeVisual.play_pit_fall）。
+## 擊殺算誰的跟圈外即死同一套。身體不爆開，改成往坑中心滑過去、縮小沉下去（GladiatorVisual.play_pit_fall）。
 func die_in_pit(pit_center: Vector3) -> void:
 	if not is_alive():
 		return
@@ -307,6 +342,7 @@ func respawn(spawn_position: Vector3) -> void:
 	_clear_ring_out_credit()
 	health.reset()
 	slash.reset()
+	melee.interrupt()
 	state = State.FREE
 	visual.play_respawn()
 	GameEvents.character_respawned.emit(self)
@@ -337,8 +373,11 @@ func _update_free(delta: float) -> void:
 	_update_facing()
 
 
-## 瞄準時面向落點，否則面向移動方向。
+## 揮劍時面向揮的方向，瞄準時面向落點，否則面向移動方向。
 func _update_facing() -> void:
+	if melee.is_attacking():
+		facing = melee.direction
+		return
 	if slash.is_aiming:
 		var aim_offset := slash.aim_target - global_position
 		aim_offset.y = 0.0
@@ -359,7 +398,8 @@ func _update_stunned(delta: float) -> void:
 		state = State.FREE
 
 
-func _update_dead() -> void:
+func _update_dead(delta: float) -> void:
+	visual_height = maxf(visual_height - CORPSE_FALL_SPEED * delta, 0.0)
 	if _death_shown:
 		return
 	# 掉進地洞：先播滑進坑裡沉下去的畫面，沉完才收掉身體、發 death_burst（坑口那團煙聽這個）。
@@ -370,9 +410,8 @@ func _update_dead() -> void:
 			return
 		if visual.is_pit_falling():
 			return
-	# 走到這裡代表擊殺停頓（或掉坑的下沉）已經結束：身體爆開（掉坑、圈外的不爆，ImpactFeedback 會跳過）。
+	# 走到這裡代表擊殺停頓（或掉坑的下沉）已經結束：開始倒地（掉坑的直接收掉身體）。
 	_death_shown = true
-	visual_height = 0.0
 	visual.play_death()
 	GameEvents.death_burst.emit(self, _death_direction)
 
@@ -380,7 +419,6 @@ func _update_dead() -> void:
 func _end_knockback() -> void:
 	velocity = Vector3.ZERO
 	visual_height = 0.0
-	visual.on_land(0.6)
 	state = State.STUNNED
 	_stun_left = maxf(_cfg.hit_stun_time, _knockback_stun)
 	_knockback_stun = 0.0
@@ -390,6 +428,9 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
 	state = State.DEAD
 	velocity = Vector3.ZERO
 	_death_direction = push_direction
+	# 倒地是往後倒：先轉成面向打他的人，才會順著被打的方向倒。
+	if push_direction.length() > 0.05:
+		facing = -Vector3(push_direction.x, 0.0, push_direction.z).normalized()
 	_death_shown = false
 	_knockback_stun = 0.0
 	_clear_ring_out_credit()
@@ -401,7 +442,7 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3) -> void:
 	GameEvents.character_died.emit(self, killer)
 
 
-## 站在地上的史萊姆互相推開，不會疊在一起。
+## 站在地上的人互相推開，不會疊在一起。
 func _separate_from_others() -> void:
 	var min_distance := _cfg.body_radius * 2.0
 	for node in get_tree().get_nodes_in_group(GROUP):
@@ -433,7 +474,7 @@ func take_stage_damage(amount: int) -> void:
 		_enter_dead(null, Vector3.ZERO)
 
 
-## 突然死亡開始時，沒進突然死亡的人直接退場（MatchManager 呼叫）：身體爆開消失，
+## 突然死亡開始時，沒進突然死亡的人直接退場（MatchManager 呼叫）：倒地消失，
 ## 不算死亡次數、不發 character_died（不是被誰打死的，也不會排復活）。
 func retire() -> void:
 	if not is_alive():

@@ -26,7 +26,7 @@ const PINK := Color("bc4a9b")
 const FX_RED := Color("df3e23")
 ## 琥珀的亮面（AMBER[2]）：頭上跳的傷害數字、「暈」字。
 const AMBER_LIGHT := Color("ffd541")
-## 腳下的圈（SlimeVisual 畫）：只用角色色既有的色階，不另加新色。
+## 腳下的圈（GladiatorVisual 畫）：只用角色色既有的色階，不另加新色。
 ## 自己：玩家綠的亮面當邊、本色當半透明填色。敵人：小紅本色當邊、深紅（CRIMSON）當半透明填色。
 const FOOT_PLAYER_EDGE := Color("d6f264")
 const FOOT_PLAYER_FILL := Color("9cdb43")

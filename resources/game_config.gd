@@ -25,8 +25,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var max_hp := 100
 ## 打倒一個人回多少血（0 = 不回）。
 @export var kill_heal := 0
-## 普攻傷害（預留，普攻還沒做）。
-@export var attack_damage := 20
 ## 地面移動速度（公尺／秒）。2026-12-19 多米：要能靠走位躲開別人的攻擊，6.0 提高到 7.5。
 @export var move_speed := 7.5
 ## 加減速快慢，越大越跟手。跟著移動速度等比調（45 → 56），從站著到全速一樣是 0.13 秒。
@@ -36,6 +34,8 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var move_turn_accel_scale := 2.0
 ## 身體半徑。
 @export var body_radius := 0.6
+## 身高（公尺，不含羽冠）：打擊特效、護盾、殘影掛在身上的高度照這個算。碰撞與判定看 body_radius。
+@export var body_height := 2.0
 
 @export_group("跳斬")
 @export var slash_cooldown := 3.0
@@ -62,8 +62,33 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export_range(0.4, 0.9) var slash_hang_end_ratio := 0.76
 ## 落地後硬直多久才能再動。
 @export var slash_recovery_time := 0.204
-## 空中前空翻幾圈（0 = 不翻）。
-@export var slash_flip_turns := 1.0
+
+@export_group("普攻")
+@export var attack_damage := 20
+## 打得到多遠（公尺，從自己的中心量到對方的中心）、身前扇形幾度。
+@export var attack_range := 2.2
+@export_range(10.0, 360.0) var attack_angle_deg := 120.0
+## 一下幾秒（第三下的動作比較長，照同樣的倍率放大）。
+@export var attack_interval := 0.5
+## 揮完這麼久沒接下一下，就從第一下重來。
+@export var attack_combo_window := 0.4
+## 揮劍途中先按了下一下，記住幾秒。
+@export var attack_input_buffer := 0.25
+## 揮劍時跑速剩幾成。
+@export_range(0.0, 1.0) var attack_move_scale := 0.55
+## 打中人（一次揮砍不管打中幾個都只算一次），跳斬少等幾秒。
+@export var attack_slash_refund := 0.5
+## 第三下把人推開幾公尺、推幾秒、離地多高。不套連鎖碰撞。
+@export var attack_push_distance := 1.2
+@export var attack_push_time := 0.22
+@export var attack_push_height := 0.12
+## 跳在空中的人離地超過這麼高（公尺）就砍不到。
+@export var attack_reach_height := 1.4
+## 打中時雙方停幾秒、打倒人時停幾秒、鏡頭震多大、火花多寬（公尺）。
+@export var attack_hitstop := 0.04
+@export var attack_kill_hitstop := 0.1
+@export var attack_shake := 0.06
+@export var attack_spark_width := 1.5
 
 @export_group("實驗：連斬與存兩格")
 ## 2026-12-22 多米說「等冷卻沒事做、打中沒爽感」，做成開關並排玩；他玩過說有變好，連斬、存兩格、連鎖碰撞三個都改成預設開。
@@ -97,8 +122,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var knockback_time := 0.5
 ## 被擊飛時彈起多高。
 @export var knockback_height := 1.7
-## 被擊飛時翻幾圈（用整數，落地才會是正的）。
-@export var knockback_spin_turns := 1.0
 ## 擊飛落地後還暈多久。
 @export var hit_stun_time := 0.18
 ## 擊飛方向偏向場地邊緣的程度：0 = 從落點往外（舊做法），1 = 一律從場地中心往外、直直彈向邊緣。
@@ -167,11 +190,11 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var knockback_trail_width := 1.3
 ## 被打方向果凍晃：被打那一下往擊飛方向歪（角速度，弧度/秒），擊殺乘上倍數；
 ## 彈簧硬度與阻尼決定晃幾下停，最多歪幾弧度。停頓結束才開始晃，所以會晚一拍。
-@export var hit_wobble_speed := 6.0
+@export var hit_wobble_speed := 7.0
 @export var hit_wobble_lethal_scale := 1.6
 @export var hit_wobble_stiffness := 180.0
-@export var hit_wobble_damping := 10.0
-@export var hit_wobble_max := 0.6
+@export var hit_wobble_damping := 20.0
+@export var hit_wobble_max := 0.35
 ## 殘血變紅：血量低於這個比例開始變紅；剛開始紅到幾成、快死時紅到幾成；紅色跟著呼吸的速度（每秒幾下）。
 @export_range(0.0, 1.0) var hurt_tint_from_ratio := 0.6
 @export_range(0.0, 1.0) var hurt_tint_min := 0.35
@@ -182,9 +205,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 敵人起跳後，是否在地上顯示他的落點圈（讓玩家能躲）。
 @export var show_enemy_landing_marker := true
 ## ── 戰鬥表現力（2026-12-17，只改畫面聲音）──
-## 起跳：離地那一下往上彈的力道（拉長多猛）、腳下塵土多寬（公尺）、腳下一圈奶油白擴到多大（公尺）與多久、風切聲音量（dB，相對主體）。
-## 2026-12-24：12 → 8。蓄勢不再壓扁，改從原形起跳；12 會拉到 1.8 倍，8 跟以前一樣最長 1.65 倍，也不會跳一格。
-@export var takeoff_stretch_kick := 8.0
+## 起跳：腳下塵土多寬（公尺）、腳下一圈奶油白擴到多大（公尺）與多久、風切聲音量（dB，相對主體）。
 @export var takeoff_dust_width := 3.0
 @export var takeoff_ring_radius := 1.5
 @export var takeoff_ring_time := 0.22
@@ -246,15 +267,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 慢動作開始後幾秒蓋出「決勝！」；慢動作結束後再停幾秒才進結算。
 @export var finale_title_delay := 0.45
 @export var finale_hold_time := 0.5
-
-@export_group("史萊姆變形")
-## 彈簧硬度與阻尼：硬度越大回彈越快，阻尼越小晃越久。
-@export var squash_stiffness := 260.0
-@export var squash_damping := 9.0
-## 空中拉到多長。
-@export var air_stretch := 1.45
-## 落地瞬間壓到多扁。
-@export var land_squash := 0.42
 
 @export_group("復活")
 @export var respawn_delay := 2.0

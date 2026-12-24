@@ -18,10 +18,9 @@ const SHOWCASE_FLAG := "--showcase"
 ## 只截場景對照圖（舊／新場景各跑一次，配 --scene=old|new）：對戰中一張、拉遠俯瞰一張，存成 .autotest/scene_<名>_*.png。
 const SCENESHOT_FLAG := "--sceneshot"
 const FAST_FORWARD := 6.0
-## 史萊姆身體（翻滾、無敵閃爍都作用在這個節點）在 SlimeVisual 底下的路徑。
-const SPIN_PATH := ^"HeightPivot/Yaw/Lean/Squash/Spin"
-const SQUASH_PATH := ^"HeightPivot/Yaw/Lean/Squash"
-const YAW_PATH := ^"HeightPivot/Yaw"
+## 大劍客外觀（GladiatorVisual）底下的路徑：模型（無敵閃爍作用在這裡）、面向（連同外面的縮放）。
+const MODEL_PATH := ^"HeightPivot/Core/Yaw/Model"
+const YAW_PATH := ^"HeightPivot/Core/Yaw"
 ## 瞄準、蓄勢時身體的長寬高最多跟原形差幾成、身體中心最多偏離腳下幾公尺（待機的小彈動約 0.04，舊的拉彈弓與壓扁都在 0.5 以上）。
 const SHAPE_TOLERANCE := 0.09
 const SHAPE_SHIFT_TOLERANCE := 0.05
@@ -459,7 +458,7 @@ func _test_two_hits_kill() -> void:
 	await _wait(0.4)
 	_check(
 		_dummy.visual.wobble_tilt().length() < 0.03,
-		"果凍晃：晃完回正（剩 %.3f）" % _dummy.visual.wobble_tilt().length(),
+		"被打歪一下：之後站直（剩 %.3f）" % _dummy.visual.wobble_tilt().length(),
 	)
 
 	# 命中火花：主火花往擊飛方向偏，後面補一團小的；擊殺另外在反方向補一團大的。
@@ -503,7 +502,7 @@ func _test_two_hits_kill() -> void:
 	_gm.feedback.kill_streak = 0
 	await _until(func() -> bool: return not _dummy.hit_stop.is_active(), 1.0)
 	await _frames(4)
-	_check(not _dummy.visual.foot_ring().is_visible_in_tree(), "敵人死掉（身體爆開）：腳下沒有圈")
+	_check(not _dummy.visual.foot_ring().is_visible_in_tree(), "敵人死掉（倒地）：腳下沒有圈")
 	await _shot("10_kill_burst")
 	await _until(func() -> bool: return is_equal_approx(Engine.time_scale, 1.0), 2.0)
 	_check(is_equal_approx(Engine.time_scale, 1.0), "慢動作結束後時間恢復")
@@ -699,6 +698,8 @@ func _test_combat_juice() -> void:
 	var shown_trail := feedback.trail_of(bystander)
 	for character: SlimeCharacter in [_dummy, bystander]:
 		character.process_mode = Node.PROCESS_MODE_DISABLED
+		# 飛得夠遠才有拖尾（普攻輕輕推一下的沒有）。
+		character.knockback.start(Vector3.RIGHT, 0.0, _cfg.knockback_distance)
 		character.state = SlimeCharacter.State.KNOCKBACK
 		character.velocity = Vector3(12, 0, 0)
 	await _frames(4)
@@ -1108,7 +1109,7 @@ func _test_respawn_invuln() -> void:
 	)
 
 	# 等無敵結束，期間看身體有沒有在閃。
-	var spin := _dummy.visual.get_node(SPIN_PATH) as Node3D
+	var spin := _dummy.visual.get_node(MODEL_PATH) as Node3D
 	var seen_hidden := false
 	var guard := Time.get_ticks_msec() + 4000
 	while _dummy.is_invulnerable() and Time.get_ticks_msec() < guard:
@@ -1159,14 +1160,14 @@ func _test_book_instant() -> void:
 	_gm.feedback.base_time_scale = 0.15
 	_cast(_player, Vector3(-4, 0, 0))
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.AIRBORNE, 2.0)
-	var spin := _player.visual.get_node(SPIN_PATH) as Node3D
+	var body := _player.visual.get_node(YAW_PATH) as Node3D
 	var was_instant := _player.slash.is_instant_cast()
-	var max_spin := 0.0
+	var most_upright := 1.0
 	var max_height := 0.0
 	var shot_taken := false
 	var guard := Time.get_ticks_msec() + 5000
 	while _player.state == SlimeCharacter.State.AIRBORNE and Time.get_ticks_msec() < guard:
-		max_spin = maxf(max_spin, absf(spin.rotation.x))
+		most_upright = minf(most_upright, body.global_basis.y.normalized().dot(Vector3.UP))
 		max_height = maxf(max_height, _player.visual_height)
 		if not shot_taken and _player.slash.air_progress() > 0.4:
 			shot_taken = true
@@ -1174,8 +1175,8 @@ func _test_book_instant() -> void:
 		await get_tree().process_frame
 	_gm.feedback.base_time_scale = 1.0
 	_check(
-		was_instant and max_spin < 0.01 and max_height > 0.1 and max_height <= _cfg.instant_jump_height + 0.01,
-		"瞬發跳斬：空中不翻滾、跳得低（最高 %.2f 公尺）" % max_height,
+		was_instant and most_upright > 0.98 and max_height > 0.1 and max_height <= _cfg.instant_jump_height + 0.01,
+		"瞬發跳斬：空中身體直立、跳得低（最高 %.2f 公尺）" % max_height,
 	)
 	await _settle()
 	_player.inventory.clear()
@@ -2286,7 +2287,7 @@ func _test_aim_keeps_shape() -> void:
 		"瞄準時身體形狀不變：近的落點差 %.2f、拉到底差 %.2f，身體偏離腳下 %.2f 公尺" % [near.x, far.x, maxf(near.y, far.y)],
 	)
 	var body_forward := (_player.visual.get_node(YAW_PATH) as Node3D).global_basis.z.normalized()
-	_check(body_forward.dot(Vector3.RIGHT) > 0.98, "瞄準時史萊姆朝著落點的方向（%.2f）" % body_forward.dot(Vector3.RIGHT))
+	_check(body_forward.dot(Vector3.RIGHT) > 0.98, "瞄準時人朝著落點的方向（%.2f）" % body_forward.dot(Vector3.RIGHT))
 	_check(
 		absf(ring.global_position.x - (start.x + _cfg.slash_max_range)) < 0.05,
 		"落點圈跟著手指，拉到底停在最遠射程（離自己 %.2f 公尺）" % (ring.global_position.x - start.x),
@@ -2349,9 +2350,9 @@ func _test_aim_keeps_shape() -> void:
 
 ## 身體現在離原形多遠：x 是長寬高跟 1 倍差最多的那一個，y 是身體中心離腳下的水平距離（公尺）。
 func _shape_off(character: SlimeCharacter) -> Vector2:
-	var size := (character.visual.get_node(SQUASH_PATH) as Node3D).global_basis.get_scale()
+	var size := (character.visual.get_node(YAW_PATH) as Node3D).global_basis.get_scale()
 	var off := (size - Vector3.ONE).abs()
-	var shift := (character.visual.get_node(SPIN_PATH) as Node3D).global_position - character.global_position
+	var shift := (character.visual.get_node(MODEL_PATH) as Node3D).global_position - character.global_position
 	return Vector2(maxf(off.x, maxf(off.y, off.z)), Vector2(shift.x, shift.z).length())
 
 
@@ -2365,11 +2366,11 @@ func _watch_aim_shape(world_point: Vector3, seconds: float) -> Vector2:
 	return worst
 
 
-## 從蓄勢看到離地沒多久，逐幀記身體形狀。回傳：off 蓄勢時離原形最遠的時候（見 _shape_off）、frames 蓄勢看了幾幀、
+## 從蓄勢看到離地沒多久，逐幀記身體形狀。回傳：off 蓄勢時離原形最遠的時候（見 _shape_off）、frames 蓄勢看了幾幀、windup、air 蓄勢與離地後播的動作、
 ## rate 高矮變最快的時候（每秒幾倍）、tallest 離地後拉到多長。
 func _watch_cast_shape(character: SlimeCharacter) -> Dictionary:
-	var squash := character.visual.get_node(SQUASH_PATH) as Node3D
-	var result := {"off": Vector2.ZERO, "frames": 0, "rate": 0.0, "tallest": 0.0}
+	var squash := character.visual.get_node(YAW_PATH) as Node3D
+	var result := {"off": Vector2.ZERO, "frames": 0, "rate": 0.0, "tallest": 0.0, "windup": &"", "air": &""}
 	var last_tall := squash.global_basis.get_scale().y
 	var last_clock := _game_clock
 	while character.slash.is_casting() and (character.state == SlimeCharacter.State.WINDUP or character.slash.air_progress() < 0.4):
@@ -2382,8 +2383,10 @@ func _watch_cast_shape(character: SlimeCharacter) -> Dictionary:
 		if character.state == SlimeCharacter.State.WINDUP:
 			result["off"] = (result["off"] as Vector2).max(_shape_off(character))
 			result["frames"] += 1
+			result["windup"] = character.visual.current_clip()
 		else:
 			result["tallest"] = maxf(result["tallest"], tall)
+			result["air"] = character.visual.current_clip()
 	return result
 
 
@@ -2394,8 +2397,12 @@ func _check_cast_shape(who: String, shape: Dictionary) -> void:
 		"%s蓄勢時身體形狀不變（看了 %d 幀，最多差 %.2f、偏 %.2f 公尺）" % [who, shape["frames"], off.x, off.y],
 	)
 	_check(
-		shape["tallest"] > 1.25 and shape["rate"] < SHAPE_MAX_RATE,
-		"%s離地後才拉長（%.2f 倍），中間沒有跳格（最快每秒變 %.1f 倍）" % [who, shape["tallest"], shape["rate"]],
+		absf(shape["tallest"] - 1.0) < SHAPE_TOLERANCE and shape["rate"] < SHAPE_MAX_RATE,
+		"%s離地後身體也不拉長（最長 %.2f 倍，最快每秒變 %.1f 倍）" % [who, shape["tallest"], shape["rate"]],
+	)
+	_check(
+		shape["windup"] == &"leap_start" and shape["air"] == &"leap_air",
+		"%s蓄勢是蹲下舉劍、離地後是空中舉劍（%s → %s）" % [who, shape["windup"], shape["air"]],
 	)
 
 
@@ -2528,8 +2535,8 @@ func _test_foot_rings() -> void:
 	var own_outline := own.get_node_or_null(^"Outline") as GroundRing
 	var outline_color: Color = own_outline.material.get_shader_parameter(&"ring_color") if own_outline != null else Color.TRANSPARENT
 	var not_body_color := true
-	for tones: Array in FlatPalette.SLIME_TONES:
-		not_body_color = not_body_color and not tones.has(own_color)
+	for color in TeamPalette.COLORS:
+		not_body_color = not_body_color and color != own_color
 	var own_ok := (
 		own.is_visible_in_tree() and own_color == FlatPalette.CREAM and not_body_color
 		and own_fill.a > 0.2 and own_fill.a < 0.5
@@ -4243,7 +4250,7 @@ func _check_result_stage() -> void:
 	var fine := result.stage != null and result.stage.cast.size() == _gm.characters.size()
 	for character in _gm.characters:
 		var is_winner := character == winner
-		fine = fine and character.is_alive() and character.visual.stage_crown == is_winner
+		fine = fine and character.is_alive() and (character.visual.current_clip() == &"victory") == is_winner
 		fine = fine and (character.visual.stage_face == &"happy") == is_winner
 	_check(fine, "結算舞台：四隻都在台上，只有贏家（%s）戴王冠、開心" % winner.display_name)
 	var place := _gm.match_manager.get_ranking().find(_player) + 1
@@ -4498,11 +4505,11 @@ func _test_stage_events() -> void:
 	# 下沉途中：身體往坑中心滑、縮小、沉到地板下面，影子收掉；死掉的人頭上不畫名牌血條（WorldOverlay 只畫活人）。
 	await _wait(0.28)
 	var sink_depth := dummy.visual.pit_fall_depth()
-	var sink_scale := dummy.visual._squash.scale.y
+	var sink_scale := dummy.visual._height_pivot.scale.y
 	_check(
 		dummy.visual.is_pit_falling() and sink_depth > 0.15 and sink_scale < 0.9
 		and dummy.visual._height_pivot.visible and not dummy.visual._shadow.visible,
-		"掉坑的畫面：史萊姆縮小沉進坑裡（沉了 %.2f 公尺、縮到 %.2f 倍），影子收掉" % [sink_depth, sink_scale],
+		"掉坑的畫面：人縮小沉進坑裡（沉了 %.2f 公尺、縮到 %.2f 倍），影子收掉" % [sink_depth, sink_scale],
 	)
 	await _shot("73b_stage_pit_sink")
 	var scene_root := events.get_parent()
@@ -4525,10 +4532,10 @@ func _test_stage_events() -> void:
 	_check(
 		dummy.is_alive() and not dummy.pit_death and look._height_pivot.visible and look._shadow.visible
 		and Vector2(look._height_pivot.position.x, look._height_pivot.position.z).length() < 0.001
-		and absf(look._spin.rotation.y) < 0.001 and look.pit_fall_depth() == 0.0
-		and absf(look._squash.scale.y - 1.0) < 0.15 and absf(look._squash.scale.x - 1.0) < 0.15,
+		and absf(look._height_pivot.rotation.y) < 0.001 and look.pit_fall_depth() == 0.0
+		and absf(look._height_pivot.scale.y - 1.0) < 0.15 and absf(look._height_pivot.scale.x - 1.0) < 0.15,
 		"掉坑死後正常復活，外觀還原（縮放 %.2f、水平偏移 %.3f、旋轉 %.3f）" % [
-			look._squash.scale.y, Vector2(look._height_pivot.position.x, look._height_pivot.position.z).length(), look._spin.rotation.y,
+			look._height_pivot.scale.y, Vector2(look._height_pivot.position.x, look._height_pivot.position.z).length(), look._height_pivot.rotation.y,
 		],
 	)
 	_check(

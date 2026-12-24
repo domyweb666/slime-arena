@@ -196,7 +196,7 @@ func _update_spots() -> void:
 ## 角色身體中心在畫面上的位置（x、y）與亮圈半徑換成像素（z）。
 func _screen_spot(character: SlimeCharacter) -> Vector3:
 	var camera := _camera_rig.camera
-	var center := character.global_position + Vector3.UP * (_cfg.body_radius + character.visual_height)
+	var center := character.global_position + Vector3.UP * (character.chest_height() + character.visual_height)
 	var at := camera.unproject_position(center)
 	var edge := camera.unproject_position(center + camera.global_transform.basis.x * _cfg.finale_spot_radius)
 	return Vector3(at.x, at.y, at.distance_to(edge))

@@ -303,14 +303,14 @@ func _test_result_to_home() -> void:
 	_check(start.achievements_button.is_visible_in_tree(), "開始畫面有「成就」入口")
 
 
-## 舞台：四隻都在、只有贏家戴王冠、自己開心、名牌沒疊到也沒出界；大字與那一句話是對的。
+## 舞台：四隻都在、只有贏家舉劍、名牌沒疊到也沒出界；大字與那一句話是對的。
 func _check_stage(gm: GameManager, result: GameResult) -> void:
 	_check(result.stage.cast.size() == gm.characters.size() and result.tags.size() == gm.characters.size(), "結算：四隻都在台上，各有一塊名牌")
-	var crowned: Array[SlimeCharacter] = []
+	var cheering: Array[SlimeCharacter] = []
 	for character in gm.characters:
-		if character.visual._crowned:
-			crowned.append(character)
-	_check(crowned.size() == 1 and crowned[0] == gm.player, "結算：只有贏家戴王冠")
+		if character.visual.current_clip() == &"victory":
+			cheering.append(character)
+	_check(cheering.size() == 1 and cheering[0] == gm.player, "結算：只有贏家舉劍")
 	_check(gm.player.visual.stage_face == &"happy" and result._title.text == "你贏了！", "贏：大字「你贏了！」、自己是開心的臉")
 	var reason := "第一個打倒 %d 隻" % gm.match_manager.rules.kill_target
 	_check(result._reason.text == reason, "贏：寫怎麼贏的（%s）" % result._reason.text)

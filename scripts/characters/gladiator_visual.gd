@@ -1,0 +1,643 @@
+class_name GladiatorVisual
+extends Node3D
+## 大劍客的外觀：骨架模型、動作、地面影子、腳下亮圈、護盾泡泡。只看角色的狀態決定播哪段動作，不影響任何規則。
+## 動作的播放速度去配遊戲的時間（蓄勢、滯空、普攻各要幾秒由規則決定），不是反過來。
+##
+## 節點層級（由外到內）：HeightPivot（跳起高度、被打時歪一下，原點在腳底）→ Core（被打飛時整個人往後倒，原點在身體中央）
+## → Yaw（面向，原點回到腳底）→ Model（gladiator.glb，正面是 +Z）。
+
+const MODEL := preload("res://assets/gladiator/gladiator.glb")
+const TEAM_SHADER := preload("res://assets/gladiator/gladiator_team.gdshader")
+const GHOST_SHADER := preload("res://shaders/gladiator_ghost.gdshader")
+const BASE_TEXTURE := preload("res://assets/gladiator/gladiator_base.png")
+const MASK_TEXTURE := preload("res://assets/gladiator/gladiator_mask.png")
+const ANIMATION_PLAYER_PATH := ^"AnimationPlayer"
+const SKELETON_PATH := ^"GladiatorRig/Skeleton3D"
+
+## 會循環的動作（模型檔裡沒帶循環設定）。
+const LOOPING: Array[StringName] = [&"idle", &"run", &"leap_air", &"victory"]
+const ATTACK_CLIPS: Array[StringName] = [&"attack_1", &"attack_2", &"attack_3"]
+## run 這段動作對應每秒跑幾公尺（照模型的 README），跑多快就照比例播，腳才不會滑。
+const RUN_CLIP_SPEED := 5.5
+## 走得比這個快才算在跑。
+const RUN_MIN_SPEED := 0.6
+## leap_slam 播到這一刻是劍砸到地，要剛好對上落地。
+const SLAM_CONTACT := 0.1
+const BLEND := 0.12
+const FAST_BLEND := 0.05
+const ATTACK_BLEND := 0.08
+## 邊跑邊揮劍（或邊跑邊被砍一下）時，腿換成跑步的樣子；換過去的速度（每秒）。
+const LEG_BONES: Array[StringName] = [
+	&"upperleg.l", &"lowerleg.l", &"foot.l", &"toes.l", &"upperleg.r", &"lowerleg.r", &"foot.r", &"toes.r",
+]
+const LEGS_FADE_SPEED := 10.0
+## 倒地播完再躺幾秒、淡掉幾秒。
+const CORPSE_HOLD := 0.15
+const CORPSE_FADE := 0.3
+const TURN_SPEED := 16.0
+## 彈簧每一小步最多幾秒。
+const SPRING_STEP := 1.0 / 240.0
+## 被跳斬打飛時整個人往飛的方向倒多少（弧度）。
+const FLING_ANGLE := 0.95
+const FROZEN_SHAKE := 0.06
+## 復活無敵時身體閃爍：每隔這麼久亮滅一輪。
+const INVULN_BLINK_PERIOD := 0.14
+## 「變大」時身體長大／縮回的速度（每秒變化多少倍）。
+const GROW_SPEED := 4.0
+## 身體中央、頭頂（含羽冠）、名字離地，是身高的幾倍。
+const CORE_RATIO := 0.5
+const TOP_RATIO := 1.12
+
+## 腳下的落影：橢圓短的那一邊是碰撞半徑的幾倍、朝畫面右下多伸出去幾倍。
+const SHADOW_SCALE := 1.0
+const SHADOW_REACH_RATIO := 1.1
+const SHADOW_FADE_HEIGHT := 4.0
+## 腳下的圈：只有自己有（奶油白的半透明圓盤、粗外環、深色描邊），對手的節點還在但不顯示。跳起來時留在地上。
+const FOOT_RING_HEIGHT := 0.035
+const FOOT_RING_RATIO := 1.3
+const OWN_MARK_RATIO := 1.85
+const OWN_MARK_RING_WIDTH := 0.22
+const OWN_MARK_FILL_ALPHA := 0.35
+const OWN_MARK_OUTLINE := 0.09
+## 護盾泡泡：半徑是身高的幾倍、顏色、快沒了開始閃的秒數。
+const SHIELD_RADIUS_RATIO := 0.62
+const SHIELD_ALPHA := 0.3
+const SHIELD_BLINK_TIME := 1.0
+## 掉進地洞：滑到坑中心、縮小沉下去花幾秒；沉多深（身高的幾倍）；沉到底縮到幾成；邊沉邊轉幾圈。
+const PIT_FALL_TIME := 0.45
+const PIT_FALL_DEPTH_RATIO := 0.9
+const PIT_FALL_END_SCALE := 0.4
+const PIT_FALL_TURNS := 0.75
+## 閃白與殘血變紅蓋上去多濃。
+const FLASH_ALPHA := 0.85
+const HURT_ALPHA := 0.4
+
+## 結算舞台（ResultStage）指定的：身體幾倍大（0 = 沒上台，照平常）、開心還是難過。
+var stage_scale := 0.0
+var stage_face := &""
+
+var _character: SlimeCharacter
+var _cfg: GameConfig
+var _radius := 0.6
+var _height := 2.0
+
+var _shadow: MeshInstance3D
+var _shadow_material: ShaderMaterial
+var _foot_ring: GroundRing
+var _height_pivot: Node3D
+var _core: Node3D
+var _yaw: Node3D
+var _model: Node3D
+var _player: AnimationPlayer
+var _skeleton: Skeleton3D
+var _meshes: Array[MeshInstance3D] = []
+var _material: ShaderMaterial
+var _ghost_material: ShaderMaterial
+var _overlay: StandardMaterial3D
+var _shield: MeshInstance3D
+
+## 腿的骨頭編號與 run 動作裡對應的旋轉軌。
+var _leg_bones: PackedInt32Array = PackedInt32Array()
+var _leg_tracks: PackedInt32Array = PackedInt32Array()
+var _run_clip: Animation
+var _run_phase := 0.0
+var _legs := 0.0
+
+var _flash := 0.0
+## 被打方向歪一下：往哪邊歪多少（x、z 是世界方向，長度是弧度）與角速度。
+var _wobble := Vector2.ZERO
+var _wobble_velocity := Vector2.ZERO
+var _fling := Vector2.ZERO
+var _clock := 0.0
+var _appear := 1.0
+var _grow := 1.0
+var _ghost := 0.0
+var _ghost_on := false
+## 倒地幾秒了（負的 = 沒倒地）。
+var _corpse := -1.0
+## 掉進地洞的下沉畫面走到哪（0～1；負的 = 沒在播），與坑中心相對於角色的位置。
+var _pit_fall := -1.0
+var _pit_offset := Vector3.ZERO
+
+
+func _ready() -> void:
+	_character = get_parent() as SlimeCharacter
+	assert(_character != null, "GladiatorVisual 必須掛在 SlimeCharacter 底下")
+	_cfg = Cfg.data
+	_radius = _cfg.body_radius
+	_height = _cfg.body_height
+	_clock = randf() * 10.0
+	_build_shadow()
+	_build_foot_ring()
+	_build_model()
+	_build_shield()
+	_yaw.rotation.y = _facing_yaw()
+	GameEvents.melee_swung.connect(_on_melee_swung)
+
+
+## 每幀更新（角色沒被 Hit Stop 凍住時）。
+func update_visual(delta: float) -> void:
+	_clock += delta
+	_yaw.rotation.y = lerp_angle(_yaw.rotation.y, _facing_yaw(), 1.0 - exp(-TURN_SPEED * delta))
+	_model.position = Vector3.ZERO
+	_pick_clip()
+	_player.advance(delta)
+	_step_legs(delta)
+
+	_appear = move_toward(_appear, 1.0, delta * 4.0)
+	_grow = move_toward(_grow, stage_scale if stage_scale > 0.0 else _character.body_scale(), delta * GROW_SPEED)
+	var height := _character.visual_height
+	_height_pivot.scale = Vector3.ONE * maxf(_appear, 0.001) * _grow
+	_height_pivot.position = Vector3(0.0, height, 0.0)
+	_step_tilt(delta)
+	if _pit_fall >= 0.0:
+		_step_pit_fall(delta, height)
+	# 復活無敵：身體快速閃爍；無敵一結束就固定顯示。
+	_model.visible = not _character.is_invulnerable() or fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
+
+	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
+	var shadow_size := _radius * lerpf(1.0, 0.6, lifted) * _grow
+	DropShadow.place(_shadow, shadow_size * SHADOW_SCALE, shadow_size * SHADOW_REACH_RATIO)
+	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
+	_foot_ring.set_radius(_radius * _foot_ring_ratio() * _grow)
+	_update_shield()
+	_flash = maxf(_flash - delta / _cfg.hit_flash_time, 0.0)
+	_update_overlay()
+	_step_ghost(delta)
+	_step_corpse(delta)
+
+
+## Hit Stop 期間每幀呼叫：姿勢定格，被打的那一個原地抖動。
+func update_frozen() -> void:
+	if _flash > 0.0:
+		_model.position = Vector3(randf_range(-FROZEN_SHAKE, FROZEN_SHAKE), 0.0, randf_range(-FROZEN_SHAKE, FROZEN_SHAKE))
+
+
+# ---------- 動作 ----------
+
+## 現在播哪一段（測試用）。
+func current_clip() -> StringName:
+	return _player.current_animation
+
+
+func clip_speed() -> float:
+	return _player.get_playing_speed()
+
+
+## 照角色的狀態挑動作。倒地由 play_death 開始播，這裡不碰。
+func _pick_clip() -> void:
+	match _character.state:
+		SlimeCharacter.State.WINDUP:
+			_play(&"leap_start", FAST_BLEND, _clip_length(&"leap_start") / maxf(_character.slash.windup_time(), 0.01))
+		SlimeCharacter.State.AIRBORNE:
+			# 快落地時換成往下砸，劍碰到地的那一格剛好是落地那一刻。
+			var left := _character.slash.air_time_left()
+			if left > SLAM_CONTACT:
+				_play(&"leap_air", FAST_BLEND)
+			elif not _is_playing(&"leap_slam"):
+				_play(&"leap_slam", minf(FAST_BLEND, left), SLAM_CONTACT / maxf(left, 0.02))
+		SlimeCharacter.State.RECOVERY:
+			_play(&"leap_slam", FAST_BLEND)
+		SlimeCharacter.State.KNOCKBACK:
+			# 飛多久就仰多久，落地剛好站回來。
+			_play(&"hit", FAST_BLEND, 0.0)
+			_player.seek(_character.knockback.progress() * _clip_length(&"hit"), true)
+		SlimeCharacter.State.STUNNED:
+			_play(&"idle", BLEND)
+		SlimeCharacter.State.FREE:
+			_pick_free_clip()
+
+
+func _pick_free_clip() -> void:
+	if stage_scale > 0.0:
+		_play(&"victory" if stage_face == &"happy" else &"idle", BLEND)
+		return
+	# 普攻由 _on_melee_swung 開始播，播到這一下結束為止；挨一劍的那一仰也讓它播完，邊跑的話腿照樣跑（_step_legs）。
+	if _character.melee.is_attacking() or _is_playing(&"hit"):
+		return
+	if _ground_speed() > RUN_MIN_SPEED:
+		if not _is_playing(&"run"):
+			_play(&"run", BLEND)
+			_player.seek(_run_phase)
+		_player.speed_scale = _ground_speed() / RUN_CLIP_SPEED
+	elif not _is_playing(&"leap_slam"):
+		_play(&"idle", BLEND)
+
+
+func _on_melee_swung(character: SlimeCharacter, step: int) -> void:
+	if character == _character:
+		_restart(ATTACK_CLIPS[step], ATTACK_BLEND, _character.melee.speed_scale())
+
+
+## 挨了一劍但沒被推開：站著（或跑著）往後一仰。正在揮劍、跳斬的不打斷動作。
+func flinch() -> void:
+	if _character.state == SlimeCharacter.State.FREE and not _character.melee.is_attacking():
+		_restart(&"hit", FAST_BLEND, 1.0)
+
+
+func _play(clip: StringName, blend: float, speed := 1.0) -> void:
+	_player.speed_scale = speed
+	if not _is_playing(clip):
+		_player.play(clip, blend)
+
+
+func _restart(clip: StringName, blend: float, speed: float) -> void:
+	_player.speed_scale = speed
+	_player.play(clip, blend)
+	_player.seek(0.0)
+
+
+## 這段正在播（一次性的動作播完就不算）。
+func _is_playing(clip: StringName) -> bool:
+	return _player.current_animation == clip
+
+
+func _clip_length(clip: StringName) -> float:
+	return _player.get_animation(clip).length
+
+
+func _ground_speed() -> float:
+	return Vector2(_character.velocity.x, _character.velocity.z).length()
+
+
+## 上半身在揮劍或挨打、人還在跑：把腿換成 run 的腿，不然會像在冰上滑。往面向的反方向走就倒著播。
+func _step_legs(delta: float) -> void:
+	if _is_playing(&"run"):
+		_run_phase = _player.current_animation_position
+		_legs = 0.0
+		return
+	var speed := _ground_speed()
+	var mixing := _character.state == SlimeCharacter.State.FREE and speed > RUN_MIN_SPEED and stage_scale <= 0.0
+	_legs = move_toward(_legs, 1.0 if mixing else 0.0, delta * LEGS_FADE_SPEED)
+	if _legs <= 0.0:
+		return
+	var backward := _character.velocity.dot(_character.facing) < 0.0
+	_run_phase = fposmod(_run_phase + delta * speed / RUN_CLIP_SPEED * (-1.0 if backward else 1.0), _run_clip.length)
+	for i in _leg_bones.size():
+		var bone := _leg_bones[i]
+		var target := _run_clip.rotation_track_interpolate(_leg_tracks[i], _run_phase)
+		_skeleton.set_bone_pose_rotation(bone, _skeleton.get_bone_pose_rotation(bone).slerp(target, _legs))
+
+
+# ---------- 被打、倒地、復活 ----------
+
+## 被打：閃白。
+func flash() -> void:
+	_flash = 1.0
+	_update_overlay()
+
+
+## 現在閃白到什麼程度（0～1，測試用）。Hit Stop 期間停在 1，停頓結束後 hit_flash_time 內淡掉。
+func flash_amount() -> float:
+	return _flash
+
+
+## 被打中：身體往被打的方向歪一下再站直。停頓期間不動，停頓結束才歪。
+func hit_wobble(direction: Vector3, lethal: bool) -> void:
+	var flat := Vector2(direction.x, direction.z)
+	if flat.length() < 0.01:
+		return
+	_wobble_velocity += flat.normalized() * _cfg.hit_wobble_speed * (_cfg.hit_wobble_lethal_scale if lethal else 1.0)
+
+
+## 現在往哪邊歪多少（測試用）：x、z 是世界方向，長度是弧度。
+func wobble_tilt() -> Vector2:
+	return _wobble
+
+
+func _step_tilt(delta: float) -> void:
+	var steps := maxi(ceili(delta / SPRING_STEP), 1)
+	var step := delta / steps
+	for i in steps:
+		_wobble_velocity += -_wobble * _cfg.hit_wobble_stiffness * step
+		_wobble_velocity *= exp(-_cfg.hit_wobble_damping * step)
+		_wobble += _wobble_velocity * step
+	_wobble = _wobble.limit_length(_cfg.hit_wobble_max)
+	if _wobble.length() < 0.001 and _wobble_velocity.length() < 0.01:
+		_wobble = Vector2.ZERO
+		_wobble_velocity = Vector2.ZERO
+	_height_pivot.basis = _tilt_basis(_wobble).scaled(_height_pivot.scale)
+	# 被打飛：飛到一半倒最多，落地剛好站直。普攻推開的那一小段離地很低，照高度比例幾乎不倒。
+	var fling_target := Vector2.ZERO
+	if _character.state == SlimeCharacter.State.KNOCKBACK:
+		var push := Vector2(_character.velocity.x, _character.velocity.z)
+		if push.length() > 0.1:
+			var lifted := clampf(_character.visual_height / _cfg.knockback_height, 0.0, 1.0)
+			fling_target = push.normalized() * FLING_ANGLE * lifted
+	_fling = _fling.lerp(fling_target, 1.0 - exp(-20.0 * delta))
+	_core.basis = _tilt_basis(_fling)
+
+
+## 往 tilt（x、z 是世界方向，長度是弧度）倒的轉動：繞「上方 × 傾倒方向」這條軸轉，頭頂就往那邊倒。
+static func _tilt_basis(tilt: Vector2) -> Basis:
+	if tilt.length() < 0.0005:
+		return Basis.IDENTITY
+	var toward := Vector3(tilt.x, 0.0, tilt.y).normalized()
+	return Basis(Vector3.UP.cross(toward).normalized(), tilt.length())
+
+
+## 殘血變紅的程度（0～1）：血量高於門檻是 0；低於門檻從 hurt_tint_min 往 hurt_tint_max 加深，並且慢慢呼吸。
+func hurt_tint() -> float:
+	var ratio := _character.health.ratio()
+	var from := _cfg.hurt_tint_from_ratio
+	if not _character.is_alive() or ratio >= from or from <= 0.0:
+		return 0.0
+	var depth := lerpf(_cfg.hurt_tint_min, _cfg.hurt_tint_max, 1.0 - ratio / from)
+	var pulse := 0.75 + 0.25 * sin(_clock * TAU * _cfg.hurt_tint_pulse_speed)
+	return clampf(depth * pulse, 0.0, 1.0)
+
+
+## 閃白與殘血變紅是蓋在原本顏色上面的一層，沒有的時候整層拿掉，不多畫。
+func _update_overlay() -> void:
+	var hurt := hurt_tint()
+	var shown := _flash > 0.0 or hurt > 0.0
+	for mesh in _meshes:
+		mesh.material_overlay = _overlay if shown else null
+	if not shown:
+		return
+	var red := Color(FlatPalette.FX_RED, hurt * HURT_ALPHA)
+	_overlay.albedo_color = red.lerp(Color(FlatPalette.CREAM, FLASH_ALPHA), _flash)
+
+
+## 倒地：播完、躺一下、淡掉才退場。腳下的圈馬上收掉（人已經不能打了）。
+func play_death() -> void:
+	_foot_ring.visible = false
+	if _pit_fall >= 0.0:
+		_leave()
+		return
+	_corpse = 0.0
+	_restart(&"death", FAST_BLEND, 1.0)
+
+
+## 倒在地上、還沒退場。
+func is_corpse_shown() -> bool:
+	return _corpse >= 0.0 and _height_pivot.visible
+
+
+func _step_corpse(delta: float) -> void:
+	if _corpse < 0.0 or not _height_pivot.visible:
+		return
+	_corpse += delta
+	var fading := (_corpse - _clip_length(&"death") - CORPSE_HOLD) / CORPSE_FADE
+	if fading <= 0.0:
+		return
+	_use_ghost_material(1.0 - fading)
+	_shadow_material.set_shader_parameter(&"opacity", 1.0 - fading)
+	if fading >= 1.0:
+		_leave()
+
+
+func _leave() -> void:
+	_height_pivot.visible = false
+	_shadow.visible = false
+
+
+## 掉進地洞（SlimeCharacter 死掉後呼叫）：往坑中心滑過去，邊縮小、邊轉、邊沉到地板下面。
+## 影子與腳下圈馬上收掉；沉完由 SlimeCharacter 接著呼叫 play_death 收掉身體。
+func play_pit_fall(pit_center: Vector3) -> void:
+	_pit_fall = 0.0
+	_pit_offset = pit_center - _character.global_position
+	_pit_offset.y = 0.0
+	_shadow.visible = false
+	_foot_ring.visible = false
+	_play(&"leap_air", BLEND)
+
+
+## 下沉畫面還在播嗎。
+func is_pit_falling() -> bool:
+	return _pit_fall >= 0.0 and _pit_fall < 1.0
+
+
+## 現在沉到地板下面多深（公尺，測試用）；沒在播就是 0。
+func pit_fall_depth() -> float:
+	if _pit_fall < 0.0:
+		return 0.0
+	return _height * PIT_FALL_DEPTH_RATIO * _pit_fall * _pit_fall
+
+
+func _step_pit_fall(delta: float, height: float) -> void:
+	_pit_fall = minf(_pit_fall + delta / PIT_FALL_TIME, 1.0)
+	# 先快後慢滑到坑中心；往下是越掉越快。
+	var slide := 1.0 - (1.0 - _pit_fall) * (1.0 - _pit_fall)
+	_height_pivot.position = Vector3(_pit_offset.x * slide, height - pit_fall_depth(), _pit_offset.z * slide)
+	_height_pivot.basis = Basis(Vector3.UP, TAU * PIT_FALL_TURNS * _pit_fall).scaled(
+		Vector3.ONE * _grow * lerpf(1.0, PIT_FALL_END_SCALE, _pit_fall)
+	)
+
+
+func play_respawn() -> void:
+	_corpse = -1.0
+	_pit_fall = -1.0
+	_pit_offset = Vector3.ZERO
+	_height_pivot.transform = Transform3D.IDENTITY
+	_height_pivot.visible = true
+	_shadow.visible = true
+	_foot_ring.visible = _character.is_local_player
+	_flash = 0.0
+	_appear = 0.0
+	_legs = 0.0
+	_wobble = Vector2.ZERO
+	_wobble_velocity = Vector2.ZERO
+	_fling = Vector2.ZERO
+	_ghost_on = false
+	_ghost = 0.0
+	_apply_ghost()
+	_yaw.rotation.y = _facing_yaw()
+	_restart(&"idle", 0.0, 1.0)
+	_update_overlay()
+
+
+# ---------- 隱身 ----------
+
+## 躲在草叢裡、本機玩家看不到的時候：整個外觀連影子一起藏起來。
+## 切的是這個節點自己的 visible，跟退場（HeightPivot）、無敵閃爍（Model）互不干擾。
+func set_concealed(concealed: bool) -> void:
+	visible = not concealed
+
+
+## 躲在草裡、但本機玩家看得到（自己、同一叢草裡的人）：身體變半透明，讓人知道現在是隱身的。
+func set_ghost(on: bool) -> void:
+	_ghost_on = on
+
+
+## 現在半透明到什麼程度（0 = 實心，1 = 完全半透明）。
+func ghost_amount() -> float:
+	return _ghost
+
+
+func _step_ghost(delta: float) -> void:
+	var target := 1.0 if _ghost_on else 0.0
+	if _ghost == target:
+		return
+	_ghost = move_toward(_ghost, target, delta / maxf(_cfg.grass_ghost_fade_time, 0.001))
+	_apply_ghost()
+
+
+func _apply_ghost() -> void:
+	if _ghost > 0.0:
+		_use_ghost_material(lerpf(1.0, _cfg.grass_ghost_opacity, _ghost))
+		return
+	for mesh in _meshes:
+		mesh.material_override = _material
+
+
+func _use_ghost_material(opacity: float) -> void:
+	_ghost_material.set_shader_parameter(&"opacity", clampf(opacity, 0.0, 1.0))
+	for mesh in _meshes:
+		mesh.material_override = _ghost_material
+
+
+# ---------- 給別人掛東西用的位置 ----------
+
+## 「變大」的目前倍數（1 = 正常大小）。
+func grow_scale() -> float:
+	return _grow
+
+
+## 身體中央的節點（拖尾從這裡拉出來）。
+func core() -> Node3D:
+	return _core
+
+
+## 模型現在的位置與轉向（殘影照這個擺；殘影的網格在 GladiatorBaked）。
+func model_transform() -> Transform3D:
+	return _yaw.global_transform
+
+
+## 頭上名字與血條該在的地方（世界座標）。
+func name_point() -> Vector3:
+	return global_position + Vector3.UP * (_character.visual_height + _height * TOP_RATIO * _grow + 0.25)
+
+
+## 身體正中央（世界座標）。
+func middle_point() -> Vector3:
+	return global_position + Vector3.UP * (_character.visual_height + _height * CORE_RATIO * _grow)
+
+
+## 腳下的圈（自動試玩用）。
+func foot_ring() -> GroundRing:
+	return _foot_ring
+
+
+# ---------- 建節點 ----------
+
+func _facing_yaw() -> float:
+	return atan2(_character.facing.x, _character.facing.z)
+
+
+func _build_model() -> void:
+	_height_pivot = _add_pivot(self, "HeightPivot", 0.0)
+	_core = _add_pivot(_height_pivot, "Core", _height * CORE_RATIO)
+	_yaw = _add_pivot(_core, "Yaw", -_height * CORE_RATIO)
+	_model = MODEL.instantiate() as Node3D
+	_model.name = "Model"
+	_yaw.add_child(_model)
+	_player = _model.get_node(ANIMATION_PLAYER_PATH) as AnimationPlayer
+	_skeleton = _model.get_node(SKELETON_PATH) as Skeleton3D
+	assert(_player != null and _skeleton != null, "大劍客模型少了 AnimationPlayer 或 Skeleton3D")
+	# 自己推進：Hit Stop 時停在那一格。
+	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	for clip in LOOPING:
+		_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	_run_clip = _player.get_animation(&"run")
+	for bone in LEG_BONES:
+		var index := _skeleton.find_bone(bone)
+		var track := _run_clip.find_track(NodePath("%s:%s" % [SKELETON_PATH, bone]), Animation.TYPE_ROTATION_3D)
+		assert(index >= 0, "大劍客模型少了骨頭 %s" % bone)
+		# 沒動過的骨頭匯入時不會有軌，跳過就好。
+		if track >= 0:
+			_leg_bones.append(index)
+			_leg_tracks.append(track)
+
+	_material = team_material(_character.body_color)
+	_ghost_material = team_material(_character.body_color)
+	_ghost_material.shader = GHOST_SHADER
+	_overlay = StandardMaterial3D.new()
+	_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	for node in _skeleton.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		mesh.material_override = _material
+		mesh.layers = FighterLight.LAYER
+		_meshes.append(mesh)
+	_play(&"idle", 0.0)
+	_player.advance(randf() * _clip_length(&"idle"))
+
+
+## 換上某個隊伍色的材質（頭像、殘影的烘圖工具也用這個）。
+static func team_material(color: Color) -> ShaderMaterial:
+	var material := ShaderMaterial.new()
+	material.shader = TEAM_SHADER
+	material.set_shader_parameter(&"base_tex", BASE_TEXTURE)
+	material.set_shader_parameter(&"mask_tex", MASK_TEXTURE)
+	material.set_shader_parameter(&"team_color", color)
+	return material
+
+
+func _build_shadow() -> void:
+	_shadow_material = DropShadow.new_material()
+	_shadow = DropShadow.create(_radius * SHADOW_SCALE, _radius * SHADOW_REACH_RATIO)
+	_shadow.name = "Shadow"
+	_shadow.material_override = _shadow_material
+	add_child(_shadow)
+
+
+## 自己腳下的標記：FootRing 畫奶油白的圓盤與外環，底下再墊一圈深色（子節點 Outline），從外環的內外兩側各露出一條描邊。
+func _build_foot_ring() -> void:
+	_foot_ring = GroundRing.new()
+	_foot_ring.name = "FootRing"
+	_foot_ring.position.y = FOOT_RING_HEIGHT
+	_foot_ring.set_radius(_radius * _foot_ring_ratio())
+	add_child(_foot_ring)
+	if not _character.is_local_player:
+		_foot_ring.visible = false
+		return
+	_foot_ring.set_ring_width(OWN_MARK_RING_WIDTH)
+	_foot_ring.set_colors(FlatPalette.CREAM, Color(FlatPalette.CREAM, OWN_MARK_FILL_ALPHA))
+	# 影子是預設的 0；描邊畫在影子上面，奶油白再畫在描邊上面。
+	_foot_ring.material.render_priority = 2
+	var outline := GroundRing.new()
+	outline.name = "Outline"
+	outline.set_radius(1.0 + OWN_MARK_OUTLINE)
+	outline.set_ring_width((OWN_MARK_RING_WIDTH + OWN_MARK_OUTLINE * 2.0) / (1.0 + OWN_MARK_OUTLINE))
+	outline.set_colors(FlatPalette.INK, Color(FlatPalette.INK, 0.0))
+	outline.material.render_priority = 1
+	_foot_ring.add_child(outline)
+
+
+func _foot_ring_ratio() -> float:
+	return OWN_MARK_RATIO if _character.is_local_player else FOOT_RING_RATIO
+
+
+func _build_shield() -> void:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(FlatPalette.TEAL, SHIELD_ALPHA)
+	var sphere := SphereMesh.new()
+	sphere.radius = _height * SHIELD_RADIUS_RATIO
+	sphere.height = sphere.radius * 2.0
+	sphere.radial_segments = 24
+	sphere.rings = 12
+	_shield = MeshInstance3D.new()
+	_shield.name = "Shield"
+	_shield.mesh = sphere
+	_shield.material_override = material
+	_shield.position.y = _height * CORE_RATIO
+	_shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shield.visible = false
+	_height_pivot.add_child(_shield)
+
+
+## 有護盾才顯示，最後一秒閃爍（大小跟著 HeightPivot 一起變）。
+func _update_shield() -> void:
+	var left := _character.items.shield_left
+	_shield.visible = left > 0.0 and (left >= SHIELD_BLINK_TIME or fmod(_clock, 0.2) < 0.12)
+
+
+func _add_pivot(parent: Node3D, pivot_name: String, height: float) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.name = pivot_name
+	pivot.position.y = height
+	parent.add_child(pivot)
+	return pivot

@@ -26,6 +26,14 @@ const VFX_KILL_BURST := "kill-burst"
 ## 起跳塵土、命中火花的寬度在 game_config「打擊感」（takeoff_dust_width、hit_spark_width、lethal_spark_width）。
 const LAND_DUST_WIDTH := 3.4
 ## 連鎖碰撞（實驗規則）：定格是一般命中的幾成、命中聲的音高；撞牆反彈的落地聲音高。
+## 普攻的聲音：風切小聲一點、一下比一下低；打中的聲音比跳斬輕、高一點。
+const MELEE_SWING_DB := -9.0
+const MELEE_SWING_PITCH: Array[float] = [1.35, 1.25, 1.05]
+const MELEE_HIT_DB := -4.0
+const MELEE_HIT_PITCH := 1.25
+## 倒地噴的沙、倒地動作播到幾秒時背碰到地。
+const SAND_COLOR := Color("d9b77e")
+const FALL_CONTACT_TIME := 0.7
 const CRASH_HITSTOP_SCALE := 0.7
 const CRASH_PITCH := 1.2
 const WALL_BOUNCE_PITCH := 1.3
@@ -91,6 +99,8 @@ func _ready() -> void:
 	GameEvents.slash_landed.connect(_on_slash_landed)
 	GameEvents.slash_denied.connect(_on_slash_denied)
 	GameEvents.character_hit.connect(_on_character_hit)
+	GameEvents.melee_swung.connect(_on_melee_swung)
+	GameEvents.melee_landed.connect(_on_melee_landed)
 	GameEvents.death_burst.connect(_on_death_burst)
 	GameEvents.character_respawned.connect(_on_character_respawned)
 	GameEvents.book_acquired.connect(_on_book_acquired)
@@ -221,6 +231,33 @@ func _on_wall_bounced(character: SlimeCharacter) -> void:
 	_camera_rig.add_shake(_cfg.shake_land * (1.0 if character.is_local_player else _cfg.bystander_shake_scale))
 
 
+## 普攻揮出去：劍光與一聲短的風切。看不到的人不出聲，才不會洩漏位置。
+func _on_melee_swung(character: SlimeCharacter, step: int) -> void:
+	if not _stealth.visible_to_local(character):
+		return
+	add_child(SlashArc.create(character, step))
+	Sfx.play(&"whoosh", _volume_for(character.is_local_player) + MELEE_SWING_DB, MELEE_SWING_PITCH[step])
+
+
+## 普攻打中人：只停打的人和被打的人一下下、輕輕震一下。打倒人才重一點，但沒有慢動作與閃光。
+func _on_melee_landed(attacker: SlimeCharacter, victims: Array, kills: int) -> void:
+	var involved := attacker.is_local_player
+	var stop_time := _cfg.attack_kill_hitstop if kills > 0 else _cfg.attack_hitstop
+	attacker.hit_stop.apply(stop_time)
+	for victim: SlimeCharacter in victims:
+		victim.hit_stop.apply(stop_time)
+		involved = involved or victim.is_local_player
+	var volume := _volume_for(involved)
+	if kills > 0:
+		_camera_rig.add_shake(_cfg.shake_land * (1.0 if involved else _cfg.bystander_shake_scale))
+		Sfx.play(&"heavy_hit", volume, _cfg.kill_pitch)
+		if involved:
+			Sfx.play(&"kill", volume - 2.0, _kill_pitch(attacker, kills), 0.0)
+		return
+	_camera_rig.add_shake(_cfg.attack_shake * (1.0 if involved else _cfg.bystander_shake_scale))
+	Sfx.play(&"hit", volume + MELEE_HIT_DB, MELEE_HIT_PITCH)
+
+
 func _on_slash_denied(character: SlimeCharacter) -> void:
 	if character.is_local_player:
 		Sfx.play(&"deny", -6.0)
@@ -236,8 +273,12 @@ func _on_character_hit(
 	# 被打的人會現形（StealthSystem 先聽到這個事件），照理都看得到；萬一看不到就不畫，免得火花洩漏位置。
 	if not _stealth.visible_to_local(victim):
 		return
-	var origin := victim.global_position + Vector3.UP * (_cfg.body_radius + victim.visual_height)
+	var origin := victim.global_position + Vector3.UP * (victim.chest_height() + victim.visual_height)
 	var away := _away_from(attacker, victim)
+	# 普攻：一小團火花就好，噴在靠攻擊者那一側；打倒人才照下面的大火花。
+	if attacker != null and attacker.melee.is_striking() and not lethal:
+		SpriteVfx.spawn(self, VFX_HIT, origin - away * _cfg.body_radius * 0.5, _cfg.attack_spark_width)
+		return
 	var main_at := origin + away * _cfg.hit_spark_shift + _look_hit_lift()
 	var trail_at := main_at + away * _cfg.hit_spark_trail_gap
 	_spawn_hit_halo(origin, lethal)
@@ -260,22 +301,22 @@ func _look_hit_lift() -> Vector3:
 
 func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
 	# 死在圈外的人在 _on_zone_killed 放過溶解演出了（看不到的人整個不放），不再往外爆開。
-	# 掉進地洞的人是整隻沉下去（SlimeVisual.play_pit_fall），坑口的煙由 StageEvents 放，也不爆開。
+	# 掉進地洞的人是整個沉下去（GladiatorVisual.play_pit_fall），坑口的煙由 StageEvents 放。
 	if victim.zone_death or victim.pit_death:
 		return
-	var origin := victim.global_position + Vector3.UP * _cfg.body_radius
+	# 人是倒下去、不爆開：順著被打的方向噴一把沙。
+	var origin := victim.global_position + Vector3.UP * (victim.chest_height() * 0.6 + victim.visual_height)
 	var chunks := ParticleBurst.Spec.new()
-	chunks.color = victim.body_color
-	chunks.amount = 30
+	chunks.color = SAND_COLOR
+	chunks.amount = 22
 	chunks.lifetime = 0.8
 	chunks.speed_min = 4.0
 	chunks.speed_max = 11.0
 	chunks.direction = (direction + Vector3.UP * 0.8).normalized()
 	chunks.spread = 80.0
-	chunks.size = 0.3
+	chunks.size = 0.16
 	ParticleBurst.spawn(self, origin, chunks)
-	# 身體色的方塊碎塊保留（看得出是誰死掉），原本的白色小方塊換成像素煙霧爆開。
-	SpriteVfx.spawn(self, VFX_DEATH, origin, DEATH_WIDTH)
+	_dust_when_down(victim)
 	# 玩家參與的擊殺：再噴一把奶油白與琥珀碎屑，爆得更開；底下多一層更低的悶響。
 	var showy: bool = _showy_deaths.get(victim, false)
 	_showy_deaths.erase(victim)
@@ -294,7 +335,15 @@ func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
 			ParticleBurst.spawn(self, origin, bits)
 		Sfx.play(&"land", _volume_for(true) - 1.0, 0.5)
 
-	Sfx.play(&"death", _volume_for(victim.is_local_player) - 2.0)
+
+
+## 倒地碰到沙地的那一刻：身體旁邊揚起一團沙、一聲悶響。中途復活或退場就不放。
+func _dust_when_down(victim: SlimeCharacter) -> void:
+	await get_tree().create_timer(FALL_CONTACT_TIME, false).timeout
+	if not is_instance_valid(victim) or victim.is_alive() or not _stealth.visible_to_local(victim):
+		return
+	SpriteVfx.spawn(self, VFX_DUST, victim.global_position - victim.facing * 0.7, LAND_DUST_WIDTH)
+	Sfx.play(&"land", _volume_for(victim.is_local_player) - 4.0, 0.8)
 
 
 ## 復活：光柱往下收成一圈腳下的光環。圖裡同時有直立光柱和腳下光環，所以面向鏡頭、錨點在腳下。
@@ -353,7 +402,7 @@ func _on_zone_killed(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	_knocked_out_kill_show(at, volume, involved)
 
 
-## 掉進地洞：身體沉下去的畫面在 SlimeVisual、坑口的煙在 StageEvents，這裡只管聲音與鏡頭。
+## 掉進地洞：身體沉下去的畫面在 GladiatorVisual、坑口的煙在 StageEvents，這裡只管聲音與鏡頭。
 ## 自己掉進去：低沉的死亡音（玩家自己再加受擊音）、輕震一下；被打進去的（有擊殺者）照被打出圈那一套放。
 ## 躲著玩家看不到的人不出（玩家自己打進去的那一下，擊殺音照放）。
 func _on_pit_killed(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
@@ -423,7 +472,7 @@ func _on_item_used(character: SlimeCharacter, item_type: int) -> void:
 
 ## 跳斬撞到果凍護盾：擋下的人身上爆火花、攻擊者被彈開。
 func _on_shield_blocked(defender: SlimeCharacter, attacker: SlimeCharacter) -> void:
-	var origin := defender.global_position + Vector3.UP * (_cfg.body_radius + defender.visual_height)
+	var origin := defender.global_position + Vector3.UP * (defender.chest_height() + defender.visual_height)
 	SpriteVfx.spawn(self, VFX_HIT, origin, BLOCK_VFX_WIDTH)
 	var involved := defender.is_local_player or attacker.is_local_player
 	_camera_rig.add_shake(_cfg.shake_land * (1.0 if involved else _cfg.bystander_shake_scale))
@@ -553,7 +602,7 @@ func _spawn_kill_show(victims: Array, radius: float, involved: bool) -> void:
 		ring.color = FlatPalette.FX_RED
 		ring.ink_width = 0.07
 		ImpactRing.spawn(self, victim.global_position, ring)
-		var origin := victim.global_position + Vector3.UP * (_cfg.body_radius + victim.visual_height)
+		var origin := victim.global_position + Vector3.UP * (victim.chest_height() + victim.visual_height)
 		# 放射線往鏡頭反方向推一段：攻擊者站在旁邊時身體擋在前面，不會被整片紅蓋住。
 		var camera := get_viewport().get_camera_3d()
 		if camera != null:

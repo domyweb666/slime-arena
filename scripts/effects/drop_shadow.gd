@@ -2,7 +2,7 @@ class_name DropShadow
 extends RefCounted
 ## 站在地上的東西的落影：一片貼地的橢圓，平的半透明深色、硬邊，朝畫面右下拉長。
 ## 光固定從畫面左上來（shaders/flat_common.gdshaderinc 的 FLAT_LIGHT_DIR），影子的方向就是 DIRECTION，全場同一個。
-## 角色（SlimeVisual）用 create() 加自己的材質（跳起來要個別變淡）；不會動的東西（草叢、木箱）直接 create()，共用一個材質。
+## 角色（GladiatorVisual）用 create() 加自己的材質（跳起來要個別變淡）；不會動的東西（草叢、木箱）直接 create()，共用一個材質。
 ##
 ## 用法：
 ##   var shadow := DropShadow.create(腳底半徑, 往右下多伸出去幾公尺)

@@ -18,9 +18,12 @@ const MIN_POINT_GAP := 0.06
 ## 殘影固定幾個，輪流用。
 const GHOST_COUNT := 5
 ## 殘影比身體小多少。
-const GHOST_SHRINK := 0.92
-## 身體在 SlimeVisual 底下的路徑（殘影照它的位置、擠壓、翻滾擺）。
-const BODY_PATH := ^"HeightPivot/Yaw/Lean/Squash/Spin/Body"
+const GHOST_SHRINK := 0.97
+## 殘影是兩個烘好的定格姿勢（跳斬、被打飛），不用每次現算骨架。模型改了要重跑 scenes/debug/GladiatorBake.tscn。
+const LEAP_GHOST_PATH := "res://assets/gladiator_baked/ghost_leap.res"
+const HIT_GHOST_PATH := "res://assets/gladiator_baked/ghost_hit.res"
+## 飛不到這麼遠的（普攻輕輕推一下）不畫拖尾。
+const MIN_KNOCK_DISTANCE := 2.0
 ## 以下只給平塗（手繪特效風）用。
 ## 光帶的參差每秒重抽幾次（15 = 60fps 的每 4 格一次，on fours；每幀重抽會閃）。
 const FLAT_REDRAW_RATE := 15.0
@@ -31,13 +34,13 @@ const FLAT_BREAK_CHANCE := 0.4
 ## 奶油白的芯只畫在比這個比例新的那段，寬度是外層的幾成。
 const FLAT_CORE_FROM := 0.45
 const FLAT_CORE_WIDTH := 0.42
-## 殘影一階一階縮小：活到幾成時是身體的幾倍大。
-const FLAT_GHOST_STEPS: Array[Vector2] = [Vector2(0.0, 0.8), Vector2(0.34, 0.55), Vector2(0.67, 0.3)]
 
 var _character: SlimeCharacter
 var _stealth: StealthSystem
 var _cfg: GameConfig
-var _body: MeshInstance3D
+var _core: Node3D
+var _leap_mesh: Mesh
+var _hit_mesh: Mesh
 
 ## 光帶的點：位置與年紀（秒）。
 var _points: Array[Vector3] = []
@@ -46,8 +49,6 @@ var _ages: PackedFloat32Array = PackedFloat32Array()
 var _serials: PackedInt32Array = PackedInt32Array()
 var _next_serial := 0
 var _clock := 0.0
-## 殘影留下那一刻的位置與大小（平塗用：之後照這個一階一階縮）。
-var _ghost_bases: Array[Transform3D] = []
 var _mode := Mode.NONE
 ## 最近一次在跑的模式（拖尾在角色落地後還會收尾一下，顏色照這個）。
 var _last_mode := Mode.NONE
@@ -77,8 +78,10 @@ func _ready() -> void:
 	assert(_character != null and _stealth != null, "CombatTrail 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
 	name = "Trail_" + _character.name
-	_body = _character.visual.get_node_or_null(BODY_PATH) as MeshInstance3D
-	assert(_body != null, "CombatTrail：找不到史萊姆身體 %s" % BODY_PATH)
+	_core = _character.visual.core()
+	_leap_mesh = load(LEAP_GHOST_PATH) as Mesh
+	_hit_mesh = load(HIT_GHOST_PATH) as Mesh
+	assert(_leap_mesh != null and _hit_mesh != null, "CombatTrail：殘影的網格載不到")
 	# 拖尾點都是世界座標；這個節點自己不跟著任何東西動。
 	top_level = true
 	global_transform = Transform3D.IDENTITY
@@ -107,10 +110,10 @@ func _ready() -> void:
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.cull_mode = BaseMaterial3D.CULL_BACK
+		# 自己擋自己，手腳交疊的地方才不會變深一塊。
+		material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
 		var ghost := MeshInstance3D.new()
 		ghost.name = "Ghost%d" % i
-		# 新整體風格的身體是貼圖加光影，單色的剪影疊起來像一團髒污：不給網格就不畫。
-		ghost.mesh = _body.mesh if _look == null else null
 		ghost.material_override = material
 		ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ghost.visible = false
@@ -118,7 +121,6 @@ func _ready() -> void:
 		_ghosts.append(ghost)
 		_ghost_materials.append(material)
 		_ghost_ages.append(INF)
-		_ghost_bases.append(Transform3D.IDENTITY)
 
 
 func _process(delta: float) -> void:
@@ -136,7 +138,7 @@ func _process(delta: float) -> void:
 		_ghost_clock = 0.0
 	if _look != null and mode == Mode.NONE and _mode != Mode.NONE and not _points.is_empty():
 		# 落地那一幀移動得很快：最後一段接到身體，光帶才不會停在半空、切成一個平頭。
-		_add_point(_body.global_position)
+		_add_point(_core.global_position)
 	_mode = mode
 	if mode != Mode.NONE:
 		_last_mode = mode
@@ -144,7 +146,7 @@ func _process(delta: float) -> void:
 	if not frozen:
 		_clock += delta
 	if mode != Mode.NONE and not frozen:
-		_add_point(_body.global_position)
+		_add_point(_core.global_position)
 		_ghost_clock -= delta
 		if _ghost_clock <= 0.0:
 			_ghost_clock += _cfg.trail_ghost_interval
@@ -180,6 +182,8 @@ func _current_mode() -> Mode:
 			return Mode.SLASH
 		SlimeCharacter.State.KNOCKBACK:
 			var speed := Vector2(_character.velocity.x, _character.velocity.z).length()
+			if _character.knockback.distance() < MIN_KNOCK_DISTANCE:
+				return Mode.NONE
 			if speed >= _cfg.knockback_trail_min_speed or _character.hit_stop.is_active():
 				return Mode.KNOCKBACK
 	return Mode.NONE
@@ -350,8 +354,8 @@ func _spawn_ghost() -> void:
 	_next_ghost = (_next_ghost + 1) % GHOST_COUNT
 	var ghost := _ghosts[index]
 	# 比身體小一點點：剛留下時還跟身體疊在一起，一樣大會跟身體表面搶深度、閃一下。
-	ghost.global_transform = _body.global_transform.scaled_local(Vector3.ONE * GHOST_SHRINK)
-	_ghost_bases[index] = _body.global_transform
+	ghost.mesh = _leap_mesh if _last_mode == Mode.SLASH else _hit_mesh
+	ghost.global_transform = _character.visual.model_transform().scaled_local(Vector3.ONE * GHOST_SHRINK)
 	ghost.visible = true
 	_ghost_ages[index] = 0.0
 	ghosts_spawned += 1
@@ -366,14 +370,6 @@ func _age_ghosts(delta: float) -> void:
 		var t := _ghost_ages[i] / _cfg.trail_ghost_life
 		if t >= 1.0:
 			_ghosts[i].visible = false
-			continue
-		if Art.is_flat():
-			# 手繪特效風：不淡出，一階一階縮小。
-			var size := FLAT_GHOST_STEPS[0].y
-			for step in FLAT_GHOST_STEPS:
-				if t >= step.x:
-					size = step.y
-			_ghosts[i].global_transform = _ghost_bases[i].scaled_local(Vector3.ONE * size)
 			continue
 		var color := _ghost_materials[i].albedo_color
 		color.a = _cfg.trail_ghost_alpha * (1.0 - t)
@@ -404,4 +400,4 @@ func _ghost_color() -> Color:
 	var base := _character.body_color
 	if _last_mode == Mode.SLASH:
 		base = base.lerp(FlatPalette.CREAM, 0.45)
-	return Color(base, 1.0 if Art.is_flat() else _cfg.trail_ghost_alpha)
+	return Color(base, _cfg.trail_ghost_alpha)

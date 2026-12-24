@@ -19,6 +19,8 @@ var _start_height := 0.0
 var _distance := 0.0
 ## 這次擊飛總共飛幾秒（受傷倍率會把它拉長一點）。
 var _duration := 0.0
+## 這次彈多高。
+var _height := 0.0
 ## 連鎖碰撞（實驗規則 exp_crash）：這次擊飛會不會撞人、撞牆反彈（只有被跳斬打飛、被別人撞飛才會，arm_crash 打開）。
 var _crash_armed := false
 ## 最一開始出手的人（被我撞到的人，擊殺算他的）、這次不能再撞的人、我是第幾層（0 = 直接被跳斬打飛）。
@@ -35,13 +37,15 @@ func _ready() -> void:
 
 ## start_height：被打當下如果人在空中，從那個高度開始掉。distance：這次滑出去幾公尺（還沒乘受傷倍率）。
 ## 一定要在扣完血之後才呼叫，倍率才會照「被打之後剩下的血」算。
-func start(direction: Vector3, start_height: float, distance: float) -> void:
+## duration、height：普攻那種輕輕推一下的自己給；負的就用 GameConfig 的擊飛時間與高度。
+func start(direction: Vector3, start_height: float, distance: float, duration := -1.0, height := -1.0) -> void:
 	assert(distance >= 0.0, "擊飛距離不能是負的：%.2f" % distance)
 	assert(_cfg.knockback_time > 0.0, "knockback_time 要大於 0：%.2f" % _cfg.knockback_time)
 	var multiplier := hurt_multiplier(_character.health.ratio())
 	_direction = Vector3(direction.x, 0.0, direction.z).normalized()
 	_distance = distance * multiplier
-	_duration = _cfg.knockback_time * pow(multiplier, _cfg.knockback_hurt_time_share)
+	_height = _cfg.knockback_height if height < 0.0 else height
+	_duration = (_cfg.knockback_time if duration < 0.0 else duration) * pow(multiplier, _cfg.knockback_hurt_time_share)
 	_time = 0.0
 	_start_height = start_height
 	_crash_armed = false
@@ -89,14 +93,14 @@ func update(delta: float) -> bool:
 	_character.move_and_slide()
 	_character.keep_in_arena()
 	var arc := 4.0 * ratio * (1.0 - ratio)
-	_character.visual_height = _cfg.knockback_height * arc + _start_height * (1.0 - ratio)
+	_character.visual_height = _height * arc + _start_height * (1.0 - ratio)
 	if _crash_armed and speed >= _cfg.exp_crash_min_speed:
 		_bounce_off_walls()
 		_crash_into_others()
 	return ratio >= 1.0
 
 
-## 撞牆反彈：貼到場地邊、而且還在往外飛，就把那個方向反過來，剩下的距離打折。
+## 撞牆反彈：貼到圓牆、而且還在往外飛，就照那一點的法線彈開，剩下的距離打折。
 func _bounce_off_walls() -> void:
 	var limit := _cfg.arena_half_size - _cfg.body_radius - WALL_TOUCH_MARGIN
 	var at := _character.global_position

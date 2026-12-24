@@ -8,14 +8,6 @@ extends Control
 signal restart_requested
 signal home_requested
 
-## 頭像：綠色（自己那一格）用綠色那張；AI 照身體顏色對（GameManager.AI_COLORS 的順序：紅、藍、黃）。
-## 名字是隨機暱稱，所以照顏色對，不照名字。顏色對不到就不顯示頭像，不拿別人的頂替。
-const PLAYER_AVATAR_PATH := "ui/avatar_player.png"
-const AI_AVATAR_PATHS: Array[String] = [
-	"ui/avatar_red.png",
-	"ui/avatar_blue.png",
-	"ui/avatar_yellow.png",
-]
 const KILL_ICON_PATH := "ui/icon_kill.png"
 
 ## 離畫面邊多遠（有瀏海的那邊讓開瀏海）。
@@ -87,12 +79,7 @@ var _steps: Array[Dictionary] = []
 
 ## 這個角色的頭像；對不到就回 null（呼叫的地方要把頭像藏起來）。HUD 排名欄用這個。
 static func avatar_of(character: SlimeCharacter) -> Texture2D:
-	if character.is_local_player or character.body_color == GameManager.player_color():
-		return Art.tex(PLAYER_AVATAR_PATH)
-	var look := GameManager.ai_colors().find(character.body_color)
-	if look < 0 or look >= AI_AVATAR_PATHS.size():
-		return null
-	return Art.tex(AI_AVATAR_PATHS[look])
+	return TeamPalette.avatar(character.body_color)
 
 
 static func is_narrow() -> bool:

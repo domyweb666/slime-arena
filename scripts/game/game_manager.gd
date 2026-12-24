@@ -16,27 +16,17 @@ const SIM_FLAG_PREFIX := "--sim"
 ## 手機上 3D 畫面最多畫幾個像素高。
 const MAX_RENDER_HEIGHT := 900.0
 
-const PLAYER_COLOR := Color(0.36, 0.86, 0.46)
 ## 名字（2026-12-17 多米：要像玩家自己取的暱稱）：自己的名字存在手機裡（PlayerNames），AI 每場從名字庫隨機抽。
-## AI 的外觀（顏色、結算頭像）照順序輪：紅、藍、黃。
-const AI_COLORS: Array[Color] = [
-	Color(0.96, 0.38, 0.4), Color(0.36, 0.62, 0.98), Color(0.98, 0.8, 0.28),
-]
+## 顏色與頭像照 TeamPalette 的順序。
 
 
-## 這一局玩家的角色色：上面兩個常數是卡通畫風的；平塗畫風用 AAP-64 色盤的四個本色（FlatPalette.SLIME_TONES 第 0 組）。
+## 玩家與 AI 的隊伍色。
 static func player_color() -> Color:
-	return FlatPalette.SLIME_TONES[0][0] if Art.is_flat() else PLAYER_COLOR
+	return TeamPalette.player_color()
 
 
-## 這一局 AI 的角色色，順序跟 AI_COLORS 一樣（平塗：粉紅、藍、黃，FlatPalette.SLIME_TONES 第 1～3 組）。
 static func ai_colors() -> Array[Color]:
-	if not Art.is_flat():
-		return AI_COLORS
-	var colors: Array[Color] = []
-	for i in range(1, FlatPalette.SLIME_TONES.size()):
-		colors.append(FlatPalette.SLIME_TONES[i][0])
-	return colors
+	return TeamPalette.ai_colors()
 
 var arena: Arena
 var camera_rig: CameraRig
@@ -100,6 +90,8 @@ func _ready() -> void:
 	add_child(camera_rig)
 	camera_rig.target = player
 	camera_rig.snap_to_target()
+	# 掛在鏡頭底下，結算台收掉場上東西時才不會一起關燈。
+	camera_rig.add_child(FighterLight.new())
 
 	# 隱身要比特效先建：特效要問它「玩家看不看得到這個人」。
 	stealth = StealthSystem.new()
@@ -212,7 +204,7 @@ func _ready() -> void:
 
 	if sim == null:
 		var controller := _find_player_controller(player)
-		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button)
+		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button, hud.attack_button)
 		controller.setup_tap(safe_zone, stealth, stage_events)
 	var profiles := AIProfile.pick_for_match(characters.size(), MatchSetup.load_difficulty())
 	for i in characters.size():
