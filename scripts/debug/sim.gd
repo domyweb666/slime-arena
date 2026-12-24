@@ -142,9 +142,6 @@ var _zone_deaths := 0
 ## 死在圈外（圈外即死）幾次、其中幾次是被打出圈（算打飛他的人的擊殺，也算在 slash_kills 裡）。
 var _zone_outs := 0
 var _ring_out_kills := 0
-## 掉進地洞死幾次、其中幾次是被打進去的（算打飛他的人的擊殺，也算在 slash_kills 裡；自己掉進去的算在 zone_deaths 裡）。
-var _pit_deaths := 0
-var _pit_kills := 0
 ## 每筆 [時間, 擊殺者編號]
 var _kill_log: Array = []
 var _melee_kills := 0
@@ -205,7 +202,7 @@ var _stuck_longest: Array[float] = []
 var _stuck_long_total: Array[float] = []
 var _stuck_long_count: Array[int] = []
 var _deaths: Array[int] = []
-## 打法驗收用，一隻一格：自己弄死自己（出圈、掉洞，不算誰的擊殺）、躲在草裡幾秒、撿了幾個、出手幾下、
+## 打法驗收用，一隻一格：自己弄死自己（出圈，不算誰的擊殺）、躲在草裡幾秒、撿了幾個、出手幾下、
 ## 出手時目標是殘血的幾下、打中幾個人、其中殘血幾個、離圈心距離 × 秒數、被幾下出手瞄準、被圍毆幾秒與最長一次、
 ## 想走卻走不動最長幾秒、看得到的殘血敵人在場時出手幾下。
 var _ais: Array[AIController] = []
@@ -517,7 +514,6 @@ func _ready() -> void:
 	GameEvents.melee_swung.connect(func(_who: SlimeCharacter, _step: int) -> void: _melee_swings += 1)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.zone_killed.connect(_on_zone_killed)
-	GameEvents.pit_killed.connect(_on_pit_killed)
 	GameEvents.character_respawned.connect(_on_character_respawned)
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.item_acquired.connect(_on_item_acquired)
@@ -635,14 +631,6 @@ func _on_zone_killed(_victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	_zone_outs += 1
 	if killer != null:
 		_ring_out_kills += 1
-
-
-func _on_pit_killed(_victim: SlimeCharacter, killer: SlimeCharacter) -> void:
-	if _ended or _match.state == MatchManager.State.ENDED:
-		return
-	_pit_deaths += 1
-	if killer != null:
-		_pit_kills += 1
 
 
 func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
@@ -1141,8 +1129,6 @@ func _build_record() -> Dictionary:
 		"zone_deaths": _zone_deaths,
 		"zone_outs": _zone_outs,
 		"ring_out_kills": _ring_out_kills,
-		"pit_deaths": _pit_deaths,
-		"pit_kills": _pit_kills,
 		"slashes_per_min": _slashes / minutes,
 		"hits_per_min": _hit_landings / minutes,
 		"kills_per_min": _slash_kills / minutes,
@@ -1225,7 +1211,6 @@ func _summarize() -> Dictionary:
 		"lead_changes", "idle_mean", "idle_over_4s_share", "idle_long_time_ratio",
 		"books_picked", "boxes_picked", "shield_blocks", "mine_triggers", "quake_uses",
 		"quake_pushed", "grown_casts", "grown_hit_landings", "slash_kills", "zone_deaths", "zone_outs", "ring_out_kills",
-		"pit_deaths", "pit_kills",
 		"orbs_spawned", "orbs_broken", "orb_hits", "finishers_gained", "finisher_landings", "finisher_kills",
 	]
 	var summary := {}

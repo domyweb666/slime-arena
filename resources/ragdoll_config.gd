@@ -6,7 +6,7 @@ extends Resource
 @export_group("開關")
 ## 整套布娃娃。關掉就回到原本的 hit／death 動作。
 @export var enabled := true
-## 同時最多幾具在算物理。名額滿了，順位低的改用原本的動作（決勝 > 被打倒 > 掉洞 > 擊飛，同順位玩家自己優先）。
+## 同時最多幾具在算物理。名額滿了，順位低的改用原本的動作（決勝 > 被打倒 > 擊飛，同順位玩家自己優先）。
 @export_range(0, 10) var max_active := 4
 
 @export_group("第一級：輕輕一推")
@@ -58,14 +58,6 @@ extends Resource
 @export var corpse_fade_time := 0.3
 ## 大劍脫手。
 @export var drop_sword := true
-
-@export_group("掉進地洞")
-## 踩空後手腳亂揮、翻著跌進去。關掉就是原本那樣縮小沉下去。掉多久不看這裡。
-@export var pit_enabled := true
-## 翻的轉速（弧度／秒）、手腳亂揮多用力（公尺／秒平方）、腰最後掉到地面下多深（公尺）。
-@export var pit_spin := 6.0
-@export var pit_flail := 150.0
-@export var pit_depth := 1.9
 
 @export_group("決勝最後一擊")
 ## 輸的人一定用完整布娃娃（不佔名額、不受上限限制），特寫的鏡頭跟著他落地。關掉就跟一般打倒一樣。

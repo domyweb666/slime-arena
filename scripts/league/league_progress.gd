@@ -157,7 +157,7 @@ func pick_gear(id: String) -> void:
 	save()
 
 
-## 聯賽裡自己打倒了菁英：先記著，等這一場分出勝負。算誰打倒的跟擊殺數同一套（推下洞也算）。
+## 聯賽裡自己打倒了菁英：先記著，等這一場分出勝負。算誰打倒的跟擊殺數同一套。
 ## 比 MatchManager 早收到（GameManager 先叫 current() 才建它），所以決勝那一殺在這裡還算比賽中。
 static func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	if victim.elite_id.is_empty() or killer == null or not killer.is_local_player:

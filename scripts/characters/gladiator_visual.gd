@@ -85,13 +85,6 @@ const OWN_MARK_OUTLINE := 0.09
 const SHIELD_RADIUS_RATIO := 0.62
 const SHIELD_ALPHA := 0.3
 const SHIELD_BLINK_TIME := 1.0
-## 掉進地洞：滑到坑中心、縮小沉下去花幾秒；沉多深（身高的幾倍）；沉到底縮到幾成；邊沉邊轉幾圈。
-const PIT_FALL_TIME := 0.45
-const PIT_FALL_DEPTH_RATIO := 0.9
-const PIT_FALL_END_SCALE := 0.4
-const PIT_FALL_TURNS := 0.75
-## 掉洞時身體用的材質：低於地面的部分也看得到，但被洞緣擋住。
-const PIT_SHADER := preload("res://shaders/gladiator_pit.gdshader")
 ## 閃白與殘血變紅蓋上去多濃。
 const FLASH_ALPHA := 0.85
 ## 自己被打時閃得淡一點，才一直認得出自己在哪。
@@ -165,9 +158,6 @@ var _corpse_at := Transform3D.IDENTITY
 var _corpse := -1.0
 ## 從倒地後第幾秒開始淡掉（負的 = 還沒）。
 var _fade_from := -1.0
-## 掉進地洞的下沉畫面走到哪（0～1；負的 = 沒在播），與坑中心相對於角色的位置。
-var _pit_fall := -1.0
-var _pit_offset := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -202,8 +192,6 @@ func update_visual(delta: float) -> void:
 	_height_pivot.scale = Vector3.ONE * maxf(_appear, 0.001) * _grow
 	_height_pivot.position = Vector3(0.0, height, 0.0)
 	_step_tilt(delta)
-	if _pit_fall >= 0.0:
-		_step_pit_fall(delta, height)
 	var body_delta := delta * (_ragdoll.config.finale_speed if _is_finale and _ragdoll.is_loose() else 1.0)
 	_ragdoll.apply(body_delta)
 	for piece in _loose_armor:
@@ -557,9 +545,6 @@ func _update_overlay() -> void:
 ## direction 是最後一擊的方向，distance 是這一下原本會打飛幾公尺；布娃娃照這兩個飛出去。
 func play_death(direction: Vector3, distance: float) -> void:
 	_foot_ring.visible = false
-	if _pit_fall >= 0.0:
-		_leave()
-		return
 	_corpse = 0.0
 	_fade_from = -1.0
 	if _is_finale:
@@ -665,78 +650,13 @@ func _leave() -> void:
 	_shadow.visible = false
 
 
-## 掉進地洞（SlimeCharacter 死掉後呼叫）：手腳亂揮翻著跌進洞裡（布娃娃）；
-## 布娃娃沒接手就往坑中心滑過去，邊縮小、邊轉、邊沉到地板下面。兩種花的時間一樣。
-## 影子與腳下圈馬上收掉；沉完由 SlimeCharacter 接著呼叫 play_death 收掉身體。
-func play_pit_fall(pit_center: Vector3) -> void:
-	_pit_fall = 0.0
-	_pit_offset = pit_center - _character.global_position
-	_pit_offset.y = 0.0
-	_shadow.visible = false
-	_foot_ring.visible = false
-	_play(&"leap_air", BLEND)
-	var half := _pit_half_extent()
-	if _ragdoll.fall(pit_center, half, _is_finale):
-		_use_pit_material(pit_center, half)
-
-
-## 坑的半寬：一格場地的一半（跟 Arena.cell_size 同一個算法）。
-func _pit_half_extent() -> float:
-	var diameter := ArenaBounds.radius * 2.0
-	return diameter / maxi(roundi(diameter / Arena.CELL_TARGET_SIZE), 1) * 0.5
-
-
-## 低於地面的身體本來會整個被地板蓋掉，換成看得到洞裡的材質。復活時 _apply_ghost 會換回來。
-func _use_pit_material(pit_center: Vector3, half: float) -> void:
-	var swapped := {}
-	for mesh in _meshes:
-		var source := (_gear_material if mesh in _gear_meshes else _material)
-		if not swapped.has(source):
-			var material := source.duplicate() as ShaderMaterial
-			material.shader = PIT_SHADER
-			material.set_shader_parameter(&"pit_center", pit_center)
-			material.set_shader_parameter(&"pit_half", half)
-			swapped[source] = material
-		mesh.material_override = swapped[source]
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-
-## 下沉畫面還在播嗎。
-func is_pit_falling() -> bool:
-	return _pit_fall >= 0.0 and _pit_fall < 1.0
-
-
-## 現在沉到地板下面多深（公尺，測試用）；沒在播就是 0。
-func pit_fall_depth() -> float:
-	if _pit_fall < 0.0:
-		return 0.0
-	return _height * PIT_FALL_DEPTH_RATIO * _pit_fall * _pit_fall
-
-
-func _step_pit_fall(delta: float, height: float) -> void:
-	_pit_fall = minf(_pit_fall + delta / PIT_FALL_TIME, 1.0)
-	# 先快後慢滑到坑中心；往下是越掉越快。
-	var slide := 1.0 - (1.0 - _pit_fall) * (1.0 - _pit_fall)
-	_height_pivot.position = Vector3(_pit_offset.x * slide, height - pit_fall_depth(), _pit_offset.z * slide)
-	# 布娃娃接手時人在地面上那一段還看得很清楚，晚一點才縮。
-	var shrink := _pit_fall * _pit_fall if _ragdoll.mode() == Ragdoll.Mode.PIT else _pit_fall
-	_height_pivot.basis = Basis(Vector3.UP, TAU * PIT_FALL_TURNS * _pit_fall).scaled(
-		Vector3.ONE * _grow * lerpf(1.0, PIT_FALL_END_SCALE, shrink)
-	)
-	_ragdoll.set_pit_progress(_pit_fall)
-
-
 func play_respawn() -> void:
 	_leave_corpse()
 	_ragdoll.reset()
 	_take_back_armor()
 	_show_thrown_weapon()
 	_is_finale = false
-	for mesh in _meshes:
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	_corpse = -1.0
-	_pit_fall = -1.0
-	_pit_offset = Vector3.ZERO
 	_height_pivot.transform = Transform3D.IDENTITY
 	_height_pivot.visible = true
 	_shadow.visible = true

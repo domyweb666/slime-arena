@@ -151,7 +151,6 @@ def match_summary(records):
         "hit_rate": mean(record["hit_rate"] for record in records),
         "slashes_per_min": mean(record["slashes_per_min"] for record in records),
         "zone_deaths": mean(record["zone_deaths"] for record in records),
-        "pit_deaths": mean(record["pit_deaths"] for record in records),
         "longest_no_hit": mean(record["no_hit_longest_incl_edges"] for record in records),
     }
 

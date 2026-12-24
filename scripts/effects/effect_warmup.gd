@@ -9,14 +9,11 @@ const COMMON_SHEETS: Array[String] = [
 ]
 ## 只有平塗畫風才有的。
 const FLAT_SHEETS: Array[String] = [
-	"slam-burst", "kill-burst", "bomb-blast", "fire-flame", "fire-smoke", "fuse-spark", "orb-halo",
+	"slam-burst", "kill-burst", "bomb-blast", "fuse-spark", "orb-halo",
 	"halo-amber", "halo-red", "ring-amber", "ring-cream", "ring-red",
-	"wind-streak-a", "wind-streak-b", "wind-streak-c",
 ]
-## 對戰中途才會出現的東西（地洞、強風、書、問號箱、必殺球、出局的影子）用的著色器。
+## 對戰中途才會出現的東西（書、問號箱、必殺球、出局的影子）用的著色器。
 const SHADERS: Array[Shader] = [
-	preload("res://shaders/stage_pit.gdshader"),
-	preload("res://shaders/wind_streak.gdshader"),
 	preload("res://shaders/toon.gdshader"),
 	preload("res://shaders/outline.gdshader"),
 	preload("res://shaders/outline_flat.gdshader"),

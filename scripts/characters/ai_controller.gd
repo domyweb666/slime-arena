@@ -380,7 +380,7 @@ func _swing_if_close() -> void:
 
 # ---------- 人多時 ----------
 
-## 被圍住（近處好幾個人）而且放得出跳斬：看機率決定，跳到離大家最遠、在圈內、沒有坑火炸彈的地方。
+## 被圍住（近處好幾個人）而且放得出跳斬：看機率決定，跳到離大家最遠、在圈內、沒有炸彈的地方。
 func _jump_out_of_crowd() -> bool:
 	if _crowd_wait > 0.0 or not _character.can_slash() or _character.slash.finisher.is_active():
 		return false
@@ -535,17 +535,14 @@ func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Ve
 
 	slash.update_aim(_landing_inside_zone(_predicted_position(distance) + _aim_error))
 	_aim_left -= delta
-	# 落點是坑、火或炸彈預告圈：先不放，繼續瞄到目標離開那裡。
+	# 落點是炸彈預告圈：先不放，繼續瞄到目標離開那裡。
 	if _aim_left <= 0.0 and not _landing_is_deadly(slash.aim_target):
 		slash.release()
 	return (toward * 0.5 + sideways * 0.5).normalized()
 
 
 func _landing_is_deadly(point: Vector3) -> bool:
-	return (
-		StageEvents.hazard_at(get_tree(), point, _cfg.body_radius)
-		or SuddenDeathBomb.danger_at(get_tree(), point, _cfg.body_radius) != null
-	)
+	return SuddenDeathBomb.danger_at(get_tree(), point, _cfg.body_radius) != null
 
 
 ## 預判：目標現在的位置＋他的速度 × 我跳過去要花的時間 × 預判程度。
@@ -691,7 +688,7 @@ func _dodge_direction(delta: float) -> Vector3:
 
 
 ## 存兩格（實驗規則）：決定要閃、手上又有格子，就直接往圈外跳走（比用走的快），跟人留一格逃命一樣。
-## 落點有坑、火、炸彈就不跳，照舊用走的。回傳這一幀有沒有跳出去。
+## 落點有炸彈就不跳，照舊用走的。回傳這一幀有沒有跳出去。
 func _jump_out_of_danger(dodge_move: Vector3) -> bool:
 	if _character.stats.slash_charges <= 1 or dodge_move == Vector3.ZERO or not _character.can_slash():
 		return false
@@ -781,7 +778,7 @@ func _seek_loot(zone_move: Vector3, dodge_move: Vector3) -> bool:
 
 
 ## 埋伏：躲進草叢等人走進射程再出手，打完回草裡。等太久沒人來（ambush_patience）就出來主動打 ambush_rest 秒再躲。
-## 沒有草可躲（都被壓平、在圈外、著火）就照一般打法。這一幀在這裡處理完就回傳 true。
+## 沒有草可躲（都被壓平、在圈外）就照一般打法。這一幀在這裡處理完就回傳 true。
 func _lie_in_ambush(delta: float, zone_move: Vector3, dodge_move: Vector3) -> bool:
 	if _profile.style != AIProfile.Style.AMBUSHER or _ambush_rest_left > 0.0 or _character.slash.finisher.is_active():
 		return false
@@ -822,7 +819,7 @@ func _is_in_ambush() -> bool:
 	return _ambush_patch != null and _ambush_patch.contains(_character.global_position)
 
 
-## 這叢草現在能不能躲：沒被壓平、沒著火、離要待的圈邊夠遠、裡面沒有看得到的人。
+## 這叢草現在能不能躲：沒被壓平、離要待的圈邊夠遠、裡面沒有看得到的人。
 func _can_hide_in(patch: GrassPatch) -> bool:
 	if patch == null or not patch.conceals():
 		return false
@@ -832,8 +829,6 @@ func _can_hide_in(patch: GrassPatch) -> bool:
 		offset.y = 0.0
 		if offset.length() > _safe_radius - minf(ZONE_RETURN_MARGIN, _safe_radius * ZONE_RETURN_MAX_RATIO) - AMBUSH_ZONE_MARGIN * 0.5:
 			return false
-	if StageEvents.hazard_at(get_tree(), at, _cfg.body_radius):
-		return false
 	for other in _enemies:
 		if _can_be_hit(other) and patch.contains(other.global_position):
 			return false
@@ -883,7 +878,7 @@ func _pickup_direction() -> Vector3:
 	var nearest := _profile.pickup_seek
 	var direction := Vector3.ZERO
 	for pickup in candidates:
-		if not _zone.is_inside(pickup.global_position) or StageEvents.hazard_at(get_tree(), pickup.global_position, 0.0):
+		if not _zone.is_inside(pickup.global_position):
 			continue
 		var offset := pickup.global_position - _character.global_position
 		offset.y = 0.0
@@ -1081,8 +1076,6 @@ func _set_move(direction: Vector3) -> void:
 		direction = _unstick_direction
 	else:
 		direction = _steer_around_crates(direction)
-	# 場地事件：離開著火的草叢、繞開坑。
-	direction = _avoid_stage_hazards(direction)
 	# 突然死亡：躲炸彈預告圈。
 	direction = _avoid_bombs(direction)
 	_character.move_input = Vector2(direction.x, direction.z).limit_length(1.0)
@@ -1170,51 +1163,6 @@ func _attack_range_ratio() -> float:
 ## 瞄準時間的倍數：有三連斬時縮短。
 func _aim_time_scale() -> float:
 	return FINISHER_AIM_TIME_SCALE if _character.slash.finisher.is_active() else 1.0
-
-
-# ---------- 場地事件（地板塌陷、草叢起火） ----------
-
-## 往前看多遠（公尺，從身體中心算）有危險區（坑、冒煙或燒著的草叢）就轉向。
-const HAZARD_LOOKAHEAD := 1.1
-## 人在危險區裡時，往外找出口：試幾個方向、每個方向最遠看幾公尺（一步多遠）。
-const HAZARD_EXIT_DIRECTIONS := 16
-const HAZARD_EXIT_STEP := 0.6
-const HAZARD_EXIT_STEPS := 5
-
-
-## 人站在危險區（冒煙或燒著的草叢）裡：不管原本想去哪，往最近的出口走。
-## 要走的方向前面是危險區：往側邊轉（先照現在繞圈的那一邊，每次多轉 45 度），都轉不開就照原方向（坑本身會擋住）。
-func _avoid_stage_hazards(direction: Vector3) -> Vector3:
-	var here := _character.global_position
-	if StageEvents.hazard_at(get_tree(), here, 0.0):
-		return _hazard_exit_direction(here)
-	var length := direction.length()
-	if length < 0.001:
-		return direction
-	var forward := direction / length
-	if not StageEvents.hazard_at(get_tree(), here + forward * HAZARD_LOOKAHEAD, _cfg.body_radius):
-		return direction
-	for step in [1, -1, 2, -2, 3, -3]:
-		var turned := forward.rotated(Vector3.UP, PI * 0.25 * step * _strafe_sign)
-		if not StageEvents.hazard_at(get_tree(), here + turned * HAZARD_LOOKAHEAD, _cfg.body_radius):
-			return turned * length
-	return direction
-
-
-## 從危險區裡往外最近的出口方向：由近到遠、繞一圈找第一個不在危險區、還在場地裡的點。都找不到就往場地中心走。
-func _hazard_exit_direction(here: Vector3) -> Vector3:
-	for i in range(1, HAZARD_EXIT_STEPS + 1):
-		for k in HAZARD_EXIT_DIRECTIONS:
-			var angle := TAU * k / HAZARD_EXIT_DIRECTIONS
-			var direction := Vector3(cos(angle), 0.0, sin(angle))
-			var point := here + direction * HAZARD_EXIT_STEP * i
-			if not ArenaBounds.contains(point, _cfg.body_radius):
-				continue
-			if not StageEvents.hazard_at(get_tree(), point, _cfg.body_radius * 0.5):
-				return direction
-	var to_center := -here
-	to_center.y = 0.0
-	return to_center.normalized() if to_center.length() > 0.001 else Vector3.RIGHT
 
 
 # ---------- 突然死亡：躲炸彈 ----------

@@ -46,7 +46,7 @@ var _below_pivot := 0.0
 var _frame := 0
 var _frame_left := 0.0
 ## 以下三個只給 make() 生出來的用，加進場景前設定。
-## 播完從頭再播（火舌、光環這種一直在的），不會自己消失。
+## 播完從頭再播（光環這種一直在的），不會自己消失。
 var loops := false
 ## 整段播幾秒（0 = 照 manifest 每格的時間）。
 var play_time := 0.0
@@ -98,11 +98,6 @@ static func make(
 	vfx.name = "Vfx_" + effect.replace("-", "_")
 	vfx._setup(sheet, width, facing, sheet.ground_stretch if sheet.ground_stretch > 0.0 else ground_stretch)
 	return vfx
-
-
-## 從第幾格開始播（循環的特效錯開用；加進場景前呼叫）。
-func start_at(frame: int) -> void:
-	_frame = posmod(frame, _sheet.durations.size())
 
 
 ## 變淡（1 = 原本）。只有平塗的圖是半透明混合，卡通版用剪裁、淡不了。

@@ -32,8 +32,6 @@ const MAX_SINK := 0.12
 const MAX_OUT := 0.25
 ## 混戰每次打法都不一樣，一分鐘裡最極端的那一幀放寬到幾倍。
 const BRAWL_SLACK := 1.4
-## 掉洞時低於地面的骨頭最多超出洞壁多少公尺。
-const MAX_PIT_OUT := 0.05
 
 
 ## 掛在每幀最前面與最後面，量所有 _process 加起來花多久。
@@ -95,7 +93,6 @@ func _run() -> void:
 	await _test_lying()
 	await _test_corpse()
 	await _test_armor()
-	await _test_pit()
 	await _test_finale()
 	await _test_limit()
 	await _test_tiers()
@@ -464,36 +461,29 @@ func _test_brawl() -> void:
 	_start_brawl()
 	var worst := _new_worst()
 	var armor := {"count": 0, "most": 0, "sink": 0.0, "out": 0.0, "high": 0.0}
-	_open_pit()
-	var pit: StagePit = _gm.stage_events.get_pits()[0]
 	var ticks := roundi(BRAWL_TIME * 60.0)
 	var busiest := 0
-	var counts := {Ragdoll.Mode.FLY: 0, Ragdoll.Mode.DEAD: 0, Ragdoll.Mode.PIT: 0}
+	var counts := {Ragdoll.Mode.FLY: 0, Ragdoll.Mode.DEAD: 0}
 	for i in ticks:
 		await _frames(1)
-		# 洞一直開著；復活點、縮圈那些都沒開，只留掉洞。
-		pit._time = Cfg.data.pit_crack_time + 0.1
 		_note_armor(armor)
 		busiest = maxi(busiest, Ragdoll.running_count())
 		_gm.match_manager.time_left = Cfg.data.match_duration - 5.0
 		for character in _gm.characters:
 			var mode := character.visual.ragdoll().mode()
-			if mode == Ragdoll.Mode.PIT:
-				_note_pit(worst, character)
-			elif mode != Ragdoll.Mode.OFF and not character.pit_death:
+			if mode != Ragdoll.Mode.OFF:
 				_note_worst(worst, character)
 			if counts.has(mode):
 				counts[mode] += 1
-	print("[ragdoll] 混戰 %.0f 秒：打飛 %d 幀、打倒 %d 幀、掉洞 %d 幀" % [BRAWL_TIME, counts[Ragdoll.Mode.FLY], counts[Ragdoll.Mode.DEAD], counts[Ragdoll.Mode.PIT]])
+	print("[ragdoll] 混戰 %.0f 秒：打飛 %d 幀、打倒 %d 幀" % [BRAWL_TIME, counts[Ragdoll.Mode.FLY], counts[Ragdoll.Mode.DEAD]])
 	_check(armor["count"] > 0 and armor["most"] <= _config.armor_max, "十人混戰：盔甲最多同時 %d 件在外面" % armor["most"])
 	_check_armor(armor, "十人混戰")
-	_check(worst.get("pit", 0.0) < MAX_PIT_OUT, "十人混戰：掉洞的沒有穿過洞壁（%.2f）" % worst.get("pit", 0.0))
 	_check(counts[Ragdoll.Mode.FLY] > 100 and counts[Ragdoll.Mode.DEAD] > 100, "十人混戰真的有打起來")
 	_check(busiest <= _config.max_active, "十人混戰：最多同時 %d 具" % busiest)
 	_check_worst(worst, "十人混戰", BRAWL_SLACK)
 
 
-# ---------- 屍體、盔甲、掉洞、決勝 ----------
+# ---------- 屍體、盔甲、決勝 ----------
 
 ## 屍體一直躺到復活那一刻；復活時人在出生點、屍體還在原地，淡完自己消失。
 func _test_corpse() -> void:
@@ -571,57 +561,6 @@ func _test_armor() -> void:
 	_check(_foe.visual.loose_armor().is_empty(), "只是被打飛不會掉盔甲")
 
 
-func _test_pit() -> void:
-	var times := {}
-	var places := {}
-	for on: bool in [true, false]:
-		_config.pit_enabled = on
-		for case: Array in [["被推進去", Vector3(-1.6, 0.0, 0.0), 1.9], ["腳下塌掉", Vector3(0.25, 0.0, -0.2), 0.0]]:
-			await _open_match(4)
-			_open_pit()
-			var pit: StagePit = _gm.stage_events.get_pits()[0]
-			_gm.stage_events.process_mode = Node.PROCESS_MODE_DISABLED
-			await _reset()
-			_foe.global_position = case[1]
-			await _frames(5)
-			_gm.stage_events.process_mode = Node.PROCESS_MODE_INHERIT
-			pit._time = Cfg.data.pit_crack_time + 0.1
-			if case[2] > 0.0:
-				_foe.push_away(Vector3.RIGHT, case[2])
-			var worst := _new_worst()
-			var limp := 0
-			var waited := 0
-			while _foe.is_alive() and waited < 60:
-				await _frames(1)
-				waited += 1
-			var falling := 0
-			while _foe.visual._height_pivot.visible and falling < 90:
-				await _frames(1)
-				falling += 1
-				if _foe.visual.ragdoll().mode() == Ragdoll.Mode.PIT:
-					limp += 1
-					_note_pit(worst, _foe)
-			var label := "掉洞（%s）" % case[0]
-			_check(_foe.pit_death and _foe.deaths == 1, "%s：照樣死一次" % label)
-			if on:
-				_check(limp > 20, "%s：布娃娃接手 %d 幀" % [label, limp])
-				_check(worst["reach"] < MAX_REACH and worst.get("pit", 0.0) < MAX_PIT_OUT, "%s：沒有飛走、沒有穿洞壁（離腰 %.2f、超出 %.2f）" % [label, worst["reach"], worst.get("pit", 0.0)])
-				_check(worst.get("last", 9.0) < -0.4, "%s：收掉時整個人都在地面下（最高 %.2f）" % [label, worst.get("last", 9.0)])
-				times[case[0]] = [waited, falling]
-				places[case[0]] = _foe.global_position
-				_check(Ragdoll.running_count() == 0, "%s：掉完名額還回去" % label)
-				_foe.respawn(Vector3(3.0, 0.0, 0.0))
-				await _frames(25)
-				_check_standing(_foe, label + "復活")
-				_check_whole(_foe, label + "復活")
-			else:
-				_check(limp == 0, "%s：開關關掉用原本的下沉" % label)
-				_check(times[case[0]] == [waited, falling] and places[case[0]].distance_to(_foe.global_position) < 0.001,
-					"%s：開關前後掉落時間、位置一樣（%s 幀）" % [label, times[case[0]]])
-	_config.pit_enabled = true
-	await _open_match(4)
-
-
 ## 決勝那一下：名額全被佔滿也一定用完整布娃娃；特寫的長度不變、落地在特寫結束之前。
 func _test_finale() -> void:
 	var lengths: Array[float] = []
@@ -659,23 +598,13 @@ func _test_finale() -> void:
 	await _open_match(4)
 
 
-## 掉洞的把打飛的擠掉，擠不掉被打倒的；同順位玩家優先。
+## 同順位玩家優先。
 func _test_tiers() -> void:
 	await _open_match(10)
 	await _reset()
 	for i in range(1, 1 + _config.max_active):
-		_gm.characters[i].receive_hit(_gm.characters[9], 1, Vector3.RIGHT)
-	await _frames(12)
-	_gm.characters[8].die_in_pit(_gm.characters[8].global_position)
-	await _frames(4)
-	_check(_gm.characters[8].visual.ragdoll().mode() == Ragdoll.Mode.PIT and Ragdoll.running_count() == _config.max_active, "名額滿了：掉洞的把打飛的擠掉")
-	await _reset()
-	for i in range(1, 1 + _config.max_active):
 		_gm.characters[i].receive_hit(_gm.characters[9], 999, Vector3.RIGHT)
 	await _frames(16)
-	_gm.characters[8].die_in_pit(_gm.characters[8].global_position)
-	await _frames(4)
-	_check(_gm.characters[8].visual.ragdoll().mode() == Ragdoll.Mode.OFF, "名額滿了：掉洞的擠不掉被打倒的，用原本的下沉")
 	_me.receive_hit(_gm.characters[9], 999, Vector3.BACK)
 	await _frames(16)
 	_check(_me.visual.ragdoll().is_loose(), "名額滿了：玩家自己被打倒，擠掉別人")
@@ -697,21 +626,6 @@ func _note_armor(armor: Dictionary) -> void:
 func _check_armor(armor: Dictionary, label: String) -> void:
 	_check(armor["sink"] < 0.12 and armor["out"] < 0.01 and armor["high"] < 7.0,
 		"%s：盔甲沒有沉下去、沒有出場、沒有飛上天（-%.2f、%.2f、%.1f）" % [label, armor["sink"], armor["out"], armor["high"]])
-
-
-## 掉洞途中：低於地面的骨頭超出洞壁多少；最後一幀最高的骨頭在哪。
-func _note_pit(worst: Dictionary, character: SlimeCharacter) -> void:
-	var ragdoll := character.visual.ragdoll()
-	var highest := -9.0
-	for i in Ragdoll.BODY_POINTS:
-		var point := ragdoll._shown[i]
-		assert(point.is_finite(), "%s 掉洞時骨頭飛走了" % character.display_name)
-		worst["reach"] = maxf(worst["reach"], point.distance_to(ragdoll.pelvis()) / ragdoll._scale)
-		highest = maxf(highest, point.y)
-		if point.y < -0.02:
-			var aside := point - ragdoll._pit_center
-			worst["pit"] = maxf(worst.get("pit", 0.0), maxf(absf(aside.x), absf(aside.z)) - ragdoll._pit_half)
-	worst["last"] = highest
 
 
 func _shown_parts(character: SlimeCharacter) -> Array[String]:
@@ -811,13 +725,10 @@ func _shot_list() -> Array[Array]:
 		["3打倒_撞牆", Vector3(5.5, 0.0, 0.0), Vector3.RIGHT, &"kill", 35, []],
 		["3打倒_往左", Vector3(2.0, 0.0, 0.0), Vector3.LEFT, &"kill", 35, []],
 		["3打倒_往鏡頭", Vector3(0.0, 0.0, -3.0), Vector3.BACK, &"kill", 35, []],
-		["4掉洞_被推進去", Vector3(-1.6, 0.0, 0.0), Vector3.RIGHT, &"pit", 20, []],
-		["4掉洞_腳下塌掉", Vector3(0.2, 0.0, 0.2), Vector3.ZERO, &"pit_under", 15, ["sword_heavy", "helmet_wall", "armor_plate"]],
 		["實機_1輕推", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"flinch", 10, []],
 		["實機_1踉蹌", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"push", 10, []],
 		["實機_7擠在一起", Vector3(1.4, 0.0, 0.0), Vector3.RIGHT, &"crowd", 15, []],
 		["實機_3打倒", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"kill", 35, ["sword_heavy", "helmet_wall", "armor_plate"]],
-		["實機_4掉洞", Vector3(-1.6, 0.0, 0.0), Vector3.RIGHT, &"pit", 20, []],
 		["實機_5決勝", Vector3(0.0, 0.0, 0.0), Vector3.RIGHT, &"finale", 45, []],
 	]
 
@@ -867,18 +778,12 @@ func _strip(shot: Array) -> void:
 	else:
 		lens.look_at_from_position(_foe.global_position + Vector3(0.0, 4.9, 5.6), _foe.global_position + Vector3.UP * 0.9)
 		lens.make_current()
-	if shot[3] == &"pit":
-		_open_pit()
 	await _frames(25)
-	if shot[3] == &"pit_under":
-		_open_pit()
 	_hit(_foe, shot[3], shot[2])
 	var cells: Array[Image] = []
 	for i in shot[4]:
 		var focus := _bone_at(_me if shot[3] == &"crowd" else _foe, &"hips")
 		focus.y = 0.9
-		if String(shot[3]).begins_with("pit"):
-			focus = Vector3.ZERO
 		lens.look_at_from_position(focus + Vector3(0.0, 4.0, 5.6), focus)
 		await RenderingServer.frame_post_draw
 		_pace_finale()
@@ -915,45 +820,17 @@ func _hit(victim: SlimeCharacter, kind: StringName, direction: Vector3) -> void:
 				_gm.characters[i].receive_hit(_gm.characters[i + 1], 1, _gm.characters[i].global_position.normalized())
 			for i: int in [2, 6]:
 				_gm.characters[i].receive_melee(_me, 1, _gm.characters[i].global_position.normalized(), 0.0)
-		&"pit": victim.push_away(direction, 1.9)
-		&"pit_under": victim.die_in_pit(_gm.stage_events.get_pits()[0].global_position)
 		&"finale":
 			victim.receive_hit(_me, 999, direction.normalized())
 			_gm.finale.play(victim, _me, _me)
 		&"kill_melee": victim.receive_melee(_me, 999, direction.normalized(), 0.0)
 
 
-## 在場地正中間那一格開一個坑，馬上就是洞。回傳坑中心。
-func _open_pit() -> Vector3:
-	var events := _gm.stage_events
-	events.process_mode = Node.PROCESS_MODE_INHERIT
-	var cell := _gm.arena.grid_cells() / 2
-	events.start_pits([Vector2i(cell, cell)] as Array[Vector2i])
-	var pit: StagePit = events.get_pits()[0]
-	pit._time = Cfg.data.pit_crack_time
-	return pit.global_position
-
-
 # ---------- 短片 ----------
 
-## 全程用遊戲自己的鏡頭：盔甲噴飛 → 打進地洞 → 決勝慢動作。
+## 全程用遊戲自己的鏡頭：盔甲噴飛 → 決勝慢動作。
 func _film() -> void:
 	await _film_kill(["sword_heavy", "helmet_wall", "armor_plate"], 125)
-	# 用跳斬把人打進洞裡。
-	await _film_scene([])
-	_foe.global_position = Vector3(-3.6, 0.0, 0.0)
-	_me.global_position = Vector3(-7.0, 0.0, 0.0)
-	_gm.camera_rig.snap_to_target()
-	_open_pit()
-	await _frames(20)
-	_me.slash.release_toward(_foe.global_position + Vector3(-1.0, 0.0, 0.0) - _me.global_position)
-	for i in 120:
-		if _foe.state == SlimeCharacter.State.KNOCKBACK:
-			break
-		await _frames(1)
-	# 剛好落在洞裡。
-	_foe.knockback._distance = 3.5
-	await _frames(110)
 	await _film_kill([], 170)
 
 
@@ -1030,7 +907,7 @@ func _summary(values: Array[float]) -> String:
 
 # ---------- 共用 ----------
 
-## 開一場，關掉電腦的腦袋、縮圈與場地事件，只留規則。
+## 開一場，關掉電腦的腦袋與縮圈，只留規則。
 func _open_match(fighters: int, elites: Array[String] = []) -> void:
 	MatchRules.next = MatchRules.create(fighters, 99)
 	MatchRules.next.elites.assign(elites)
@@ -1044,7 +921,7 @@ func _open_match(fighters: int, elites: Array[String] = []) -> void:
 	for character in _gm.characters:
 		_set_brain(character, false)
 	_gm.safe_zone.lethal = false
-	for system: Node in [_gm.stage_events, _gm.finisher_director, _gm.book_spawner, _gm.item_spawner, _gm.respawn_manager]:
+	for system: Node in [_gm.finisher_director, _gm.book_spawner, _gm.item_spawner, _gm.respawn_manager]:
 		system.process_mode = Node.PROCESS_MODE_DISABLED
 	for crate in _gm.arena.get_crates():
 		crate.process_mode = Node.PROCESS_MODE_DISABLED

@@ -10,10 +10,6 @@ func is_armored() -> bool:
 	return is_threatening()
 
 
-func is_walking() -> bool:
-	return phase != Phase.ACTIVE
-
-
 func opening(enemies: Array[SlimeCharacter]) -> SlimeCharacter:
 	var found := super(enemies)
 	if found == null or not keep_safe.is_valid():

@@ -70,7 +70,7 @@ func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, _elimina
 	# 自己死掉，連殺重算。
 	_streak.erase(victim)
 	_last_kill_at.erase(victim)
-	# 沒有擊殺者（自己走出圈、被炸死、掉坑）不算誰的擊殺，不播。
+	# 沒有擊殺者（自己走出圈、被炸死）不算誰的擊殺，不播。
 	if killer == null:
 		return
 	if not is_instance_valid(killer):

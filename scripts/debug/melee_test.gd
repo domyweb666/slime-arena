@@ -417,7 +417,7 @@ func _shot(shot_name: String) -> void:
 
 # ---------- 共用 ----------
 
-## 開一場，關掉電腦的腦袋、縮圈與場地事件，只留規則。
+## 開一場，關掉電腦的腦袋與縮圈，只留規則。
 func _open_match(fighters: int, kills: int) -> void:
 	MatchRules.next = MatchRules.create(fighters, kills)
 	get_tree().change_scene_to_file(MATCH_SCENE_PATH)
@@ -432,7 +432,7 @@ func _open_match(fighters: int, kills: int) -> void:
 		if ai != null:
 			ai.process_mode = Node.PROCESS_MODE_DISABLED
 	_gm.safe_zone.lethal = false
-	for system: Node in [_gm.stage_events, _gm.finisher_director, _gm.book_spawner, _gm.item_spawner, _gm.respawn_manager]:
+	for system: Node in [_gm.finisher_director, _gm.book_spawner, _gm.item_spawner, _gm.respawn_manager]:
 		system.process_mode = Node.PROCESS_MODE_DISABLED
 	for crate in _gm.arena.get_crates():
 		crate.process_mode = Node.PROCESS_MODE_DISABLED

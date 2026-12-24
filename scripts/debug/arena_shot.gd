@@ -51,7 +51,7 @@ func _shoot_size(diameter: int, fighters: int) -> void:
 		for child in character.get_children():
 			if child is AIController:
 				child.process_mode = Node.PROCESS_MODE_DISABLED
-	for node: Node in [_gm.match_manager, _gm.book_spawner, _gm.item_spawner, _gm.stage_events, _gm.finisher_director]:
+	for node: Node in [_gm.match_manager, _gm.book_spawner, _gm.item_spawner, _gm.finisher_director]:
 		node.process_mode = Node.PROCESS_MODE_DISABLED
 	_gm.safe_zone.lethal = false
 	await _wait(0.8)

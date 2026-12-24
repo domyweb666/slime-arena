@@ -109,9 +109,8 @@ func _thin_ring(ring: GroundRing) -> void:
 		outline.set_ring_width((band + edge * 2.0) / (1.0 + edge))
 
 
-## 停掉比賽的東西：規則、事件、撿的東西都不再動，場上只留場地與四隻。
+## 停掉比賽的東西：規則、撿的東西都不再動，場上只留場地與四隻。
 func _stop_match() -> void:
-	_game.stage_events.clear_all()
 	for child in _game.get_children():
 		if child is SlimeCharacter:
 			child.process_mode = Node.PROCESS_MODE_DISABLED
@@ -120,7 +119,7 @@ func _stop_match() -> void:
 			continue
 		if child is Node3D:
 			child.hide()
-	for system: Node in [_game.stealth, _game.respawn_manager, _game.stage_events, _game.safe_zone, _game.sudden_death]:
+	for system: Node in [_game.stealth, _game.respawn_manager, _game.safe_zone, _game.sudden_death]:
 		if system != null:
 			system.process_mode = Node.PROCESS_MODE_DISABLED
 	for crate in _game.arena.get_crates():

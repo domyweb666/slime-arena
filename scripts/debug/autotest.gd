@@ -170,7 +170,6 @@ func _run() -> void:
 		await _test_ai_styles()
 		await _test_item_death_clear()
 		await _test_crates()
-		await _test_stage_events()
 		_cfg.pickup_mode = saved_mode
 		await _test_lives_and_elimination()
 		_cfg.lives = saved_lives
@@ -214,35 +213,14 @@ func _scene_shots() -> void:
 	await _shot(prefix + "3_corner")
 	camera.transform = saved_camera
 	_gm.camera_rig.process_mode = Node.PROCESS_MODE_INHERIT
-	await _scene_shots_pit_and_zone(prefix)
+	await _scene_shots_zone(prefix)
 
 
-## 場景截圖的後半：掉洞（預告、磚正在掉、洞打開、長回來）與縮圈（縮到一半、第一圈縮完的全場俯瞰、有人被打飛到圈外）。
-func _scene_shots_pit_and_zone(prefix: String) -> void:
+## 場景截圖的後半：縮圈（縮到一半、第一圈縮完的全場俯瞰、有人被打飛到圈外）。
+func _scene_shots_zone(prefix: String) -> void:
 	_set_ai_enabled(false)
 	_park_enemies()
 	await _settle()
-	var events := _gm.stage_events
-	var saved_open := _cfg.pit_open_time
-	_cfg.pit_open_time = 1.5
-	var cells: Array[Vector2i] = [Vector2i(6, 8), Vector2i(6, 9), Vector2i(8, 6)]
-	var pit_center := _gm.arena.cell_center(Vector2i(6, 8))
-	_place(_player, pit_center + Vector3(0, 0, 3.5))
-	_gm.camera_rig.snap_to_target()
-	events.start_pits(cells)
-	await _wait(_cfg.pit_crack_time * 0.7)
-	await _shot(prefix + "4_pit_warn")
-	await _until(events.get_pits()[0].is_open, _cfg.pit_crack_time + 1.0)
-	await _wait(0.2)
-	await _shot(prefix + "5_pit_dropping")
-	await _wait(0.6)
-	await _shot(prefix + "6_pit_open")
-	await _until(func() -> bool: return events.get_pits()[0].state == StagePit.State.CLOSING, 3.0)
-	await _wait(0.25)
-	await _shot(prefix + "7_pit_closing")
-	events.clear_all()
-	_cfg.pit_open_time = saved_open
-
 	# 縮圈：第一圈縮到一半（玩家站在第一圈圓心附近）、縮完後拉遠看全場。
 	var zone := _gm.safe_zone
 	var first := zone.round_center(0)
@@ -3418,10 +3396,6 @@ func _test_lives_and_elimination() -> void:
 	for character in _gm.characters:
 		character.invuln_left = 100.0
 	await _set_match_elapsed(cutoff - 1.0)
-	# 時鐘一開、時間又跳到後期，這場排好的場地事件（一場一次，三選一隨機）會在這裡被預告、3 秒後真的開始，
-	# 一路拖到下一項必殺球測試：排到地板塌陷、坑又剛好開在場中央那一排時，必殺球測試把假人擺上去就掉洞死，
-	# 後面 14 項連鎖失敗（2026-12-20 偶發失敗的原因）。預告一出來就取消；排程已經用掉，不會再發。
-	_gm.stage_events.clear_all()
 	_check(mm.respawn_open() and closed[0] == 0, "第 %d 圈開始縮之前還能復活" % _cfg.no_respawn_from_round)
 	_check(lives_label.text == str(mm.lives_left(_player)), "右上角寫剩幾條命（%s）" % lives_label.text)
 	await _set_match_elapsed(cutoff + 0.5)
@@ -3440,10 +3414,6 @@ func _test_lives_and_elimination() -> void:
 	_check(not late.is_alive(), "不再復活之後死掉的人沒有復活")
 	mm.respawn_closed.disconnect(on_closed)
 	mm.process_mode = Node.PROCESS_MODE_DISABLED
-	_check(
-		not _gm.stage_events.is_announcing() and not _gm.stage_events.is_active(),
-		"測試準備：這段沒有留下場地事件給後面的測試",
-	)
 	await _set_match_elapsed(0.0)
 	_revive(late, Vector3(3, 0, -2))
 
@@ -4109,7 +4079,7 @@ func _test_time_up() -> void:
 ## 突然死亡：時間到前三個人同分（tied_kills 殺），第四個人少一殺（調分數那時死過 odd_deaths 次）。
 ## 命數與目標殺數還是 _test_time_up 調的用不完，測完才還原。
 ## 依序檢查：同分的三人留下、第四人出局 → 大字預告（截圖）→ 血變 1、HUD 血條看得出來 → 天上自己掉炸彈、越掉越快（截圖）
-## → 不出書、不出問號箱（木箱打碎也不掉）、不出必殺球、不觸發場地事件 → 炸死不算擊殺 → AI 會躲預告圈
+## → 不出書、不出問號箱（木箱打碎也不掉）、不出必殺球 → 炸死不算擊殺 → AI 會躲預告圈
 ## → 玩家打死最後的對手獲勝、放決勝特寫、只結束一次、炸彈收掉 → 結算舞台。
 func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 	var mm := _gm.match_manager
@@ -4195,10 +4165,7 @@ func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 		and get_tree().get_nodes_in_group(ItemBox.GROUP).size() <= boxes_before,
 		"突然死亡期間不出技能書、不出問號箱（木箱打碎也不掉：%s）" % ("有打碎一個" if crate != null else "場上沒有木箱"),
 	)
-	_check(
-		orb_events[0] == 0 and not _gm.stage_events.is_announcing() and not _gm.stage_events.is_active(),
-		"突然死亡期間不出必殺球、不觸發場地事件",
-	)
+	_check(orb_events[0] == 0, "突然死亡期間不出必殺球")
 
 	# 停掉自動掉炸彈，等場上的炸完，接下來自己丟。
 	var saved_interval := [_cfg.bomb_interval_start, _cfg.bomb_interval_min]
@@ -4367,402 +4334,6 @@ func _check_finale(shot_name: String) -> void:
 
 
 # ---------- 工具 ----------
-
-## 場地事件（地板塌陷、強風、草叢起火）：排程、HUD 預告、坑擋路、落坑即死（擊殺歸屬、下沉畫面、復活）、風推位移、起火扣血與現形、長回來。
-## 測試直接指定事件、方向、格子與草叢，不靠隨機。為了不拖太久，測試期間把幾個秒數調短，測完還原。
-func _test_stage_events() -> void:
-	var events := _gm.stage_events
-	_park_enemies()
-	await _clear_pickups()
-	await _settle()
-	var saved_wind := _cfg.wind_duration
-	var saved_open := _cfg.pit_open_time
-	var saved_burn := _cfg.fire_burn_time
-	var saved_regrow := _cfg.fire_regrow_time
-	_cfg.wind_duration = 6.0
-	_cfg.pit_open_time = 3.0
-	_cfg.fire_burn_time = 3.0
-	_cfg.fire_regrow_time = 2.0
-	var dummy := _dummy
-	var max_hp := dummy.health.max_hp
-
-	# 排程：時間在設定區間裡，整段（含預告）不碰縮圈正在縮的時段；單項測試期間（對戰計時停住）不會自己發。
-	var start := events.scheduled_start()
-	_check(
-		start >= _cfg.stage_event_time_min and start <= _cfg.stage_event_time_max,
-		"場地事件排在 %.0f～%.0f 秒（這場第 %.1f 秒，%s）" % [
-			_cfg.stage_event_time_min, _cfg.stage_event_time_max, start, events.title_of(events.scheduled_kind()),
-		],
-	)
-	var span_from := start - _cfg.stage_event_announce_time
-	var span_to := start + events._main_duration(events.scheduled_kind())
-	_check(not events._overlaps_shrink(span_from, span_to), "場地事件（含預告）避開縮圈正在縮的時段（%.1f～%.1f 秒）" % [span_from, span_to])
-	_check(not events.is_announcing() and not events.is_active(), "對戰計時停住時不會自己發場地事件")
-
-	# ---- 強風（走 HUD 預告）----
-	events.announce(StageEvents.Kind.WIND)
-	events.wind_direction = Vector3.RIGHT
-	await _frames(3)
-	var title := _hud_label("StageEventTitle")
-	_check(
-		title.is_visible_in_tree() and title.text.contains("強風") and title.text.contains("秒後"),
-		"場地事件預告：小字寫事件名稱與幾秒後（%s）" % title.text,
-	)
-	_check_middle_clear("強風預告")
-	_check(not events.is_wind_blowing(), "預告期間還沒開始吹")
-	await _shot("70_stage_announce")
-	await _until(events.is_wind_blowing, _cfg.stage_event_announce_time + 1.5)
-	_check(events.is_wind_blowing(), "預告 %.0f 秒後強風開始" % _cfg.stage_event_announce_time)
-
-	# 位置照 16 公尺場地挑（避開草叢與木箱）：z = -0.3 這一排左右都是空地。
-	_ready_fighter(dummy, Vector3(-6, 0, -0.3))
-	dummy.move_input = Vector2.ZERO
-	await _frames(2)
-	var drift_from := dummy.global_position
-	await _wait(1.0)
-	var drift := dummy.global_position - drift_from
-	_check(
-		drift.x > _cfg.wind_walk_speed * 0.6 and absf(drift.z) < 0.2,
-		"強風：站著不動也被往風向推（1 秒 %.2f 公尺）" % drift.x,
-	)
-	_gm.camera_rig.snap_to_target()
-	await _shot("71_stage_wind")
-
-	_ready_fighter(dummy, Vector3(-6, 0, -0.3))
-	dummy.move_input = Vector2(1, 0)
-	await _frames(1)
-	var with_from := dummy.global_position.x
-	await _wait(0.6)
-	var with_wind := dummy.global_position.x - with_from
-	_ready_fighter(dummy, Vector3(4, 0, -0.3))
-	dummy.move_input = Vector2(-1, 0)
-	await _frames(1)
-	var against_from := dummy.global_position.x
-	await _wait(0.6)
-	var against := against_from - dummy.global_position.x
-	dummy.move_input = Vector2.ZERO
-	_check(
-		with_wind > against + _cfg.wind_walk_speed * 0.6,
-		"強風：順風走比逆風走快（0.6 秒 %.2f 對 %.2f 公尺）" % [with_wind, against],
-	)
-
-	# 擊飛往風向偏：往下（+Z）擊飛，同時被往右吹。用跟擊飛同一套的 push_away。
-	_ready_fighter(dummy, Vector3(-5.5, 0, -1.0))
-	await _frames(1)
-	var kb_from := dummy.global_position
-	dummy.push_away(Vector3.BACK, 5.0)
-	await _until(func() -> bool: return dummy.state != SlimeCharacter.State.KNOCKBACK, 3.0)
-	var kb := dummy.global_position - kb_from
-	_check(
-		kb.z > 3.0 and kb.x > _cfg.wind_knockback_speed * _cfg.knockback_time * 0.5,
-		"強風：擊飛往風向偏（往下 %.1f、往右偏 %.1f 公尺）" % [kb.z, kb.x],
-	)
-
-	# 撞牆不扣血。
-	_ready_fighter(dummy, Vector3(_cfg.arena_half_size - 1.0, 0, 0))
-	await _wait(1.0)
-	_check(
-		dummy.health.hp == max_hp and dummy.global_position.x <= _cfg.arena_half_size - _cfg.body_radius + 0.01,
-		"強風把人吹到牆邊：被牆擋住、不扣血",
-	)
-	await _until(func() -> bool: return not events.is_wind_blowing(), _cfg.wind_duration + 1.0)
-	_check(not events.is_wind_blowing(), "強風 %.0f 秒後停" % _cfg.wind_duration)
-	_ready_fighter(dummy, Vector3(-6, 0, -0.3))
-	await _frames(2)
-	var calm_from := dummy.global_position
-	await _wait(0.5)
-	_check(dummy.global_position.distance_to(calm_from) < 0.05, "風停了就不再推")
-	await _until(func() -> bool: return not events.is_active(), 2.0)
-
-	# ---- 地板塌陷 ----
-	# 16 公尺場地（13x13 格）中間偏下的兩格，左右各有兩格以上空地、離草叢與木箱都遠。
-	# 這兩格的坑在整段測試中都要開著（測完 clear_all 收掉），所以留久一點；長回來改用後面「坑開在腳下」那格（留得短）測。
-	_cfg.pit_open_time = 30.0
-	var pit_cell := Vector2i(6, 8)
-	var pit_center := _gm.arena.cell_center(pit_cell)
-	var cells: Array[Vector2i] = [pit_cell, Vector2i(6, 9)]
-	events.start_pits(cells)
-	var pits := events.get_pits().duplicate()
-	var main_pit: StagePit = pits[0]
-	_check(pits.size() == 2 and main_pit.state == StagePit.State.CRACKING, "地板塌陷：指定的兩格先裂開警告")
-	_check(StageEvents.hazard_at(get_tree(), pit_center, 0.0), "裂開中的地板算危險區")
-	await _wait(1.0)
-	_place(_player, pit_center + Vector3(0, 0, 3.5))
-	_gm.camera_rig.snap_to_target()
-	await _shot("72_stage_pit_crack")
-	await _until(main_pit.is_open, _cfg.pit_crack_time + 1.0)
-	_check(main_pit.is_open(), "裂開 %.0f 秒後變成坑" % _cfg.pit_crack_time)
-
-	# 擋路：往坑走被擋在坑邊。
-	_ready_fighter(dummy, pit_center + Vector3(-2.2, 0, 0))
-	dummy.move_input = Vector2(1, 0)
-	await _wait(1.0)
-	dummy.move_input = Vector2.ZERO
-	var gap := main_pit.distance_to_point(dummy.global_position)
-	_check(
-		gap >= _cfg.body_radius - 0.08 and dummy.health.hp == max_hp,
-		"坑擋路：往坑走被擋在坑邊（身體中心離坑 %.2f 公尺），不扣血" % gap,
-	)
-	await _shot("73_stage_pit_open")
-	var ai := _gm._find_ai_controller(dummy)
-	_ready_fighter(dummy, pit_center + Vector3(-2.0, 0, 0.05))
-	var steered: Vector3 = ai._avoid_stage_hazards(Vector3.RIGHT)
-	_check(
-		steered.length() > 0.9 and steered.dot(Vector3.RIGHT) < 0.75,
-		"AI 繞坑：正對著坑走會轉向（方向 %s）" % steered,
-	)
-
-	# 掉進坑直接死（不扣血彈出）。先測自己掉進去：被推開（沒有攻擊者）落進坑，不算任何人的擊殺。
-	var falls: Array[SlimeCharacter] = []
-	var on_fall := func(character: SlimeCharacter) -> void: falls.append(character)
-	events.pit_fallen.connect(on_fall)
-	var pit_kills: Array = []
-	var on_pit_killed := func(victim: SlimeCharacter, killer: SlimeCharacter) -> void: pit_kills.append([victim, killer])
-	GameEvents.pit_killed.connect(on_pit_killed)
-	var respawn_label := _hud_label("RespawnLabel")
-	var kills_before := _total_kills()
-	await _until(func() -> bool: return not _has_vfx_named("death_poof"), 3.0)
-	_ready_fighter(dummy, pit_center + Vector3(-2.5, 0, 0))
-	_gm.camera_rig.snap_to_target()
-	await _frames(1)
-	dummy.push_away(Vector3.RIGHT, 2.5)
-	await _until(func() -> bool: return falls.has(dummy), 2.0)
-	_check(
-		falls.has(dummy) and not dummy.is_alive() and dummy.pit_death and not dummy.zone_death,
-		"擊飛落進坑：直接死（不是扣血彈出來）",
-	)
-	_check(
-		pit_kills.size() == 1 and pit_kills[0][0] == dummy and pit_kills[0][1] == null and _total_kills() == kills_before,
-		"自己掉進坑（沒有人打飛）不算任何人的擊殺",
-	)
-	# 下沉途中：身體往坑中心滑、縮小、沉到地板下面，影子收掉；死掉的人頭上不畫名牌血條（WorldOverlay 只畫活人）。
-	await _wait(0.28)
-	var sink_depth := dummy.visual.pit_fall_depth()
-	var sink_scale := dummy.visual._height_pivot.scale.y
-	_check(
-		dummy.visual.is_pit_falling() and sink_depth > 0.15 and sink_scale < 0.9
-		and dummy.visual._height_pivot.visible and not dummy.visual._shadow.visible,
-		"掉坑的畫面：人縮小沉進坑裡（沉了 %.2f 公尺、縮到 %.2f 倍），影子收掉" % [sink_depth, sink_scale],
-	)
-	await _shot("73b_stage_pit_sink")
-	var scene_root := events.get_parent()
-	await _until(func() -> bool: return not dummy.visual._height_pivot.visible, 2.0)
-	await _frames(2)
-	# 那團煙面向鏡頭，為了不插進地板會沿視線往鏡頭挪一點，所以位置只比「在那一格坑附近」。
-	var smoke: SpriteVfx = null
-	for child in scene_root.get_children():
-		if child is SpriteVfx and String(child.name).contains("dust_puff") and main_pit.distance_to_point(child.position) < 0.3:
-			smoke = child
-	_check(
-		not dummy.visual._height_pivot.visible and smoke != null and not _has_vfx_named("death_poof"),
-		"沉下去之後：身體收掉、坑口冒一團煙（%s），不放被打死的爆開煙霧（%s）" % [smoke != null, _feedback_fx_names()],
-	)
-	_check(main_pit.contains(dummy.global_position), "掉坑的人沒有被彈出坑外")
-	# 死後正常復活：外觀還原（位置、旋轉、縮放）、復活點不在坑上。
-	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
-	await _wait(0.8)
-	var look := dummy.visual
-	_check(
-		dummy.is_alive() and not dummy.pit_death and look._height_pivot.visible and look._shadow.visible
-		and Vector2(look._height_pivot.position.x, look._height_pivot.position.z).length() < 0.001
-		and absf(look._height_pivot.rotation.y) < 0.001 and look.pit_fall_depth() == 0.0
-		and absf(look._height_pivot.scale.y - 1.0) < 0.15 and absf(look._height_pivot.scale.x - 1.0) < 0.15,
-		"掉坑死後正常復活，外觀還原（縮放 %.2f、水平偏移 %.3f、旋轉 %.3f）" % [
-			look._height_pivot.scale.y, Vector2(look._height_pivot.position.x, look._height_pivot.position.z).length(), look._height_pivot.rotation.y,
-		],
-	)
-	_check(
-		not StageEvents.hazard_at(get_tree(), dummy.global_position, _cfg.body_radius - 0.01),
-		"掉坑死後的復活點不在坑上",
-	)
-	# 復活點剛好挑在坑上：會被挪到坑邊，不會一復活又掉進去。
-	dummy.respawn(pit_center)
-	await _frames(3)
-	_check(
-		dummy.is_alive() and not StageEvents.hazard_at(get_tree(), dummy.global_position, _cfg.body_radius - 0.01),
-		"復活點落在坑上：挪到坑邊（離坑 %.2f 公尺），沒有掉進去" % main_pit.distance_to_point(dummy.global_position),
-	)
-
-	# 復活無敵擋不住掉坑（跟圈外即死一樣）。
-	_ready_fighter(dummy, pit_center + Vector3(-2.5, 0, 0))
-	dummy.invuln_left = 5.0
-	await _frames(1)
-	falls.clear()
-	dummy.push_away(Vector3.RIGHT, 2.5)
-	await _until(func() -> bool: return falls.has(dummy), 2.0)
-	_check(falls.has(dummy) and not dummy.is_alive() and dummy.pit_death, "復活無敵中被推進坑一樣死（坑不認無敵）")
-	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
-
-	# 跳斬落進坑：自己跳進去，死、HUD 寫掉進地洞、不算任何人的擊殺。
-	_park_enemies()
-	_ready_fighter(_player, pit_center + Vector3(4.5, 0, 0))
-	await _frames(1)
-	falls.clear()
-	pit_kills.clear()
-	kills_before = _total_kills()
-	_cast(_player, pit_center)
-	await _until(func() -> bool: return falls.has(_player), 3.0)
-	await _frames(2)
-	_check(
-		falls.has(_player) and not _player.is_alive() and _player.pit_death and main_pit.contains(_player.global_position),
-		"跳斬落進坑：直接死，沒有彈出來",
-	)
-	_check(
-		pit_kills.size() == 1 and pit_kills[0][1] == null and _total_kills() == kills_before,
-		"自己跳進坑不算任何人的擊殺",
-	)
-	_check(
-		respawn_label.visible and respawn_label.text.begins_with(GameHUD.PIT_DEATH_TEXT),
-		"玩家自己掉進坑，小字寫「%s」" % respawn_label.text,
-	)
-	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
-	await _settle()
-
-	# 被人打飛進坑：算打飛他的人的擊殺（跟打出圈同一套）。直接對假人下一記玩家的跳斬命中（往左飛），
-	# 起點離坑剛好是這一下會飛的距離，落點就是坑中心。
-	var fly := _cfg.knockback_distance * Knockback.hurt_multiplier(float(max_hp - 1) / max_hp)
-	_ready_fighter(_player, pit_center + Vector3(0, 0, 3.5))
-	_ready_fighter(dummy, pit_center + Vector3(fly, 0, 0))
-	_gm.camera_rig.snap_to_target()
-	await _frames(2)
-	falls.clear()
-	pit_kills.clear()
-	var player_kills := _player.kills
-	dummy.receive_hit(_player, 1, Vector3.LEFT)
-	await _until(func() -> bool: return falls.has(dummy), 3.0)
-	await _frames(2)
-	_check(
-		not dummy.is_alive() and dummy.pit_death and pit_kills.size() == 1 and pit_kills[0][1] == _player,
-		"被打飛落進坑：算打飛他的人的擊殺",
-	)
-	_check(_player.kills == player_kills + 1, "把人打進坑的人擊殺數 +1（%d → %d）" % [player_kills, _player.kills])
-	_check_middle_clear("把人打進坑")
-	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
-	await _settle()
-
-	# 反過來：玩家被假人打飛進坑，HUD 寫被誰打進地洞。
-	_ready_fighter(dummy, pit_center + Vector3(0, 0, 3.5))
-	_ready_fighter(_player, pit_center + Vector3(fly, 0, 0))
-	await _frames(2)
-	falls.clear()
-	var dummy_kills := dummy.kills
-	_player.receive_hit(dummy, 1, Vector3.LEFT)
-	await _until(func() -> bool: return falls.has(_player), 3.0)
-	await _frames(2)
-	_check(
-		not _player.is_alive() and _player.pit_death and dummy.kills == dummy_kills + 1
-		and respawn_label.visible and respawn_label.text.begins_with(GameHUD.PIT_KILLED_TEXT % dummy.display_name),
-		"玩家被打進坑：算對方的擊殺，小字寫「%s」" % respawn_label.text,
-	)
-	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
-	await _settle()
-	GameEvents.pit_killed.disconnect(on_pit_killed)
-
-	# 坑開在腳下沒走開：一樣掉進去死。
-	# 坑開在腳下的那格：右邊中段的空地，離上面兩格坑四格遠。只留 1.5 秒，順便測長回來。
-	_cfg.pit_open_time = 1.5
-	var under_cell := Vector2i(10, 6)
-	var under_center := _gm.arena.cell_center(under_cell)
-	var under_cells: Array[Vector2i] = [under_cell]
-	_ready_fighter(dummy, _gm.arena.cell_center(under_cell))
-	await _frames(1)
-	falls.clear()
-	events.start_pits(under_cells)
-	await _until(func() -> bool: return falls.has(dummy), _cfg.pit_crack_time + 1.5)
-	_check(
-		falls.has(dummy) and not dummy.is_alive() and dummy.pit_death,
-		"坑開在腳下沒走開：掉進去死",
-	)
-	events.pit_fallen.disconnect(on_fall)
-
-	# 長回來：腳下那格坑（留 1.5 秒）自己收掉、不算危險區、走得過去。上面兩格坑還開著（留 30 秒）。
-	var under_gone := func() -> bool: return not events.is_hazard(under_center, 0.0) and events.open_pit_at(under_center) == null
-	await _until(under_gone, _cfg.pit_crack_time + _cfg.pit_open_time + StagePit.CLOSE_TIME + 2.0)
-	_check(
-		under_gone.call() and main_pit.is_open(),
-		"坑 %.1f 秒後長回來（還沒到時間的坑照樣開著；腳下那格收掉 %s、上面的坑開著 %s）" % [
-			_cfg.pit_open_time, under_gone.call(), main_pit.is_open(),
-		],
-	)
-	await _until(func() -> bool: return dummy.is_alive(), _cfg.respawn_delay + 2.0)
-	_ready_fighter(dummy, under_center + Vector3(-2.2, 0, 0))
-	dummy.move_input = Vector2(1, 0)
-	await _wait(0.8)
-	dummy.move_input = Vector2.ZERO
-	_check(dummy.global_position.x > under_center.x + 0.3, "坑長回來之後走得過去")
-	# 剩下的坑收掉：碰撞層的坑位元也跟著拿掉。
-	events.clear_all()
-	await _frames(2)
-	_check(
-		events.get_pits().is_empty() and dummy.collision_mask & StagePit.LAYER == 0,
-		"坑都收掉後，角色不再撞得到坑的碰撞層",
-	)
-
-	# ---- 草叢起火 ----
-	var patch := _gm.arena.get_grass_patches()[0]
-	var inside := patch.global_position
-	_park_enemies()
-	_ready_fighter(dummy, inside)
-	_place(_player, inside + Vector3(0, 0, 4.0))
-	_gm.camera_rig.snap_to_target()
-	await _frames(3)
-	_check(_gm.stealth.is_concealed(dummy), "起火前：草叢裡的人是隱身的")
-	var patches: Array[GrassPatch] = [patch]
-	events.start_fire(patches)
-	var fire := events.get_fires()[0]
-	await _wait(0.8)
-	_check(
-		_gm.stealth.is_concealed(dummy) and dummy.health.hp == max_hp and events.is_hazard(inside, 0.0),
-		"冒煙警告中：還藏得住、不扣血，算危險區",
-	)
-	await _shot("74_stage_fire_smoke")
-	await _until(fire.is_burning, _cfg.fire_smoke_time + 1.0)
-	await _frames(2)
-	_check(fire.is_burning() and not _gm.stealth.is_concealed(dummy), "燒起來：草叢裡的人被逼現形")
-	var hp_start := dummy.health.hp
-	await _wait(_cfg.fire_damage_interval * 2.0 + 0.2)
-	_check(
-		hp_start - dummy.health.hp >= _cfg.fire_damage * 2,
-		"燒起來：待在裡面一直扣血（%.1f 秒扣了 %d）" % [_cfg.fire_damage_interval * 2.0 + 0.2, hp_start - dummy.health.hp],
-	)
-	await _shot("75_stage_fire_burn")
-	_set_ai_enabled_for(dummy, true)
-	await _until(func() -> bool: return not patch.contains(dummy.global_position), 3.0)
-	_check(not patch.contains(dummy.global_position), "AI 會離開著火的草叢")
-	_set_ai_enabled_for(dummy, false)
-	# AI 關掉時它可能正在跳斬（或被打飛）：等它落地回到自由狀態，不然後面擺回草裡會被那一下帶走。
-	await _until(func() -> bool: return dummy.state == SlimeCharacter.State.FREE, 3.0)
-
-	await _until(fire.is_burnt, _cfg.fire_burn_time + 1.0)
-	_ready_fighter(dummy, inside)
-	await _frames(3)
-	_check(
-		fire.is_burnt() and not patch.conceals() and not _gm.stealth.is_concealed(dummy),
-		"燒完：草沒了，站進去也藏不了人",
-	)
-	await _shot("76_stage_fire_burnt")
-	await _until(func() -> bool: return events.get_fires().is_empty(), _cfg.fire_regrow_time + 1.5)
-	_ready_fighter(dummy, inside)
-	await _frames(3)
-	_check(
-		patch.conceals() and _gm.stealth.is_concealed(dummy),
-		"燒光 %.0f 秒後草長回來、又能躲（火還在 %d 叢、壓平 %s、燒得藏不了 %s、假人狀態 %s、在草裡 %s、現形還剩 %.2f 秒）" % [
-			_cfg.fire_regrow_time, events.get_fires().size(), patch._flattened, patch._fire_blocks_hiding,
-			SlimeCharacter.State.keys()[dummy.state], patch.contains(dummy.global_position),
-			_gm.stealth._reveal_left.get(dummy, 0.0),
-		],
-	)
-
-	events.clear_all()
-	_cfg.wind_duration = saved_wind
-	_cfg.pit_open_time = saved_open
-	_cfg.fire_burn_time = saved_burn
-	_cfg.fire_regrow_time = saved_regrow
-	_ready_fighter(dummy, Vector3.ZERO)
-	_ready_fighter(_player, Vector3(0, 0, 3))
-	_park_enemies()
-	await _settle()
-
 
 func _report() -> void:
 	print("[autotest] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures.size()])

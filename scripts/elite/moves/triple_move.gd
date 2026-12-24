@@ -18,10 +18,6 @@ func is_airborne() -> bool:
 	return phase == Phase.ACTIVE and jump < int(data["jumps"])
 
 
-func is_walking() -> bool:
-	return not is_airborne()
-
-
 func _begin() -> void:
 	jump = 0
 	_aim()

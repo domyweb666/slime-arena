@@ -63,11 +63,7 @@ const ZONE_ANNOUNCE_TEXT := "%d 秒後縮圈，留在白線裡"
 const ZONE_DEATH_TEXT := "掉在安全區外"
 ## 被打出圈死掉（算打飛他的人的擊殺）：%s 是對方名字。
 const RING_OUT_DEATH_TEXT := "被 %s 打出圈"
-## 掉進地洞（地板塌陷的坑）死掉：自己掉進去；被打進去的，%s 是對方名字。
-const PIT_DEATH_TEXT := "掉進地洞"
-const PIT_KILLED_TEXT := "被 %s 打進地洞"
 const KILLED_TEXT := "被 %s 擊殺"
-const BURNT_TEXT := "被火燒倒"
 ## 勝利條件，%d 是目標殺數。
 const GOAL_TEXT := "先拿 %d 殺，或活到最後"
 ## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
@@ -340,17 +336,11 @@ func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, _elimina
 		var how := KILLED_TEXT
 		if victim.zone_death:
 			how = RING_OUT_DEATH_TEXT
-		elif victim.pit_death:
-			how = PIT_KILLED_TEXT
 		_death_text = how % killer.display_name
 	elif victim == _bomb_victim:
 		_death_text = BOMB_DEATH_TEXT
-	elif victim.pit_death:
-		_death_text = PIT_DEATH_TEXT
-	elif victim.zone_death:
-		_death_text = ZONE_DEATH_TEXT
 	else:
-		_death_text = BURNT_TEXT
+		_death_text = ZONE_DEATH_TEXT
 
 
 func _on_book_acquired(character: SlimeCharacter, book_type: int) -> void:
@@ -453,7 +443,7 @@ func _build_top_center() -> void:
 	chip.content_margin_bottom = 0.0
 	_timer_label.add_theme_stylebox_override(&"normal", chip)
 	column.add_child(_timer_label)
-	# 這一格固定佔一行高，字收掉時下面的場地事件小字才不會跳上來。
+	# 這一格固定佔一行高，字收掉時版面才不會跳。
 	var line := Control.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.custom_minimum_size.y = NOTICE_LINE_HEIGHT

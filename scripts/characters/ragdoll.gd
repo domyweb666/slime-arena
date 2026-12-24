@@ -7,12 +7,11 @@ extends Node
 ## 擊飛時腰要貼著遊戲算好的位置走。這裡只跟平地、圓牆、木箱碰，碰不到角色與掉落物。
 ##
 ## 三級：nudge()（輕推，彈回來）、launch()（打飛，腰跟著角色、其他癱軟）、die()（整個放掉）。
-## 另外 fall() 是掉進地洞：腰照固定的時間滑進洞裡，其他亂揮。
 ## 數值都在 resources/ragdoll_config.tres。
 
-enum Mode { OFF, FLY, RECOVER, DEAD, PIT }
+enum Mode { OFF, FLY, RECOVER, DEAD }
 ## 名額的順位，大的先。
-enum Tier { FLY, PIT, DEAD, FINALE }
+enum Tier { FLY, DEAD, FINALE }
 
 const CONFIG_PATH := "res://resources/ragdoll_config.tres"
 
@@ -110,11 +109,6 @@ const LAY_ARM := Vector2(48.0, 128.0)
 const LAY_FORE := Vector2(0.0, 48.0)
 const LAY_LEG := Vector2(10.0, 34.0)
 const LAY_HEAD := 24.0
-## 掉洞：亂揮的是哪幾個點、多快（弧度／秒）、往上甩佔幾成；腰往下掉的曲線是時間的幾次方。
-const FLAIL_POINTS: Array[int] = [HAND_L, HAND_R, FOOT_L, FOOT_R]
-const FLAIL_RATE := 24.0
-const FLAIL_LIFT := 0.35
-const PIT_DROP_POWER := 1.8
 ## 往前探木箱的距離（公尺）。
 const OBSTACLE_REACH := 0.45
 
@@ -162,11 +156,6 @@ var _anchor_slip := Vector3.ZERO
 ## 這次往哪飛、飛到幾成了。
 var _fly_direction := Vector3.RIGHT
 var _fly_progress := 0.0
-## 掉洞：坑中心、坑半寬、踩空那一刻腰在哪、掉到幾成了。
-var _pit_center := Vector3.ZERO
-var _pit_half := 0.6
-var _pit_from := Vector3.ZERO
-var _pit_progress := 0.0
 ## 攤平：開始幾秒了（負的 = 還沒碰到地）、仰躺是 1 趴著是 -1、頭朝哪、每個身體質點在身體平面上的位置（x 往左、y 往頭）。
 var _lay_time := -1.0
 var _lay_side := 1.0
@@ -287,7 +276,7 @@ func pelvis() -> Vector3:
 
 ## 往受力方向推一下上半身再彈回來，疊在原本動作上。
 func nudge(direction: Vector3, stagger: bool) -> void:
-	if not config.enabled or _mode in [Mode.FLY, Mode.DEAD, Mode.PIT]:
+	if not config.enabled or _mode in [Mode.FLY, Mode.DEAD]:
 		return
 	var push := Vector2(direction.x, direction.z)
 	if push.length() < 0.05:
@@ -302,7 +291,7 @@ func nudge(direction: Vector3, stagger: bool) -> void:
 
 ## 被打飛。height 是會彈多高；太矮的只踉蹌。要在角色離開地面之前呼叫（姿勢從現在這一刻接手）。
 func launch(direction: Vector3, height: float) -> void:
-	if not config.enabled or _mode in [Mode.DEAD, Mode.PIT]:
+	if not config.enabled or _mode == Mode.DEAD:
 		return
 	if height < config.limp_min_height:
 		if _mode != Mode.FLY:
@@ -359,34 +348,6 @@ func launch_speed(distance: float) -> float:
 	return clampf(distance * config.death_speed_per_meter, config.death_min_speed, config.death_max_speed)
 
 
-## 踩空掉進地洞：center 是坑中心、half 是坑半寬。掉到幾成由 set_pit_progress 每幀給，跟原本的下沉畫面同一個時間。
-## 回傳有沒有接手；沒有就是原本那樣縮小沉下去。
-func fall(center: Vector3, half: float, finale := false) -> bool:
-	if not config.enabled or not config.pit_enabled or _mode == Mode.DEAD or not _claim(Tier.FINALE if finale else Tier.PIT):
-		return false
-	if _mode != Mode.FLY:
-		_capture()
-	_mode = Mode.PIT
-	_time = 0.0
-	_pit_center = center
-	_pit_half = half
-	_pit_progress = 0.0
-	_pit_from = (_points[HIP_L] + _points[HIP_R]) * 0.5
-	_anchor = _pit_from
-	_anchor_before = _anchor
-	# 往坑裡栽過去；剛好在正中間就隨便挑一邊。
-	var toward := center - _pit_from
-	toward.y = 0.0
-	if toward.length() < 0.15:
-		toward = Vector3.RIGHT.rotated(Vector3.UP, _random.randf() * TAU)
-	_spin(toward, config.pit_spin * _random.randf_range(0.8, 1.2), 0.45)
-	return true
-
-
-func set_pit_progress(progress: float) -> void:
-	_pit_progress = progress
-
-
 ## 馬上變回原本的動作，什麼都不留（復活、上結算台）。
 func reset() -> void:
 	restore_animation()
@@ -438,17 +399,13 @@ func apply(delta: float) -> void:
 				_check_rest(delta)
 			_weight = clampf(maxf(_weight, _time / BLEND_IN), 0.0, 1.0)
 			_write_pose()
-		Mode.PIT:
-			_simulate(delta)
-			_weight = clampf(maxf(_weight, _time / BLEND_IN), 0.0, 1.0)
-			_write_pose()
 		Mode.RECOVER:
 			_apply_recover()
 
 
-## 腰釘在指定的位置上（打飛、掉洞）。
+## 腰釘在指定的位置上（打飛）。
 func _is_led() -> bool:
-	return _mode == Mode.FLY or _mode == Mode.PIT
+	return _mode == Mode.FLY
 
 
 ## 要一個名額。滿了就把順位比我低的趕走；都不比我低就回傳 false。決勝的那一個不佔名額，一定要得到。
@@ -562,8 +519,6 @@ func _simulate(delta: float) -> void:
 	if _mode == Mode.FLY:
 		_fly_progress = _character.knockback.progress()
 		_anchor = _anchor_target(_fly_progress) + _anchor_slip * (1.0 - smoothstep(0.0, 0.6, _fly_progress))
-	elif _mode == Mode.PIT:
-		_anchor = _pit_hips()
 	else:
 		_find_obstacle(delta)
 		_start_laying(delta)
@@ -610,8 +565,6 @@ func _step(hop: Vector3) -> void:
 	var laying := _lay_shifts() if _lay_time >= 0.0 else PackedVector3Array()
 	var keep := exp(-(AIR_DRAG + (LAY_DAMP if _lay_time >= 0.0 else 0.0)) * STEP)
 	var carried := hop * config.fly_carry if _is_led() else Vector3.ZERO
-	if _mode == Mode.PIT:
-		_flail()
 	for i in POINT_COUNT:
 		var velocity := ((_velocities[i] + pull) * keep).limit_length(MAX_SPEED)
 		velocity.y = minf(velocity.y, MAX_RISE)
@@ -642,7 +595,7 @@ func _step(hop: Vector3) -> void:
 		var velocity := (_points[i] - _before[i]) / STEP
 		velocity.x *= tire
 		velocity.z *= tire
-		if _mode != Mode.PIT and _points[i].y <= POINT_RADIUS[i] * _scale + 0.01:
+		if _points[i].y <= POINT_RADIUS[i] * _scale + 0.01:
 			var grip := slide if Vector2(velocity.x, velocity.z).length() > STICK_SPEED else STICK_GRIP
 			velocity.x -= velocity.x * grip
 			velocity.z -= velocity.z * grip
@@ -795,38 +748,7 @@ func _collide() -> void:
 
 func _keep_clear(index: int, point: Vector3) -> Vector3:
 	var radius := POINT_RADIUS[index] * _scale
-	return _keep_in_pit(index, point, radius) if _mode == Mode.PIT else _keep_inside(point, radius)
-
-
-## 掉洞：洞口上面隨便動；洞口外面的撐在地上，低於地面的不能超出洞壁。往比較近的那一邊推，沉到後面一律往洞裡推。
-## 握著的劍在地面上不擋，低於地面就收進洞裡（1.9 公尺長，會直直插進去）；掃過洞緣的那一截材質不會畫。
-func _keep_in_pit(index: int, point: Vector3, radius: float) -> Vector3:
-	if point.y >= (0.0 if index >= BODY_POINTS else radius):
-		return point
-	var room := maxf(_pit_half - radius, 0.05)
-	var offset := point - _pit_center
-	var over := maxf(absf(offset.x), absf(offset.z)) - room
-	if over <= 0.0:
-		return point
-	if radius - point.y < over and _pit_progress < 0.6 and index < BODY_POINTS:
-		return Vector3(point.x, radius, point.z)
-	return Vector3(_pit_center.x + clampf(offset.x, -room, room), point.y, _pit_center.z + clampf(offset.z, -room, room))
-
-
-## 掉洞時腰在哪：水平先快後慢滑到坑中心，往下越掉越快。
-func _pit_hips() -> Vector3:
-	var slide := 1.0 - (1.0 - _pit_progress) * (1.0 - _pit_progress)
-	var at := _pit_from.lerp(_pit_center, slide)
-	at.y = lerpf(_pit_from.y, -config.pit_depth, pow(_pit_progress, PIT_DROP_POWER))
-	return at
-
-
-## 掉洞時手腳亂揮：四肢末端各照自己的節奏被甩來甩去，整體往上飄（身體掉得比手腳快）。
-func _flail() -> void:
-	for i in FLAIL_POINTS.size():
-		var beat := _time * FLAIL_RATE + i * 1.9
-		var swing := Vector3(sin(beat), cos(beat * 0.8) * 0.7 + FLAIL_LIFT, sin(beat * 1.3 + 1.0))
-		_velocities[FLAIL_POINTS[i]] += swing * config.pit_flail * STEP
+	return _keep_inside(point, radius)
 
 
 # ---------- 攤平 ----------
@@ -961,7 +883,7 @@ func _write_pose() -> void:
 		local[i] = into * _shown[i]
 	_fit_limbs(local)
 	var bases := _bases_from(local)
-	for side in (0 if _mode == Mode.PIT else 2):
+	for side in 2:
 		bases[B_ANKLE_L + side] = _toe_above_ground(side, bases[B_ANKLE_L + side])
 	for i in bases.size():
 		bases[i] = bases[i] * _corrections[i]
@@ -1171,8 +1093,6 @@ static func _between(parent: Basis, child: Basis) -> Quaternion:
 
 ## 混進布娃娃、混回站姿的途中腳或手低於地面、伸到牆外：整個人抬高一點、往場內挪一點。
 func _keep_pose_clear() -> void:
-	if _character.pit_death:
-		return
 	var at := _skeleton.global_transform
 	var sunk := 0.0
 	var fix := Vector3.ZERO

@@ -53,14 +53,14 @@ func _test_case(diameter: int, fighters: int) -> void:
 		for child in character.get_children():
 			if child is AIController or child is PlayerController:
 				child.process_mode = Node.PROCESS_MODE_DISABLED
-	for node: Node in [_gm.match_manager, _gm.book_spawner, _gm.item_spawner, _gm.stage_events, _gm.finisher_director]:
+	for node: Node in [_gm.match_manager, _gm.book_spawner, _gm.item_spawner, _gm.finisher_director]:
 		node.process_mode = Node.PROCESS_MODE_DISABLED
 	_gm.safe_zone.lethal = false
 	_check(is_equal_approx(ArenaBounds.radius, diameter * 0.5) and is_equal_approx(_cfg.arena_half_size, diameter * 0.5), "%s：場地半徑照比賽設定" % tag)
 	for count in [4, 6, 8, 10]:
 		_test_spawns(count, tag)
 	_test_points(tag)
-	_test_pits(tag)
+	_test_cells(tag)
 	_test_zone(tag)
 	await _test_walls(tag)
 	await _test_knockback_bounce(tag)
@@ -121,15 +121,9 @@ func _test_points(tag: String) -> void:
 	_check(inside, "%s：瞄著牆邊的人丟的炸彈也落在場內" % tag)
 
 
-func _test_pits(tag: String) -> void:
-	var inside := true
-	var found := 0
-	for i in 20:
-		for cell in _gm.stage_events._pick_pit_cells():
-			inside = inside and _gm.arena.has_cell(cell, _cfg.body_radius)
-			found += 1
+func _test_cells(tag: String) -> void:
 	var size := _gm.arena.cell_size()
-	_check(inside and found > 0 and absf(size - Arena.CELL_TARGET_SIZE) < 0.1, "%s：地洞整格在場內，一格大小不隨場地變（%.2f 公尺）" % [tag, size])
+	_check(absf(size - Arena.CELL_TARGET_SIZE) < 0.1, "%s：一格大小不隨場地變（%.2f 公尺）" % [tag, size])
 
 
 func _test_zone(tag: String) -> void:

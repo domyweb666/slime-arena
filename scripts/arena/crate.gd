@@ -24,7 +24,7 @@ const DEBRIS_SIZE := 1.6
 const DEBRIS_HEIGHT := 0.012
 const DEBRIS_TIME := 1.2
 const DEBRIS_FADE_TIME := 0.4
-## 平塗畫風的碎箱不淡出：整張切成一邊幾格的亂數格，分幾階破洞到消失（同草叢火焦痕的做法）。
+## 平塗畫風的碎箱不淡出：整張切成一邊幾格的亂數格，分幾階破洞到消失。
 const DEBRIS_FLAT_NOISE_CELLS := 8
 const DEBRIS_FLAT_STEPS := 5.0
 ## 平塗碎箱的材質：顏色與透明度照貼圖，每格一個 0～1 的亂數，比 hole 小的格子整格不畫。
@@ -229,7 +229,7 @@ func _spawn_debris() -> void:
 	tween.tween_callback(debris.queue_free)
 
 
-## 平塗畫風的碎箱：同一張圖，停 DEBRIS_TIME 後破洞分 DEBRIS_FLAT_STEPS 階變大（做法同草叢火的平塗焦痕）。
+## 平塗畫風的碎箱：同一張圖，停 DEBRIS_TIME 後破洞分 DEBRIS_FLAT_STEPS 階變大。
 func _spawn_flat_debris() -> void:
 	if _debris_flat_shader == null:
 		_debris_flat_shader = Shader.new()

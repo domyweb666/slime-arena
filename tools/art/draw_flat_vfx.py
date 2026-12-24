@@ -634,61 +634,7 @@ def dust_puff(n):
     return frames
 
 
-def fire_smoke(n):
-    """失火冒的黑煙（面向鏡頭，錨點在底）：一小團從底下冒出來、邊升邊長大→破洞→撕成煙絲。"""
-    lumps = [(0, 0, 14), (-12, -10, 10), (11, -13, 11.5), (-3, -24, 8.5)]
-    holes = [(0, -1, 9.5, 0.35), (11, -13, 7.5, 0.5), (-12, -10, 6.5, 0.45)]
-    frames = []
-    for f in range(n):
-        c = Cel(96, 160, 1.6, 48, 150)
-        rng = random.Random(8400 + f)
-        t = f / (n - 1)
-        rise = -8 - 62 * t
-        g = 0.5 + 0.5 * ease(t * 1.8)
-        shrink = 1 - 0.5 * max(0.0, (t - 0.55) / 0.45)
-        for i, (x, y, r) in enumerate(lumps):
-            if t > 0.75 and i % 2 == f % 2:
-                continue
-            lump(c, x * g + 4 * math.sin(t * 5 + i), y * g + rise, r * g * shrink, rng, SMOKE, SMOKE_SHADE, SMOKE_LIGHT, 4)
-        grow_holes(c, [(x * g, y * g + rise, r, s) for x, y, r, s in holes], t, rng)
-        if t > 0.5:
-            for i in range(3):
-                if (i + f) % 3 == 0:
-                    continue
-                c.paint(c.poly(sliver((-9, 2, 10)[i], rise - 14 - 4 * i, -90 + (-22, 10, 26)[i], 11, 2.6, 0.3)),
-                        SMOKE if i % 2 else SMOKE_SHADE)
-        frames.append(c)
-    return frames
-
-
 # ── 火 ──────────────────────────────────────
-def fire_flame(n):
-    """失火的火舌（面向鏡頭，錨點在底，會循環）：三根高矮不一的紅火舌輪流竄高，裡面橘、黃，底下一小塊奶油白；
-    上面偶爾甩出一兩片離開的小火。每格火舌的彎向、高度都重抽。"""
-    frames = []
-    for f in range(n):
-        c = Cel(96, 128, 1.28, 48, 120)
-        rng = random.Random(9500 + f)
-        ph = math.tau * f / n
-        tongues = [(-13, 40 + 12 * math.sin(ph), 17, -0.12), (2, 62 + 14 * math.sin(ph + 2.1), 21, 0.1),
-                   (15, 36 + 12 * math.sin(ph + 4.2), 15, 0.16)]
-        for layer, (col, k, wk) in enumerate([(RED, 1.0, 1.0), (ORANGE, 0.78, 0.72), (YELLOW, 0.5, 0.42)]):
-            for x, hgt, w, bend in tongues:
-                b = bend * (1 if (f + layer) % 2 else -1) + rng.uniform(-0.05, 0.05)
-                c.paint(c.poly(sliver(x * (1 - 0.15 * layer), 2, -90 + rng.uniform(-6, 6), hgt * k, w * wk, b, 0.22)), col)
-        c.paint(c.poly(blob(1, -5, 6, rng, 0.25, 3)), CREAM)
-        # 離開的小火
-        for i in range(2):
-            if (f + i) % 3 == 0:
-                continue
-            y = -58 - 10 * ((f + 2 * i) % 3) - 6 * i
-            c.paint(c.poly(sliver((-8, 9)[i] + rng.uniform(-3, 3), y, -90 + rng.uniform(-25, 25), 9, 3.4, 0.2)),
-                    ORANGE if i else RED)
-        c.cut(c.below(0))
-        frames.append(c)
-    return frames
-
-
 def fuse_spark(n):
     """炸彈引信的火花（面向鏡頭，會循環）：一小顆長短不一的四芒星，每格換方向。"""
     frames = []
@@ -750,7 +696,7 @@ def bomb_blast(n):
     return frames
 
 
-# ── 復活、撿東西、必殺球光環、風 ──────────────────────────────
+# ── 復活、撿東西、必殺球光環 ──────────────────────────────
 TEAL, MINT, PALE = "20d6c7", "a6fcdb", "cdf7e2"
 
 
@@ -860,31 +806,6 @@ def orb_halo(n):
     return frames
 
 
-def wind_streak(seed, layout):
-    """風線（平鋪在空中，會循環）：一長一短兩道彎彎的尖條加一個小勾，奶油白裡夾一小截白；每格重畫、缺口換位置。
-    layout：[(x, y, 長, 寬, 彎)]，風往 +x 吹。"""
-    def draw(n):
-        frames = []
-        for f in range(n):
-            c = Cel(256, 64, 2.56, 128, 32)
-            rng = random.Random(seed * 100 + f)
-            for i, (x, y, length, width, bend) in enumerate(layout):
-                b = bend * rng.uniform(0.7, 1.3)
-                m = c.poly(sliver(x + rng.uniform(-2, 2), y + rng.uniform(-0.6, 0.6), 0, length, width, b, 0.7))
-                # 缺口：每格換位置
-                gx = x + length * (0.25 + 0.5 * ((f + i) % 3) / 3.0)
-                m &= ~c.poly(sliver(gx, y - 4, 70, 9, 2.2 + 0.4 * i, 0.0, 0.5))
-                c.paint(m, CREAM)
-                if i == 0:
-                    c.paint(c.poly(sliver(x + length * 0.55, y + b * length * 0.6, 0, length * 0.3, width * 0.4, b, 0.6)) & m, WHITE)
-            # 頭上的小勾
-            hx, hy, hl = layout[0][0] + layout[0][2] - 4, layout[0][1], 9
-            c.paint(c.poly(arc(hx, hy - 3.5, 3.5, -80, 120 + 20 * (f % 2), 1.6, rng)), CREAM)
-            frames.append(c)
-        return frames
-    return draw
-
-
 def ground_sketch(n):
     """一直顯示在地上的圈（落點圈、瞄準圈、炸彈預告圈、必殺球腳下的圈）用的手繪線（貼地、會循環）：
     白色，遊戲裡乘上呼叫的人給的顏色。幾段粗細不均的弧接成一圈、留四五個斷口，每格重畫、斷口挪位置；
@@ -923,14 +844,9 @@ EFFECTS = {
     "halo-amber": (halo((ORANGE, AMBER), 24), 4, 35, (64, 64), False),
     "halo-red": (halo((DEEP_RED, RED), 25), 4, 35, (64, 64), False),
     "bomb-blast": (bomb_blast, 13, 60, (128, 150), False),
-    "fire-flame": (fire_flame, 6, 90, (48, 120), False),
-    "fire-smoke": (fire_smoke, 9, 100, (48, 150), False),
     "fuse-spark": (fuse_spark, 4, 60, (24, 24), False),
     "orb-halo": (orb_halo, 6, 110, (96, 96), False),
     "ground-sketch": (ground_sketch, 4, 120, (128, 128), True),
-    "wind-streak-a": (wind_streak(31, [(-46, -3, 92, 5.0, 0.05), (-30, 6, 48, 3.0, -0.04)]), 3, 110, (128, 32), False),
-    "wind-streak-b": (wind_streak(32, [(-40, 3, 78, 4.2, -0.06), (-10, -6, 40, 2.6, 0.05)]), 3, 110, (128, 32), False),
-    "wind-streak-c": (wind_streak(33, [(-44, 0, 60, 3.6, 0.08), (-20, 7, 62, 2.4, 0.03)]), 3, 110, (128, 32), False),
 }
 # 原本就有、要跟舊版對照的九種
 OLD_EFFECTS = ["hit-spark", "crit-hit", "kill-burst", "slam-burst", "shockwave-ring", "dust-puff", "death-poof",

@@ -94,11 +94,6 @@ func is_airborne() -> bool:
 	return false
 
 
-## 用走的（坑會擋住）；衝撞、跳起來的不是。
-func is_walking() -> bool:
-	return true
-
-
 ## 擋不擋得下從 point 打過來的攻擊。
 func blocks_from(_point: Vector3) -> bool:
 	return false

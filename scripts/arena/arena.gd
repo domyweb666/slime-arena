@@ -1,6 +1,6 @@
 class_name Arena
 extends Node3D
-## 圓形競技場：牆的碰撞、場地格子（塌陷用）、五叢草（GameConfig.grass_enabled 關掉就不放）、可破壞木箱（CRATE_CELLS，現在是空的），以及出生點。
+## 圓形競技場：牆的碰撞、場地格子（草叢、木箱用）、五叢草（GameConfig.grass_enabled 關掉就不放）、可破壞木箱（CRATE_CELLS，現在是空的），以及出生點。
 ## 大小照 ArenaBounds.radius（這一場的 MatchRules.arena_diameter），所以要在 ArenaBounds.set_diameter() 之後才加進場景。
 ## 看得到的沙地、矮牆、看台全部在 ArenaDressing，換美術只動那個檔。
 
@@ -8,7 +8,7 @@ extends Node3D
 const WALL_SEGMENTS := 48
 const WALL_THICKNESS := 1.0
 const WALL_COLLIDER_HEIGHT := 4.0
-## 場地格子大約多寬（公尺）：實際寬度是直徑除以整數格，不管場地多大，一格（一個坑）都差不多這麼大。
+## 場地格子大約多寬（公尺）：實際寬度是直徑除以整數格，不管場地多大，一格都差不多這麼大。
 const CELL_TARGET_SIZE := 1.23
 ## 出生點離圓心的距離，占半徑的比例。
 const SPAWN_RATIO := 0.8
@@ -36,7 +36,7 @@ func _ready() -> void:
 	_build_crates()
 
 
-## 開場站位那一圈上平均分布的幾個點（場地事件挑坑時避開）。
+## 開場站位那一圈上平均分布的幾個點。
 func get_spawn_points() -> Array[Vector3]:
 	return spawn_points_for(SPAWN_RING_COUNT)
 

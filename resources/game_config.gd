@@ -336,11 +336,10 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var zone_round_ratio: Array[float] = [0.75, 0.5375, 0.375]
 ## 圈外即死：站在圈外（包含被縮進來的圈邊掃到）立刻死一次、扣一條命。人在空中（跳斬、被擊飛）不判，落地還在圈外才死。
 ## 圈不認復活無敵。被人打飛後，擊飛中或落地後這麼多秒內死在圈外，算打飛他的人的擊殺；超過就不算任何人的。
-## 掉進地洞（地板塌陷的坑）的擊殺也照這個時窗算。
 @export var zone_kill_credit_window := 1.0
 
 @export_group("草叢")
-## 場上放不放草叢。預設不放（2026-12-22 多米：草拿掉）：整場沒有草（沒得躲、沒得埋伏、草叢起火燒不到東西）。
+## 場上放不放草叢。預設不放（2026-12-22 多米：草拿掉）：整場沒有草（沒得躲、沒得埋伏）。
 ## 命令列 -- --grass 開回來、-- --no-grass 關掉；整組自動試玩會自己開（Autotest.prepare_config）。
 @export var grass_enabled := false
 ## 草叢的半徑（公尺，圓形）。五叢的位置寫在 Arena 的 GRASS_SPOTS。
@@ -381,34 +380,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var finisher_radius_scale := 1.6
 @export var finisher_duration := 10.0
 
-@export_group("場地事件")
-## 每場隨機來一次場地事件（地板塌陷／強風／草叢起火三選一，StageEvents），開始的時間在這個區間裡隨機（對戰開始後第幾秒）。
-## 會盡量避開縮圈正在縮的那幾秒（預告到事件主段結束整段都不碰縮圈；排不開才不管）。
-@export var stage_event_time_min := 70.0
-@export var stage_event_time_max := 100.0
-## 事件開始前幾秒 HUD 先跳預告（事件名稱＋一句說明）。
-@export var stage_event_announce_time := 3.0
-## 地板塌陷：幾個坑、每個坑最多幾格（1～這個數，相連）；所有坑加起來最多占安全區面積的幾成。
-@export var pit_count := 3
-@export var pit_max_cells := 2
-@export_range(0.0, 0.5) var pit_max_zone_ratio := 0.2
-## 地板先裂開閃警告幾秒、變成坑留幾秒（之後長回來）。
-@export var pit_crack_time := 2.0
-@export var pit_open_time := 10.0
-## 強風：吹幾秒；站著、走路、暈眩時被吹的速度（公尺／秒，順風走變快、逆風走變慢）；被擊飛時被吹的速度（擊飛往風向偏）。
-@export var wind_duration := 8.0
-@export var wind_walk_speed := 1.8
-@export var wind_knockback_speed := 4.0
-## 草叢起火：燒幾叢（隨機 min～max 叢）、先冒煙警告幾秒、燒幾秒、燒完多久長回來。
-@export var fire_patch_min := 1
-@export var fire_patch_max := 2
-@export var fire_smoke_time := 2.0
-@export var fire_burn_time := 6.0
-@export var fire_regrow_time := 15.0
-## 站在燒著的草裡，每隔幾秒扣一次血、一次扣多少。
-@export var fire_damage_interval := 1.0
-@export var fire_damage := 8
-
 @export_group("場地與鏡頭")
 ## 圓形場地的直徑（公尺）。每場可以自己指定（MatchRules.next），這是沒指定時的預設。
 @export var arena_diameter := 16.0
@@ -445,7 +416,7 @@ var arena_half_size: float:
 ## 時間到，活著的人裡擊殺數最高的有好幾個人同分：這幾個人進突然死亡，其他活著的人出局。
 ## 順序：大字「突然死亡！」預告幾秒（這段大家停手）→ 留下的人血都變成 sudden_death_hp（被打一下就倒）→ 天上開始掉炸彈。
 ## 突然死亡裡先打死人的人獲勝（這一殺放決勝特寫）；被炸死不算任何人的擊殺，炸到只剩一個人就是他贏（不放特寫）。
-## 這段期間不出技能書、問號箱（木箱打碎也不掉）；必殺球與場地事件照對戰時刻表，時間停在終點也不會再來。
+## 這段期間不出技能書、問號箱（木箱打碎也不掉）；必殺球照對戰時刻表，時間停在終點也不會再來。
 @export var sudden_death_announce_time := 2.0
 @export var sudden_death_hp := 1
 ## 炸彈：地上先畫紅色預告圈幾秒才炸；最後幾秒看得到炸彈從天上掉下來、從多高掉。

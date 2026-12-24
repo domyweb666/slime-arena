@@ -119,7 +119,7 @@ func _open(fighters: int, diameter: float, still: bool) -> void:
 			if child is AIController:
 				child.process_mode = Node.PROCESS_MODE_DISABLED
 	_gm.safe_zone.lethal = false
-	for system: Node in [_gm.stage_events, _gm.finisher_director, _gm.book_spawner, _gm.item_spawner, _gm.respawn_manager]:
+	for system: Node in [_gm.finisher_director, _gm.book_spawner, _gm.item_spawner, _gm.respawn_manager]:
 		system.process_mode = Node.PROCESS_MODE_DISABLED
 	for crate in _gm.arena.get_crates():
 		crate.global_position.y = -50.0

@@ -39,8 +39,6 @@ var respawn_manager: RespawnManager
 var stealth: StealthSystem
 var book_spawner: BookSpawner
 var item_spawner: ItemBoxSpawner
-## 場地事件（每場一次：地板塌陷／強風／草叢起火）。
-var stage_events: StageEvents
 ## 必殺球（照時刻表出球、打破的人拿到三連斬）。
 var finisher_director: FinisherOrbDirector
 ## 突然死亡（時間到同分的人留下來、血變一擊就倒、天上掉炸彈）。
@@ -161,11 +159,6 @@ func _ready() -> void:
 	item_spawner.setup(match_manager, safe_zone)
 	add_child(item_spawner)
 
-	stage_events = StageEvents.new()
-	stage_events.name = "StageEvents"
-	stage_events.setup(match_manager, safe_zone, arena, characters)
-	add_child(stage_events)
-
 	finisher_director = FinisherOrbDirector.new()
 	finisher_director.name = "FinisherOrbDirector"
 	finisher_director.setup(match_manager, safe_zone, characters, camera_rig)
@@ -206,11 +199,6 @@ func _ready() -> void:
 	pause_menu.restart_requested.connect(_restart)
 	pause_menu.home_requested.connect(_go_home)
 	add_child(pause_menu)
-	# 場地事件的提示掛在 HUD 底下（預告、進行中、風向箭頭）。
-	var stage_event_hud := StageEventHud.new()
-	stage_event_hud.name = "StageEventHud"
-	stage_event_hud.setup(stage_events, camera_rig.camera, match_manager)
-	hud.add_child(stage_event_hud)
 	# 畫面外的對手、縮圈往哪走的箭頭掛在 HUD 底下。
 	var edge_arrows := EdgeArrows.new()
 	edge_arrows.setup(self)
@@ -223,7 +211,7 @@ func _ready() -> void:
 	if sim == null:
 		var controller := _find_player_controller(player)
 		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button, hud.attack_button)
-		controller.setup_tap(safe_zone, stealth, stage_events)
+		controller.setup_tap(safe_zone, stealth)
 	var profiles := AIProfile.pick_for_match(characters.size(), _difficulty())
 	for i in characters.size():
 		var ai_controller := _find_ai_controller(characters[i])

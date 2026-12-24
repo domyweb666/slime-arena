@@ -30,9 +30,6 @@ signal book_acquired(character: SlimeCharacter, book_type: int)
 ## 落地時人在安全區外，立刻死一次（緊接著就發 character_died）。
 ## killer 是剛把他打飛出圈的人（擊飛中或落地後 zone_kill_credit_window 秒內）；自己走出去就是 null。
 signal zone_killed(victim: SlimeCharacter, killer: SlimeCharacter)
-## 掉進地洞（場地事件「地板塌陷」的坑），立刻死一次（緊接著就發 character_died）。
-## killer 跟圈外即死同一套：剛把他打飛的人；自己掉進去就是 null。
-signal pit_killed(victim: SlimeCharacter, killer: SlimeCharacter)
 ## 撿到問號箱、抽到道具。item_type 是 PowerItem.Type。
 signal item_acquired(character: SlimeCharacter, item_type: int)
 ## 用掉身上的道具。
@@ -47,8 +44,6 @@ signal wall_bounced(character: SlimeCharacter)
 signal air_clashed(first: SlimeCharacter, second: SlimeCharacter, at: Vector3)
 ## 有人踩到黏液地雷被黏住。
 signal mine_triggered(victim: SlimeCharacter, placer: SlimeCharacter, at: Vector3)
-## 被場地事件傷到（掉坑、站在燒著的草裡）。沒有攻擊者。
-signal stage_damaged(victim: SlimeCharacter, damage: int)
 ## 被突然死亡的炸彈炸到。沒有攻擊者。
 signal bomb_damaged(victim: SlimeCharacter, damage: int)
 ## 木箱被跳斬打碎。attacker 是打碎它的人。

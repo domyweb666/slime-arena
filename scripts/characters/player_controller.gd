@@ -28,7 +28,6 @@ var _aim_stick: TouchStick
 var _attack_button: AttackButton
 var _zone: SafeZone
 var _stealth: StealthSystem
-var _stage_events: StageEvents
 var _mouse_position := Vector2.ZERO
 var _mouse_held := false
 ## 滑鼠左鍵按著；_attack_clicked 是點得比一幀還快的那一下。
@@ -57,12 +56,11 @@ func setup(
 	item_button.tapped.connect(_use_item)
 
 
-## 點一下自動挑落點要知道的事：安全區、看不看得到對方、地上有沒有坑。
-func setup_tap(safe_zone: SafeZone, stealth: StealthSystem, stage_events: StageEvents) -> void:
+## 點一下自動挑落點要知道的事：安全區、看不看得到對方。
+func setup_tap(safe_zone: SafeZone, stealth: StealthSystem) -> void:
 	_zone = safe_zone
 	_stealth = stealth
 	_character.melee.can_see = func(other: SlimeCharacter) -> bool: return _stealth.can_see(_character, other)
-	_stage_events = stage_events
 
 
 func _process(_delta: float) -> void:
@@ -168,7 +166,7 @@ func _tap_offset() -> Vector3:
 
 
 func _is_safe_landing(point: Vector3) -> bool:
-	return _zone.is_inside(point) and _stage_events.open_pit_at(point) == null
+	return _zone.is_inside(point)
 
 
 ## 滑鼠指到的地面位置（射線打到 y = 0 的平面）。

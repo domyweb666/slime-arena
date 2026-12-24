@@ -129,8 +129,6 @@ var _blades: Node3D
 var _flattened := false
 var _regrow_left := 0.0
 var _regrow_tween: Tween
-## 場地事件「草叢起火」（GrassFire 設）：燒的時候、燒光的時候藏不了人。
-var _fire_blocks_hiding := false
 
 
 func _ready() -> void:
@@ -190,19 +188,11 @@ func reach() -> float:
 
 ## 現在藏不藏得了人（被壓平的期間藏不了）。
 func conceals() -> bool:
-	return not _flattened and not _fire_blocks_hiding
-
-
-## 場地事件「草叢起火」：燒起來、燒光時設 true（藏不了人，裡面的人被逼現形），長回來設 false。外觀由 GrassFire 管。
-func set_fire_blocks_hiding(on: bool) -> void:
-	_fire_blocks_hiding = on
+	return not _flattened
 
 
 ## 被跳斬砸到：草瞬間壓扁、草皮換成踩扁的那張、噴幾片碎草，過一陣子自己長回來。已經壓平時再砸會重新計時。
-## 場地事件燒著或燒光的時候沒草可壓，什麼都不做（不然燒完長回來後還會被壓平計時卡住）。
 func flatten() -> void:
-	if _fire_blocks_hiding:
-		return
 	_flattened = true
 	_regrow_left = _cfg.grass_regrow_time
 	if _regrow_tween != null:
