@@ -27,8 +27,9 @@ func _ready() -> void:
 	layer = LAYER
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
-	_material.set_shader_parameter(&"flash_color", FlatPalette.CREAM)
-	_material.set_shader_parameter(&"hard_edge", Art.is_flat())
+	_material.set_shader_parameter(&"flash_color", LookFx.tint(FlatPalette.CREAM))
+	var look := LookFx.current()
+	_material.set_shader_parameter(&"hard_edge", Art.is_flat() if look == null else look.flash_hard_edge)
 	_rect = ColorRect.new()
 	_rect.name = "Flash"
 	_rect.set_anchors_preset(Control.PRESET_FULL_RECT)

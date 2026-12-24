@@ -53,7 +53,14 @@ func _ready() -> void:
 				continue
 			vfx.lift_above_ground = false
 			_add_tiny(vfx)
-	for shader in SHADERS:
+	var shaders := SHADERS.duplicate()
+	var look := LookFx.current()
+	if look != null:
+		look.warmup_props()
+		shaders.append_array(LookFx.warmup_shaders())
+		shaders.append_array(LookSlime.warmup_shaders())
+		shaders.append_array(LookArena.warmup_shaders())
+	for shader: Shader in shaders:
 		var material := ShaderMaterial.new()
 		material.shader = shader
 		var box := MeshInstance3D.new()

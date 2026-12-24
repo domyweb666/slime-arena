@@ -31,12 +31,16 @@ const FLAT_SHRINK_STEPS: Array[Vector2] = [Vector2(0.0, 1.0), Vector2(0.5, 1.0),
 static func spawn(parent: Node3D, origin: Vector3, spec: Spec) -> void:
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = spec.color
+	material.albedo_color = LookFx.tint(spec.color)
 	var chunk: Mesh
 	var shrink := Curve.new()
 	var flat_chips: Texture2D = null
 	if Art.is_flat():
-		if ResourceLoader.exists(FLAT_CHIPS_PATH):
+		# 新整體風格有自己的碎片（夜：光點、木：帶墨線的木屑、果凍：小果凍）。
+		var own_path := Art.look_path("vfx/chips/chips.png")
+		if not own_path.is_empty():
+			flat_chips = load(own_path) as Texture2D
+		elif ResourceLoader.exists(FLAT_CHIPS_PATH):
 			flat_chips = load(FLAT_CHIPS_PATH) as Texture2D
 		if flat_chips == null:
 			push_error("ParticleBurst：平塗的碎片圖讀不到：%s，先用方塊頂著" % FLAT_CHIPS_PATH)
@@ -65,7 +69,7 @@ static func spawn(parent: Node3D, origin: Vector3, spec: Spec) -> void:
 		shrink.add_point(Vector2(0.0, 1.0))
 		shrink.add_point(Vector2(1.0, 0.0))
 	# 留著材質也就留著碎片圖，不會每噴一次就從檔案重讀。
-	ShaderKeeper.keep("burst/%s" % ("flat" if flat_chips != null else "cartoon"), material)
+	ShaderKeeper.keep("burst/%s" % (String(Art.skin().id) if flat_chips != null else "cartoon"), material)
 
 	var particles := CPUParticles3D.new()
 	if flat_chips != null:

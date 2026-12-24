@@ -215,7 +215,7 @@ func _build() -> void:
 	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dim_material = ShaderMaterial.new()
 	_dim_material.shader = SPOTLIGHT_SHADER
-	_dim_material.set_shader_parameter(&"tint", FlatPalette.INK)
+	_dim_material.set_shader_parameter(&"tint", LookFx.tint(FlatPalette.INK))
 	_dim_material.set_shader_parameter(&"hard_edge", Art.is_flat())
 	_dim.material = _dim_material
 	_root.add_child(_dim)
@@ -226,12 +226,12 @@ func _build() -> void:
 	_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_band)
 	var edge := ColorRect.new()
-	edge.color = FlatPalette.CREAM
+	edge.color = LookFx.tint(FlatPalette.CREAM)
 	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_band.add_child(edge)
 	var fill := ColorRect.new()
-	fill.color = FlatPalette.CRIMSON
+	fill.color = LookFx.tint(FlatPalette.CRIMSON)
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fill.offset_top = BAND_EDGE
@@ -245,10 +245,10 @@ func _build() -> void:
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_title.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
-	_title.add_theme_color_override(&"font_color", FlatPalette.AMBER)
+	_title.add_theme_color_override(&"font_color", LookFx.tint(FlatPalette.AMBER))
 	_title.add_theme_constant_override(&"outline_size", TITLE_OUTLINE)
-	_title.add_theme_color_override(&"font_outline_color", FlatPalette.INK)
-	_title.add_theme_color_override(&"font_shadow_color", FlatPalette.INK)
+	_title.add_theme_color_override(&"font_outline_color", LookFx.tint(FlatPalette.INK))
+	_title.add_theme_color_override(&"font_shadow_color", LookFx.tint(FlatPalette.INK))
 	_title.add_theme_constant_override(&"shadow_offset_x", int(TITLE_SHADOW_OFFSET.x))
 	_title.add_theme_constant_override(&"shadow_offset_y", int(TITLE_SHADOW_OFFSET.y))
 	_title.add_theme_constant_override(&"shadow_outline_size", TITLE_OUTLINE)
