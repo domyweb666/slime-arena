@@ -31,6 +31,13 @@ func _ready() -> void:
 	if _character.is_local_player:
 		AimIndicator.style_ring(ring, true)
 		return
+	var look := LookFx.current()
+	if look != null:
+		look.style_danger(ring)
+		_shadow = _add_disc("Shadow", SHADOW_HEIGHT, 3)
+		look.style_danger_shadow(_shadow)
+		_grow_shadow()
+		return
 	var red := FlatPalette.FX_RED if Art.is_flat() else ENEMY_COLOR
 	ring.set_ring_width(0.0)
 	ring.set_colors(Color(red, 0.0), Color(red, ENEMY_ALPHA))

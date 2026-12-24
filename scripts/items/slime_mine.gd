@@ -96,6 +96,9 @@ func _build() -> void:
 	_ring.set_dashes(12.0)
 	var color := FlatPalette.PURPLE if Art.is_flat() else MINE_COLOR
 	_ring.set_colors(Color(color, 0.9), Color(color, 0.25))
+	var look := LookFx.current()
+	if look != null:
+		look.style_marker(_ring, PowerItem.color(PowerItem.Type.MINE), 0.45, 1.3)
 	add_child(_ring)
 
 	var material := StandardMaterial3D.new()

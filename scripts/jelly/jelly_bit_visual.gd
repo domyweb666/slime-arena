@@ -39,6 +39,8 @@ const SPRING_STEP := 1.0 / 120.0
 ## 落影：半徑是寬的幾成、朝右下多伸出去寬的幾成。
 const SHADOW_RADIUS_RATIO := 0.56
 const SHADOW_REACH_RATIO := 0.45
+## 新整體風格的板子在畫面上最多歪幾弧度。
+const LOOK_TILT := 0.24
 
 static var _mesh: ArrayMesh
 ## 顏色 → 材質；畫風切換（F2 重載場景）時整批重建。
@@ -57,6 +59,10 @@ var _stretch_velocity := 0.0
 func setup(amount: int, tint: Color) -> void:
 	_width = WIDTH * minf(pow(float(amount), 1.0 / 3.0), MAX_SIZE_SCALE)
 	_clock = randf() * TAU
+	var look := LookFx.current()
+	if look != null:
+		_setup_look(look)
+		return
 	_shadow = DropShadow.create(_width * SHADOW_RADIUS_RATIO, _width * SHADOW_REACH_RATIO)
 	add_child(_shadow)
 	_body = MeshInstance3D.new()
@@ -66,6 +72,20 @@ func setup(amount: int, tint: Color) -> void:
 	_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# 每塊轉一點點不同的角度，一地果凍才不會像排隊。
 	_body.rotation.y = randf_range(-0.35, 0.35)
+	add_child(_body)
+	_apply()
+
+
+## 新整體風格：一張正對鏡頭的板子（設計稿的果凍），冒出來、晃、拉長、落地壓扁照舊改縮放。噴出來的也是同一種果凍色。
+func _setup_look(look: LookFx) -> void:
+	_shadow = look.make_gem_shadow(_width)
+	add_child(_shadow)
+	_body = MeshInstance3D.new()
+	_body.name = "Body"
+	_body.mesh = look.gem_mesh()
+	_body.material_override = look.gem_material()
+	_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_body.rotation.y = randf_range(-LOOK_TILT, LOOK_TILT)
 	add_child(_body)
 	_apply()
 

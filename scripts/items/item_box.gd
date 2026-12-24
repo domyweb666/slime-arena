@@ -34,6 +34,8 @@ var _float: Node3D
 var _cube: MeshInstance3D
 var _clock := 0.0
 var _taken := false
+## 新整體風格的外觀；「原本」是 null。
+var _look := LookFx.current()
 
 
 ## 加進場景前呼叫：放在哪裡。
@@ -54,9 +56,12 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
-	_cube.rotation.y += TURN_SPEED * delta
-	_cube.rotation.x += TUMBLE_SPEED * delta
-	_float.position.y = FLOAT_HEIGHT + sin(_clock * BOB_SPEED) * BOB_AMOUNT
+	if _look != null:
+		LookFx.float_cube(_float, _clock, BOB_SPEED)
+	else:
+		_cube.rotation.y += TURN_SPEED * delta
+		_cube.rotation.x += TUMBLE_SPEED * delta
+		_float.position.y = FLOAT_HEIGHT + sin(_clock * BOB_SPEED) * BOB_AMOUNT
 	if _taken:
 		return
 	var taker := _find_taker()
@@ -89,6 +94,8 @@ func _build_ring() -> void:
 	ring.set_dashes(16.0)
 	var color := FlatPalette.AMBER if Art.is_flat() else BOX_COLOR
 	ring.set_colors(Color(color, 0.95), Color(color, 0.22))
+	if _look != null:
+		_look.style_marker(ring, _look.box_color, 0.4)
 	add_child(ring)
 
 
@@ -97,6 +104,12 @@ func _build_box() -> void:
 	_float.name = "Float"
 	_float.position.y = FLOAT_HEIGHT
 	add_child(_float)
+	if _look != null:
+		# 跟書同一種立方體，大一號、兩面都是問號、頂面有緞帶。
+		_cube = _look.make_cube(_look.box_material())
+		_float.add_child(_cube)
+		add_child(_look.make_shadow(LookFx.CUBE_SHADOW_RADIUS * 1.1))
+		return
 
 	var outline_material := ShaderMaterial.new()
 	if Art.is_flat():

@@ -270,8 +270,8 @@ func _build() -> void:
 	for i in colors.size():
 		_ball_material.set_shader_parameter(StringName("color_%d" % i), colors[i])
 	if flat:
-		_ball_material.set_shader_parameter(&"ink_color", FlatPalette.INK)
-		_ball_material.set_shader_parameter(&"highlight_color", FlatPalette.CREAM)
+		_ball_material.set_shader_parameter(&"ink_color", LookFx.tint(FlatPalette.INK))
+		_ball_material.set_shader_parameter(&"highlight_color", LookFx.tint(FlatPalette.CREAM))
 	_ball_material.next_pass = _outline_material(flat, OUTLINE_THICKNESS, 3.0)
 	var sphere := SphereMesh.new()
 	sphere.radius = BALL_RADIUS
@@ -292,8 +292,8 @@ func _build() -> void:
 	for i in colors.size():
 		halo_material.set_shader_parameter(StringName("color_%d" % i), colors[i])
 	if flat:
-		halo_material.set_shader_parameter(&"ink_color", FlatPalette.INK)
-		halo_material.set_shader_parameter(&"core_color", FlatPalette.CREAM)
+		halo_material.set_shader_parameter(&"ink_color", LookFx.tint(FlatPalette.INK))
+		halo_material.set_shader_parameter(&"core_color", LookFx.tint(FlatPalette.CREAM))
 	var quad := QuadMesh.new()
 	quad.size = Vector2(HALO_SIZE, HALO_SIZE)
 	var halo := MeshInstance3D.new()
@@ -314,7 +314,7 @@ func _build() -> void:
 	_satellite_pivot = Node3D.new()
 	_satellite_pivot.name = "Satellites"
 	_float.add_child(_satellite_pivot)
-	var satellite_color: Color = FlatPalette.CREAM if flat else CARTOON_SATELLITE_COLOR
+	var satellite_color: Color = LookFx.tint(FlatPalette.CREAM) if flat else CARTOON_SATELLITE_COLOR
 	var satellite_mesh := SphereMesh.new()
 	satellite_mesh.radius = SATELLITE_RADIUS
 	satellite_mesh.height = SATELLITE_RADIUS * 2.0
@@ -338,7 +338,10 @@ func _build() -> void:
 
 func _colors() -> Array[Color]:
 	if Art.is_flat():
-		return [FlatPalette.AMBER, FlatPalette.PINK, FlatPalette.PURPLE, FlatPalette.TEAL]
+		return [
+			LookFx.tint(FlatPalette.AMBER), LookFx.tint(FlatPalette.PINK),
+			LookFx.tint(FlatPalette.PURPLE), LookFx.tint(FlatPalette.TEAL),
+		]
 	return CARTOON_COLORS
 
 

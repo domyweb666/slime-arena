@@ -7,6 +7,8 @@ const HEIGHT_RATIO := 0.82
 const STEPS := 24
 const DARK := Color("249fde")
 const LIGHT := Color("a6fcdb")
+## 新整體風格的圖（設計稿的果凍，40:38）比 width 寬一點點：圖的四邊留了空。
+const PICTURE_SCALE := Vector2(1.1, 1.054)
 
 
 static func make(side: float) -> JellyIcon:
@@ -23,6 +25,11 @@ func _draw() -> void:
 
 ## width 是含描邊的寬，outline 是描邊幾像素。
 static func paint(canvas: CanvasItem, center: Vector2, width: float, outline: float) -> void:
+	var look := LookFx.current()
+	if look != null:
+		var side := PICTURE_SCALE * width
+		canvas.draw_texture_rect(look.jelly_icon(), Rect2(center - side * 0.5, side), false)
+		return
 	var half := Vector2(width, width * HEIGHT_RATIO) * 0.5
 	canvas.draw_colored_polygon(_shape(center, half), FlatPalette.INK)
 	var inner := half - Vector2.ONE * outline
