@@ -79,7 +79,7 @@ func _make_option(entry: Dictionary) -> TouchButton:
 	column.add_child(LeagueStyle.picture(icon, Vector2.ONE * ICON_SIDE))
 	column.add_child(_centered(entry["name"], 27, LeagueStyle.INK, true))
 	if is_card:
-		var words := _centered(entry["desc"], 21, LeagueStyle.INK_SUB)
+		var words := _centered(entry["desc"], 20, LeagueStyle.INK_SUB)
 		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(words)
 	else:

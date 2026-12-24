@@ -221,7 +221,9 @@ func _reason_text(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> Str
 		if match_manager.survivors().size() <= 1:
 			return "最後只剩你還站著"
 		return "時間到，你打倒的最多"
-	if match_manager.is_eliminated(own):
+	# 時間到、沒進突然死亡的人是直接退場，不是命用完了。
+	var finalists := _game.sudden_death.fighters
+	if match_manager.is_eliminated(own) and (finalists.is_empty() or finalists.has(own)):
 		return "你的命用完了"
 	return "再拿 %d 殺就贏了" % (match_manager.rules.kill_target - own.kills)
 
