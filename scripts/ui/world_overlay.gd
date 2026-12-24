@@ -120,6 +120,9 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	# 搶果凍：大隻貼著牆時身體會往場內讓開（SlimeVisual），頭上的東西跟著走。
 	if _cfg.jelly_mode:
 		head += character.visual.position
+	# 新的整體風格身體是往後仰正對鏡頭的饅頭，頭頂的位置問外觀。
+	if not Art.skin().is_classic():
+		head = character.visual.name_point()
 	var anchor := _camera.unproject_position(head)
 	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + (OWN_ARROW_ROOM if character.is_local_player else 0.0))
 	return anchor
@@ -132,6 +135,9 @@ func own_rects() -> Array[Rect2]:
 	var middle := _player.global_position + Vector3.UP * (_player.visual_height + radius)
 	if _cfg.jelly_mode:
 		middle += _player.visual.position
+	if not Art.skin().is_classic():
+		middle = _player.visual.middle_point()
+		radius *= LookSlime.current().half_width_ratio()
 	var center := _camera.unproject_position(middle)
 	var pixels := center.distance_to(_camera.unproject_position(middle + _camera.global_basis.x * radius))
 	var body := Rect2(center - Vector2.ONE * pixels, Vector2.ONE * pixels * 2.0)

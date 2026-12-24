@@ -6,6 +6,10 @@ extends Node3D
 ## 節點層級（由外到內）：
 ##   HeightPivot（跳起高度）→ Yaw（面向）→ Lean（前傾）→ Squash（擠壓拉伸，原點在腳底）
 ##   → Spin（翻滾，原點在身體中心）→ 身體、頭上的配件、FaceTurn（臉轉回朝鏡頭的那半邊）→ 臉
+##
+## 新的三個整體風格（水燈夜、木版畫、果凍玩具；資料在 LookSlime，_look 不是 null）身體是設計稿那顆饅頭：
+##   節點一樣，但 Yaw 的基底多乘了 _tilt——整隻往後仰，身體的「上」落在畫面的「上」、正面朝鏡頭，
+##   所以往左右翻滾是在畫面裡轉。臉、描邊、肚子裡的果凍都畫在身體的著色器裡（slime_dome*），沒有 FaceTurn 與臉的節點。
 
 const SLIME_SHADER := preload("res://shaders/slime.gdshader")
 const SLIME_GHOST_SHADER := preload("res://shaders/slime_ghost.gdshader")
@@ -100,6 +104,21 @@ const FLAT_COLOR_TOLERANCE := 0.01
 const GULP_PUFF := 0.12
 const GULP_TIME := 0.2
 const GULP_KICK := 1.6
+## 以下只給新的三個整體風格用（單位是設計稿的單位，身體寬 100）。
+## 臉照面向往旁邊挪多少、走向畫面上方時抬多少、轉到最側面時壓窄幾成。
+const DOME_FACE_SIDE := 9.0
+const DOME_FACE_RISE := 5.0
+const DOME_FACE_SQUEEZE := 0.1
+## 翻滾的軸離「正對鏡頭翻」至少差這麼多（弧度）：往畫面上下跳時也斜斜地翻，不會有一瞬間只看到頭頂、臉突然上下顛倒。
+const DOME_ROLL_SLANT := 0.8
+## 肚子裡的果凍跟著身體晃：最多幾單位、追上的速度、多一塊要幾秒浮出來。
+const DOME_JELLY_SWAY := 4.0
+const DOME_JELLY_FOLLOW := 10.0
+const DOME_JELLY_FADE := 0.25
+## 跳在空中時深度往鏡頭多靠幾公尺（跳多高就靠多少，最多這麼多）。
+const DOME_AIR_LIFT := 1.5
+## 頭上的名字離配件頂端多遠（公尺）。
+const DOME_NAME_LIFT := 0.1
 
 ## 結算舞台（ResultStage）指定的：身體幾倍大（0 = 沒上台，照平常）、哪張臉、戴不戴王冠。
 var stage_scale := 0.0
@@ -156,8 +175,17 @@ var _pit_fall := -1.0
 var _pit_offset := Vector3.ZERO
 ## 吃到果凍鼓一下還剩幾成（1 → 0；0 = 沒在鼓）。
 var _gulp := 0.0
+## 新的三個整體風格的資料；「原本」是 null。
+var _look: LookSlime
+## 身體往後仰到正對鏡頭的那個轉動，與現在的面向（弧度，原本的風格直接看 _yaw.rotation.y）。
+var _tilt := Basis.IDENTITY
+var _yaw_angle := 0.0
+## 肚子裡的果凍現在露出幾塊、往哪邊晃。
+var _belly := 0.0
+var _belly_sway := Vector2.ZERO
+var _face_shown: Texture2D
 
-## 配件的材質與板子全場共用：小芽、王冠各一份實心、一份躲草半透明（鍵是 "sprout"、"sprout_ghost"、"crown"、"crown_ghost"）。
+## 配件的材質與板子全場共用：小芽、王冠各一份實心、一份躲草半透明（鍵是 "sprout"、"sprout_ghost"、"crown"、"crown_ghost"，新風格前面加風格名）。
 static var _accessory_materials: Dictionary[String, ShaderMaterial] = {}
 static var _accessory_mesh: QuadMesh
 ## 這一幀的第一名（每幀只算一次，四隻共用）。
@@ -171,6 +199,9 @@ func _ready() -> void:
 	_cfg = Cfg.data
 	_radius = _cfg.body_radius
 	_clock = randf() * 10.0
+	_look = LookSlime.current()
+	if _look != null:
+		_step_tilt()
 	_build_shadow()
 	_build_foot_ring()
 	_build_body()
@@ -228,10 +259,18 @@ func update_visual(delta: float) -> void:
 	_height_pivot.position.y = height + hop
 	var facing := _character.facing
 	var yaw_target := atan2(facing.x, facing.z)
-	_yaw.rotation.y = lerp_angle(_yaw.rotation.y, yaw_target, 1.0 - exp(-16.0 * delta))
+	if _look == null:
+		_yaw.rotation.y = lerp_angle(_yaw.rotation.y, yaw_target, 1.0 - exp(-16.0 * delta))
+	else:
+		_step_tilt()
+		_yaw_angle = lerp_angle(_yaw_angle, yaw_target, 1.0 - exp(-16.0 * delta))
+		_yaw.basis = _tilt * Basis(Vector3.UP, _yaw_angle)
 	_step_face_turn(yaw_target, delta)
 	_lean.rotation.x = lerpf(_lean.rotation.x, lean_target, 1.0 - exp(-12.0 * delta))
-	_spin.rotation.x = spin_angle
+	if _look == null:
+		_spin.rotation.x = spin_angle
+	else:
+		_spin.basis = _along_body(_dome_roll(spin_angle), spin_angle)
 	if _pit_fall >= 0.0:
 		_step_pit_fall(delta, height)
 	# 復活無敵：身體快速閃爍；無敵一結束就固定顯示。
@@ -239,11 +278,14 @@ func update_visual(delta: float) -> void:
 	if _character.is_invulnerable():
 		_spin.visible = fmod(_clock, INVULN_BLINK_PERIOD) < INVULN_BLINK_PERIOD * 0.5
 
-	if _cfg.jelly_mode:
+	if _cfg.jelly_mode or _look != null:
 		_keep_off_walls()
 	var lifted := clampf(height / SHADOW_FADE_HEIGHT, 0.0, 1.0)
 	var shadow_size := _radius * lerpf(1.0, 0.6, lifted) * _grow
-	DropShadow.place(_shadow, shadow_size * SHADOW_SCALE, shadow_size * SHADOW_REACH_RATIO)
+	if _look == null:
+		DropShadow.place(_shadow, shadow_size * SHADOW_SCALE, shadow_size * SHADOW_REACH_RATIO)
+	else:
+		_look.place_shadow(_shadow, shadow_size * SHADOW_SCALE, DropShadow.HEIGHT, true)
 	_update_shield()
 	_shadow_material.set_shader_parameter(&"opacity", lerpf(1.0, 0.55, lifted))
 	_foot_ring.set_radius(_radius * _foot_ring_ratio() * _grow)
@@ -256,14 +298,84 @@ func update_visual(delta: float) -> void:
 	_hurt_face_left = maxf(_hurt_face_left - delta, 0.0)
 	_update_face()
 	_update_crown()
+	if _look != null:
+		_step_belly(delta)
+		_place_dome()
 	_last_height = height
 
 
 ## 搶果凍：角色的位置只照平常的身體半徑離牆，變大隻時身體會插進牆裡。畫面往場內讓開多出來的那一截（最多零點幾公尺）。
 func _keep_off_walls() -> void:
 	var limit := _cfg.arena_half_size - _radius * maxf(_grow, 1.0)
+	# 新風格的身體比碰撞寬一點，左右兩邊照畫出來的半寬讓開。
+	var side_limit := limit if _look == null else _cfg.arena_half_size - _radius * _look.half_width_ratio() * maxf(_grow, 1.0)
 	var here := _character.global_position
-	position = Vector3(clampf(here.x, -limit, limit) - here.x, 0.0, clampf(here.z, -limit, limit) - here.z)
+	position = Vector3(clampf(here.x, -side_limit, side_limit) - here.x, 0.0, clampf(here.z, -limit, limit) - here.z)
+
+
+## 整隻往後仰多少才會正對鏡頭：正面朝著鏡頭那一點、上面朝著畫面上方。每隻照自己的位置算，站在畫面角落也是正面。
+func _step_tilt() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		_tilt = Basis(Vector3.RIGHT, -deg_to_rad(_cfg.camera_pitch_deg))
+		return
+	var front := (camera.global_position - global_position - Vector3.UP * _character.visual_height).normalized()
+	var right := camera.global_basis.y.cross(front).normalized()
+	_tilt = Basis(right, front.cross(right), front)
+
+
+## 翻滾：往左右跳是在畫面裡轉一圈；往畫面上下跳時軸斜一點（DOME_ROLL_SLANT），翻的時候還看得到臉。
+func _dome_roll(angle: float) -> Basis:
+	if angle == 0.0:
+		return Basis.IDENTITY
+	var toward := wrapf(_yaw_angle, -PI, PI)
+	var side := signf(toward) if absf(sin(toward)) > 0.05 else (1.0 if _face_yaw >= 0.0 else -1.0)
+	var roll_yaw := side * clampf(absf(toward), DOME_ROLL_SLANT, PI - DOME_ROLL_SLANT)
+	return Basis(Basis(Vector3.UP, roll_yaw - _yaw_angle) * Vector3.RIGHT, angle)
+
+
+## Squash 在 Spin 外面，轉到一半的饅頭直接被它拉長會歪成斜的：把外面那層縮放抵銷掉，改成沿身體自己的上下、左右縮放。
+## 拉長的方向還是畫面的上下：身體躺平時換成左右那個方向拉長，斜著的時候兩邊平分。
+func _along_body(turn: Basis, angle: float) -> Basis:
+	var outer := _squash.scale
+	var lying := sin(angle) * sin(angle)
+	var wide := lerpf(outer.x, outer.y, lying)
+	var inner := Vector3(wide, lerpf(outer.y, outer.x, lying), wide)
+	return Basis.from_scale(outer).inverse() * turn * Basis.from_scale(inner)
+
+
+## 肚子裡的果凍：照身上的顆數露出幾塊，跟著被打、擠壓輕輕晃。
+func _step_belly(delta: float) -> void:
+	if not _look.has_belly:
+		return
+	var pieces := _look.jelly_pieces(_character.jelly) if _cfg.jelly_mode else 0.0
+	_belly = move_toward(_belly, pieces, delta / DOME_JELLY_FADE)
+	var pull := Vector2(-_character.velocity.x * 0.4 - _wobble.x * 8.0, _stretch_velocity * 0.6)
+	_belly_sway = _belly_sway.lerp(pull.limit_length(DOME_JELLY_SWAY), 1.0 - exp(-DOME_JELLY_FOLLOW * delta))
+	_set_body_param(&"jelly_count", _belly)
+	_set_body_param(&"jelly_sway", _belly_sway)
+
+
+## 腳底在哪告訴著色器（深度照直立的樣子算）。
+func _place_dome() -> void:
+	var at := _height_pivot.global_position
+	var foot := Vector4(at.x, at.y, at.z, clampf(_character.visual_height, 0.0, DOME_AIR_LIFT))
+	for part: GeometryInstance3D in [_body, _accessory, _shield]:
+		part.set_instance_shader_parameter(&"foot", foot)
+
+
+## 頭上名字與血條該在的地方（世界座標，新風格用）：配件的頂端再往上一點。不跟著跑步的小跳與擠壓晃。
+func name_point() -> Vector3:
+	return _above_foot(LookSlime.TOP_HEIGHT) + _tilt.y * DOME_NAME_LIFT
+
+
+## 身體正中央（世界座標，新風格用）。
+func middle_point() -> Vector3:
+	return _above_foot(LookSlime.CENTER_HEIGHT)
+
+
+func _above_foot(units: float) -> Vector3:
+	return global_position + Vector3.UP * _character.visual_height + _tilt.y * units * LookSlime.UNIT_RATIO * _radius * _grow
 
 
 ## Hit Stop 期間每幀呼叫：姿勢定格，被打的那一隻原地抖動。
@@ -385,7 +497,12 @@ func _step_pit_fall(delta: float, height: float) -> void:
 	var slide := 1.0 - (1.0 - _pit_fall) * (1.0 - _pit_fall)
 	_height_pivot.position = Vector3(_pit_offset.x * slide, height - pit_fall_depth(), _pit_offset.z * slide)
 	_squash.scale *= lerpf(1.0, PIT_FALL_END_SCALE, _pit_fall)
-	_spin.rotation.y = TAU * PIT_FALL_TURNS * _pit_fall
+	if _look == null:
+		_spin.rotation.y = TAU * PIT_FALL_TURNS * _pit_fall
+	else:
+		# 饅頭繞直立軸轉看不出來，改成在畫面裡轉。
+		var turned := -TAU * PIT_FALL_TURNS * _pit_fall
+		_spin.basis = _along_body(Basis(Basis(Vector3.UP, -_yaw_angle) * Vector3.BACK, turned), turned)
 
 
 func play_respawn() -> void:
@@ -432,7 +549,8 @@ func _apply_ghost() -> void:
 	var ghosted := _ghost > 0.0
 	_body.material_override = _ghost_material if ghosted else _body_material
 	var opacity := lerpf(1.0, _cfg.grass_ghost_opacity, _ghost) if ghosted else 1.0
-	_face_material.albedo_color.a = opacity
+	if _face_material != null:
+		_face_material.albedo_color.a = opacity
 	if ghosted:
 		_ghost_material.set_shader_parameter(&"opacity", opacity)
 	_apply_accessory()
@@ -448,11 +566,22 @@ func _face_texture() -> Texture2D:
 		return Art.tex(FACE_HURT_PATH)
 	if _character.slash.is_aiming or _character.state == SlimeCharacter.State.WINDUP:
 		return Art.tex(FACE_AIM_PATH)
+	# 新風格照設計稿：跳起來到砸下去那一刻都是那張凶臉。
+	if _look != null and _character.state in [SlimeCharacter.State.AIRBORNE, SlimeCharacter.State.RECOVERY]:
+		return Art.tex(FACE_AIM_PATH)
 	return Art.tex(FACE_NORMAL_PATH)
 
 
 func _update_face() -> void:
 	var texture := _face_texture()
+	if _look != null:
+		# 戴王冠的人平常是得意的臉。
+		if _crowned and texture == Art.tex(FACE_NORMAL_PATH):
+			texture = _look.texture("face_smug")
+		if _face_shown != texture:
+			_face_shown = texture
+			_set_body_param(&"face_art", texture)
+		return
 	if _face_material.albedo_texture != texture:
 		_face_material.albedo_texture = texture
 
@@ -467,6 +596,12 @@ func _step_face_turn(yaw_target: float, delta: float) -> void:
 		limited = FACE_TURN_MAX * signf(_face_yaw)
 	# 不用 lerp_angle：兩邊之間一定從正面繞過去，不會從背後繞。
 	_face_yaw = lerpf(_face_yaw, limited, 1.0 - exp(-16.0 * delta))
+	if _look != null:
+		# 新風格：臉畫在正面，只往面向那邊挪一點、壓窄一點，永遠看得到整張臉。
+		var turn := _face_yaw / FACE_TURN_MAX
+		_set_body_param(&"face_shift", Vector2(turn * DOME_FACE_SIDE, -(1.0 - cos(_yaw_angle)) * 0.5 * DOME_FACE_RISE))
+		_set_body_param(&"face_squeeze", 1.0 - DOME_FACE_SQUEEZE * absf(turn))
+		return
 	_face_turn.rotation.y = _face_yaw - _yaw.rotation.y
 	_face_turn.rotation.x = -FACE_TURN_LIFT * absf(_face_yaw) / FACE_TURN_MAX
 
@@ -511,6 +646,10 @@ static func _current_leader(match_manager: MatchManager) -> SlimeCharacter:
 func _apply_accessory() -> void:
 	if _accessory == null:
 		return
+	if _look != null:
+		_accessory.mesh = _look.accessory_mesh(_radius, _crowned)
+		_accessory.material_override = _accessory_material("crown" if _crowned else "sprout", _ghost > 0.0)
+		return
 	var size := CROWN_SIZE if _crowned else SPROUT_SIZE
 	_accessory.scale = Vector3(size.x, size.y, 1.0)
 	_accessory.material_override = _accessory_material("crown" if _crowned else "sprout", _ghost > 0.0)
@@ -518,6 +657,12 @@ func _apply_accessory() -> void:
 
 static func _accessory_material(kind: String, ghosted: bool) -> ShaderMaterial:
 	var key := kind + ("_ghost" if ghosted else "")
+	var look := LookSlime.current()
+	if look != null:
+		key = "%s_%s" % [look.id, key]
+		if not _accessory_materials.has(key):
+			_accessory_materials[key] = look.accessory_material(kind == "crown", Cfg.data.grass_ghost_opacity if ghosted else 1.0)
+		return _accessory_materials[key]
 	if not _accessory_materials.has(key):
 		var material := ShaderMaterial.new()
 		material.shader = ACCESSORY_SHADER
@@ -550,6 +695,8 @@ func _update_shield() -> void:
 		_shield.visible = fmod(_clock, 0.2) < 0.12
 	_shield.scale = Vector3.ONE * _grow
 	_shield.position.y = _radius * _grow
+	if _look != null:
+		_shield.position = _tilt.y * LookSlime.CENTER_HEIGHT * LookSlime.UNIT_RATIO * _radius * _grow
 
 
 ## 果凍晃的彈簧（跟擠壓一樣拆小步算），算完套在 HeightPivot 上：以腳底為軸往 _wobble 的方向歪。
@@ -570,7 +717,9 @@ func _step_wobble(delta: float) -> void:
 		return
 	# 繞「上方 × 傾倒方向」這條軸轉正角度，頭頂就會往傾倒方向倒。
 	var lean_dir := Vector3(_wobble.x, 0.0, _wobble.y).normalized()
-	_height_pivot.basis = Basis(Vector3.UP.cross(lean_dir).normalized(), _wobble.length())
+	var tipped := Basis(Vector3.UP.cross(lean_dir).normalized(), _wobble.length())
+	# 新風格的身體往後仰，歪的方向也要放在仰過的座標裡，畫面上才看得出往哪邊倒。
+	_height_pivot.basis = tipped if _look == null else _tilt * tipped * _tilt.transposed()
 
 
 ## 蓄勢：身體平順收回原形就停住，不走彈簧（彈簧會過頭、來回晃）。
@@ -592,7 +741,7 @@ func _step_spring(target: float, delta: float) -> void:
 
 ## 腳下的落影：朝畫面右下拉長的橢圓（DropShadow）。材質自己一份，跳起來時個別變淡。
 func _build_shadow() -> void:
-	_shadow_material = DropShadow.new_material()
+	_shadow_material = DropShadow.new_material() if _look == null else _look.shadow_material(_look.hue_index(_character.body_color))
 	_shadow = DropShadow.create(_radius * SHADOW_SCALE, _radius * SHADOW_REACH_RATIO)
 	_shadow.name = "Shadow"
 	_shadow.material_override = _shadow_material
@@ -621,6 +770,10 @@ func _build_foot_ring() -> void:
 ## 自己腳下的標記：FootRing 畫奶油白的圓盤與外環，底下再墊一圈深色（子節點 Outline），從外環的內外兩側各露出一條描邊。
 ## 兩種畫風都用同一組顏色（色票的奶油白與描邊色）。
 func _build_own_mark() -> void:
+	if _look != null:
+		_look.dress_mark(_foot_ring)
+		_foot_ring.material.render_priority = 2
+		return
 	_foot_ring.set_ring_width(OWN_MARK_RING_WIDTH)
 	_foot_ring.set_colors(FlatPalette.CREAM, Color(FlatPalette.CREAM, OWN_MARK_FILL_ALPHA))
 	# 影子是預設的 0；描邊畫在影子上面，奶油白再畫在描邊上面。
@@ -637,6 +790,8 @@ func _build_own_mark() -> void:
 
 ## 腳下的圈半徑是身體半徑的幾倍：自己的標記比較大。
 func _foot_ring_ratio() -> float:
+	if _look != null and _character.is_local_player:
+		return OWN_MARK_RATIO * LookSlime.MARK_ROOM
 	return OWN_MARK_RATIO if _character.is_local_player else FOOT_RING_RATIO
 
 
@@ -652,6 +807,9 @@ func _build_body() -> void:
 	_squash = _add_pivot(_lean, "Squash")
 	_spin = _add_pivot(_squash, "Spin")
 	_spin.position.y = _radius
+	if _look != null:
+		_build_dome()
+		return
 
 	var outline_material := ShaderMaterial.new()
 	outline_material.shader = FLAT_OUTLINE_SHADER if Art.is_flat() else OUTLINE_SHADER
@@ -705,6 +863,29 @@ func _build_body() -> void:
 	_build_accessory()
 
 
+## 新風格的身體：一個網格一次畫完身體、描邊、臉、肚子裡的果凍（LookSlime、shaders/slime_dome*）。
+func _build_dome() -> void:
+	_spin.position.y = LookSlime.CENTER_HEIGHT * LookSlime.UNIT_RATIO * _radius
+	var hue := _look.hue_index(_character.body_color)
+	_body_material = _look.body_material(_radius, hue, false)
+	_ghost_material = _look.body_material(_radius, hue, true)
+	# 躲草的半透明身體要蓋在影子、腳下圈上面，配件再蓋在它上面。
+	_ghost_material.render_priority = 3
+	_body = MeshInstance3D.new()
+	_body.name = "Body"
+	_body.mesh = _look.body_mesh(_radius)
+	_body.material_override = _body_material
+	_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spin.add_child(_body)
+	_accessory = MeshInstance3D.new()
+	_accessory.name = "Accessory"
+	_accessory.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_accessory.extra_cull_margin = 1.0
+	_spin.add_child(_accessory)
+	_apply_accessory()
+	_yaw.basis = _tilt
+
+
 ## 頭上的配件：一片小板子插在頭頂，掛在 Spin 底下，擠壓、翻滾、變大、無敵閃爍、死亡隱藏都跟著身體走。
 ## 只有平塗畫風有（圖只畫了平塗版）。不跟著受擊閃白與殘血變紅。
 func _build_accessory() -> void:
@@ -740,6 +921,16 @@ func _flat_tones(body_color: Color) -> Array:
 
 
 func _build_shield() -> void:
+	if _look != null:
+		_shield = MeshInstance3D.new()
+		_shield.name = "Shield"
+		_shield.mesh = _look.bubble_mesh(_radius)
+		_shield.material_override = _look.bubble_material()
+		_shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_shield.extra_cull_margin = 1.0
+		_shield.visible = false
+		_height_pivot.add_child(_shield)
+		return
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
