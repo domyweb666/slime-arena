@@ -271,7 +271,7 @@ func _setup_gummy() -> void:
 	pit_wall = Color("b27f5c")
 	pit_wall_side = Color("8f5f52")
 	pit_bottom = Color("5a3550")
-	crack = Color("8a5a5c")
+	crack = Color("5a2148")
 	warn_dark = Color("cf9c6d")
 	warn_red = Color("ff2b4e")
 	chunk = Color("f9d9ab")

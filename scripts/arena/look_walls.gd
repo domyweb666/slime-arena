@@ -261,6 +261,9 @@ func _add_cube(at: Vector2, half_width: float, bottom_y: float, top_y: float, to
 ## 一顆壓扁的圓石頭：上面本色、下緣暗一階，左上一道白亮邊。shape 是半徑、半高、中心高度。
 func _add_pebble(at: Vector2, shape: Vector3, color: Color) -> void:
 	var dark := color.lerp(_look.stone_shade, 0.42)
+	var pitch := deg_to_rad(Cfg.data.camera_pitch_deg)
+	var toward_camera := Vector3(0.0, sin(pitch), cos(pitch))
+	var screen_up := Vector3(0.0, cos(pitch), -sin(pitch))
 	for ring in PEBBLE_RINGS:
 		for i in PEBBLE_SIDES:
 			var corners: Array[Vector3] = []
@@ -268,8 +271,10 @@ func _add_pebble(at: Vector2, shape: Vector3, color: Color) -> void:
 			for step: Vector2i in [Vector2i(i, ring), Vector2i(i + 1, ring), Vector2i(i + 1, ring + 1), Vector2i(i, ring + 1)]:
 				var normal := _sphere(TAU * step.x / PEBBLE_SIDES, PI * 0.5 - PI * 0.75 * step.y / PEBBLE_RINGS)
 				corners.append(Vector3(at.x, shape.z, at.y) + normal * Vector3(shape.x, shape.y, shape.x))
-				# 面朝鏡頭的程度：正面偏下的那一圈才暗。
-				shades.append(dark.lerp(color, smoothstep(0.1, 0.3, normal.y + maxf(normal.z, 0.0) * 0.25)))
+				# 畫面上靠下緣、快要轉過去的那一圈才暗，看起來有厚度。
+				var facing := (normal / Vector3(shape.x, shape.y, shape.x)).normalized()
+				var rim := facing.dot(toward_camera) + maxf(facing.dot(screen_up), 0.0)
+				shades.append(dark.lerp(color, smoothstep(0.52, 0.6, rim)))
 			_triangle(corners[0], corners[2], corners[1], shades[0], shades[2], shades[1])
 			_triangle(corners[0], corners[3], corners[2], shades[0], shades[3], shades[2])
 	# 亮邊：左上方一段弧，兩頭收細。
@@ -277,11 +282,11 @@ func _add_pebble(at: Vector2, shape: Vector3, color: Color) -> void:
 	for i in steps:
 		var strip: Array[Vector3] = []
 		for t: float in [float(i) / steps, float(i + 1) / steps]:
-			var turn := deg_to_rad(lerpf(195.0, 262.0, t))
-			var width := 0.075 * sqrt(sin(PI * clampf(t, 0.02, 0.98)))
-			for tilt: float in [0.72 + width, 0.72 - width]:
+			var turn := deg_to_rad(lerpf(170.0, 235.0, t))
+			var width := 0.11 * sqrt(sin(PI * clampf(t, 0.02, 0.98)))
+			for tilt: float in [0.78 + width, 0.78 - width]:
 				strip.append(Vector3(at.x, shape.z, at.y) + _sphere(turn, tilt) * Vector3(shape.x, shape.y, shape.x) * 1.012)
-		_quad(strip[0], strip[2], strip[3], strip[1], Color.WHITE)
+		_quad(strip[1], strip[3], strip[2], strip[0], Color.WHITE)
 
 
 ## 單位球上的點：turn 是繞直立軸的角度（0 = +X、90 度 = +Z），tilt 是仰角。
