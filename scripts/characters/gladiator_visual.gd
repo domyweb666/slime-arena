@@ -94,6 +94,10 @@ var _meshes: Array[MeshInstance3D] = []
 var _material: ShaderMaterial
 var _ghost_material: ShaderMaterial
 var _overlay: StandardMaterial3D
+## 聯賽裝備的網格（也在 _meshes 裡）與它們的材質。
+var _gear_meshes: Array[MeshInstance3D] = []
+var _gear_material: ShaderMaterial
+var _gear_ghost_material: ShaderMaterial
 var _shield: MeshInstance3D
 
 ## 腿的骨頭編號與 run 動作裡對應的旋轉軌。
@@ -478,13 +482,15 @@ func _apply_ghost() -> void:
 		_use_ghost_material(lerpf(1.0, _cfg.grass_ghost_opacity, _ghost))
 		return
 	for mesh in _meshes:
-		mesh.material_override = _material
+		mesh.material_override = _gear_material if mesh in _gear_meshes else _material
 
 
 func _use_ghost_material(opacity: float) -> void:
 	_ghost_material.set_shader_parameter(&"opacity", clampf(opacity, 0.0, 1.0))
+	if _gear_ghost_material != null:
+		_gear_ghost_material.set_shader_parameter(&"opacity", clampf(opacity, 0.0, 1.0))
 	for mesh in _meshes:
-		mesh.material_override = _ghost_material
+		mesh.material_override = _gear_ghost_material if mesh in _gear_meshes else _ghost_material
 
 
 # ---------- 給別人掛東西用的位置 ----------
@@ -562,6 +568,21 @@ func _build_model() -> void:
 		_meshes.append(mesh)
 	_play(&"idle", 0.0)
 	_player.advance(randf() * _clip_length(&"idle"))
+
+
+## 穿上聯賽的裝備（GearLook 換部件）。裝備有自己的貼圖，閃白、變透明跟身體一起變。
+func wear(gear_ids: Array[String]) -> void:
+	_gear_material = _material.duplicate()
+	_gear_ghost_material = _ghost_material.duplicate()
+	if ResourceLoader.exists(GearLook.BASE_TEXTURE) and ResourceLoader.exists(GearLook.MASK_TEXTURE):
+		for material: ShaderMaterial in [_gear_material, _gear_ghost_material]:
+			material.set_shader_parameter(&"base_tex", load(GearLook.BASE_TEXTURE))
+			material.set_shader_parameter(&"mask_tex", load(GearLook.MASK_TEXTURE))
+	for mesh in GearLook.apply(_skeleton, gear_ids):
+		mesh.material_override = _gear_material
+		_gear_meshes.append(mesh)
+		mesh.layers = FighterLight.LAYER
+		_meshes.append(mesh)
 
 
 ## 換上某個隊伍色的材質（頭像、殘影的烘圖工具也用這個）。

@@ -14,6 +14,7 @@ extends RefCounted
 ##   自己畫的圓形按鈕（搖桿頭、跳斬鈕、道具鈕、暫停鈕）：在 _draw 裡 UiStyle.draw_round_button(self, 圓心, 半徑, 底色, 厚度色, 透明度)
 ##   字：UiStyle.plain_text(label, UiStyle.text())（不描邊的深色字）
 ##
+## 2026-12-24 改成羅馬競技場：介面一律用 LookSkin.rome()，下面說的整體風格只剩場地與特效在用。
 ## 2026-12-24 整體風格能切換（水燈夜、木版畫、果凍玩具、原本），數值都在 LookSkin：
 ##   顏色一律用小寫的函式拿，會照現在的風格回傳；下面大寫的常數是「原本」那一套，只留給「原本」用，新程式不要直接拿。
 ##   面板上的字 text()、次要的字 text_sub()、強調色 accent()、警告字 danger()、
@@ -78,7 +79,7 @@ const ROUND_STEPS := 48
 
 
 static func skin() -> LookSkin:
-	return Art.skin()
+	return LookSkin.rome()
 
 
 ## 面板與牌子上的字、次要的字、強調的字（標題、贏了）、警告的字、網址。
@@ -244,8 +245,8 @@ static func style_line_edit(edit: LineEdit) -> void:
 		style.content_margin_left = 12.0
 		style.content_margin_right = 12.0
 		edit.add_theme_stylebox_override(state, style)
-	edit.add_theme_color_override(&"font_color", look.text)
-	edit.add_theme_color_override(&"caret_color", look.text)
+	edit.add_theme_color_override(&"font_color", look.field_halo)
+	edit.add_theme_color_override(&"caret_color", look.field_halo)
 	edit.add_theme_color_override(&"font_selected_color", look.primary_text)
 	edit.add_theme_color_override(&"selection_color", look.primary)
 

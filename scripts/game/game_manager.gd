@@ -8,6 +8,7 @@ const PLAYER_SCENE := preload("res://scenes/characters/Player.tscn")
 const AI_SCENE := preload("res://scenes/characters/AIPlayer.tscn")
 const HUD_SCENE := preload("res://scenes/ui/GameHUD.tscn")
 const START_SCENE_PATH := "res://scenes/main/Start.tscn"
+const LEAGUE_SCENE_PATH := "res://scenes/main/League.tscn"
 const AUTOTEST_SCRIPT := "res://scripts/debug/autotest.gd"
 const AUTOTEST_FLAG := "--autotest"
 const SIM_SCRIPT := "res://scripts/debug/sim.gd"
@@ -55,6 +56,9 @@ var haptics: Haptics
 var finale: DecisiveFinale
 var hud: GameHUD
 var pause_menu: PauseMenu
+## 這一場是聯賽就是聯賽進度（卡片、裝備、對手血量、記勝場都看它）；單場練習、測試是 null。
+var league: LeagueProgress
+var _league_recorded := false
 
 
 func _ready() -> void:
@@ -65,6 +69,8 @@ func _ready() -> void:
 	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
 		load(AUTOTEST_SCRIPT).prepare_config()
 
+	if LeagueProgress.playing and sim == null:
+		league = LeagueProgress.current()
 	arena = ARENA_SCENE.instantiate() as Arena
 	add_child(arena)
 	var rules := MatchRules.for_match()
@@ -120,6 +126,10 @@ func _ready() -> void:
 	match_manager.name = "MatchManager"
 	match_manager.setup(characters, rules)
 	add_child(match_manager)
+	if league != null:
+		# 勝負一定就記，不等決勝特寫播完：這時關掉遊戲也算贏。
+		match_manager.decisive_kill.connect(func(_victim, _killer, winner: SlimeCharacter) -> void: _record_league(winner))
+		match_manager.match_ended.connect(_record_league)
 
 	if sim == null:
 		finale = DecisiveFinale.new()
@@ -185,6 +195,7 @@ func _ready() -> void:
 	hud.setup_finisher(finisher_director)
 	hud.restart_requested.connect(_restart)
 	hud.home_requested.connect(_go_home)
+	hud.league_requested.connect(_go_league)
 	hud.pause_requested.connect(pause_match)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
@@ -206,7 +217,7 @@ func _ready() -> void:
 		var controller := _find_player_controller(player)
 		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button, hud.attack_button)
 		controller.setup_tap(safe_zone, stealth, stage_events)
-	var profiles := AIProfile.pick_for_match(characters.size(), MatchSetup.load_difficulty())
+	var profiles := AIProfile.pick_for_match(characters.size(), _difficulty())
 	for i in characters.size():
 		var ai_controller := _find_ai_controller(characters[i])
 		if ai_controller != null:
@@ -216,6 +227,20 @@ func _ready() -> void:
 		_start_autotest()
 	if sim != null:
 		add_child(sim)
+
+
+## 聯賽的電腦多強看場地，單場練習看開始畫面選的。
+func _difficulty() -> MatchSetup.Difficulty:
+	return league.venue_data()["difficulty"] if league != null else MatchSetup.load_difficulty()
+
+
+## 聯賽：拿第一名才算贏。輸了什麼都不記，重打同一場。
+func _record_league(winner: SlimeCharacter) -> void:
+	if _league_recorded:
+		return
+	_league_recorded = true
+	if winner == player:
+		league.record_win()
 
 
 ## 手機的螢幕像素很多（一張 300 多萬點），3D 畫面全解析度畫會讓手機發燙降速：最高只畫到 MAX_RENDER_HEIGHT 那麼高再放大。
@@ -237,7 +262,12 @@ func _spawn_character(
 	character.position = spawn_point
 	# 開場面向場地中心。
 	character.facing = (-spawn_point).normalized()
+	if league != null:
+		character.stats = league.player_stats() if is_local else LeagueData.opponent_stats(league.venue_data())
 	add_child(character)
+	if league != null and is_local:
+		character.inventory.keep_for_match(league.skill_books())
+		character.visual.wear(league.gear)
 	characters.append(character)
 	return character
 
@@ -305,6 +335,10 @@ func _restart() -> void:
 
 func _go_home() -> void:
 	_leave(get_tree().change_scene_to_file.bind(START_SCENE_PATH))
+
+
+func _go_league() -> void:
+	_leave(get_tree().change_scene_to_file.bind(LEAGUE_SCENE_PATH))
 
 
 func _leave(change_scene: Callable) -> void:

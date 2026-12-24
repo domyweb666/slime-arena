@@ -25,11 +25,24 @@ static var _skins: Dictionary[StringName, ResultSkin] = {}
 
 
 static func current() -> ResultSkin:
-	var id := Art.skin().id
+	var id := UiStyle.skin().id
 	if _skins.has(id):
 		return _skins[id]
 	var skin := ResultSkin.new()
 	match id:
+		&"rome":
+			skin.shade = Color("1d1009")
+			skin.win = Color("ffd98a")
+			skin.text = Color("fbeccb")
+			skin.head = Color("dcc096")
+			skin.gold = Color("ffd98a")
+			skin.own = Color("ffd98a")
+			skin.bar = Color("d8912c")
+			skin.bar_back = Color("fbeccb", 0.2)
+			skin.icon_on = Color("4a2410")
+			skin.icon_off = Color("b79a74")
+			skin.name_off = Color("cbb38c")
+			skin.glow = Color.TRANSPARENT
 		LookSkin.WOOD:
 			skin.shade = Color("1b2238")
 			skin.win = Color("fbe59b")

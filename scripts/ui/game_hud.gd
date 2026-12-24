@@ -17,6 +17,8 @@ extends CanvasLayer
 
 signal restart_requested
 signal home_requested
+## 聯賽的結算：回聯賽畫面（贏了是去選卡）。
+signal league_requested
 signal pause_requested
 
 const JOYSTICK_SCENE := preload("res://scenes/ui/VirtualJoystick.tscn")
@@ -166,6 +168,7 @@ func _ready() -> void:
 	_result = RESULT_SCENE.instantiate() as GameResult
 	_result.restart_requested.connect(func() -> void: restart_requested.emit())
 	_result.home_requested.connect(func() -> void: home_requested.emit())
+	_result.league_requested.connect(func() -> void: league_requested.emit())
 	_root.add_child(_result)
 
 

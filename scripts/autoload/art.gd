@@ -138,12 +138,12 @@ func next_look() -> void:
 	set_look(LookSkin.ORDER[(LookSkin.ORDER.find(look) + 1) % LookSkin.ORDER.size()])
 
 
-## 整套介面共用一份字型資源（專案設定的預設字型），換風格就換它底下的字型檔，用到的字都會跟著換。
+## 整套介面共用一份字型資源（專案設定的預設字型）。2026-12-24 起介面一律是羅馬那一套，字型也跟著它，不跟整體風格換。
 func _apply_font() -> void:
 	var variation := load(FONT_VARIATION_PATH) as FontVariation
-	var path := skin().font_path
+	var path := LookSkin.rome().font_path
 	var classic_font := load(CLASSIC_FONT_PATH) as Font
-	variation.variation_embolden = skin().font_embolden
+	variation.variation_embolden = LookSkin.rome().font_embolden
 	if path.is_empty():
 		variation.base_font = classic_font
 		variation.fallbacks = []

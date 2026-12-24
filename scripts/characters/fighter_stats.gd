@@ -48,3 +48,12 @@ static func from_config(cfg: GameConfig) -> FighterStats:
 	stats.attack_slash_refund = cfg.attack_slash_refund
 	stats.attack_push_distance = cfg.attack_push_distance
 	return stats
+
+
+## 這份屬性有哪些欄位（聯賽的卡片、裝備照名字加上去）。
+func stat_names() -> Array[StringName]:
+	var names: Array[StringName] = []
+	for property in get_script().get_script_property_list():
+		if property["usage"] & PROPERTY_USAGE_STORAGE:
+			names.append(property["name"])
+	return names

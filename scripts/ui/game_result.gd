@@ -1,29 +1,36 @@
 class_name GameResult
 extends Control
-## 對戰結束畫面「場上慶祝」：鏡頭推近真的場地，四隻史萊姆在上面慶祝或難過（ResultStage），字與按鈕疊在兩邊。
+## 對戰結束畫面「場上慶祝」：鏡頭推近真的場地，前幾名在上面慶祝或難過（ResultStage），字與按鈕疊在兩邊。
+## 外觀是聯賽那一套（LeagueStyle）：紅布標題、木板右欄。聯賽的場次左邊多一行「還要贏幾場」，
+## 贏了大按鈕是去選卡，輸了是再打一次、旁邊可以回聯賽。
 ## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、還差多少；每隻腳下一塊名牌（名字、擊殺數）；
 ## 右邊這局拿到的成就、快拿到的、「再來一局」「成就」「回主畫面」。
 ## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。版面照設計稿 .uiux/風格與結算-2026-12-24/results.py。
 
 signal restart_requested
 signal home_requested
+signal league_requested
 
 const KILL_ICON_PATH := "ui/icon_kill.png"
 
 ## 離畫面邊多遠（有瀏海的那邊讓開瀏海）。
 const SIDE_MARGIN := 36.0
-const TITLE_Y := 34.0
-const TITLE_SIZE := 92
+const TITLE_Y := 26.0
+const TITLE_SIZE := 64
 ## 窄螢幕（16:9）：大字小一點、左邊壓暗淡一點，左邊那隻才不會被蓋住。
 const NARROW_WIDTH := 1400.0
-const TITLE_SIZE_NARROW := 72
+const TITLE_SIZE_NARROW := 54
 const SHADE_NARROW := 0.55
-const REASON_Y := 146.0
+## 標題、一句話、聯賽那一行，上下隔多遠。
+const LINE_GAP := 12.0
+const WIN_SIDE := 36.0
+## 右欄後面的木板比字往外多少。
+const BOARD_PAD := Vector2(26.0, 28.0)
 const REASON_SIZE := 26
 const TEXT_OUTLINE := 8
 ## 右欄：寬、上緣；小標題與內文多大。
 const COLUMN_WIDTH := 386.0
-const COLUMN_Y := 40.0
+const COLUMN_Y := 46.0
 const COLUMN_GAP := 12
 const SECTION_GAP := 16.0
 const HEAD_SIZE := 22
@@ -33,9 +40,9 @@ const NEXT_BADGE_SIDE := 74.0
 const BAR_HEIGHT := 14.0
 ## 一次最多列幾個新成就；列了兩個就只放一條「快拿到了」，不然放兩條。
 const MAX_GOT := 2
-const AGAIN_Y := 494.0
+const AGAIN_Y := 500.0
 const AGAIN_HEIGHT := 80.0
-const SMALL_Y := 594.0
+const SMALL_Y := 600.0
 const SMALL_HEIGHT := 60.0
 const SMALL_GAP := 16.0
 ## 左右壓暗：左邊從邊緣往右淡掉多寬；右邊從右欄往左多寬開始變暗。
@@ -68,6 +75,9 @@ var _game: GameManager
 var _ui: Control
 var _title: Label
 var _reason: Label
+## 聯賽那一行：贏了幾場的圓牌＋一句話（不是聯賽就收起來）。
+var _league_line: HBoxContainer
+var _board: Panel
 var _column: VBoxContainer
 var _left_shade: TextureRect
 var _right_shade: TextureRect
@@ -98,10 +108,22 @@ func _ready() -> void:
 	add_child(_ui)
 	_title = _make_label("", TITLE_SIZE, ResultSkin.current().win)
 	_title.name = "Title"
+	_title.add_theme_font_override(&"font", LeagueStyle.TITLE_FONT)
+	_title.add_theme_stylebox_override(&"normal", LeagueStyle.banner("").get_theme_stylebox(&"normal"))
 	_ui.add_child(_title)
 	_reason = _make_label("", REASON_SIZE, ResultSkin.current().text)
 	_reason.name = "Reason"
 	_ui.add_child(_reason)
+	_league_line = HBoxContainer.new()
+	_league_line.name = "LeagueLine"
+	_league_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_league_line.add_theme_constant_override(&"separation", LeagueStyle.GAP)
+	_ui.add_child(_league_line)
+	_board = Panel.new()
+	_board.name = "Board"
+	_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_board.add_theme_stylebox_override(&"panel", LeagueStyle.board())
+	_ui.add_child(_board)
 	_column = VBoxContainer.new()
 	_column.name = "Column"
 	_column.custom_minimum_size.x = COLUMN_WIDTH
@@ -110,11 +132,11 @@ func _ready() -> void:
 
 	var small := Vector2((COLUMN_WIDTH - SMALL_GAP) * 0.5, SMALL_HEIGHT)
 	again_button = _make_button("再來一局", TouchButton.Look.PRIMARY, Vector2(COLUMN_WIDTH, AGAIN_HEIGHT), 34, "AgainButton")
-	again_button.pressed.connect(func() -> void: restart_requested.emit())
+	again_button.pressed.connect(func() -> void: (league_requested if _league_won() else restart_requested).emit())
 	achievements_button = _make_button("成就", TouchButton.Look.NORMAL, small, 24, "AchievementsButton")
 	achievements_button.pressed.connect(_open_page)
 	home_button = _make_button("回主畫面", TouchButton.Look.NORMAL, small, 24, "HomeButton")
-	home_button.pressed.connect(func() -> void: home_requested.emit())
+	home_button.pressed.connect(func() -> void: (league_requested if _game.league != null and not _league_won() else home_requested).emit())
 	SafeArea.changed.connect(_on_area_changed)
 	hide()
 
@@ -132,12 +154,15 @@ func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[Slime
 	_title.text = "你贏了！" if won else "第 %d 名" % (ranking.find(game.player) + 1)
 	_title.add_theme_color_override(&"font_color", skin.win if won else skin.text)
 	_reason.text = _reason_text(winner, ranking)
+	_fill_league()
 	_reason.add_theme_color_override(&"font_color", skin.text if won else skin.gold)
 
 	_steps.clear()
 	_clock = 0.0
 	_add_step(_title, TITLE_AT, &"kill" if won else &"")
 	_add_step(_reason, REASON_AT)
+	_add_step(_league_line, REASON_AT)
+	_add_step(_board, BUTTONS_AT)
 	for button: TouchButton in [again_button, achievements_button, home_button]:
 		_add_step(button, BUTTONS_AT)
 	_fill_column()
@@ -182,13 +207,45 @@ func _reason_text(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> Str
 	var won := winner == own
 	if won:
 		if own.kills >= match_manager.rules.kill_target:
-			return "第一個打倒 %d 隻" % match_manager.rules.kill_target
+			return "第一個打倒 %d 個人" % match_manager.rules.kill_target
 		if match_manager.survivors().size() <= 1:
 			return "最後只剩你還站著"
 		return "時間到，你打倒的最多"
 	if match_manager.is_eliminated(own):
 		return "你的命用完了"
-	return "再打倒 %d 隻就贏了" % (match_manager.rules.kill_target - own.kills)
+	return "再打倒 %d 個人就贏了" % (match_manager.rules.kill_target - own.kills)
+
+
+# ---------- 聯賽 ----------
+
+func _league_won() -> bool:
+	return _game.league != null and _game.match_manager.winner == _game.player
+
+
+## 聯賽那一行與兩顆按鈕的字。這時這一場已經記進進度了（GameManager）。
+func _fill_league() -> void:
+	for child in _league_line.get_children():
+		_league_line.remove_child(child)
+		child.queue_free()
+	var league := _game.league
+	_league_line.visible = league != null
+	if league == null:
+		return
+	var venue := league.venue_data()
+	var words := "輸了沒關係，卡片和裝備都還在"
+	again_button.text = "再打一次"
+	home_button.text = "回聯賽"
+	if _league_won():
+		home_button.text = "回主畫面"
+		again_button.text = "看結局" if league.finished else "去選一張卡"
+		if league.finished:
+			words = "你打贏了整個聯賽"
+		elif league.wins_left() == 0:
+			words = "%s打完了，可以升級了" % venue["name"]
+		else:
+			words = "%s，再贏 %d 場就升級" % [venue["name"], league.wins_left()]
+	_league_line.add_child(LeagueStyle.win_row(league.wins, venue["win_goal"], WIN_SIDE))
+	_league_line.add_child(_make_label(words, REASON_SIZE, ResultSkin.current().text))
 
 
 # ---------- 右欄 ----------
@@ -426,7 +483,11 @@ func _place() -> void:
 	_title.add_theme_font_size_override(&"font_size", TITLE_SIZE_NARROW if is_narrow() else TITLE_SIZE)
 	_title.position = Vector2(left, TITLE_Y)
 	_title.reset_size()
-	_reason.position = Vector2(left + 4.0, REASON_Y - (TITLE_SIZE - TITLE_SIZE_NARROW if is_narrow() else 0))
+	_reason.reset_size()
+	_reason.position = Vector2(left + 4.0, _title.position.y + _title.size.y + LINE_GAP)
+	_league_line.position = Vector2(left + 4.0, _reason.position.y + _reason.size.y + LINE_GAP)
+	_board.position = Vector2(column_x, COLUMN_Y) - BOARD_PAD
+	_board.size = Vector2(COLUMN_WIDTH, AGAIN_Y - LeagueStyle.GAP_LARGE - COLUMN_Y - BOARD_PAD.y) + BOARD_PAD * Vector2(2.0, 2.0)
 	_column.position = Vector2(column_x, COLUMN_Y)
 	again_button.position = Vector2(column_x, AGAIN_Y)
 	achievements_button.position = Vector2(column_x, SMALL_Y)
@@ -460,6 +521,7 @@ func _make_shade(offsets: PackedFloat32Array, alphas: PackedFloat32Array) -> Tex
 func _make_button(label: String, look: TouchButton.Look, button_size: Vector2, font_size: int, button_name: String) -> TouchButton:
 	var button := TouchButton.create(label, look, button_size, font_size)
 	button.name = button_name
+	LeagueStyle.dress_button(button, look == TouchButton.Look.PRIMARY)
 	button.size = button_size
 	_ui.add_child(button)
 	return button

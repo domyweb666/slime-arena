@@ -63,7 +63,7 @@ func _test_license_page() -> void:
 	var opened_at := Time.get_ticks_msec()
 	await _tap(start.license_button)
 	print("[menutest] 授權頁打開花了 %d 毫秒" % (Time.get_ticks_msec() - opened_at))
-	_check(page.visible and not start.start_button.is_visible_in_tree(), "點「授權」打開授權頁，選單收起來")
+	_check(page.visible and not start.league_button.is_visible_in_tree(), "點「授權」打開授權頁，選單收起來")
 	_check_layout("授權頁")
 	var text := ""
 	for node in page.scroll.find_children("*", "", true, false):
@@ -88,18 +88,20 @@ func _test_license_page() -> void:
 	_check(page.scroll.scroll_vertical > 100, "授權頁用手指捲得動（捲了 %d）" % page.scroll.scroll_vertical)
 	await _shot("0b_license_scrolled")
 	await _tap(page.back_button)
-	_check(not page.visible and start.start_button.is_visible_in_tree(), "授權頁點「返回」回到開始畫面")
+	_check(not page.visible and start.league_button.is_visible_in_tree(), "授權頁點「返回」回到開始畫面")
 
 
 func _test_start_screen() -> void:
 	var start := await _wait_start()
 	# 先選簡單，等一下改成困難，才看得出真的有存。
+	await _shot("1_start")
+	await _tap(start.practice_button)
 	await _tap(start.difficulty_buttons[MatchSetup.Difficulty.EASY])
 	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.EASY, "開始畫面：點「簡單」有存")
 	await _tap(start.difficulty_buttons[MatchSetup.Difficulty.HARD])
 	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "開始畫面：改選「困難」有存")
 	_check_layout("開始畫面")
-	await _shot("1_start")
+	await _shot("1b_practice")
 	await _test_rename(start)
 	await _test_page_from_start(start)
 	# 按下去之後滑出按鈕才放開＝取消。
@@ -229,6 +231,7 @@ func _test_pause_to_home() -> void:
 		MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD and start._difficulty == MatchSetup.Difficulty.HARD,
 		"回主畫面：難度還是選在困難",
 	)
+	await _tap(start.practice_button)
 	await _tap(start.start_button)
 
 
@@ -261,6 +264,7 @@ func _test_leave_before_result() -> void:
 	var start := await _wait_start()
 	await _wait(GameHUD.RESULT_DELAY + 0.5)
 	_check(get_tree().current_scene == start, "結算跳出來之前離開：停在開始畫面、沒有報錯")
+	await _tap(start.practice_button)
 	await _tap(start.start_button)
 
 
@@ -312,7 +316,7 @@ func _check_stage(gm: GameManager, result: GameResult) -> void:
 			cheering.append(character)
 	_check(cheering.size() == 1 and cheering[0] == gm.player, "結算：只有贏家舉劍")
 	_check(gm.player.visual.stage_face == &"happy" and result._title.text == "你贏了！", "贏：大字「你贏了！」、自己是開心的臉")
-	var reason := "第一個打倒 %d 隻" % gm.match_manager.rules.kill_target
+	var reason := "第一個打倒 %d 個人" % gm.match_manager.rules.kill_target
 	_check(result._reason.text == reason, "贏：寫怎麼贏的（%s）" % result._reason.text)
 	_check(gm.achievements.fresh.size() >= 1 and _column_text(result).contains("拿到 %d 個成就" % gm.achievements.fresh.size()), "結算：列出這局拿到的成就")
 	_check_tags(result, "結算")
@@ -363,7 +367,7 @@ func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
 	var order: Array[SlimeCharacter] = [rival, gm.characters[2], gm.player, gm.characters[3]]
 	var kills := gm.player.kills
 	gm.player.kills = 4
-	_check(result._reason_text(rival, order) == "再打倒 %d 隻就贏了" % (gm.match_manager.rules.kill_target - 4), "輸：寫還差幾隻")
+	_check(result._reason_text(rival, order) == "再打倒 %d 個人就贏了" % (gm.match_manager.rules.kill_target - 4), "輸：寫還差幾隻")
 	gm.player.kills = kills
 
 

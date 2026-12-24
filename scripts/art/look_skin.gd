@@ -138,6 +138,7 @@ var title_slime_lift := 92.0
 var field_fill := FlatPalette.CREAM
 
 static var _skins: Dictionary[StringName, LookSkin] = {}
+static var _rome: LookSkin
 
 
 static func of(which: StringName) -> LookSkin:
@@ -156,6 +157,71 @@ static func of(which: StringName) -> LookSkin:
 			skin._setup_gummy()
 	_skins[which] = skin
 	return skin
+
+
+## 整套介面現在一律用羅馬這一套（2026-12-24）：深色木頭底、青銅邊、紅布、奶油色的字。
+## 不跟著整體風格換，也不在 ORDER 裡：場地與特效照舊問 Art.skin()，介面問 UiStyle.skin()。
+static func rome() -> LookSkin:
+	if _rome != null:
+		return _rome
+	_rome = LookSkin.new()
+	_rome.id = &"rome"
+	_rome.label = "羅馬"
+	_rome._setup_rome()
+	return _rome
+
+
+func _setup_rome() -> void:
+	var ink := Color("2a180e")
+	var wood := Color("5a3a22")
+	var bronze := Color("c48f48")
+	var cream := Color("fbeccb")
+	panel_fill = Color(wood, 0.94)
+	panel_shade = ink
+	panel_edge = bronze
+	big_fill = Color("4a2f1c")
+	text = cream
+	text_sub = Color("dcc096")
+	accent = Color("ffd98a")
+	danger = Color("ff8a70")
+	link = Color("9fd0f0")
+	chip_fill = Color(ink, 0.88)
+	chip_text = cream
+	chip_danger = Color("ff8a70")
+	chip_accent = Color("ffd98a")
+	chip_zone = Color("ffc48a")
+	field_text = cream
+	field_halo = ink
+	count_text = cream
+	primary = Color("b0301f")
+	primary_shade = Color("5c1710")
+	primary_edge = Color("e2b05c")
+	primary_text = cream
+	secondary = Color("7b5230")
+	secondary_shade = Color("38210f")
+	secondary_edge = Color("a07840")
+	secondary_text = cream
+	own = Color("6c7f34")
+	own_shade = Color("38441a")
+	own_edge = Color("e2b05c")
+	own_text = cream
+	item = Color("6a4a7c")
+	item_shade = Color("38264a")
+	item_edge = bronze
+	row_fill = Color("8a6a2c")
+	row_text = Color("fff6dc")
+	bar_back = Color(ink, 0.9)
+	own_arrow_halo = ink
+	stick_fill = Color(ink, 0.34)
+	stick_edge = Color(bronze, 0.8)
+	knob = Color("a9763a")
+	knob_shade = Color("4e3014")
+	knob_edge = ink
+	dim = Color(ink, 0.66)
+	start_dim = Color(ink, 0.5)
+	title = Color("ffd98a")
+	title_halo = ink
+	field_fill = Color("f0dcb0")
 
 
 func is_classic() -> bool:

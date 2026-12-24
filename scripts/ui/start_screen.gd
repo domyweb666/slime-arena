@@ -1,12 +1,13 @@
 class_name StartScreen
 extends Node3D
-## 開始畫面（App 一打開就是這裡）：遊戲名、選難度、開始，就這三樣，
+## 開始畫面（App 一打開就是這裡）：遊戲名、「進聯賽」、「單場練習」。單場練習點開才選幾個人、電腦多強。
 ## 右下角另有一顆小小的「授權」（LicensePage），打開時選單整個收起來。
 ## 背景是真的場地（跟對戰同一個 Arena，改了場地這裡也跟著變），上面壓暗一層。
 ## 遊戲名四個字後面各探出一隻史萊姆，用結算畫面同一套頭像圖；字的畫法跟「決勝！」一樣。
 ## 命令列有 --autotest 或 --sim 開頭的參數（自動試玩、模擬）就直接進對戰，不停在這裡。
 
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
+const LEAGUE_SCENE_PATH := "res://scenes/main/League.tscn"
 const ARENA_SCENE := preload("res://scenes/arena/Arena.tscn")
 const SKIP_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim"]
 ## 選單流程測試（scripts/debug/menu_test.gd）。
@@ -33,8 +34,17 @@ const TITLE_HEIGHT := 280.0
 const DIFFICULTY_SIZE := Vector2(180.0, 84.0)
 const DIFFICULTY_FONT_SIZE := 32
 const DIFFICULTY_GAP := 12.0
-const START_SIZE := Vector2(564.0, 104.0)
-const START_FONT_SIZE := 44
+const LEAGUE_SIZE := Vector2(564.0, 112.0)
+const LEAGUE_FONT_SIZE := 48
+const PRACTICE_SIZE := Vector2(564.0, 84.0)
+const PRACTICE_FONT_SIZE := 34
+## 單場練習那一頁：開始與返回多大、每排前面的小標題多寬。
+const START_SIZE := Vector2(372.0, 88.0)
+const START_FONT_SIZE := 38
+const BACK_SIZE := Vector2(180.0, 88.0)
+const CAPTION_WIDTH := 132.0
+## 四種人數平分跟三個難度一樣寬的一排。
+const FIGHTERS_SIZE := Vector2(132.0, 84.0)
 const SECTION_GAP := 20.0
 const TITLE_GAP := 44.0
 ## 角落的授權鈕：大小、字多大、離畫面邊多遠（左右、上下，跟對戰畫面的 HUD 一樣）。
@@ -52,7 +62,12 @@ const NAME_EDIT_WIDTH := 300.0
 const TOP_GAP := 14
 const ACHIEVEMENTS_SIZE := Vector2(132.0, 60.0)
 
+var league_button: TouchButton
+var practice_button: TouchButton
+## 單場練習那一頁的「開始」「返回」與人數（人數 → 按鈕）。
 var start_button: TouchButton
+var practice_back: TouchButton
+var fighter_buttons: Dictionary[int, TouchButton] = {}
 var license_button: TouchButton
 var look_button: TouchButton
 var license_page: LicensePage
@@ -69,6 +84,9 @@ var _menu: Control
 var _safe: CenterContainer
 var _corner: Control
 var _difficulty := MatchSetup.Difficulty.NORMAL
+var _fighters := 4
+var _main_page: VBoxContainer
+var _practice_page: VBoxContainer
 
 
 func _ready() -> void:
@@ -81,6 +99,7 @@ func _ready() -> void:
 	_build_background()
 	_build_menu()
 	_select(MatchSetup.load_difficulty())
+	_select_fighters(_fighters)
 	if MENU_TEST_FLAG in arguments:
 		_start_test("MenuTest", MENU_TEST_SCRIPT)
 	if LOOK_TEST_FLAG in arguments:
@@ -121,14 +140,39 @@ func _build_menu() -> void:
 	_safe.add_child(column)
 	column.add_child(_make_title())
 
-	var actions := VBoxContainer.new()
-	actions.add_theme_constant_override(&"separation", int(SECTION_GAP))
-	column.add_child(actions)
-	var row := HBoxContainer.new()
-	row.name = "Difficulty"
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override(&"separation", int(DIFFICULTY_GAP))
-	actions.add_child(row)
+	_main_page = _add_page(column, "MainPage")
+	league_button = LeagueStyle.button("進聯賽", true, LEAGUE_SIZE, LEAGUE_FONT_SIZE)
+	league_button.name = "LeagueButton"
+	league_button.pressed.connect(_change_scene.bind(LEAGUE_SCENE_PATH))
+	_main_page.add_child(league_button)
+	practice_button = LeagueStyle.button("單場練習", false, PRACTICE_SIZE, PRACTICE_FONT_SIZE)
+	practice_button.name = "PracticeButton"
+	practice_button.pressed.connect(_show_practice.bind(true))
+	_main_page.add_child(practice_button)
+	_build_practice(column)
+
+
+func _add_page(parent: Control, page_name: String) -> VBoxContainer:
+	var made := VBoxContainer.new()
+	made.name = page_name
+	made.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	made.add_theme_constant_override(&"separation", int(SECTION_GAP))
+	parent.add_child(made)
+	return made
+
+
+## 單場練習：幾個人（場地大小與要打倒幾個照聯賽那一級）、電腦多強。不吃聯賽的卡片與裝備。
+func _build_practice(column: Control) -> void:
+	_practice_page = _add_page(column, "PracticePage")
+	_practice_page.hide()
+	var people := _add_choice_row("幾個人", "Fighters")
+	for venue in LeagueData.VENUES:
+		var count: int = venue["fighters"]
+		var button := TouchButton.create("%d 人" % count, TouchButton.Look.OPTION, FIGHTERS_SIZE, DIFFICULTY_FONT_SIZE)
+		button.pressed.connect(_select_fighters.bind(count))
+		people.add_child(button)
+		fighter_buttons[count] = button
+	var row := _add_choice_row("電腦多強", "Difficulty")
 	for value: MatchSetup.Difficulty in MatchSetup.DIFFICULTY_NAMES:
 		var button := TouchButton.create(
 			MatchSetup.DIFFICULTY_NAMES[value], TouchButton.Look.OPTION, DIFFICULTY_SIZE, DIFFICULTY_FONT_SIZE
@@ -137,11 +181,50 @@ func _build_menu() -> void:
 		row.add_child(button)
 		difficulty_buttons[value] = button
 
-	start_button = TouchButton.create("開始", TouchButton.Look.PRIMARY, START_SIZE, START_FONT_SIZE)
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_END
+	foot.add_theme_constant_override(&"separation", int(DIFFICULTY_GAP))
+	_practice_page.add_child(foot)
+	practice_back = LeagueStyle.button("返回", false, BACK_SIZE, PRACTICE_FONT_SIZE)
+	practice_back.name = "PracticeBack"
+	practice_back.pressed.connect(_show_practice.bind(false))
+	foot.add_child(practice_back)
+	start_button = LeagueStyle.button("開始", true, START_SIZE, START_FONT_SIZE)
 	start_button.name = "StartButton"
-	start_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	start_button.pressed.connect(_enter_match)
-	actions.add_child(start_button)
+	start_button.pressed.connect(_start_practice)
+	foot.add_child(start_button)
+
+
+func _add_choice_row(caption: String, row_name: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = row_name
+	row.add_theme_constant_override(&"separation", int(DIFFICULTY_GAP))
+	_practice_page.add_child(row)
+	var words := LeagueStyle.label(caption, 28, UiStyle.skin().field_text)
+	UiStyle.outlined_text(words, UiStyle.skin().field_text, UiStyle.skin().field_outline)
+	words.custom_minimum_size.x = CAPTION_WIDTH
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(words)
+	return row
+
+
+func _show_practice(shown: bool) -> void:
+	_main_page.visible = not shown
+	_practice_page.visible = shown
+
+
+func _select_fighters(count: int) -> void:
+	_fighters = count
+	for key in fighter_buttons:
+		fighter_buttons[key].set_look(TouchButton.Look.OPTION_SELECTED if key == count else TouchButton.Look.OPTION)
+
+
+func _start_practice() -> void:
+	LeagueProgress.playing = false
+	for venue in LeagueData.VENUES:
+		if venue["fighters"] == _fighters:
+			MatchRules.next = MatchRules.create(venue["fighters"], venue["kills"], venue["diameter"])
+	_enter_match()
 
 
 func _build_license() -> void:
@@ -314,9 +397,13 @@ func _on_difficulty_pressed(value: MatchSetup.Difficulty) -> void:
 
 
 func _enter_match() -> void:
-	var error := get_tree().change_scene_to_file(MATCH_SCENE_PATH)
+	_change_scene(MATCH_SCENE_PATH)
+
+
+func _change_scene(path: String) -> void:
+	var error := get_tree().change_scene_to_file(path)
 	if error != OK:
-		push_error("[StartScreen] 進不了對戰：%s" % error_string(error))
+		push_error("[StartScreen] 換不了場景 %s：%s" % [path, error_string(error)])
 
 
 ## 測試掛在整棵樹的最上層，換場景時才不會跟著不見；回到開始畫面時它已經在了，不重複掛。
