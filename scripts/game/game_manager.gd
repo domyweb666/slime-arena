@@ -58,6 +58,9 @@ var sudden_death: SuddenDeath
 var jelly: JellySystem
 ## 整場統計（賽後趣味獎用）。
 var match_stats: MatchStats
+## 每隻各自的統計（成就用），與自己的成就判定、存檔（模擬模式沒有後面這個）。
+var achievement_stats: AchievementStats
+var achievements: AchievementTracker
 ## 連殺音效（一殺到五殺，越多越振奮）。
 var kill_announcer: KillAnnouncer
 var feedback: ImpactFeedback
@@ -186,6 +189,17 @@ func _ready() -> void:
 	kill_announcer.name = "KillAnnouncer"
 	kill_announcer.setup(match_manager)
 	add_child(kill_announcer)
+
+	achievement_stats = AchievementStats.new()
+	achievement_stats.name = "AchievementStats"
+	achievement_stats.setup(match_manager, characters, kill_announcer, jelly)
+	add_child(achievement_stats)
+
+	if sim == null:
+		achievements = AchievementTracker.new()
+		achievements.name = "AchievementTracker"
+		achievements.setup(match_manager, achievement_stats, player)
+		add_child(achievements)
 
 	hud = HUD_SCENE.instantiate() as GameHUD
 	add_child(hud)
