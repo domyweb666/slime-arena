@@ -18,6 +18,10 @@ one menunotch 400 --resolution 1559x720 -- --menutest --art=flat --safe-area=108
 one league 300 --headless res://scenes/debug/LeagueTest.tscn -- --menutest-league
 one melee 300 --headless --fixed-fps 60 res://scenes/debug/MeleeTest.tscn -- --autotest-melee
 one ragdoll 400 --headless --fixed-fps 60 res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll
+one elite 500 --headless --fixed-fps 60 res://scenes/debug/EliteTest.tscn -- --autotest-elite
+one elitelook 300 --headless --fixed-fps 60 res://scenes/debug/EliteLookTest.tscn -- --autotest-elitelook
+one eliteintro 300 --headless --fixed-fps 60 res://scenes/debug/EliteIntroTest.tscn -- --autotest-eliteintro --elite-intro
+one sudden 400 --headless --fixed-fps 60 res://scenes/debug/SuddenTest.tscn -- --autotest-sudden
 one arena 300 --resolution 1280x720 res://scenes/debug/ArenaTest.tscn -- --autotest-arena
 one rules 200 --headless res://scenes/debug/RulesTest.tscn -- --autotest-rules
 one ach 300 --headless res://scenes/debug/AchievementTest.tscn -- --achievementtest
