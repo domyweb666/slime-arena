@@ -23,6 +23,29 @@ const RUN_CLIP_SPEED := 5.5
 const RUN_MIN_SPEED := 0.6
 ## leap_slam 播到這一刻是劍砸到地，要剛好對上落地。
 const SLAM_CONTACT := 0.1
+## 菁英自己的模型（assets/gladiator/elite/<id>.glb）：共用的貼圖與材質、會循環的動作。
+const ELITE_SHADER := EliteData.ART_DIR + "elite_team.gdshader"
+const ELITE_TEXTURES: Dictionary[StringName, String] = {
+	&"base_tex": EliteData.ART_DIR + "elite_base.png", &"mask_tex": EliteData.ART_DIR + "elite_mask.png", &"glow_tex": EliteData.ART_DIR + "elite_glow.png",
+}
+const ELITE_LOOPING: Array[StringName] = [&"bull_ready", &"bull_charge", &"spin_loop", &"wall_hold", &"spear_empty"]
+## 成名技播哪幾段：warn 警示、active 出招中、rest 破綻，照那一段幾秒縮放。
+## strike 是打出去的那一下，播到第 hit 秒打中，所以警示剩 hit 秒就開始播，一路播過出招那一刻。跳起來的部分用一般跳斬的動作。
+const MOVE_CLIPS: Dictionary[String, Dictionary] = {
+	"bull": {"warn": &"bull_ready", "active": &"bull_charge", "rest": &"bull_crash"},
+	"net": {"strike": &"net_throw", "hit": 0.5, "rest": &"net_pull"},
+	"spin": {"warn": &"spin_ready", "active": &"spin_loop", "rest": &"spin_dizzy"},
+	"wall": {"warn": &"wall_hold", "strike": &"wall_bash", "hit": 0.25},
+	"triple": {"rest": &"triple_tired"},
+	"crack": {"warn": &"crack_ready", "strike": &"crack_slam", "hit": 0.13, "rest": &"crack_stuck"},
+	"spear": {"warn": &"spear_ready", "strike": &"spear_throw", "hit": 0.12, "rest": &"spear_pull"},
+	"champion": {"strike": &"champion_wave", "hit": 0.31, "rest": &"champion_rest"},
+}
+## wall_hold 的腳步對應每秒走幾公尺（一般體型）。
+const WALL_WALK_SPEED := 0.6
+const EMPTY_STAND_SPEED := 0.15
+## 倒下時留在身上的：身體、手上的武器、布做的與掛在腰上的。其他的都會噴飛（盾、頭盔、肩甲、胸甲、護腿）。
+const KEPT_PARTS: Array[StringName] = [&"Body", &"Sword", &"Sword_L", &"Cape", &"Ribbons", &"NetHip", &"RopeCoil"]
 const BLEND := 0.12
 const FAST_BLEND := 0.05
 const ATTACK_BLEND := 0.08
@@ -105,6 +128,16 @@ var _gear_material: ShaderMaterial
 var _gear_ghost_material: ShaderMaterial
 var _shield: MeshInstance3D
 
+## 用的是菁英自己的模型；模型裡這一招的動作都齊了；模型檔已經放大了幾倍。
+var _is_elite_model := false
+var _has_move_clips := false
+var _baked_scale := 1.0
+## 這次出招已經開始播的那一段，與它屬於哪一次、第幾跳：播完停在最後一格，不重播。
+var _once_clip := &""
+var _once_mark := -1
+## 已經印過「沒有造型」的菁英。
+static var _reported: Dictionary[String, bool] = {}
+
 ## 腿的骨頭編號與 run 動作裡對應的旋轉軌。
 var _leg_bones: PackedInt32Array = PackedInt32Array()
 var _leg_tracks: PackedInt32Array = PackedInt32Array()
@@ -162,6 +195,7 @@ func update_visual(delta: float) -> void:
 	_pick_clip()
 	_player.advance(delta)
 	_step_legs(delta)
+	_show_thrown_weapon()
 
 	_appear = move_toward(_appear, 1.0, delta * 4.0)
 	_grow = move_toward(_grow, stage_scale if stage_scale > 0.0 else _character.body_scale(), delta * GROW_SPEED)
@@ -235,9 +269,80 @@ func _pick_clip() -> void:
 			_pick_move_clip()
 
 
-## 成名技的動作，造型包還沒好之前先用一般大劍客的頂著：警示舉劍、衝撞用跑的、轉圈連著揮、跳起來照跳斬。
 func _pick_move_clip() -> void:
 	var move := _character.signature
+	if _has_move_clips:
+		_pick_own_move_clip(move)
+	else:
+		_pick_stand_in_clip(move)
+
+
+## 菁英自己的動作（MOVE_CLIPS）。
+func _pick_own_move_clip(move: SignatureMove) -> void:
+	var clips := MOVE_CLIPS[move.id]
+	var triple := move as TripleMove
+	var jumping := triple != null and triple.jump < int(move.data["jumps"])
+	var strike: StringName = clips.get("strike", &"")
+	var hit: float = clips.get("hit", 0.0)
+	match move.phase:
+		SignatureMove.Phase.WARN:
+			if jumping:
+				_play_once(&"leap_start", move, move.phase_length)
+			elif strike != &"" and move.time_left() <= hit:
+				_play_once(strike, move)
+			elif move.id == "wall":
+				# 先舉盾，再舉著盾走。
+				if move.phase_time < _clip_length(&"wall_up"):
+					_play_once(&"wall_up", move)
+				else:
+					_play(&"wall_hold", FAST_BLEND, _ground_speed() / (WALL_WALK_SPEED * _grow))
+			elif clips.has("warn"):
+				_play_once(clips["warn"], move, move.phase_length - hit)
+		SignatureMove.Phase.ACTIVE:
+			if jumping:
+				if move.time_left() > SLAM_CONTACT:
+					_play(&"leap_air", FAST_BLEND)
+				else:
+					_play_once(&"leap_slam", move)
+			elif strike != &"":
+				_play_once(strike, move)
+			else:
+				_play(clips["active"], FAST_BLEND)
+		SignatureMove.Phase.REST:
+			if not clips.has("rest"):
+				return
+			# 沒撞到牆只是煞車，不演頭暈。
+			if move.id == "bull" and not move.dizzy:
+				_play(&"idle", BLEND)
+			else:
+				_play_once(clips["rest"], move, move.phase_length)
+
+
+## 同一次出招（同一跳）只從頭播一次。給 seconds 就剛好在這幾秒內播完。
+func _play_once(clip: StringName, move: SignatureMove, seconds := 0.0) -> void:
+	var jump := (move as TripleMove).jump if move is TripleMove else 0
+	var mark := move.casts * 8 + jump
+	if _once_clip == clip and _once_mark == mark:
+		return
+	_once_clip = clip
+	_once_mark = mark
+	_restart(clip, FAST_BLEND, _clip_length(clip) / seconds if seconds > 0.0 else 1.0)
+
+
+## 獵人丟出長矛到撿回來之前手上是空的，漁夫撒出去的網也不在腰上。
+func _show_thrown_weapon() -> void:
+	if not _is_elite_model or not _character.is_alive() or not _character.elite_id in ["spear", "net"]:
+		return
+	var move := _character.signature
+	var away := move.phase == SignatureMove.Phase.ACTIVE or (move.id == "net" and move.phase == SignatureMove.Phase.REST)
+	away = away or (move.id == "spear" and _character.limits.has(StatusLimits.Kind.UNARMED))
+	for mesh in _meshes:
+		if mesh.name == (&"Sword" if move.id == "spear" else &"NetHip"):
+			mesh.visible = not away
+
+
+## 沒有菁英造型時，用一般大劍客的動作頂著：警示舉劍、衝撞用跑的、轉圈連著揮、跳起來照跳斬。
+func _pick_stand_in_clip(move: SignatureMove) -> void:
 	match move.phase:
 		SignatureMove.Phase.WARN:
 			_play(&"idle" if move.id == "wall" else &"leap_start", FAST_BLEND, _clip_length(&"leap_start") / maxf(move.phase_length, 0.01))
@@ -263,11 +368,17 @@ func _pick_free_clip() -> void:
 	# 普攻由 _on_melee_swung 開始播，播到這一下結束為止；挨一劍的那一仰也讓它播完，邊跑的話腿照樣跑（_step_legs）。
 	if _character.melee.is_attacking() or _is_playing(&"hit"):
 		return
+	# 菁英的模型比較大，一步也比較長。
+	var stride := RUN_CLIP_SPEED * (_baked_scale if _is_elite_model else 1.0)
+	if _has_move_clips and _character.elite_id == "spear" and _character.limits.has(StatusLimits.Kind.UNARMED):
+		# 長矛還沒撿回來。沒有空手站著的動作，站著就把空手跑放得很慢。
+		_play(&"spear_empty", BLEND, maxf(_ground_speed() / stride, EMPTY_STAND_SPEED))
+		return
 	if _ground_speed() > RUN_MIN_SPEED:
 		if not _is_playing(&"run"):
 			_play(&"run", BLEND)
 			_player.seek(_run_phase)
-		_player.speed_scale = _ground_speed() / RUN_CLIP_SPEED
+		_player.speed_scale = _ground_speed() / stride
 	elif not _is_playing(&"leap_slam"):
 		_play(&"idle", BLEND)
 
@@ -314,7 +425,7 @@ func _ground_speed() -> float:
 
 ## 上半身在揮劍或挨打、人還在跑：把腿換成 run 的腿，不然會像在冰上滑。往面向的反方向走就倒著播。
 func _step_legs(delta: float) -> void:
-	if _is_playing(&"run"):
+	if _is_playing(&"run") or _is_playing(&"spear_empty"):
 		_run_phase = _player.current_animation_position
 		_legs = 0.0
 		return
@@ -521,9 +632,12 @@ func _throw_armor(direction: Vector3, distance: float) -> void:
 
 
 ## 這個網格是不是打得飛的盔甲：是就回傳它跟著哪根骨頭，身體與大劍回傳空的。
+## 菁英的部件在模型檔裡寫了跟著哪根骨頭（extras 的 bone）。
 func _armor_bone(mesh: MeshInstance3D) -> StringName:
-	if mesh.name in [&"Body", &"Sword"]:
+	if mesh.name in KEPT_PARTS:
 		return &""
+	if _is_elite_model:
+		return StringName((mesh.get_meta(&"extras", {}) as Dictionary).get("bone", ""))
 	if mesh.name == &"Helmet":
 		return &"head"
 	var hook := mesh.get_parent() as BoneAttachment3D
@@ -614,6 +728,7 @@ func play_respawn() -> void:
 	_leave_corpse()
 	_ragdoll.reset()
 	_take_back_armor()
+	_show_thrown_weapon()
 	_is_finale = false
 	for mesh in _meshes:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -717,7 +832,10 @@ func _build_model() -> void:
 	_height_pivot = _add_pivot(self, "HeightPivot", 0.0)
 	_core = _add_pivot(_height_pivot, "Core", _height * CORE_RATIO)
 	_yaw = _add_pivot(_core, "Yaw", -_height * CORE_RATIO)
-	_model = MODEL.instantiate() as Node3D
+	_model = _make_elite_model()
+	_is_elite_model = _model != null
+	if _model == null:
+		_model = MODEL.instantiate() as Node3D
 	_model.name = "Model"
 	_yaw.add_child(_model)
 	_player = _model.get_node(ANIMATION_PLAYER_PATH) as AnimationPlayer
@@ -727,6 +845,8 @@ func _build_model() -> void:
 	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	for clip in LOOPING:
 		_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	if _is_elite_model:
+		_set_up_elite_model()
 	_run_clip = _player.get_animation(&"run")
 	for bone in LEG_BONES:
 		var index := _skeleton.find_bone(bone)
@@ -738,7 +858,11 @@ func _build_model() -> void:
 			_leg_tracks.append(track)
 
 	_material = team_material(_character.body_color)
-	_ghost_material = team_material(_character.body_color)
+	if _is_elite_model:
+		_material.shader = load(ELITE_SHADER)
+		for key in ELITE_TEXTURES:
+			_material.set_shader_parameter(key, load(ELITE_TEXTURES[key]))
+	_ghost_material = _material.duplicate() as ShaderMaterial
 	_ghost_material.shader = GHOST_SHADER
 	_overlay = StandardMaterial3D.new()
 	_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -754,6 +878,76 @@ func _build_model() -> void:
 	_ragdoll.setup(_skeleton, _character)
 	_play(&"idle", 0.0)
 	_player.advance(randf() * _clip_length(&"idle"))
+
+
+## 菁英自己的模型。檔案還沒有、或少了一般動作與骨頭，就回傳 null，用放大的一般大劍客頂著，印一行。
+func _make_elite_model() -> Node3D:
+	var id := _character.elite_id
+	if id.is_empty():
+		return null
+	var scene := EliteData.model(id)
+	var problem := "還沒有造型檔" if scene == null else ""
+	for path: String in ELITE_TEXTURES.values() + [ELITE_SHADER]:
+		if problem.is_empty() and not ResourceLoader.exists(path):
+			problem = "少了 %s" % path
+	if problem.is_empty():
+		var made := scene.instantiate() as Node3D
+		problem = _model_problem(made)
+		if problem.is_empty():
+			return made
+		if made != null:
+			made.free()
+	if not _reported.has(id):
+		_reported[id] = true
+		print("[GladiatorVisual] 菁英 %s %s，先用一般大劍客" % [id, problem])
+	return null
+
+
+static func _model_problem(made: Node3D) -> String:
+	if made == null:
+		return "造型檔不是 3D 模型"
+	var player := made.get_node_or_null(ANIMATION_PLAYER_PATH) as AnimationPlayer
+	var skeleton := made.get_node_or_null(SKELETON_PATH) as Skeleton3D
+	if player == null or skeleton == null:
+		return "造型檔少了 AnimationPlayer 或 Skeleton3D"
+	for clip: StringName in LOOPING + ATTACK_CLIPS + ([&"leap_start", &"leap_slam", &"hit", &"death"] as Array[StringName]):
+		if not player.has_animation(clip):
+			return "造型檔少了動作 %s" % clip
+	for bone: StringName in LEG_BONES + Ragdoll.BONES + Ragdoll.POINT_BONES:
+		if skeleton.find_bone(bone) < 0:
+			return "造型檔少了骨頭 %s" % bone
+	return ""
+
+
+## 造型檔已經照體型放大過，先縮回一般大小，讓 HeightPivot 照規則的體型放大：看起來多大就跟判定一樣大。
+func _set_up_elite_model() -> void:
+	var plain := MODEL.instantiate()
+	var hips := (plain.get_node(SKELETON_PATH) as Skeleton3D)
+	_baked_scale = _skeleton.get_bone_global_rest(_skeleton.find_bone(&"hips")).origin.y / hips.get_bone_global_rest(hips.find_bone(&"hips")).origin.y
+	plain.free()
+	_model.scale = Vector3.ONE / _baked_scale
+	for clip in ELITE_LOOPING:
+		if _player.has_animation(clip):
+			_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
+	var id := _character.elite_id
+	var wanted: Array[StringName] = []
+	for part: String in ["warn", "strike", "active", "rest"]:
+		if MOVE_CLIPS[id].has(part):
+			wanted.append(MOVE_CLIPS[id][part])
+	if id == "wall":
+		wanted.append(&"wall_up")
+	elif id == "spear":
+		wanted.append(&"spear_empty")
+	var missing := wanted.filter(func(clip: StringName) -> bool: return not _player.has_animation(clip))
+	_has_move_clips = missing.is_empty()
+	if not _has_move_clips and not _reported.has(id):
+		_reported[id] = true
+		print("[GladiatorVisual] 菁英 %s 少了動作 %s，出招先用一般的動作" % [id, missing])
+
+
+## 用的是不是菁英自己的模型（測試用）。
+func is_elite_model() -> bool:
+	return _is_elite_model
 
 
 ## 穿上聯賽的裝備（GearLook 換部件）。裝備有自己的貼圖，閃白、變透明跟身體一起變。
