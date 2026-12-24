@@ -10,6 +10,36 @@
 | `gladiator_base.png` | 1024 貼圖，隊伍色的地方是灰階 |
 | `gladiator_mask.png` | 1024 遮罩，白色的地方換隊伍色 |
 | `gladiator_team.gdshader` | 隊伍色材質，換 `team_color` 就換隊 |
+| `gear/*.glb` | 六件裝備和新手小肩甲，見「裝備」 |
+| `gear/gear_base.png`、`gear/gear_mask.png` | 裝備共用的貼圖和隊伍色遮罩 |
+| `gear/icons/*.png` | 六張 512×512 透明圖示，隊伍色用玩家的綠色 |
+| `story/story_start.png`、`story_promote.png`、`story_free.png` | 開場、升級、破關，2532×1170，左邊留給文字 |
+
+glb 不內嵌貼圖，直接指向旁邊的 png，搬檔案要一起搬。
+
+## 裝備
+
+| 部位 | 檔案 | 樣子 | 三角形 |
+|---|---|---|---|
+| 大劍 | `sword_heavy` | 寬鐵板、斜切鈍頭、刃有缺口 | 435 |
+| 大劍 | `sword_swift` | 窄、往後彎、刃亮 | 380 |
+| 頭盔 | `helmet_wall` | 全罩、寬帽簷、正面柵格 | 460 |
+| 頭盔 | `helmet_wing` | 開面、兩側翅膀 | 692 |
+| 護甲 | `armor_plate` | 整圈胸甲、加厚肩甲、護頸 | 826 |
+| 護甲 | `armor_light` | 左肩大肩甲、短披風、斜皮帶 | 468 |
+| 新手 | `pauldron_rookie` | 左肩一小片皮甲 | 60 |
+
+本體 `Body` 4303。新手全身 4727，原本那套 5549，最重的組合 6256，都在 8000 以內。
+
+怎麼換，完整寫法看 `tools/art/gladiator/gear_test.gd` 的 `make()`：
+
+- 大劍：藏 `Sword`，在骨架底下加 `BoneAttachment3D` 掛 `handslot.r`，把 glb 放進去，不用轉也不用移
+- 頭盔：藏 `Helmet`，同樣做法掛 `head`
+- 護甲：藏 `Pauldron_L`、`Pauldron_R`，把 glb 裡跟檔名同名的 `MeshInstance3D` 搬到身體的 `Skeleton3D` 底下，`skeleton` 指過去，骨頭照名字對
+- 材質用同一支 `gladiator_team.gdshader`，貼圖換成 `gear_base.png` 和 `gear_mask.png`
+
+新手外觀：藏 `Helmet`、`Pauldron_L`、`Pauldron_R`，照護甲的做法穿上 `pauldron_rookie`，大劍用原本的 `Sword`。
+`sword_swift` 的刃在 +X 那側，三段普攻和跳劈都是那一側先到。
 
 ## 尺寸與方向
 
@@ -72,7 +102,7 @@ root
 ## 隊伍色
 
 把 `gladiator_team.gdshader` 做成材質，貼上兩張圖，設 `team_color`，蓋到五個網格上。
-羽冠、圍巾、前後布片、肩甲最下面那片會變色。
+羽冠、圍巾、前後布片、肩甲最上面和最下面那片會變色。
 
 ## 授權
 
@@ -90,7 +120,14 @@ blender --background --python 4_anim.py     # 匯出 gladiator.glb
 python 5_ground.py
 blender --background --python 6_shots.py    # 樣張
 python 7_compose.py
+blender --background --python 8_gear.py          # 裝備網格
+python 9_gear_paint.py
+blender --background --python 10_gear_export.py  # 匯出 gear/*.glb
+blender --background --python 11_icons.py
+blender --background --python 12_story.py        # 要先有 assets/arena/arena_24.glb、arena_28.glb
 ```
 
-中間檔放在系統暫存的 `gladiator_work`，可用環境變數 `GLAD_WORK` 改位置。場地目前只在 Blender 裡，還沒做成遊戲用的檔案。
+中間檔放在系統暫存的 `gladiator_work`，可用環境變數 `GLAD_WORK` 改位置；`GLAD_OUT` 可以先輸出到別的地方，看過再換進來。
+在 Godot 裡驗收：`godot --path . res://tools/art/gladiator/gear_test.tscn -- --out=<資料夾>`。
+場地目前只在 Blender 裡，還沒做成遊戲用的檔案。
 沙地是黃的，隊伍色用黃色會跟青銅混在一起，建議避開。

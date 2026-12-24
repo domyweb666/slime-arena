@@ -21,8 +21,11 @@ OUTDIR = WORK if DRAFT else SHOTS
 random.seed(5)
 
 
-def fresh():
-    bpy.ops.wm.open_mainfile(filepath=WORK + "/anim.blend")
+def fresh(blend="anim.blend"):
+    """gear.blend 那步之後可以改開 all.blend，裡面多了裝備"""
+    bpy.ops.wm.open_mainfile(filepath=WORK + "/" + blend)
+    _mats.clear()  # 換檔之後舊材質就沒了
+    _vil.clear()
     for o in bpy.data.objects:
         o.hide_render = True
     return bpy.context.scene
@@ -52,8 +55,11 @@ def snapshot(action, frame, mats, loc=(0, 0, 0), yaw=0, parts=PARTS_ALL, scale=(
         o = bpy.data.objects.new(name + "_" + p, me)
         o.matrix_world = M @ src.matrix_world
         me.materials.clear()
-        for m in (mats if isinstance(mats, list) else [mats]):
-            me.materials.append(m)
+        if isinstance(mats, tuple):  # （本體材質, 裝備材質）
+            me.materials.append(mats[p not in PARTS_ALL])
+        else:
+            for m in (mats if isinstance(mats, list) else [mats]):
+                me.materials.append(m)
         bpy.context.scene.collection.objects.link(o)
         grp.append(o)
     return grp
@@ -574,55 +580,59 @@ def villager_mats():
     return base
 
 
-def crowd():
-    # 從 model.blend 拿帶材質編號的身體
-    with bpy.data.libraries.load(WORK + "/model.blend") as (src, dst):
-        dst.meshes = ["Body"]
-    ref = dst.meshes[0]
-    mt = np.array([a.value for a in ref.attributes["mat"].data])
-    cen = np.array([p.center[:] for p in ref.polygons])
-    drop = np.isin(mt, [MATS[k] for k in ("belt", "buckle", "strip", "cloth", "bracer", "strap")])
-    tunic = ((mt == 0) & (cen[:, 2] > 0.95) & (cen[:, 2] < 1.70) & (np.hypot(np.abs(cen[:, 0]) - 0.0, 0) < 0.46)) | (mt == MATS["under"])
-    vs = villager_mats()
+_vil = {}
+
+
+def villager(i, act, fr, p, yaw, k, straw_hat=True):
+    """一個穿布衣的觀眾。i 決定衣服顏色和左右手"""
+    if not _vil:  # 從 model.blend 拿帶材質編號的身體，知道哪些面是護甲、哪些面要換成布衣
+        with bpy.data.libraries.load(WORK + "/model.blend") as (src, dst):
+            dst.meshes = ["Body"]
+        ref = dst.meshes[0]
+        mt = np.array([a.value for a in ref.attributes["mat"].data])
+        cen = np.array([p.center[:] for p in ref.polygons])
+        _vil["drop"] = np.isin(mt, [MATS[k] for k in ("belt", "buckle", "strip", "cloth", "bracer", "strap")])
+        _vil["tunic"] = ((mt == 0) & (cen[:, 2] > 0.95) & (cen[:, 2] < 1.70) & (np.abs(cen[:, 0]) < 0.46)) | (mt == MATS["under"])
+        _vil["skin"] = villager_mats()
+    drop, tunic = _vil["drop"], _vil["tunic"]
     cols = [(0.60, 0.42, 0.24), (0.42, 0.46, 0.28), (0.72, 0.60, 0.40), (0.46, 0.30, 0.24), (0.34, 0.42, 0.52), (0.66, 0.34, 0.20), (0.56, 0.52, 0.46)]
+    tm = hp("tunic%d" % (i % len(cols)), cloth_stops(cols[i % len(cols)]), (6, 6, 2), 0.35, 0.0, 0.05)
+    mir = -1 if i % 2 else 1
+    o = snapshot(act, fr, [_vil["skin"], tm], p, yaw, ("Body",), (0.84 * k * mir, 0.92 * k, k), "v")[0]
+    me = o.data
+    for pl, t_ in zip(me.polygons, tunic):
+        pl.material_index = 1 if t_ else 0
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[f for f, d_ in zip(list(bm.faces), drop) if d_], context="FACES")
+    bm.to_mesh(me)
+    bm.free()
+    if straw_hat:
+        hb = bpy.data.objects["GladiatorRig"].pose.bones["head"]
+        top = o.matrix_world @ (hb.matrix @ Vector((0, 0.27, 0)))
+        up = (o.matrix_world.to_3x3() @ (hb.matrix.to_3x3() @ Vector((0, 1, 0)))).normalized()
+        q = up.to_track_quat("Z", "Y").to_matrix().to_4x4()
+        bm = bmesh.new()
+        n = 14
+        rows = []
+        for z, rr in ((-0.05, 0.30), (0.0, 0.15), (0.11, 0.115), (0.13, 0.0)):
+            rows.append([bm.verts.new((rr * math.cos(j * 6.283 / n), rr * math.sin(j * 6.283 / n), z + 0.012 * math.sin(j * 2))) for j in range(n)] if rr else [bm.verts.new((0, 0, z))])
+        for a_, b_ in zip(rows, rows[1:]):
+            for j in range(n):
+                bm.faces.new((a_[j], a_[(j + 1) % n], b_[0]) if len(b_) == 1 else (a_[j], a_[(j + 1) % n], b_[(j + 1) % n], b_[j]))
+        obj("hat", bm, hp("straw", STRAW, (3, 16, 16), 0.55, 0.25), Matrix.Translation(top) @ q)
+    return o
+
+
+def crowd():
     spots = [(135, 10.4), (139.5, 10.5), (144.5, 10.35), (215, 10.4), (220, 10.5), (226, 10.35), (100.5, 10.5), (106, 10.4),
              (252.5, 10.45), (259, 10.5), (156, 10.1), (203.5, 10.2), (118, 10.3), (242, 10.2), (70, 9.9), (-69, 10.0), (147.5, 11.5), (212, 11.6), (90, 9.9)]
     poses = [("victory", 20), ("victory", 8), ("idle", 0), ("victory", 34), ("hit", 3), ("victory", 14)]
-    hat = hp("straw", STRAW, (3, 16, 16), 0.55, 0.25)
     for i, (a, r) in enumerate(spots):
         act, fr = poses[(i * 5 + i // 3) % len(poses)]
-        mir = -1 if i % 2 else 1
         p = polar(r, a)
-        yaw = math.degrees(math.atan2(-p.x, p.y)) + random.uniform(-14, 14)
-        k = random.uniform(0.84, 0.97)
-        col = cols[i % len(cols)]
-        tm = hp("tunic%d" % (i % len(cols)), cloth_stops(col), (6, 6, 2), 0.35, 0.0, 0.05)
-        sit = 0.0
-        o = snapshot(act, fr, [vs, tm], p + Vector((0, 0, sit)), yaw, ("Body",), (0.84 * k * mir, 0.92 * k, k), "v")[0]
-        me = o.data
-        for pl, d_, t_ in zip(me.polygons, drop, tunic):
-            pl.material_index = 1 if t_ else 0
-        bm = bmesh.new()
-        bm.from_mesh(me)
-        bm.faces.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[f for f, d_ in zip(list(bm.faces), drop) if d_], context="FACES")
-        bm.to_mesh(me)
-        bm.free()
-        if i % 3 != 1:  # 草帽
-            rig = bpy.data.objects["GladiatorRig"]
-            hb = rig.pose.bones["head"]
-            top = o.matrix_world @ (hb.matrix @ Vector((0, 0.27, 0)))
-            up = (o.matrix_world.to_3x3() @ (hb.matrix.to_3x3() @ Vector((0, 1, 0)))).normalized()
-            q = up.to_track_quat("Z", "Y").to_matrix().to_4x4()
-            bm = bmesh.new()
-            n = 14
-            rows = []
-            for z, rr in ((-0.05, 0.30), (0.0, 0.15), (0.11, 0.115), (0.13, 0.0)):
-                rows.append([bm.verts.new((rr * math.cos(j * 6.283 / n), rr * math.sin(j * 6.283 / n), z + 0.012 * math.sin(j * 2))) for j in range(n)] if rr else [bm.verts.new((0, 0, z))])
-            for a_, b_ in zip(rows, rows[1:]):
-                for j in range(n):
-                    bm.faces.new((a_[j], a_[(j + 1) % n], b_[0]) if len(b_) == 1 else (a_[j], a_[(j + 1) % n], b_[(j + 1) % n], b_[j]))
-            obj("hat", bm, hat, Matrix.Translation(top) @ q)
+        villager(i, act, fr, p, math.degrees(math.atan2(-p.x, p.y)) + random.uniform(-14, 14), random.uniform(0.84, 0.97), i % 3 != 1)
 
 
 # ================= 三組圖 =================
@@ -644,7 +654,6 @@ def shot_close():
 
 def shot_battle():
     fresh()
-    _mats.clear()
     T = {k: team_material(k, v_) for k, v_ in TEAM.items()}
     setup(2532, 1170, 32 if DRAFT else 192, amb=0.60, sun=3.0)
     arena()
@@ -678,7 +687,6 @@ def shot_seq():
             ("跳劈", "leap", [("leap_start", 0, 0), ("leap_start", 3, 0), ("leap_start", 6, 0.15), ("leap_air", 0, 0.7), ("leap_air", 6, 1.0),
                             ("leap_slam", 1, 0.6), ("leap_slam", 3, 0), ("leap_slam", 10, 0), ("leap_slam", 14, 0), ("leap_slam", 18, 0)])):
         fresh()
-        _mats.clear()
         red = team_material("red", TEAM["red"])
         W_ = 460
         setup(W_, 560, 12 if DRAFT else 64, amb=0.62, sun=2.9)

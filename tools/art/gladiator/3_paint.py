@@ -4,97 +4,13 @@
 用法：python 3_paint.py
 輸出 assets/gladiator/gladiator_base.png（隊伍色的地方是灰階）、gladiator_mask.png（白＝隊伍色）
 """
-import numpy as np
-from PIL import Image
-from scipy.ndimage import map_coordinates, gaussian_filter, distance_transform_edt
-from common import *
+from paint_lib import *
 
-S = 2048
-T = np.load(WORK + "/tris.npz")
 VOL = np.load(WORK + "/body_vol.npz")
-
-# ---------------- 把三角形攤到貼圖上 ----------------
-buf = {k: np.zeros((S, S, n), np.float32) for k, n in (("pos", 3), ("nrm", 3), ("par", 2), ("par2", 2))}
-mid = -np.ones((S, S), np.int32)
-uv = T["uv"].copy()
-uv[..., 1] = 1 - uv[..., 1]
-uv *= S
-for i in range(len(uv)):
-    a, b, c = uv[i]
-    lo = np.floor(np.minimum(np.minimum(a, b), c) - 1.5).astype(int).clip(0, S - 1)
-    hi = np.ceil(np.maximum(np.maximum(a, b), c) + 1.5).astype(int).clip(0, S - 1)
-    xs, ys = np.meshgrid(np.arange(lo[0], hi[0] + 1) + 0.5, np.arange(lo[1], hi[1] + 1) + 0.5)
-    det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
-    if abs(det) < 1e-9:
-        continue
-    w1 = ((xs - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (ys - a[1])) / det
-    w2 = ((b[0] - a[0]) * (ys - a[1]) - (xs - a[0]) * (b[1] - a[1])) / det
-    w0 = 1 - w1 - w2
-    k = (w0 >= -1e-3) & (w1 >= -1e-3) & (w2 >= -1e-3)
-    if not k.any():
-        continue
-    yy, xx = (ys[k] - 0.5).astype(int), (xs[k] - 0.5).astype(int)
-    W = np.stack([w0[k], w1[k], w2[k]], 1)
-    for n in ("pos", "nrm", "par", "par2"):
-        buf[n][yy, xx] = W @ T[n][i]
-    mid[yy, xx] = T["mat"][i]
-on = mid >= 0
-print("貼圖使用率 %.0f%%" % (on.mean() * 100))
-P = buf["pos"][on].astype(np.float64)
-N = buf["nrm"][on].astype(np.float64)
-N /= np.linalg.norm(N, axis=1, keepdims=True) + 1e-9
-PR, PR2, M = buf["par"][on], buf["par2"][on], mid[on].copy()
-ao = np.array(Image.open(WORK + "/ao.png").convert("L").resize((S, S), Image.BICUBIC), np.float32) / 255
-ao = gaussian_filter(ao, 1.5)[on]
-
-
-# ---------------- 工具 ----------------
-def st(a, b, x):
-    t = np.clip((x - a) / (b - a), 0, 1)
-    return t * t * (3 - 2 * t)
-
-
-rng = np.random.default_rng(7)
-LAT = rng.random((64, 64, 64)).astype(np.float32)
-
-
-def noise(q):
-    return map_coordinates(LAT, (q % 64).T, order=1, mode="grid-wrap")
-
-
-def fbm(q, o=4):
-    s, a, t = 0, 1, 0
-    for i in range(o):
-        s = s + a * noise(q * 2 ** i + i * 11.3)
-        t += a
-        a *= 0.5
-    return s / t
-
-
-def ramp(t, stops):
-    t = np.clip(t, 0, 1)
-    xs = [s[0] for s in stops]
-    cs = np.array([s[1] for s in stops], float) / 255
-    return np.stack([np.interp(t, xs, cs[:, i]) for i in range(3)], 1)
-
-
-def mix(a, b, w):
-    w = np.asarray(w)[:, None]
-    return a * (1 - w) + np.asarray(b) * w
-
-
-L = unit((0.10, -0.42, 0.90))
-stroke = fbm(P * np.array([42, 42, 15]), 3)  # 直向筆觸
-stroke2 = fbm(P * np.array([16, 60, 60]) + 5, 3)  # 橫向筆觸
-blot = fbm(P * 11 + 3, 3)
-fine = fbm(P * 95, 2)
-
-
-def light(n):
-    """手繪常見的畫法：上面亮、側面中間調、朝下的地方暗但有一點反光"""
-    d = n @ L
-    return np.clip(0.50 + 0.50 * d, 0, 1) ** 1.15 + 0.10 * np.clip(-n[:, 2], 0, 1)
-
+cv = Canvas(WORK + "/tris.npz", WORK + "/ao.png")
+P, N, PR, PR2, M, ao, lt = cv.P, cv.N, cv.PR, cv.PR2, cv.M, cv.ao, cv.lt
+stroke, stroke2, blot, fine, dents, scr = cv.stroke, cv.stroke2, cv.blot, cv.fine, cv.dents, cv.scr
+metal, leather = cv.metal, cv.leather
 
 col = np.zeros((len(P), 3))
 team = np.zeros(len(P))
@@ -230,34 +146,7 @@ col[sk], team[sk] = CB, tb
 
 # ---------------- 護甲 ----------------
 s_, t_, hw, Ln = PR[:, 0], PR[:, 1], PR2[:, 0], PR2[:, 1]
-lt = light(N)
-
-
-def metal(n, extra, shadow=1.0):
-    """青銅：上面亮、中間一條暗帶、下面有暖色反光"""
-    nz = n @ L
-    base = np.interp(nz, [-1, -0.45, -0.05, 0.25, 0.55, 0.82, 1.0], [0.24, 0.13, 0.20, 0.32, 0.44, 0.58, 0.68])
-    t = base * (0.45 + 0.55 * ao) * shadow + extra
-    return ramp(t, [(0, (36, 16, 18)), (0.18, (84, 40, 26)), (0.38, (146, 80, 32)), (0.58, (198, 126, 44)),
-                    (0.76, (236, 182, 82)), (0.90, (252, 224, 140)), (1, (255, 246, 206))])
-
-
-def leather(extra, dark=1.0):
-    t = (0.10 + 0.70 * lt * (0.40 + 0.60 * ao)) * dark + extra
-    return ramp(t, [(0, (28, 12, 12)), (0.25, (72, 34, 22)), (0.5, (122, 66, 36)), (0.75, (170, 104, 56)), (1, (222, 162, 100))])
-
-
-dents = 0.16 * (blot - 0.5) + 0.12 * (stroke - 0.5) + 0.08 * (fine - 0.5)
-scr = st(0.80, 0.90, fbm(P * np.array([150, 30, 60]) + 9, 2))  # 刮痕
-
-
-def studs(s, t, r, c, seed=0):
-    """一排鉚釘：回傳加了鉚釘的顏色。s,t 是以鉚釘中心為原點的座標"""
-    d = np.hypot(s, t)
-    c = mix(c, np.array([26, 12, 12]) / 255, st(r * 1.55, r * 1.0, np.hypot(s, t - r * 0.35)) * 0.75)
-    sh = np.clip(0.62 - t / r * 0.42 - np.abs(s) / r * 0.10, 0, 1)
-    b = ramp(sh, [(0, (96, 48, 26)), (0.5, (208, 138, 54)), (0.85, (252, 218, 130)), (1, (255, 246, 210))])
-    return mix(c, b, st(r * 1.08, r * 0.88, d))
+lt = cv.lt
 
 
 # 肩甲
@@ -269,19 +158,20 @@ rimw = np.where(big, 0.026, 0.020)
 c = metal(N, dents - 0.10 * scr)
 pat = st(0.56, 0.74, fbm(P * 17 + 21, 3))
 c = mix(c, np.array([66, 104, 78]) / 255 * (0.35 + 0.9 * lt[:, None]), pat * 0.42)  # 銅綠
-rim = metal(N, 0.20 + dents * 0.6)
+rim = metal(N, 0.14 + dents * 0.6, GOLD)
 c = mix(c, c * 0.42, st(rimw + 0.020, rimw, e) * 0.9)
 c = mix(c, rim, st(rimw + 0.0015, rimw - 0.0015, e))
 c = mix(c, np.array([60, 28, 20]) / 255, st(0.0022, 0.0008, np.abs(e - rimw)))
 # 大片上的兩道凸稜
-for z0 in (0.118, 0.238):
+for z0 in (0.238,):
     d_ = t_ - z0
     kk = big & (e > 0.03)
     c = mix(c, c * 0.45, st(0.008, 0.002, np.abs(d_ - 0.008)) * kk * 0.9)
     c = mix(c, np.clip(c * 1.35 + 0.08, 0, 1), st(0.006, 0.002, np.abs(d_)) * kk * 0.9)
 # 最下片刷隊伍色
-en = (low & (e > rimw)) | (big & (t_ > 0.133) & (t_ < 0.234) & (e > rimw + 0.004))
-tv = np.clip(0.10 + 0.74 * lt * (0.5 + 0.5 * ao) + dents - 0.25 * st(rimw + 0.012, rimw, e) - 0.22 * big * st(0.018, 0.004, np.minimum(np.abs(t_ - 0.133), np.abs(t_ - 0.234))), 0, 1)
+# 俯角 55 度看下去最大的一塊就是肩甲上片，整片刷隊伍色，只留鑲邊和一道凸稜是銅的
+en = (low & (e > rimw)) | (big & (t_ > 0.030) & (e > rimw + 0.003) & (np.abs(t_ - 0.238) > 0.013))
+tv = np.clip(0.16 + 0.78 * lt * (0.5 + 0.5 * ao) + dents - 0.25 * st(rimw + 0.012, rimw, e) - 0.24 * big * st(0.030, 0.014, np.abs(t_ - 0.238)), 0, 1)
 kk = k & en & (scr < 0.5)
 c[kk] = np.interp(tv, [0, 0.3, 0.6, 1], [0.14, 0.38, 0.74, 1.0])[kk, None]
 team[kk] = 1
@@ -303,7 +193,7 @@ c = studs(np.where(t_ > 0.06, ss, 1), s_, 0.0135, c)
 col[k] = c[k]
 k = M == MATS["buckle"]
 r = s_
-c = metal(N, 0.10 + dents)
+c = metal(N, 0.06 + dents, GOLD)
 c = mix(c, np.array([44, 18, 18]) / 255, st(0.006, 0.002, np.abs(r - 0.055)) * 0.9)
 x_, z_ = P[:, 0], P[:, 2] - 1.036  # 扣環上的原創圖樣：太陽放射線
 a_ = np.arctan2(x_, z_)
@@ -321,7 +211,7 @@ c = mix(c, np.clip(c * 1.6 + 0.06, 0, 1), st(0.006, 0.0015, np.abs(e - 0.005)) *
 ss = (t_ - 0.035) % 0.075 - 0.0375
 c = studs(s_, np.where((t_ > 0.03) & (t_ < 0.27), ss, 1), 0.0135, c)
 tip = st(Ln - 0.056, Ln - 0.050, t_)
-c = mix(c, metal(N, 0.10 + dents), tip)
+c = mix(c, metal(N, 0.05 + dents, GOLD), tip)
 c = mix(c, np.array([40, 18, 16]) / 255, st(0.003, 0.001, np.abs(t_ - (Ln - 0.054))))
 col[k] = c[k]
 
@@ -353,12 +243,12 @@ for z0 in (0.36, 0.55, 0.74):
     c = mix(c, np.clip(c * 1.5 + 0.05, 0, 1), st(0.022, 0.006, np.abs(tt - z0)) * 0.7)
 pe = np.minimum(0.115 - np.abs(s_), np.minimum(tt - 0.20, 0.90 - tt) * flen)
 plate = metal(N, 0.02 + dents - 0.08 * scr)
-plate = mix(plate, metal(N, 0.20), st(0.014, 0.012, pe))
+plate = mix(plate, metal(N, 0.20 - 0.05, GOLD), st(0.014, 0.012, pe))
 plate = mix(plate, plate * 0.4, st(0.0035, 0.001, np.abs(pe - 0.0155)))
 c = mix(c, c * 0.35, st(-0.010, 0.0, pe))
 c = mix(c, plate, st(-0.001, 0.001, pe))
 ends = np.maximum(st(0.245, 0.235, tt), st(0.865, 0.875, tt))
-c = mix(c, metal(N, 0.14 + dents), ends)
+c = mix(c, metal(N, 0.08 + dents, GOLD), ends)
 c = mix(c, c * 0.4, st(0.012, 0.004, np.minimum(np.abs(tt - 0.25), np.abs(tt - 0.86))) * 0.8)
 col[k] = c[k]
 
@@ -377,7 +267,7 @@ k = M == MATS["helmet"]
 c = metal(N, dents + 0.02 - 0.10 * scr)
 c = mix(c, np.array([66, 104, 78]) / 255 * (0.35 + 0.9 * lt[:, None]), pat * 0.30)
 dome, cheek, hold = t_ < 0.3, (t_ >= 0.3) & (t_ < 0.8), t_ > 1.5
-c = mix(c, metal(N, 0.20 + dents * 0.5), st(0.168, 0.174, t_) * dome)
+c = mix(c, metal(N, 0.14 + dents * 0.5, GOLD), st(0.168, 0.174, t_) * dome)
 c = mix(c, np.array([44, 20, 18]) / 255, st(0.006, 0.002, np.abs(t_ - 0.166)) * dome)
 az = s_ / 0.4 * 180
 for a0 in (28, 62, 98, 134):  # 盔頂的稜線
@@ -386,7 +276,7 @@ for a0 in (28, 62, 98, 134):  # 盔頂的稜線
 ss = (s_ + 0.025) % 0.05 - 0.025
 c = studs(ss, np.where(dome, t_ - 0.187, 1), 0.0062, c)
 e = np.minimum(0.05 - np.abs(s_), 0.652 - t_)
-c = mix(c, metal(N, 0.22), st(0.013, 0.011, e) * cheek)
+c = mix(c, metal(N, 0.22 - 0.05, GOLD), st(0.013, 0.011, e) * cheek)
 c = mix(c, c * 0.4, st(0.004, 0.001, np.abs(e - 0.014)) * cheek)
 c = mix(c, metal(N, 0.05), hold.astype(float))
 col[k] = c[k]
@@ -429,8 +319,7 @@ Ls = unit((0.25, 0.55, 0.80))
 def metal_s(extra):
     nz = N @ Ls
     t = np.interp(nz, [-1, 0, 0.4, 0.8, 1], [0.15, 0.32, 0.52, 0.78, 0.9]) + extra
-    return ramp(t, [(0, (36, 16, 18)), (0.18, (84, 40, 26)), (0.38, (146, 80, 32)), (0.58, (198, 126, 44)),
-                    (0.76, (236, 182, 82)), (0.90, (252, 224, 140)), (1, (255, 246, 206))])
+    return ramp(t, BRONZE)
 
 
 k = M == MATS["guard"]
@@ -447,19 +336,6 @@ c = metal_s(dents + 0.04)
 c = mix(c, c * 0.4, st(0.006, 0.002, np.abs(P[:, 1] + 0.350)))
 col[k] = c[k]
 
-# ---------------- 收尾：稍微提高飽和、寫檔、填滿縫隙 ----------------
-nt = team < 0.5
-lum = col @ np.array([0.3, 0.59, 0.11])
-col[nt] = np.clip(lum[nt, None] + (col[nt] - lum[nt, None]) * 1.12, 0, 1)
-img = np.zeros((S, S, 3))
-img[on] = col
-msk = np.zeros((S, S))
-msk[on] = team
-_, (iy, ix) = distance_transform_edt(~on, return_indices=True)
-img, msk = img[iy, ix], msk[iy, ix]
 os.makedirs(OUT, exist_ok=True)
-im = Image.fromarray((np.clip(img, 0, 1) * 255 + 0.5).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS)
-im.save(OUT + "/gladiator_base.png")
-mk = Image.fromarray((np.clip(msk, 0, 1) * 255 + 0.5).astype(np.uint8)).resize((1024, 1024), Image.BOX)
-mk.save(OUT + "/gladiator_mask.png")
+cv.save(col, team, OUT + "/gladiator_base.png", OUT + "/gladiator_mask.png")
 print("PAINT DONE")

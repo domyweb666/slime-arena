@@ -12,7 +12,7 @@ import bpy
 from mathutils import Vector, Matrix, Quaternion
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *
-from bl_util import image
+from bl_util import image, extern_images
 
 FPS = 30
 bpy.ops.wm.open_mainfile(filepath=WORK + "/model.blend")
@@ -36,7 +36,7 @@ def dirv(az, el):
     return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
 
 
-def S(gaz, r, h, az, el, edge="h", lh=1.0, lpos=None):
+def S(gaz, r, h, az, el, edge="h", lh=1.0, lpos=None, lhd=None):
     """劍：握把在方位 gaz、離身體中線 r、高 h；劍尖指向方位 az、仰角 el；edge＝刃朝哪"""
     g = Vector((math.sin(D2R(gaz)) * r, -math.cos(D2R(gaz)) * r, h))
     d = dirv(az, el)
@@ -48,7 +48,7 @@ def S(gaz, r, h, az, el, edge="h", lh=1.0, lpos=None):
         e = Vector(edge)
     e = (e - d * e.dot(d)).normalized()
     m = Matrix((e, d, e.cross(d))).transposed()  # X=刃 Y=劍尖 Z=厚度
-    return dict(g=g, q=m.to_quaternion(), lh=lh, lpos=Vector(lpos) if lpos else None)
+    return dict(g=g, q=m.to_quaternion(), lh=lh, lpos=Vector(lpos) if lpos else None, lhd=Vector(lhd).normalized() if lhd else None)
 
 
 STANCE = dict(hip=(0, 0.02, -0.075), hr=(-18, 6, 0), sp=(4, 4, 0), ch=(6, 6, 0), hd=(8, -13, 0),
@@ -84,7 +84,7 @@ CLIPS["attack_1"] = dict(n=15, keys=[
     K(0.62, hip=(0.04, -0.19, -0.15), hr=(38, 8, 0), sp=(12, 5, 0), ch=(24, 6, 0), hd=(-42, 6, 0),
       s=S(52, 0.42, 1.18, 126, 8, "h"), fl=(0.08, -0.46, 0, 12, 0), fr=(-0.06, 0.20, 0.03, -36, 34)),
     K(0.78, hip=(0.03, -0.14, -0.13), hr=(26, 7, 0), sp=(8, 5, 0), ch=(16, 6, 0), hd=(-28, 4, 0),
-      s=S(40, 0.40, 1.16, 118, 16, "h"), fl=(0.08, -0.38, 0.03, 10, 0)),
+      s=S(34, 0.47, 1.10, 92, 18, "h"), fl=(0.08, -0.38, 0.03, 10, 0)),
     K(1.0)])
 
 # ---- 普攻二：左往右反掃 ----
@@ -97,7 +97,7 @@ CLIPS["attack_2"] = dict(n=15, keys=[
     K(0.48, hip=(-0.03, -0.18, -0.15), hr=(-24, 9, 0), sp=(-8, 6, 0), ch=(-14, 8, 0), hd=(24, 6, 0),
       s=S(-24, 0.52, 1.14, -52, 0, (-0.6, 0.8, 0)), fl=(0.06, -0.02, 0.0, 20, 22), fr=(-0.10, -0.40, 0, -14, 0)),
     K(0.62, hip=(-0.05, -0.18, -0.15), hr=(-40, 8, 0), sp=(-12, 5, 0), ch=(-22, 6, 0), hd=(46, 6, 0),
-      s=S(-62, 0.44, 1.18, -124, 10, (0.8, 0.6, 0)), fl=(0.06, -0.02, 0.0, 20, 30), fr=(-0.10, -0.40, 0, -16, 0)),
+      s=S(-62, 0.46, 1.16, -116, 8, (0.8, 0.6, 0)), fl=(0.06, -0.02, 0.0, 20, 30), fr=(-0.10, -0.40, 0, -16, 0)),
     K(0.80, hip=(-0.03, -0.10, -0.12), hr=(-30, 7, 0), sp=(-6, 5, 0), ch=(-10, 6, 0), hd=(30, 4, 0),
       s=S(-50, 0.40, 1.14, -70, 30, "h"), fl=(0.06, -0.10, 0.03, 14, 10), fr=(-0.08, -0.12, 0.05, -24, 0)),
     K(1.0)])
@@ -105,6 +105,9 @@ CLIPS["attack_2"] = dict(n=15, keys=[
 # ---- 普攻三：右上往左下斜劈 ----
 CLIPS["attack_3"] = dict(n=20, keys=[
     K(0),
+    # 先把劍豎起來再往後舉，不然會從左肩和頭盔中間穿過去
+    K(0.12, hip=(-0.01, 0.06, -0.07), hr=(-27, 1, 0), sp=(-2, -1, 0), ch=(-5, -2, 3), hd=(26, -4, 0),
+      s=S(-22, 0.42, 1.44, 10, 78, (0.7, -0.7, 0)), fl=(0.06, -0.13, 0.03, 4, -4)),
     K(0.25, hip=(-0.03, 0.10, -0.06), hr=(-36, -4, 0), sp=(-8, -6, 0), ch=(-16, -10, 6), hd=(44, 4, 0),
       s=S(-34, 0.24, 1.84, -164, 38, "v"), fl=(0.06, -0.10, 0.06, 0, -8)),
     K(0.34, hip=(-0.02, -0.02, -0.08), hr=(-22, 2, 0), sp=(-4, 2, 0), ch=(-8, 0, 4), hd=(26, 6, 0),
@@ -118,26 +121,30 @@ CLIPS["attack_3"] = dict(n=20, keys=[
     K(1.0)])
 
 # ---- 跳劈 ----
-OVER = S(-4, 0.20, 2.02, 180, 32, "v")
+OVER = S(-4, 0.22, 2.06, 180, 41, "v")
 CLIPS["leap_start"] = dict(n=6, keys=[
     K(0),
     K(0.55, hip=(0, 0.06, -0.30), hr=(-12, 26, 0), sp=(0, 14, 0), ch=(-4, 8, 0), hd=(8, -24, 0),
-      s=S(-40, 0.40, 1.20, -100, 30, "v"), fl=(0.04, -0.12, 0, 6, 0), fr=(-0.04, 0.12, 0, -20, 12)),
+      s=S(-24, 0.60, 1.14, 26, 66, "h"), fl=(0.04, -0.12, 0, 6, 0), fr=(-0.04, 0.12, 0, -20, 12)),
+    K(0.80, hip=(0, 0.0, -0.10), hr=(-9, 14, 0), sp=(0, 3, 0), ch=(-3, -2, 0), hd=(7, -8, 0),
+      s=S(-14, 0.54, 1.74, 10, 84, (0.35, -0.9, 0)), fl=(0.035, -0.09, 0.04, 5, 14), fr=(-0.035, 0.15, 0.01, -14, 32)),
     K(1.0, hip=(0, -0.05, 0.06), hr=(-6, 2, 0), sp=(0, -8, 0), ch=(-2, -12, 0), hd=(6, 6, 0), s=OVER,
       fl=(0.03, -0.06, 0.10, 4, 30), fr=(-0.03, 0.18, 0.02, -8, 52))])
 AIR = dict(hip=(0, -0.02, 0.10), hr=(-4, -6, 0), sp=(0, -10, 0), ch=(0, -14, 0), hd=(4, 16, 0), s=OVER,
            fl=(0.05, -0.26, 0.46, 4, 34), fr=(-0.04, 0.36, 0.34, -6, 62))
 CLIPS["leap_air"] = dict(n=12, loop=True, keys=[
     K(0, **AIR),
-    K(0.5, **dict(AIR, hip=(0, -0.02, 0.115), ch=(0, -17, 0), s=S(-4, 0.19, 2.03, 180, 26, "v"),
+    K(0.5, **dict(AIR, hip=(0, -0.02, 0.115), ch=(0, -17, 0), s=S(-4, 0.21, 2.07, 180, 36, "v"),
                   fr=(-0.04, 0.38, 0.37, -6, 66))),
     K(1.0, **AIR)])
 SLAM = dict(hip=(0.02, -0.16, -0.40), hr=(4, 34, 0), sp=(2, 18, 0), ch=(2, 18, 0), hd=(-4, -36, 0),
             s=S(4, 0.74, 0.50, 4, -15, "v"), fl=(0.10, -0.46, 0, 12, 0), fr=(-0.10, 0.34, 0.05, -22, 48))
 CLIPS["leap_slam"] = dict(n=18, keys=[
     K(0, **AIR),
-    K(0.08, hip=(0, -0.10, -0.10), hr=(0, 14, 0), sp=(0, 6, 0), ch=(0, 4, 0), hd=(0, 0, 0), s=S(0, 0.52, 1.80, 0, 50, "v"),
-      fl=(0.09, -0.42, 0.10, 8, 0), fr=(-0.09, 0.30, 0.12, -16, 40)),
+    K(0.056, hip=(0, -0.07, -0.03), hr=(0, 6, 0), sp=(0, 0, 0), ch=(0, -4, 0), hd=(0, 4, 0), s=S(0, 0.46, 1.98, 0, 84, "v"),
+      fl=(0.07, -0.36, 0.22, 7, 12), fr=(-0.07, 0.32, 0.20, -12, 48)),
+    K(0.111, hip=(0.01, -0.12, -0.20), hr=(2, 20, 0), sp=(1, 10, 0), ch=(1, 9, 0), hd=(-2, -14, 0), s=S(2, 0.70, 1.34, 2, 30, "v"),
+      fl=(0.095, -0.44, 0.04, 10, 0), fr=(-0.095, 0.32, 0.08, -19, 44)),
     K(0.165, **SLAM),
     K(0.25, **dict(SLAM, hip=(0.02, -0.15, -0.375), s=S(4, 0.74, 0.54, 4, -14, "v"))),
     K(0.52, **dict(SLAM, hip=(0.02, -0.15, -0.36), s=S(4, 0.73, 0.55, 4, -15, "v"))),
@@ -181,6 +188,25 @@ CLIPS["victory"] = dict(n=60, loop=True, keys=[
     K(0.32, **dict(V0, hip=(0.02, 0.0, 0.0), ch=(-2, -13, 4), hd=(8, -18, 0), s=S(-72, 0.42, 2.04, -70, 84, "h", 0, (0.46, -0.20, 1.15)))),
     K(0.60, **dict(V0, s=S(-72, 0.43, 2.0, -66, 80, "h", 0, (0.46, -0.22, 1.13)))),
     K(1.0, **V0)])
+
+# ---- 故事圖用的定格姿勢：只留在 anim.blend，不匯出到遊戲 ----
+STORY = dict(
+    # 雙手被綁在身前，低著頭走
+    story_captive=dict(hip=(0.01, 0.0, -0.05), hr=(4, 6, 1), sp=(-3, 9, 0), ch=(-5, 12, 0), hd=(4, 16, 0),
+                       fl=(0.0, -0.30, 0.0, 4, -12), fr=(0.0, 0.32, 0.0, -6, 34), s=S(0, 0.36, 0.95, -86, 6, "h", 1)),
+    # 押送的人：右手拄長矛，左手往前指
+    story_guard=dict(hip=(0, 0, -0.03), hr=(-6, 2, 0), sp=(2, 2, 0), ch=(4, 2, 0), hd=(6, -4, 0),
+                     fl=(0.04, -0.20, 0, 8, -6), fr=(-0.04, 0.18, 0, -22, 16), s=S(-58, 0.46, 1.16, 0, 88, (1, 0, 0), 0, (0.40, -0.58, 1.26))),
+    # 扛著劍往前走
+    story_march=dict(hip=(0.01, -0.04, -0.045), hr=(-8, 5, 1), sp=(4, 2, 0), ch=(8, 0, 0), hd=(2, -10, 0),
+                     fl=(0.0, 0.32, 0.0, 5, 38), fr=(0.0, -0.34, 0.0, -5, -14), s=S(-42, 0.36, 1.36, -166, 46, (-0.9, 0.3, 0.2), 0, (0.52, -0.20, 0.90))),
+    # 兩手掌心朝上托著木劍
+    story_receive=dict(hip=(0, 0.0, -0.03), hr=(-4, 0, 0), sp=(1, -2, 0), ch=(2, -4, 0), hd=(2, 14, 0),
+                       fl=(0.03, -0.12, 0, 12, 0), fr=(-0.03, 0.10, 0, -20, 0),
+                       s=S(-29, 0.50, 1.22, -90, 0, (0, 0, 1), 0, (0.25, -0.44, 1.22), (1, 0, 0))),
+)
+for _k, _p in STORY.items():
+    CLIPS[_k] = dict(n=1, keys=[K(0, **_p), K(1, **_p)])
 
 
 # ================= 跑（用算的） =================
@@ -247,7 +273,7 @@ def sample(clip, u):
     lh = pchip(ts, [k["s"]["lh"] for k in ks], u, False)
     lp = [k["s"]["lpos"] or Vector((0.3, -0.3, 1.0)) for k in ks]
     lp = Vector([pchip(ts, [p[i] for p in lp], u, False) for i in range(3)])
-    out["s"] = dict(g=g, q=q, lh=lh, lpos=lp)
+    out["s"] = dict(g=g, q=q, lh=lh, lpos=lp, lhd=ks[0]["s"].get("lhd"))
     return out
 
 
@@ -326,12 +352,12 @@ def solve(p, clip, fi):
                 on = g - sd * sl
                 w = s["lh"]
                 grip = on.lerp(s["lpos"] or on, 1 - w)
-                hdl = sd if w > 0.5 else (chest_d(Vector((-0.35, -0.55, 0.75)))).normalized()
+                hdl = sd if w > 0.5 else s.get("lhd") or (chest_d(Vector((-0.35, -0.55, 0.75)))).normalized()
             # 肩膀：手舉高時鎖骨跟著抬
             sh_rest = M["chest"] @ REST["chest"].inverted() @ REST["shoulder" + side].translation
             up = (qc.inverted() @ (grip - (M["chest"] @ REST["chest"].inverted() @ f(UPPERARM)))).z
             fw = (qc.inverted() @ (grip - (M["chest"] @ REST["chest"].inverted() @ f(UPPERARM)))).y
-            lift = 24 * max(0, min(1, (up + 0.12) / 0.6))
+            lift = 32 * max(0, min(1, (up + 0.12) / 0.6))
             fwd = 16 * max(0, min(1, (-fw - 0.15) / 0.4))
             q_sh = qc @ Quaternion((0, 1, 0), D2R(-lift * sx)) @ Quaternion((0, 0, 1), D2R(-fwd * sx))
             a = sh_rest + q_sh @ (f(UPPERARM) - f(SHOULDER_IN))
@@ -434,17 +460,17 @@ def cloth(frames, loop):
         for i, p in enumerate(frames):
             lean = p["hr"][1]
             th = [p["thigh.l"], p["thigh.r"]]
-            acc = (p["hip"][2] - prev[2]) * 120
+            acc = max(-1.5, min(1.5, (p["hip"][2] - prev[2]) * 120))  # 砸地那一下掉太快，不夾住布會整片翻起來
             prev = p["hip"]
             tgf = max(max(th) * 0.55 - 6, lean * 0.75) + 2 - acc * 3
-            tgb = max(-min(th) * 0.45 - 6, -lean * 0.75) + 2 - acc * 3
+            tgb = max(-min(th) * 0.45 - 6, -lean * 0.75) * (1 - 0.6 * max(0, min(1, (lean - 20) / 14))) + 2 - acc * 3
             if i == 0 and rep == 0:
                 xf, xb = tgf, tgb
             vf = vf * 0.52 + (tgf - xf) * 0.42
             vb = vb * 0.52 + (tgb - xb) * 0.42
             xf += vf
             xb += vb
-            out[i] = (max(-20, min(78, xf)), max(-25, min(30, xb)))
+            out[i] = (max(-20, min(78, xf)), max(-25, min(16, xb)))
     return out
 
 
@@ -452,7 +478,7 @@ for pb in rig.pose.bones:
     pb.rotation_mode = "QUATERNION"
 rig.animation_data_create()
 CLIPS["run"] = dict(n=20, loop=True, fn=run_pose)
-ORDER_C = ["idle", "run", "attack_1", "attack_2", "attack_3", "leap_start", "leap_air", "leap_slam", "hit", "death", "victory"]
+ORDER_C = ["idle", "run", "attack_1", "attack_2", "attack_3", "leap_start", "leap_air", "leap_slam", "hit", "death", "victory"] + list(STORY)
 for name in ORDER_C:
     c = CLIPS[name]
     act = bpy.data.actions.new(name)
@@ -518,10 +544,13 @@ for o in bpy.data.objects:
 rig.animation_data.action = bpy.data.actions["idle"]
 bpy.ops.wm.save_as_mainfile(filepath=WORK + "/anim.blend")
 if "noexport" not in sys.argv:
+    for nm in STORY:
+        bpy.data.actions.remove(bpy.data.actions[nm])
     for tr in list(rig.animation_data.nla_tracks):
         rig.animation_data.nla_tracks.remove(tr)
     bpy.ops.export_scene.gltf(filepath=OUT + "/gladiator.glb", export_format="GLB", export_animations=True,
                               export_animation_mode="ACTIONS", export_yup=True, export_skins=True,
                               export_force_sampling=True, export_optimize_animation_size=True,
                               export_all_influences=False, export_image_format="AUTO", export_extras=False)
+    extern_images(OUT + "/gladiator.glb")
 print("ANIM DONE")

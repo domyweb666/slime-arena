@@ -1,11 +1,14 @@
 """Blender 端共用：隊伍色材質、鏡頭、燈光、出圖設定。"""
+import json
 import math
+import os
+import struct
 import bpy
 from mathutils import Vector
 from common import OUT
 
 TEAM = dict(red=(0.86, 0.10, 0.07), blue=(0.12, 0.34, 0.92), green=(0.16, 0.62, 0.16), yellow=(0.98, 0.66, 0.06),
-            purple=(0.52, 0.16, 0.80))
+            purple=(0.52, 0.16, 0.80), player=(0.18, 0.80, 0.25), guard=(0.36, 0.13, 0.12))
 
 
 def lin(c):
@@ -19,8 +22,8 @@ def image(path, data=False):
     return im
 
 
-def team_material(name, color):
-    """跟遊戲裡的 gladiator_team.gdshader 同一條算式：貼圖 × 隊伍色（只在遮罩裡）"""
+def team_material(name, color, tex="/gladiator"):
+    """tex 給 "/gear/gear" 就是裝備那張圖。跟遊戲裡的 gladiator_team.gdshader 同一條算式：貼圖 × 隊伍色（只在遮罩裡）"""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -31,9 +34,9 @@ def team_material(name, color):
     bs.inputs["Roughness"].default_value = 0.85
     bs.inputs["Specular IOR Level"].default_value = 0.15
     a = nt.nodes.new("ShaderNodeTexImage")
-    a.image = image(OUT + "/gladiator_base.png")
+    a.image = image(OUT + tex + "_base.png")
     b = nt.nodes.new("ShaderNodeTexImage")
-    b.image = image(OUT + "/gladiator_mask.png", True)
+    b.image = image(OUT + tex + "_mask.png", True)
     mx = nt.nodes.new("ShaderNodeMix")
     mx.data_type = "RGBA"
     mx.blend_type = "MULTIPLY"
@@ -42,6 +45,15 @@ def team_material(name, color):
     mx.inputs[7].default_value = (*lin(color), 1)
     nt.links.new(mx.outputs[2], bs.inputs["Base Color"])
     return m
+
+
+# 身上穿什麼：每個部位二選一，不換就是原本那件
+PLAIN = ("Body", "Helmet", "Pauldron_L", "Pauldron_R", "Sword")
+ROOKIE = ("Body", "pauldron_rookie", "Sword")
+
+
+def outfit(sword="Sword", helmet="Helmet", armor=None):
+    return ("Body", sword) + ((helmet,) if helmet else ()) + ((armor,) if armor else ("Pauldron_L", "Pauldron_R"))
 
 
 def gpu():
@@ -127,3 +139,38 @@ def game_cam(o, focus=(0, 0, 0), size=15.0, pitch=55.0, fov=30.0):
 def render(path):
     bpy.context.scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
+
+
+def extern_images(path):
+    """glb 裡的圖改成指向旁邊的 png。內嵌的話 Godot 匯入時會再拆出一張一模一樣的圖"""
+    raw = open(path, "rb").read()
+    n = struct.unpack("<I", raw[12:16])[0]
+    js = json.loads(raw[20:20 + n])
+    blob = raw[20 + n + 8:]
+    drop = {im["bufferView"] for im in js.get("images", []) if "bufferView" in im}
+    for im in js.get("images", []):
+        im.pop("bufferView", None)
+        im.pop("mimeType", None)
+        im["uri"] = im["name"] + ".png"
+    remap, views, out = {}, [], b""
+    for i, bv in enumerate(js["bufferViews"]):
+        if i in drop:
+            continue
+        d = blob[bv.get("byteOffset", 0):bv.get("byteOffset", 0) + bv["byteLength"]]
+        out += b"\0" * (-len(out) % 4)
+        bv["byteOffset"] = len(out)
+        out += d
+        remap[i] = len(views)
+        views.append(bv)
+    for a in js["accessors"]:
+        if "bufferView" in a:
+            a["bufferView"] = remap[a["bufferView"]]
+    out += b"\0" * (-len(out) % 4)
+    js["bufferViews"], js["buffers"] = views, [dict(byteLength=len(out))]
+    t = json.dumps(js, separators=(",", ":"), ensure_ascii=False).encode()
+    t += b" " * (-len(t) % 4)
+    # 先寫到旁邊再換名字，別人不會讀到寫一半的檔
+    with open(path + ".tmp", "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, 28 + len(t) + len(out)))
+        f.write(struct.pack("<II", len(t), 0x4E4F534A) + t + struct.pack("<II", len(out), 0x004E4942) + out)
+    os.replace(path + ".tmp", path)
