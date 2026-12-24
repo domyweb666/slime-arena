@@ -88,7 +88,7 @@ func is_settled() -> bool:
 
 
 ## 身體在畫面上最低的地方對到地上的哪一點（名牌貼在這下面，不跟著小跳上下）。
-## 饅頭形的就是腳底；「原本」的圓球肚子會蓋過腳底，要再往鏡頭這邊挪。
+## 比腳底再往鏡頭這邊挪一點，才不會壓到靴子。
 func foot_of(index: int) -> Vector3:
 	var character: SlimeCharacter = cast[index]["character"]
 	return character.global_position + Vector3.BACK * Cfg.data.body_radius * 0.5 * character.visual.stage_scale
@@ -107,11 +107,6 @@ func _thin_ring(ring: GroundRing) -> void:
 		var edge := GladiatorVisual.OWN_MARK_OUTLINE * RING_THIN
 		outline.set_radius(1.0 + edge)
 		outline.set_ring_width((band + edge * 2.0) / (1.0 + edge))
-	# 有些整體風格把圈換成自己的畫法，寬度是另外幾個數。
-	for part: StringName in [&"ring_half", &"edge_half", &"glow_half"]:
-		var width: Variant = ring.material.get_shader_parameter(part)
-		if width != null:
-			ring.material.set_shader_parameter(part, float(width) * RING_THIN)
 
 
 ## 停掉比賽的東西：規則、事件、撿的東西都不再動，場上只留場地與四隻。

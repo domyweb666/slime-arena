@@ -4,11 +4,6 @@ extends Node3D
 ## 大小照 ArenaBounds.radius（這一場的 MatchRules.arena_diameter），所以要在 ArenaBounds.set_diameter() 之後才加進場景。
 ## 看得到的沙地、矮牆、看台全部在 ArenaDressing，換美術只動那個檔。
 
-## 掉洞的顏色（各整體風格的 LookArena 以它當預設）。
-const FLOOR_PIT_WALL_COLOR := Color("71413b")
-const FLOOR_PIT_WALL_SIDE_COLOR := Color("422433")
-const FLOOR_PIT_BOTTOM_COLOR := Color("221c1a")
-
 ## 牆的碰撞：用一圈長方體圍起來，內面剛好切在半徑上。比看得到的牆高，確保擋得住。
 const WALL_SEGMENTS := 48
 const WALL_THICKNESS := 1.0

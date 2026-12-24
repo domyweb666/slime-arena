@@ -1,6 +1,6 @@
 extends Node
 ## 結算與成就頁的截圖（開發用，正常遊玩不會載入）。存到 .autotest/result/<風格>_<19x9 或 16x9>_<名字>.png。
-## 用法：godot --path . res://scenes/debug/ResultShot.tscn --resolution 1559x720 -- --resultshot --look=night --safe-area=108,0,108,38
+## 用法：godot --path . res://scenes/debug/ResultShot.tscn --resolution 1559x720 -- --resultshot --safe-area=108,0,108,38
 ##       後面加 --shots=win,page 只拍那幾張（名字見 SHOTS）。
 ## 成就存檔用測試那一份（AchievementProgress.TEST_PATH），不會動到真的。
 
@@ -104,7 +104,7 @@ func _wait(seconds: float) -> void:
 func _shot(shot_name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var ratio := "19x9" if SafeArea.canvas_size.x > 1400.0 else "16x9"
-	var path := "%s%s_%s_%s.png" % [DIR, Art.skin().id, ratio, shot_name]
+	var path := "%s%s_%s.png" % [DIR, ratio, shot_name]
 	var error := get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(path))
 	if error != OK:
 		push_error("[resultshot] 截圖失敗：%s" % path)

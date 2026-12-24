@@ -43,8 +43,6 @@ class Spec:
 	var facing := Facing.GROUND
 	## 整圈多濃（1 = 原本）。
 	var strength := 1.0
-	## 這一圈是誰弄出來的（角色色）；新整體風格有些圈照他的顏色染。透明＝不指定。
-	var owner_color := Color(0, 0, 0, 0)
 
 
 var spec: Spec
@@ -114,7 +112,6 @@ func _build_flat() -> void:
 	if sprite == null:
 		return
 	sprite.play_time = spec.life
-	sprite.set_owner_color(spec.owner_color)
 	sprite.soften(spec.strength)
 	# 身後的亮圈本來就要被身體擋住，不能往鏡頭挪。
 	sprite.lift_above_ground = false

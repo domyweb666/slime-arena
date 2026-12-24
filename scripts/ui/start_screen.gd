@@ -13,9 +13,6 @@ const SKIP_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim"]
 ## 選單流程測試（scripts/debug/menu_test.gd）。
 const MENU_TEST_FLAG := "--menutest"
 const MENU_TEST_SCRIPT := "res://scripts/debug/menu_test.gd"
-## 切換整體風格的測試（scripts/debug/look_test.gd）。
-const LOOK_TEST_FLAG := "--looktest"
-const LOOK_TEST_SCRIPT := "res://scripts/debug/look_test.gd"
 
 const DIFFICULTY_SIZE := Vector2(180.0, 84.0)
 const DIFFICULTY_FONT_SIZE := 32
@@ -85,8 +82,6 @@ func _ready() -> void:
 	_select_fighters(_fighters)
 	if MENU_TEST_FLAG in arguments:
 		_start_test("MenuTest", MENU_TEST_SCRIPT)
-	if LOOK_TEST_FLAG in arguments:
-		_start_test("LookTest", LOOK_TEST_SCRIPT)
 
 
 func _build_background() -> void:

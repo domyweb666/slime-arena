@@ -98,7 +98,7 @@ func _draw_arrow() -> void:
 	_arrow.draw_colored_polygon(points, UiStyle.chip_text())
 	var outline := points.duplicate()
 	outline.append(points[0])
-	_arrow.draw_polyline(outline, UiStyle.ink(), 3.0, true)
+	_arrow.draw_polyline(outline, UiStyle.halo(), 3.0, true)
 
 
 ## 世界的風向在畫面上朝哪（畫面座標，長度 1）。

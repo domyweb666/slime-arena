@@ -2497,7 +2497,7 @@ func _test_notice_fade() -> void:
 	await _settle()
 	var top := -(_cfg.arena_half_size - _cfg.body_radius)
 	var goal := GameHUD.GOAL_TEXT % _gm.match_manager.rules.kill_target
-	_gm.hud._show_notice(goal, UiStyle.TEXT_LIGHT, 30.0)
+	_gm.hud._show_notice(goal, FlatPalette.CREAM, 30.0)
 	_ready_fighter(_player, Vector3(0, 0, 3))
 	_place(_dummy, Vector3(0, 0, top))
 	_gm.camera_rig.snap_to_target()

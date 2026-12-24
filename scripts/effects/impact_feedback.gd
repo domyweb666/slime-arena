@@ -171,7 +171,6 @@ func _on_slash_jumped(character: SlimeCharacter) -> void:
 	ring.life = _cfg.takeoff_ring_time
 	ring.color = FlatPalette.CREAM
 	ring.ink_width = 0.04
-	ring.owner_color = character.body_color
 	ImpactRing.spawn(self, character.global_position, ring)
 	var volume := _volume_for(character.is_local_player)
 	Sfx.play(&"jump", volume - 4.0)
@@ -186,9 +185,9 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 	var volume := _volume_for(involved)
 	var has_hit := not victims.is_empty()
 
-	_spawn_land_ring(center, attacker.slash.cast_radius(), has_hit, attacker.body_color)
+	_spawn_land_ring(center, attacker.slash.cast_radius(), has_hit)
 	_spawn_dust(center, LAND_DUST_WIDTH, attacker.is_local_player)
-	_spawn_impact_rings(center, attacker.slash.cast_radius(), has_hit, attacker.body_color)
+	_spawn_impact_rings(center, attacker.slash.cast_radius(), has_hit)
 	Sfx.play(&"land", volume)
 
 	if not has_hit:
@@ -293,7 +292,7 @@ func _on_character_hit(
 	if attacker != null and attacker.melee.is_striking() and not lethal:
 		_spawn_spark(VFX_HIT, origin - away * _cfg.body_radius * 0.5, _cfg.attack_spark_width, clear)
 		return
-	var main_at := origin + away * _cfg.hit_spark_shift + _look_hit_lift()
+	var main_at := origin + away * _cfg.hit_spark_shift
 	var trail_at := main_at + away * _cfg.hit_spark_trail_gap
 	_spawn_hit_halo(origin, lethal, clear)
 	_spawn_spark(VFX_HIT, trail_at, _cfg.hit_spark_width * _cfg.hit_spark_trail_scale, clear)
@@ -328,14 +327,6 @@ func hit_clearance(victim: SlimeCharacter, attacker: SlimeCharacter) -> Vector2:
 			around += int(other != me and other != victim and other.is_alive() and me.flat_distance_to(other.global_position) < CLEAR_NEAR)
 		return Vector2.ONE.lerp(CLEAR_DEALT, clampf(float(around) / CLEAR_DEALT_CROWD, 0.0, 1.0))
 	return CLEAR_OTHERS.lerp(Vector2.ONE, smoothstep(CLEAR_NEAR, CLEAR_FAR, me.flat_distance_to(victim.global_position)))
-
-
-## 新整體風格的命中是一整顆星，往鏡頭挪一點才不會一半埋在身體裡；「原本」不挪。
-func _look_hit_lift() -> Vector3:
-	var camera := get_viewport().get_camera_3d()
-	if camera == null or LookFx.current() == null:
-		return Vector3.ZERO
-	return camera.global_basis.z * LookFx.HIT_LIFT
 
 
 func _on_death_burst(victim: SlimeCharacter, direction: Vector3) -> void:
@@ -499,7 +490,7 @@ func _on_item_used(character: SlimeCharacter, item_type: int) -> void:
 		PowerItem.Type.QUAKE:
 			SpriteVfx.spawn(
 				self, VFX_LAND_RING, at, _cfg.quake_radius * QUAKE_RING_WIDTH_RATIO,
-				SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH, character.body_color
+				SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
 			)
 			SpriteVfx.spawn(self, VFX_DUST, at, LAND_DUST_WIDTH)
 			_camera_rig.add_shake(_cfg.shake_hit * (1.0 if character.is_local_player else _cfg.bystander_shake_scale))
@@ -535,9 +526,8 @@ func _on_mine_triggered(victim: SlimeCharacter, placer: SlimeCharacter, at: Vect
 
 ## 落地衝擊圈（兩種畫風共用）：落空是一圈細的奶油白，擴到攻擊範圍就淡掉；
 ## 命中是粗的琥珀圈＋裡面一圈奶油白，擴得比攻擊範圍大、播得久，再加尖刺爆開與琥珀碎屑。
-func _spawn_impact_rings(center: Vector3, radius: float, strong: bool, owner_color: Color) -> void:
+func _spawn_impact_rings(center: Vector3, radius: float, strong: bool) -> void:
 	var outer := ImpactRing.Spec.new()
-	outer.owner_color = owner_color
 	if not strong:
 		outer.radius_from = radius * 0.3
 		outer.radius_to = radius * _cfg.land_miss_ring_scale
@@ -565,11 +555,8 @@ func _spawn_impact_rings(center: Vector3, radius: float, strong: bool, owner_col
 	inner.color = FlatPalette.CREAM
 	inner.ink_width = 0.04
 	inner.fill_alpha = 0.35
-	inner.owner_color = owner_color
-	var look := LookFx.current()
-	if look == null or look.hit_inner_ring:
-		ImpactRing.spawn(self, center, inner)
-	_spawn_slam(center, radius, owner_color)
+	ImpactRing.spawn(self, center, inner)
+	_spawn_slam(center, radius)
 	var chips := ParticleBurst.Spec.new()
 	chips.color = FlatPalette.AMBER
 	chips.amount = _cfg.land_hit_chips
@@ -584,11 +571,11 @@ func _spawn_impact_rings(center: Vector3, radius: float, strong: bool, owner_col
 
 
 ## 命中落地的尖刺爆開：平塗用新畫的 slam-burst；卡通沒有這張，改用大一號的震波圈頂替。
-func _spawn_slam(center: Vector3, radius: float, owner_color: Color) -> void:
+func _spawn_slam(center: Vector3, radius: float) -> void:
 	if Art.is_flat():
 		SpriteVfx.spawn(
 			self, VFX_SLAM, center, radius * LAND_RING_STRONG_WIDTH_RATIO * 0.9,
-			SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH, owner_color
+			SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
 		)
 	else:
 		SpriteVfx.spawn(
@@ -690,11 +677,11 @@ func trail_of(character: SlimeCharacter) -> CombatTrail:
 
 
 ## 落地震波圈：平貼地面，大小跟著這一下的攻擊半徑走（吃了「變大」會比較大）；有打中人時更大。
-func _spawn_land_ring(center: Vector3, radius: float, strong: bool, owner_color: Color) -> void:
+func _spawn_land_ring(center: Vector3, radius: float, strong: bool) -> void:
 	var ratio := LAND_RING_STRONG_WIDTH_RATIO if strong else LAND_RING_WIDTH_RATIO
 	SpriteVfx.spawn(
 		self, VFX_LAND_RING, center, radius * ratio,
-		SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH, owner_color
+		SpriteVfx.Facing.GROUND, LAND_RING_GROUND_STRETCH
 	)
 
 

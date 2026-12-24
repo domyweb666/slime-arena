@@ -37,8 +37,6 @@ const BOOK_TILT := -0.45
 const RING_HEIGHT := 0.035
 const LABEL_HEIGHT := 2.75
 const APPEAR_TIME := 0.25
-## 新整體風格的立方體比書矮，名稱也放低一點。
-const LOOK_LABEL_HEIGHT := 1.75
 
 var book_type := SkillBook.Type.INSTANT
 
@@ -46,8 +44,6 @@ var _cfg: GameConfig
 var _turn: Node3D
 var _clock := 0.0
 var _taken := false
-## 新整體風格的外觀；「原本」是 null。
-var _look := LookFx.current()
 
 
 ## 加進場景前呼叫：指定是哪一本、放在哪裡。
@@ -71,11 +67,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
-	if _look != null:
-		LookFx.float_cube(_turn, _clock, BOB_SPEED)
-	else:
-		_turn.rotation.y += TURN_SPEED * delta
-		_turn.position.y = FLOAT_HEIGHT + sin(_clock * BOB_SPEED) * BOB_AMOUNT
+	_turn.rotation.y += TURN_SPEED * delta
+	_turn.position.y = FLOAT_HEIGHT + sin(_clock * BOB_SPEED) * BOB_AMOUNT
 	if _taken:
 		return
 	var taker := _find_taker()
@@ -106,8 +99,6 @@ func _build_ring(color: Color) -> void:
 	ring.set_radius(_cfg.book_pickup_radius)
 	ring.set_ring_width(0.1)
 	ring.set_colors(Color(color, 0.95), Color(color, 0.22))
-	if _look != null:
-		_look.style_marker(ring, color, 0.0)
 	add_child(ring)
 
 
@@ -116,11 +107,6 @@ func _build_book(color: Color) -> void:
 	_turn.name = "Turn"
 	_turn.position.y = FLOAT_HEIGHT
 	add_child(_turn)
-	if _look != null:
-		# 設計稿的立方體：側面的圖案與顏色分得出是哪一本。
-		_turn.add_child(_look.make_cube(_look.book_material(book_type)))
-		add_child(_look.make_shadow(LookFx.CUBE_SHADOW_RADIUS))
-		return
 	var tilt := Node3D.new()
 	tilt.name = "Tilt"
 	tilt.rotation.x = BOOK_TILT
@@ -195,7 +181,4 @@ func _build_label(color: Color) -> void:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.position.y = LABEL_HEIGHT
-	if _look != null:
-		label.outline_modulate = _look.ink
-		label.position.y = LOOK_LABEL_HEIGHT
 	add_child(label)

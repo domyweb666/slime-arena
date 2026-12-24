@@ -626,10 +626,7 @@ func _draw_pause_button() -> void:
 	var center := pause_button.size * 0.5
 	var radius := PAUSE_BUTTON_SIZE * 0.5
 	var look := UiStyle.skin()
-	if look.pause_round:
-		UiStyle.draw_round_button(pause_button, center, radius, look.panel_fill, look.panel_shade, look.panel_edge, 1.0, look.panel_depth)
-	else:
-		pause_button.draw_style_box(UiStyle.slab(), Rect2(Vector2.ZERO, pause_button.size))
+	UiStyle.draw_round_button(pause_button, center, radius, look.panel_fill, look.panel_shade, look.panel_edge, 1.0, look.panel_depth)
 	for side: float in [-1.0, 1.0]:
 		var bar_center := center + Vector2(side * (PAUSE_BAR_GAP + PAUSE_BAR_SIZE.x) * 0.5, 0.0)
 		pause_button.draw_rect(Rect2(bar_center - PAUSE_BAR_SIZE * 0.5, PAUSE_BAR_SIZE), look.text)

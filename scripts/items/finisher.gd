@@ -196,8 +196,8 @@ func _build_aura() -> void:
 	for i in colors.size():
 		_halo_material.set_shader_parameter(StringName("color_%d" % i), colors[i])
 	if flat:
-		_halo_material.set_shader_parameter(&"ink_color", LookFx.tint(FlatPalette.INK))
-		_halo_material.set_shader_parameter(&"core_color", LookFx.tint(FlatPalette.CREAM))
+		_halo_material.set_shader_parameter(&"ink_color", FlatPalette.INK)
+		_halo_material.set_shader_parameter(&"core_color", FlatPalette.CREAM)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(HALO_SIZE, HALO_SIZE)
 	_halo = MeshInstance3D.new()
@@ -218,7 +218,7 @@ func _build_aura() -> void:
 	_spark_pivot = Node3D.new()
 	_spark_pivot.name = "Sparks"
 	_aura.add_child(_spark_pivot)
-	var spark_color: Color = LookFx.tint(FlatPalette.CREAM) if flat else CARTOON_SPARK_COLOR
+	var spark_color: Color = FlatPalette.CREAM if flat else CARTOON_SPARK_COLOR
 	for i in _cfg.finisher_strikes:
 		var spark := _make_spark(spark_color, flat)
 		_spark_pivot.add_child(spark)
@@ -228,8 +228,8 @@ func _build_aura() -> void:
 func _aura_colors() -> Array[Color]:
 	if Art.is_flat():
 		return [
-			LookFx.tint(FlatPalette.AMBER), LookFx.tint(FlatPalette.PINK),
-			LookFx.tint(FlatPalette.PURPLE), LookFx.tint(FlatPalette.TEAL),
+			FlatPalette.AMBER, FlatPalette.PINK,
+			FlatPalette.PURPLE, FlatPalette.TEAL,
 		]
 	return CARTOON_COLORS
 

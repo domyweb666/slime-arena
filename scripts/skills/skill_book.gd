@@ -57,9 +57,6 @@ static func display_name(type: Type) -> String:
 
 static func color(type: Type) -> Color:
 	assert(COLORS.has(type) and FLAT_COLORS.has(type), "沒有這種技能書：%d" % type)
-	var look := LookFx.current()
-	if look != null:
-		return look.book_colors[type]
 	return FLAT_COLORS[type] if Art.is_flat() else COLORS[type]
 
 

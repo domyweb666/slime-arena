@@ -46,7 +46,7 @@ func set_look(look: Look) -> void:
 	if look == Look.BARE:
 		add_theme_stylebox_override(&"normal", StyleBoxEmpty.new())
 		return
-	# 樣式都從 UiStyle 拿：底、描邊、厚度、字色跟著現在的整體風格。
+	# 樣式都從 UiStyle 拿：底、描邊、厚度、字色。
 	var kind := UiStyle.Kind.SECONDARY
 	match look:
 		Look.PRIMARY:

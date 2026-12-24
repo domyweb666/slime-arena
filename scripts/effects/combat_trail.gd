@@ -4,7 +4,6 @@ extends Node3D
 ## 卡通畫風：光帶越舊越細越透明、殘影慢慢淡掉。
 ## 平塗畫風（手繪特效風）：光帶是不透明的硬邊色塊——外層琥珀／角色色、裡面一條奶油白芯，寬度一階一階變、
 ## 邊緣每隔幾格重抽一次參差，尾巴斷成一截一截再變細消失；殘影不透明、一階一階縮小後消失。都不用淡出。
-## 新整體風格（LookFx）：光帶是一條平滑漸細的帶子，橫切面的層次由 trail_look.gdshader 畫，用角色自己的顏色；殘影不畫（只留計數）。
 ## 都不靠貼圖。每隻角色一個，ImpactFeedback 建；光帶點數與殘影數量都固定，不會每幀生新節點。
 ## 看不到的人（草叢裡）不畫；Hit Stop 中不長新的（定格時拖尾跟著停）。
 ## 時間跟一般 _process 的 delta 走：擊殺慢動作時拖尾一起變慢。
@@ -62,10 +61,6 @@ var _last_mode := Mode.NONE
 var _ribbon: MeshInstance3D
 var _ribbon_mesh: ImmediateMesh
 var _ribbon_material: StandardMaterial3D
-## 新整體風格的外觀；「原本」是 null。
-var _look := LookFx.current()
-## 每個點離起點走了多遠（新整體風格的斷續色帶用）。
-var _walked := PackedFloat32Array()
 
 var _ghosts: Array[MeshInstance3D] = []
 var _ghost_materials: Array[StandardMaterial3D] = []
@@ -107,7 +102,7 @@ func _ready() -> void:
 	_ribbon = MeshInstance3D.new()
 	_ribbon.name = "Ribbon"
 	_ribbon.mesh = _ribbon_mesh
-	_ribbon.material_override = _ribbon_material if _look == null else _look.make_trail_material(_character.body_color)
+	_ribbon.material_override = _ribbon_material
 	_ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# 拖尾會拉得比原本的 AABB 長，放寬免得被提早剔除。
 	_ribbon.extra_cull_margin = 16.0
@@ -145,9 +140,6 @@ func _process(delta: float) -> void:
 	if mode != Mode.NONE and _mode == Mode.NONE:
 		ghosts_spawned = 0
 		_ghost_clock = 0.0
-	if _look != null and mode == Mode.NONE and _mode != Mode.NONE and not _points.is_empty():
-		# 落地那一幀移動得很快：最後一段接到身體，光帶才不會停在半空、切成一個平頭。
-		_add_point(_core.global_position)
 	_mode = mode
 	if mode != Mode.NONE:
 		_last_mode = mode
@@ -204,14 +196,12 @@ func _add_point(at: Vector3) -> void:
 		return
 	_points.append(at)
 	_ages.append(0.0)
-	_walked.append(0.0 if _points.size() < 2 else _walked[_walked.size() - 1] + _points[_points.size() - 2].distance_to(at))
 	_serials.append(_next_serial)
 	_next_serial += 1
 	if _points.size() > MAX_POINTS:
 		_points.remove_at(0)
 		_ages.remove_at(0)
 		_serials.remove_at(0)
-		_walked.remove_at(0)
 
 
 func _age_points(delta: float) -> void:
@@ -222,12 +212,11 @@ func _age_points(delta: float) -> void:
 		_points.remove_at(0)
 		_ages.remove_at(0)
 		_serials.remove_at(0)
-		_walked.remove_at(0)
 
 
 func _trail_life() -> float:
 	var life := _cfg.trail_knockback_life if _last_mode == Mode.KNOCKBACK else _cfg.trail_slash_life
-	return life * amount if _look == null else life * _look.trail_life_scale
+	return life * amount
 
 
 ## 光帶：每個點往「跟移動方向、視線都垂直」的方向撐開，所以從鏡頭看永遠是一條帶子；
@@ -238,9 +227,6 @@ func _rebuild_ribbon() -> void:
 		return
 	var camera := get_viewport().get_camera_3d()
 	if camera == null:
-		return
-	if _look != null:
-		_rebuild_look_ribbon(camera)
 		return
 	if Art.is_flat():
 		_rebuild_flat_ribbon(camera)
@@ -272,31 +258,6 @@ func _rebuild_ribbon() -> void:
 		_ribbon_mesh.surface_add_vertex(_points[i] + side * width * 0.5)
 		_ribbon_mesh.surface_set_color(color)
 		_ribbon_mesh.surface_add_vertex(_points[i] - side * width * 0.5)
-	_ribbon_mesh.surface_end()
-
-
-## 新整體風格的光帶：一整條平滑的帶子，越舊越細，尾巴最後一段收成尖的。
-func _rebuild_look_ribbon(camera: Camera3D) -> void:
-	var to_camera := camera.global_basis.z
-	var knock := _last_mode == Mode.KNOCKBACK
-	var full := _look.trail_width * (_cfg.trail_knockback_width / _cfg.trail_slash_width if knock else 1.0)
-	var life := _trail_life()
-	var count := _points.size()
-	_ribbon_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i in count:
-		var along := _points[mini(i + 1, count - 1)] - _points[maxi(i - 1, 0)]
-		var side := along.cross(to_camera)
-		if side.length() < 0.0001:
-			side = camera.global_basis.x
-		var head := float(i) / float(count - 1)
-		var fresh := 1.0 - clampf(_ages[i] / life, 0.0, 1.0)
-		var width := full * lerpf(_look.trail_tail, 1.0, head) * smoothstep(0.0, 0.22, fresh)
-		var alpha := smoothstep(0.0, 0.7, fresh) if _look.trail_fades else 1.0
-		var reach := side.normalized() * width * 0.5
-		for edge: float in [0.0, 1.0]:
-			_ribbon_mesh.surface_set_color(Color(1.0, 1.0, 1.0, alpha))
-			_ribbon_mesh.surface_set_uv(Vector2(_walked[i], edge))
-			_ribbon_mesh.surface_add_vertex(_points[i] + reach * (edge * 2.0 - 1.0))
 	_ribbon_mesh.surface_end()
 
 
@@ -405,7 +366,6 @@ func _clear() -> void:
 	_points.clear()
 	_ages.clear()
 	_serials.clear()
-	_walked.clear()
 	_ribbon_mesh.clear_surfaces()
 	for ghost in _ghosts:
 		ghost.visible = false

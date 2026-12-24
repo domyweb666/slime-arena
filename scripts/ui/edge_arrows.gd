@@ -205,5 +205,5 @@ func _draw_arrow(center: Vector2, angle: float, arrow_size: float, color: Color)
 	loop.append(points[1])
 	# 最外面一圈淺色：深色的對手在深色地方也看得到。
 	draw_polyline(loop, Color(FlatPalette.CREAM, 0.85), OUTLINE * 3.2)
-	draw_polyline(loop, UiStyle.ink(), OUTLINE * 2.0)
+	draw_polyline(loop, UiStyle.halo(), OUTLINE * 2.0)
 	draw_colored_polygon(points, color)

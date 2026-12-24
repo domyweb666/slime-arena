@@ -21,8 +21,6 @@ const DETAIL_Y := 662.0
 const DETAIL_SIZE := 26
 const BACK_SIZE := Vector2(132.0, 60.0)
 const MARGIN := Vector2(28.0, 18.0)
-const BACKGROUND_PATH := "res://assets/achievements/page_%s.jpg"
-const CLASSIC_WATER := preload("res://assets/flat/tiles/pond_water.png")
 
 var progress: AchievementProgress
 var back_button: TouchButton
@@ -35,17 +33,10 @@ var _board: Control
 
 func _ready() -> void:
 	layer = LAYER
-	var picture := TextureRect.new()
-	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	if Art.skin().is_classic():
-		picture.texture = CLASSIC_WATER
-		picture.stretch_mode = TextureRect.STRETCH_TILE
-		picture.self_modulate = Color(0.72, 0.72, 0.78)
-	else:
-		picture.texture = load(BACKGROUND_PATH % Art.skin().id) as Texture2D
-		picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	add_child(picture)
+	var back := Panel.new()
+	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	back.add_theme_stylebox_override(&"panel", LeagueStyle.board())
+	add_child(back)
 	_board = Control.new()
 	_board.name = "Board"
 	_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

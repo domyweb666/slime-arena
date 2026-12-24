@@ -72,9 +72,6 @@ static func short_name(type: Type) -> String:
 
 static func color(type: Type) -> Color:
 	assert(COLORS.has(type) and FLAT_COLORS.has(type), "沒有這種道具：%d" % type)
-	var look := LookFx.current()
-	if look != null:
-		return look.item_colors[type]
 	return FLAT_COLORS[type] if Art.is_flat() else COLORS[type]
 
 

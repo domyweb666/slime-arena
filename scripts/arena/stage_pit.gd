@@ -25,9 +25,6 @@ const HOLE_COLOR := Color("140D10")
 const WALL_COLOR := Color("4E3431")
 ## 塌下去那一下噴的地板碎塊。
 const CHUNK_COLOR := Color("4E3431")
-## 裂開警告的暗色與紅色（各整體風格的 LookArena 以它當預設）。
-const TILE_WARN_DARK := Color("71413b")
-const TILE_WARN_RED := Color("b4202a")
 ## 手繪風（平塗畫風）：裂縫分幾次跳著長到底、長回來時洞分幾階縮起來。
 const SKETCH_CRACK_STEPS := 4
 const SKETCH_CLOSE_STEPS := 5
@@ -43,8 +40,6 @@ var _material: ShaderMaterial
 var _collider: CollisionShape3D
 ## 要不要畫成手繪風（平塗畫風才要）：警告色硬切、裂縫與洞一階一階跳。
 var _sketch := false
-## 這個整體風格的顏色（原本的風格就是上面那幾個常數）。
-var _look: LookArena
 
 
 ## 加進場景前呼叫：一格多寬、裂開幾秒、坑留幾秒。
@@ -67,7 +62,6 @@ func _ready() -> void:
 	add_child(_collider)
 
 	_sketch = Art.is_flat()
-	_look = LookArena.current()
 	_material = ShaderMaterial.new()
 	_material.shader = SHADER
 	_material.set_shader_parameter(&"warn_a", FlatPalette.AMBER)
@@ -144,7 +138,7 @@ func _open() -> void:
 	state = State.OPEN
 	collision_layer = LAYER
 	var chunks := ParticleBurst.Spec.new()
-	chunks.color = _look.chunk
+	chunks.color = CHUNK_COLOR
 	chunks.amount = 8
 	chunks.lifetime = 0.5
 	chunks.speed_min = 2.5

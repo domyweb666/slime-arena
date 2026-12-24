@@ -329,11 +329,9 @@ func _exit_tree() -> void:
 
 
 func _build_plane() -> void:
-	# 顏色照整體風格換（原本的風格拿到的就是 OUTSIDE_COLOR、EDGE_COLOR）。
-	var look := LookArena.current()
 	_material = ShaderMaterial.new()
 	_material.shader = ZONE_SHADER
-	_material.set_shader_parameter(&"outside_color", look.zone_outside)
+	_material.set_shader_parameter(&"outside_color", OUTSIDE_COLOR)
 	# 圓盤只蓋場地的地板：牆外的場外區域不蓋，維持原本的樣子。
 	var mesh := ArenaBounds.disc_mesh(ArenaBounds.radius)
 	_plane = MeshInstance3D.new()
@@ -347,14 +345,9 @@ func _build_plane() -> void:
 	# 圈邊亮線、下一圈白線：掛在毒圈平面底下（一起顯示、一起藏），半透明。
 	_lines_material = ShaderMaterial.new()
 	_lines_material.shader = LINES_SHADER
-	_lines_material.set_shader_parameter(&"edge_color", look.zone_edge)
+	_lines_material.set_shader_parameter(&"edge_color", EDGE_COLOR)
 	# 平塗畫風：兩條線改手繪線（微微歪、有粗有細、一秒重畫 8 次）。
 	_lines_material.set_shader_parameter(&"sketch", Art.is_flat())
-	if not Art.skin().is_classic():
-		# 其他整體風格：線外面多包一圈深色，地板是淺是深都看得清楚；只有木版畫留著手繪的歪線。
-		_lines_material.shader = LookArena.ZONE_LINES_SHADER
-		_lines_material.set_shader_parameter(&"sketch", look.zone_sketch)
-		_lines_material.set_shader_parameter(&"halo_color", look.zone_halo)
 	# 比影子、瞄準圈、落點圈都先畫，圈內的那些標記才會蓋在線上面。
 	_lines_material.render_priority = -1
 	var lines := MeshInstance3D.new()

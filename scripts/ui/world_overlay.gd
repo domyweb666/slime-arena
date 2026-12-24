@@ -74,8 +74,6 @@ var _bar_alphas: Dictionary[SlimeCharacter, float] = {}
 var _name_alphas: Dictionary[SlimeCharacter, float] = {}
 ## 每筆：{ "victim": 被打的人的編號, "damage": int, "position": Vector3, "slot": Vector2, "text": String, "size": int, "color": Color, "age": float }
 var _damage_texts: Array[Dictionary] = []
-## 圓角血條的樣式盒：畫的當下就記進畫面，同一個改顏色重複用。
-var _bar_box := StyleBoxFlat.new()
 
 
 func setup(
@@ -190,9 +188,6 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
 	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM) * character.visual.grow_scale() + BAR_LIFT
-	# 新的整體風格身體是往後仰正對鏡頭的饅頭，頭頂的位置問外觀。
-	if not Art.skin().is_classic():
-		head = character.visual.name_point()
 	var anchor := _camera.unproject_position(head)
 	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + (OWN_ARROW_ROOM if character.is_local_player else 0.0))
 	if top_plate != null and top_plate.is_visible_in_tree():
@@ -227,9 +222,6 @@ func _tag_rect_at(character: SlimeCharacter, anchor: Vector2) -> Rect2:
 func own_rects() -> Array[Rect2]:
 	var radius := _cfg.body_radius * _player.visual.grow_scale()
 	var middle := _player.global_position + Vector3.UP * (_player.visual_height + radius)
-	if not Art.skin().is_classic():
-		middle = _player.visual.middle_point()
-		radius *= LookSlime.current().half_width_ratio()
 	var center := _camera.unproject_position(middle)
 	var pixels := center.distance_to(_camera.unproject_position(middle + _camera.global_basis.x * radius))
 	var body := Rect2(center - Vector2.ONE * pixels, Vector2.ONE * pixels * 2.0)
@@ -243,7 +235,7 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	var anchor := bar_anchor(character) + Vector2(0.0, 0.0 if character == _player else _tag_lifts.get(character, 0.0) as float)
 	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)
 	var border := Vector2.ONE * BAR_BORDER
-	_draw_bar(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(look.bar_back if Art.is_flat() else Color(0.05, 0.05, 0.08), 0.9 * bar_alpha), look.bar_corner + int(BAR_BORDER))
+	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(look.bar_back if Art.is_flat() else Color(0.05, 0.05, 0.08), 0.9 * bar_alpha))
 	var fill_color := PLAYER_BAR_COLOR if character.is_local_player else ENEMY_BAR_COLOR
 	if Art.is_flat():
 		# 平塗：自己用玩家綠本色、敵人用特效紅（AAP-64 色盤）。
@@ -253,7 +245,7 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	if character.health.one_hit:
 		fill_size.x = maxf(fill_size.x, BAR_SIZE.x * HealthComponent.ONE_HIT_BAR_RATIO)
 		fill_color = fill_color.lerp(FlatPalette.CREAM, HealthComponent.one_hit_blink())
-	_draw_bar(Rect2(top_left, fill_size), Color(fill_color, fill_color.a * bar_alpha), look.bar_corner)
+	draw_rect(Rect2(top_left, fill_size), Color(fill_color, fill_color.a * bar_alpha))
 	if name_alpha > 0.0:
 		_draw_outlined_text(
 			font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
@@ -281,18 +273,6 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 		)
 
 
-## 血條的一塊：方的直接畫，圓角的風格用樣式盒。
-func _draw_bar(rect: Rect2, color: Color, corner: int) -> void:
-	if UiStyle.skin().bar_corner <= 0:
-		draw_rect(rect, color)
-		return
-	if rect.size.x < 1.0:
-		return
-	_bar_box.bg_color = color
-	_bar_box.set_corner_radius_all(corner)
-	draw_style_box(_bar_box, rect)
-
-
 ## 自己名字上方的小箭頭：朝下的三角形，tip 是尖端。
 func _draw_own_arrow(tip: Vector2) -> void:
 	var left := tip + Vector2(-OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
@@ -307,7 +287,7 @@ func _draw_book_dots(center: Vector2, books: Array[SkillBook.Type]) -> void:
 	var start_x := center.x - BOOK_DOT_SPACING * (books.size() - 1) * 0.5
 	for i in books.size():
 		var dot := Vector2(start_x + BOOK_DOT_SPACING * i, center.y)
-		draw_circle(dot, BOOK_DOT_RADIUS + 2.0, UiStyle.ink() if Art.is_flat() else BOOK_DOT_BORDER)
+		draw_circle(dot, BOOK_DOT_RADIUS + 2.0, UiStyle.halo() if Art.is_flat() else BOOK_DOT_BORDER)
 		draw_circle(dot, BOOK_DOT_RADIUS, SkillBook.color(books[i]))
 
 

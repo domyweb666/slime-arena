@@ -20,7 +20,7 @@ const POP_SCALE := 1.35
 const POP_TIME := 0.25
 ## 虛化（2026-12-19 多米：比照荒野亂鬥）：沒道具時很淡、有道具時亮起、按住時全實；漸變幾秒。
 ## 2026-12-22 美術升級 B 版：目標畫面的道具鈕是實心的紫色，沒道具時從 0.4 調到 0.65。
-## 這兩個數在 LookSkin.item_empty_alpha、item_held_alpha（新的整體風格照設計稿更實）。
+## 這兩個數在 LookSkin.item_empty_alpha、item_held_alpha。
 const PRESSED_OPACITY := 1.0
 const FADE_TIME := 0.1
 
@@ -96,7 +96,7 @@ func _draw() -> void:
 	var r := radius * press_shrink
 	var look := UiStyle.skin()
 	if not has_item:
-		UiStyle.draw_round_button(self, center, r, look.item, look.item_shade, look.item_edge, 1.0, look.round_depth, look.round_inset)
+		UiStyle.draw_round_button(self, center, r, look.item, look.item_shade, look.item_edge, 1.0, look.round_depth)
 		UiStyle.draw_centered_text(self, font, center, EMPTY_TEXT, FONT_SIZE, look.item_text, NAME_OUTLINE_SIZE)
 		return
 	var type := item_type as PowerItem.Type

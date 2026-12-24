@@ -67,7 +67,7 @@ func _draw() -> void:
 	var look := UiStyle.skin()
 	var center := size * 0.5
 	var r := radius * (PRESS_SHRINK if is_pressed else 1.0)
-	UiStyle.draw_round_button(self, center, r, look.secondary, look.secondary_shade, look.secondary_edge, 1.0, look.round_depth, look.round_inset)
+	UiStyle.draw_round_button(self, center, r, look.secondary, look.secondary_shade, look.secondary_edge, 1.0, look.round_depth)
 	draw_set_transform(center + Vector2(-0.02, 0.02) * r, -PI / 4.0, Vector2.ONE * r)
 	var ink := look.secondary_text
 	draw_colored_polygon(PackedVector2Array(BLADE), ink)

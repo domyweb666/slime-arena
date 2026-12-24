@@ -11,9 +11,6 @@ signal pressed
 ## 放開時送出放開前最後的搖桿值（長度 0～1，未套死區）。
 signal released(final_value: Vector2)
 
-## 底盤與搖桿頭都用程式畫，樣式從 UiStyle 拿（兩種畫風一樣，不用貼圖）：
-## 底盤是半透明深色底加淺色邊；搖桿頭是石色實心、深色描邊、底下一彎厚度，跳斬搖桿的頭是琥珀色。
-const KNOB_ALPHA_PRESSED := 0.95
 ## 虛化（2026-12-19 多米：比照荒野亂鬥）：平常半透明、手指按住或拖動時變實，不擋場上的東西。
 ## 平常的透明度在 LookSkin.knob_idle_alpha（2026-12-22 美術升級 B 版：按鈕是實心的，從 0.45 調到 0.8）；
 ## 底盤平常淡到原本的幾成在 LookSkin.stick_idle_scale（B 版從 0.5 調到 0.75）。
@@ -32,14 +29,6 @@ const CHARGE_GAP := 30.0
 const CHARGE_RISE := 18.0
 ## 冷卻中蓋在搖桿頭上的扇形。
 const COOLDOWN_SHADE_ALPHA := 0.62
-## 放大的跳斬鈕（LookSkin.jump_big）：平常半徑是底盤的幾成；上面的箭頭與字照半徑縮放。
-const JUMP_BIG_RATIO := 0.75
-## 螢幕越窄按鈕離場地越近，16:9 的時候放大會把右下角的人整隻蓋住，所以縮回差不多原本的大小；兩個數字是寬高比。
-const JUMP_NARROW_RATIO := 0.56
-const JUMP_ASPECT_NARROW := 1.8
-const JUMP_ASPECT_WIDE := 2.1
-const JUMP_ARC: Array[Vector2] = [Vector2(-24, 20), Vector2(-22, -6), Vector2(-6, -22), Vector2(18, -18)]
-const JUMP_HEAD: Array[Vector2] = [Vector2(6, -30), Vector2(22, -17), Vector2(8, -3)]
 
 @export var base_radius := 95.0
 @export var knob_radius := 42.0
@@ -184,58 +173,26 @@ func _update_value(point: Vector2) -> void:
 func _draw() -> void:
 	var look := UiStyle.skin()
 	var center := size * 0.5 + _drawn_center() - _home_center()
-	# 底盤：半透明深色底、淺色邊，平常再淡一點（stick_idle_scale）。放大的跳斬鈕平常不畫底盤，按住才浮出來。
-	var big := jump_knob and look.jump_big
-	var base_scale := _presence if big else lerpf(look.stick_idle_scale, 1.0, _presence)
+	# 底盤：半透明深色底、淺色邊，平常再淡一點（stick_idle_scale）。
+	var base_scale := lerpf(look.stick_idle_scale, 1.0, _presence)
 	var edge := look.stick_edge_width
 	draw_circle(center, base_radius - edge, _faded(look.stick_fill, base_scale), true, -1.0, true)
 	draw_arc(center, base_radius - edge * 0.5, 0.0, TAU, 64, _faded(look.stick_edge, base_scale), edge, true)
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
-	var knob_alpha := lerpf(1.0 if big else look.knob_idle_alpha, KNOB_ALPHA_PRESSED if look.is_classic() else 1.0, _presence)
-	var radius := lerpf(base_radius * _jump_ratio(), knob_radius, _presence) if big else knob_radius
+	var knob_alpha := lerpf(look.knob_idle_alpha, 1.0, _presence)
+	var radius := knob_radius
 	if jump_knob:
-		if look.round_glow.a > 0.0:
-			UiStyle.draw_round_glow(self, knob, radius, look.round_glow)
-		UiStyle.draw_round_button(self, knob, radius, look.primary, look.primary_shade, look.primary_edge, knob_alpha, look.round_depth, look.round_inset)
+		UiStyle.draw_round_button(self, knob, radius, look.primary, look.primary_shade, look.primary_edge, knob_alpha, look.round_depth)
 	else:
 		UiStyle.draw_round_button(self, knob, radius, look.knob, look.knob_shade, look.knob_edge, knob_alpha, look.knob_depth)
 
 	var font := get_theme_default_font()
-	if big:
-		_draw_jump_face(knob, radius, font, look)
 	if cooldown_ratio > 0.0:
 		_draw_cooldown(knob, radius, font)
-	elif caption != "" and not big:
+	elif caption != "":
 		UiStyle.draw_centered_text(self, font, knob, caption, 24, Color(look.primary_text if jump_knob else look.text, knob_alpha))
 	if charge_slots > 1:
 		_draw_charges(knob, radius)
-
-
-## 放大的跳斬鈕的面：上面一支跳躍箭頭、下面寫字（冷卻中不畫，讓給倒數的秒數）。
-func _draw_jump_face(at: Vector2, radius: float, font: Font, look: LookSkin) -> void:
-	var unit := radius / 71.0
-	if cooldown_ratio <= 0.0:
-		var arrow_at := at + Vector2(0.0, -13.0 * unit)
-		var arc := PackedVector2Array()
-		for i in 13:
-			var t := float(i) / 12.0
-			arc.append(arrow_at + JUMP_ARC[0].bezier_interpolate(JUMP_ARC[1], JUMP_ARC[2], JUMP_ARC[3], t) * unit)
-		var head := PackedVector2Array()
-		for point in JUMP_HEAD:
-			head.append(arrow_at + point * unit)
-		for line: PackedVector2Array in [arc, head]:
-			draw_polyline(line, look.primary_text, 9.0 * unit, true)
-			for tip: Vector2 in [line[0], line[-1]]:
-				draw_circle(tip, 4.5 * unit, look.primary_text, true, -1.0, true)
-		draw_circle(head[1], 4.5 * unit, look.primary_text, true, -1.0, true)
-		UiStyle.draw_centered_text(self, font, at + Vector2(0.0, 30.0 * unit), caption, int(27.0 * unit), look.primary_text)
-
-
-## 放大的跳斬鈕平常是底盤的幾成：手機的寬螢幕最大，越窄越小。
-func _jump_ratio() -> float:
-	var screen := get_viewport_rect().size
-	var wide := clampf(inverse_lerp(JUMP_ASPECT_NARROW, JUMP_ASPECT_WIDE, screen.x / screen.y), 0.0, 1.0)
-	return lerpf(JUMP_NARROW_RATIO, JUMP_BIG_RATIO, wide)
 
 
 func _faded(color: Color, amount: float) -> Color:
@@ -263,7 +220,7 @@ func _draw_cooldown(knob: Vector2, radius: float, font: Font) -> void:
 		points.append(knob + Vector2(cos(angle), sin(angle)) * face_radius)
 	if points.size() >= 3:
 		draw_colored_polygon(points, Color(UiStyle.skin().chip_fill, COOLDOWN_SHADE_ALPHA))
-	UiStyle.draw_centered_text(self, font, knob, "%.1f" % cooldown_seconds, 28, UiStyle.TEXT_LIGHT if UiStyle.skin().is_classic() else Color.WHITE, 8)
+	UiStyle.draw_centered_text(self, font, knob, "%.1f" % cooldown_seconds, 28, Color.WHITE, 8)
 
 
 ## 存格：搖桿頭上方一排圓點（深色描邊），有的那幾格琥珀，正在回的那一格裡面一顆越長越大的白點，還沒輪到的是空格。
@@ -273,7 +230,7 @@ func _draw_charges(knob: Vector2, radius: float) -> void:
 	for i in charge_slots:
 		var at := start + Vector2(CHARGE_GAP * float(i), 0.0)
 		var fill := 1.0 if i < charges else (charge_progress if i == charges else 0.0)
-		draw_circle(at, CHARGE_DOT_RADIUS + UiStyle.BORDER, look.chip_fill if not look.is_classic() else UiStyle.INK, true, -1.0, true)
-		draw_circle(at, CHARGE_DOT_RADIUS, look.primary if fill >= 1.0 else look.primary_shade.darkened(0.35) if not look.is_classic() else UiStyle.SLAB_SHADE, true, -1.0, true)
+		draw_circle(at, CHARGE_DOT_RADIUS + UiStyle.BORDER, look.chip_fill, true, -1.0, true)
+		draw_circle(at, CHARGE_DOT_RADIUS, look.primary if fill >= 1.0 else look.primary_shade.darkened(0.35), true, -1.0, true)
 		if fill > 0.0 and fill < 1.0:
-			draw_circle(at, CHARGE_DOT_RADIUS * sqrt(fill), UiStyle.TEXT_LIGHT, true, -1.0, true)
+			draw_circle(at, CHARGE_DOT_RADIUS * sqrt(fill), FlatPalette.CREAM, true, -1.0, true)

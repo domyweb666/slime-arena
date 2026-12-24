@@ -12,5 +12,4 @@ one ach 300 --headless res://scenes/debug/AchievementTest.tscn -- --achievementt
 one rules 200 --headless res://scenes/debug/RulesTest.tscn -- --autotest-rules
 one menu16 400 --resolution 1280x720 -- --menutest --art=flat
 one menunotch 400 --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
-one menunight 400 --resolution 1559x720 -- --menutest --art=flat --look=night --safe-area=108,0,108,38
 echo ALLDONE

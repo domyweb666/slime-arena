@@ -33,10 +33,6 @@ static func cooldown_color() -> Color:
 
 ## 把圈畫成「放得出來」或「放不出來」的樣子。
 static func style_ring(ring: GroundRing, ready: bool) -> void:
-	var look := LookFx.current()
-	if look != null:
-		look.style_aim(ring, ready)
-		return
 	ring.set_ring_width(READY_RING_WIDTH if ready else BLOCKED_RING_WIDTH)
 	ring.set_dashes(0.0 if ready else BLOCKED_DASHES)
 	ring.set_colors(Color(ready_color() if ready else cooldown_color(), RING_ALPHA), Color(ready_color(), 0.0))

@@ -1,3 +1,4 @@
+# 2026-12-24 改成羅馬競技場後只剩明體（serif）在用，圓體的成品已從專案拿掉，要用再跑 round。
 # 水燈夜、果凍玩具、木版畫三個整體風格自己的字型（2026-12-24）。「原本」那個風格用 subset_font.py 裁的 Noto Sans TC，不動。
 #
 #   round  assets/fonts/SlimeRoundTC-Bold.otf：圓體（水燈夜、果凍玩具）。從 assets/fonts/NotoSansTC-Bold-subset.otf 做：

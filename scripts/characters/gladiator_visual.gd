@@ -674,11 +674,6 @@ func model_transform() -> Transform3D:
 	return _yaw.global_transform
 
 
-## 頭上名字與血條該在的地方（世界座標）。
-func name_point() -> Vector3:
-	return global_position + Vector3.UP * (_character.visual_height + _height * TOP_RATIO * _grow + 0.25)
-
-
 ## 身體正中央（世界座標）。
 func middle_point() -> Vector3:
 	return global_position + Vector3.UP * (_character.visual_height + _height * CORE_RATIO * _grow)

@@ -34,9 +34,6 @@ class Sheet:
 	## 貼地時縱向拉長幾倍（manifest 的 ground_stretch；0 = 沒寫，照呼叫的人給的）。
 	## 平塗的手繪貼地特效是從正上方畫的，寫 1；卡通版素材是斜看的橢圓，沒寫。
 	var ground_stretch := 0.0
-	## 以下兩個只有新整體風格的圖會寫：一格比原本那張寬幾倍、白色的圖要染成誰的什麼顏色（LookFx.owner_tint）。
-	var width_scale := 1.0
-	var tint := ""
 
 
 static var _sheets: Dictionary = {}
@@ -68,8 +65,7 @@ static func spawn(
 	at: Vector3,
 	width: float,
 	facing: Facing = Facing.BILLBOARD,
-	ground_stretch := 1.0,
-	owner_color := Color(0, 0, 0, 0)
+	ground_stretch := 1.0
 ) -> SpriteVfx:
 	if parent == null or not parent.is_inside_tree():
 		push_error("SpriteVfx：特效 %s 的 parent 不在場景裡，沒辦法播" % effect)
@@ -81,7 +77,6 @@ static func spawn(
 	if vfx == null:
 		return null
 	vfx.position = at
-	vfx.set_owner_color(owner_color)
 	if facing == Facing.GROUND:
 		vfx.position.y = GROUND_HEIGHT
 	parent.add_child(vfx)
@@ -101,19 +96,13 @@ static func make(
 		return null
 	var vfx := SpriteVfx.new()
 	vfx.name = "Vfx_" + effect.replace("-", "_")
-	vfx._setup(sheet, width * sheet.width_scale, facing, sheet.ground_stretch if sheet.ground_stretch > 0.0 else ground_stretch)
+	vfx._setup(sheet, width, facing, sheet.ground_stretch if sheet.ground_stretch > 0.0 else ground_stretch)
 	return vfx
 
 
 ## 從第幾格開始播（循環的特效錯開用；加進場景前呼叫）。
 func start_at(frame: int) -> void:
 	_frame = posmod(frame, _sheet.durations.size())
-
-
-## 這個特效是誰弄出來的（角色色）：新整體風格有些圖是白的，照他的顏色染；其他的圖不變。
-func set_owner_color(color: Color) -> void:
-	if not _sheet.tint.is_empty():
-		_material.albedo_color = LookFx.current().owner_tint(_sheet.tint, color)
 
 
 ## 變淡（1 = 原本）。只有平塗的圖是半透明混合，卡通版用剪裁、淡不了。
@@ -196,15 +185,11 @@ func _setup(sheet: Sheet, width: float, facing: Facing, ground_stretch: float) -
 		_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 		# 面向鏡頭後實際範圍跟原本的 AABB 不一樣，放寬一點免得在畫面邊緣被提早剔除。
 		extra_cull_margin = maxf(quad.size.x, quad.size.y)
-		if not Art.skin().is_classic():
-			# 新整體風格的果凍、書是半透明板子，特效要蓋在它們上面。
-			_material.render_priority = LookFx.VFX_PRIORITY
 	else:
 		# QuadMesh 原本面向 +Z；往後倒 90 度平躺，圖的上方朝 -Z（畫面上方）。
 		rotation.x = -PI * 0.5
 	ShaderKeeper.keep("vfx/%s/%s" % ["flat" if Art.is_flat() else "cartoon", Facing.keys()[facing]], _material)
 	material_override = _material
-	set_owner_color(Color(0, 0, 0, 0))
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
@@ -236,7 +221,7 @@ func _lift_above_ground() -> void:
 
 static func _get_sheet(effect: String) -> Sheet:
 	# 卡通、平塗各自快取（F2 切換風格後要換一套圖）。
-	var key := (String(Art.skin().id) + "/" if Art.is_flat() else "cartoon/") + effect
+	var key := ("flat/" if Art.is_flat() else "cartoon/") + effect
 	if _sheets.has(key):
 		return _sheets[key]
 	var sheet := _load_sheet(_effect_dir(effect))
@@ -250,10 +235,6 @@ static func _effect_dir(effect: String) -> String:
 	var cartoon_dir := VFX_ROOT.path_join(effect)
 	if not Art.is_flat():
 		return cartoon_dir
-	# 新整體風格有自己的那張就用自己的，沒有才用平塗的。
-	var own_sheet := Art.look_path("vfx/%s/sprite-sheet.png" % effect)
-	if not own_sheet.is_empty():
-		return own_sheet.get_base_dir()
 	var flat_dir := FLAT_VFX_ROOT.path_join(effect)
 	if FileAccess.file_exists(flat_dir.path_join("manifest.json")) \
 			and ResourceLoader.exists(flat_dir.path_join("sprite-sheet.png")):
@@ -321,12 +302,6 @@ static func _load_sheet(dir: String) -> Sheet:
 			push_error("SpriteVfx：%s 的 ground_stretch 不合法" % manifest_path)
 			return null
 		sheet.ground_stretch = stretch
-	if manifest.has("width_scale"):
-		sheet.width_scale = _read_number(manifest, "width_scale")
-		if sheet.width_scale <= 0.0:
-			push_error("SpriteVfx：%s 的 width_scale 不合法" % manifest_path)
-			return null
-	sheet.tint = str(manifest.get("tint", ""))
 	sheet.texture = texture
 	sheet.texture_size = texture_size
 	sheet.cell_size = cell_size
