@@ -5,7 +5,7 @@ extends StaticBody3D
 ## 跳斬落點圈打到（落點圈碰到箱子的方塊）就碎：箱子消失、地上留一張碎箱一下子、噴木屑、播碎裂聲，
 ## 有出問號箱的模式（GameConfig.items_enabled）就在原地浮出一個問號箱（沿用 ItemBox）。
 ## 過 crate_respawn_time 秒長回來（原地沒人、沒問號箱、沒技能書才長，不然等到空出來）。
-## 兩種畫風用同一套圖（tools/art/draw_flat_blocks.py）。位置由 Arena 擺（CRATE_CELLS）。
+## 兩種畫風用同一套圖（tools/art/style2/a2_props.py）。位置由 Arena 擺（CRATE_CELLS）。
 
 const GROUP := &"crates"
 const TOP_TEXTURE_PATH := "res://assets/arena/style2/props/crate_top.png"
@@ -14,7 +14,7 @@ const BROKEN_TEXTURE_PATH := "res://assets/arena/style2/props/crate_broken.png"
 const BOX_SHADER := preload("res://shaders/textured_box.gdshader")
 const ITEM_BOX_SCENE := preload("res://scenes/items/ItemBox.tscn")
 
-## 木箱多大（公尺）：比一格（約 1.22）小一圈。改了要一起改 tools/art/draw_flat_blocks.py 的 CRATE_M（貼圖照這個比例畫）。
+## 木箱多大（公尺）：比一格（約 1.22）小一圈。貼圖照這個比例畫（tools/art/style2/a2_props.py）。
 const SIZE := Vector3(1.0, 0.9, 1.0)
 ## 碰撞體加高，確保擋得住（跟牆一樣）。
 const COLLIDER_HEIGHT := 4.0

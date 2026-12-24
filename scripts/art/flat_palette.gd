@@ -2,8 +2,8 @@ class_name FlatPalette
 extends RefCounted
 ## 平塗畫風在遊戲程式裡用到的顏色（2026-12-19 多米指定整套換成 AAP-64 色盤，每個顏色都只能從那 64 色裡挑）
 ## 第三版平塗畫風在遊戲程式裡用到的顏色（與幾個多處共用的平塗數值），全部放這裡，別的檔案不要自己另寫一份。
-## 數值照 tools/art/flat_palette.py（畫素材用的色票），規格在 docs/畫風規格-第三版.md。
-## 兩邊要一起改。shader 裡的描邊色（outline_flat.gdshader）因為 shader 讀不到這裡，另外寫在 uniform 預設值。
+## 顏色分工看 tools/art/style2/README.md（舊平塗畫風的規格在 docs/畫風規格-第三版.md）。
+## shader 裡的描邊色（outline_flat.gdshader）因為 shader 讀不到這裡，另外寫在 uniform 預設值。
 ## 只在 Art.is_flat() 時用；卡通模式的顏色照各檔原本的常數。
 
 const INK := Color("221c1a")

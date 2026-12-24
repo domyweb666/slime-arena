@@ -1,7 +1,7 @@
 class_name AchievementBadge
 extends Control
 ## 一個成就的圖：底座是琥珀圓牌，圖案是一張白色的再染色。
-## 圖由 tools/art/looks/result_art.py 產生。當成 Control 擺，或在別人的 _draw 裡直接叫 AchievementBadge.paint()。
+## 圖由 tools/art/style2/8_icons.py 產生。當成 Control 擺，或在別人的 _draw 裡直接叫 AchievementBadge.paint()。
 
 const DIR := "res://assets/achievements/"
 ## 底座的圖蓋住幾單位、圖案的圖蓋住幾單位；side 是底座本身的寬（108 單位）。
