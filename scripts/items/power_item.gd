@@ -10,7 +10,7 @@ enum Type { SHIELD, SPRING, MINE, QUAKE, GROW }
 enum Band { LEADING, MIDDLE, TRAILING }
 
 const NAMES := {
-	Type.SHIELD: "果凍護盾",
+	Type.SHIELD: "護盾",
 	Type.SPRING: "彈簧",
 	Type.MINE: "黏液地雷",
 	Type.QUAKE: "震地",
