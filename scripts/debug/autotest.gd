@@ -15,7 +15,7 @@ const TIMEUP_FLAG := "--timeup"
 const AITEST_FLAG := "--aitest"
 ## 只跑「戰鬥表現力」的固定鏡頭截圖（做改前改後對照圖用），存成 .autotest/showcase_*.png。
 const SHOWCASE_FLAG := "--showcase"
-## 只截場景對照圖（舊／新場景各跑一次，配 --scene=old|new）：對戰中一張、拉遠俯瞰一張，存成 .autotest/scene_<名>_*.png。
+## 只截場景圖：對戰中一張、拉遠俯瞰一張，存成 .autotest/scene_*.png。
 const SCENESHOT_FLAG := "--sceneshot"
 const FAST_FORWARD := 6.0
 ## 大劍客外觀（GladiatorVisual）底下的路徑：模型（無敵閃爍作用在這裡）、面向（連同外面的縮放）。
@@ -190,7 +190,7 @@ func _run() -> void:
 
 ## 場景對照截圖：AI 打一陣子截一張遊戲畫面，再把鏡頭拉高拉遠截整個場地。
 func _scene_shots() -> void:
-	var prefix := "scene_%s_" % ("new" if Art.is_new_scene() else "old")
+	var prefix := "scene_"
 	_set_match_clock_enabled(false)
 	_gm.safe_zone.lethal = false
 	_place(_player, Vector3(0.5, 0, 1.0))

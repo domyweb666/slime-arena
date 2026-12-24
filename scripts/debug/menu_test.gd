@@ -70,7 +70,7 @@ func _test_license_page() -> void:
 		if node is Label or node is LinkButton:
 			text += node.text + "\n"
 	for needed: String in [
-		"Helton Yan", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/", "Emerald Eel Entertainment",
+		"Helton Yan", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/",
 		"Noto Sans TC", "SIL OPEN FONT LICENSE", Engine.get_license_text(), "FreeType",
 	]:
 		_check(text.contains(needed), "授權頁寫了「%s」" % needed.get_slice("\n", 0))

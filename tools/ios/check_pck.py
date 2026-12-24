@@ -6,9 +6,8 @@ import struct
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-# 開頭是這些的都不准進包（來源不明的素材、用不到的素材、開發用的檔案）
+# 開頭是這些的都不准進包（開發用的檔案）
 FORBIDDEN = [
-    "assets/nature/rocks/", "assets/nature/craftpix/", "assets/hd2d/", "assets/tiles/dirt_block",
     "scripts/debug/", "素材原圖/", "docs/", "tools/", "build/", "dl/", ".vibe/", ".autotest/", ".claude/", ".github/",
 ]
 REQUIRED = [
@@ -36,7 +35,7 @@ def read_paths(path: pathlib.Path) -> dict[str, int]:
 def required_assets() -> list[str]:
     """平塗畫風的圖、特效格子表、音效、字型：專案裡有的，包裡就要有（圖與音效看 .import）。"""
     found = list(REQUIRED)
-    for folder in ("assets/flat", "assets/audio", "assets/fonts", "assets/nature/eee"):
+    for folder in ("assets/flat", "assets/audio", "assets/fonts"):
         for item in sorted((ROOT / folder).rglob("*")):
             rel = item.relative_to(ROOT).as_posix()
             if item.suffix in (".json", ".import"):

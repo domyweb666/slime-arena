@@ -32,11 +32,6 @@ const CREDITS: Array[Dictionary] = [
 		"body": "Pixel Combat，CC BY 4.0。有修改：修短、轉成單聲道、調過音量。",
 		"links": ["https://creativecommons.org/licenses/by/4.0/", "https://heltonyan.itch.io/pixelcombat"],
 	},
-	{
-		"title": "場景素材：Emerald Eel Entertainment",
-		"body": "Low Poly Foliage Pack 001",
-		"links": [],
-	},
 ]
 const FONT_TITLE := "字型：Noto Sans TC、Noto Serif TC"
 const FONT_BODY := "SIL Open Font License 1.1。只留下遊戲用得到的字；圓體（Slime Round TC）是把 Noto Sans TC 的筆畫磨圓改出來的。"

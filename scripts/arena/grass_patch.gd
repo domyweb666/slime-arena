@@ -35,15 +35,6 @@ const FLAT_HEIGHT_SCALE := 0.12
 const REGROW_TWEEN_TIME := 0.4
 ## 碎草的顏色：草撮前排的草綠。
 const SCRAP_COLOR := FlatPalette.GRASS_BLOCK
-## 平塗的 3D 草叢（EEE 葉子包草 1、草 2，見 NatureKit）：中間那叢用哪種、多高（公尺；多米 2026-12-17 深夜：草太高，要小小的，1.05 → 0.6），
-## 以及三圈（離中心占半徑幾成、幾叢、用哪幾種、多高；多米 2026-12-17 深夜：只放草之後太稀，補密到 1＋5＋9＋13 叢，外圈貼著範圍邊緣排，看得出能躲的範圍）。高度實際在這個數的九成到十一成之間。
-const GRASS_CENTER_MODEL := "Low_Poly_Grass_001"
-const GRASS_TALL_HEIGHT := 0.6
-const GRASS_RINGS: Array[Dictionary] = [
-	{"at": 0.35, "count": 5, "models": ["Low_Poly_Grass_001", "Low_Poly_Grass_002"], "height": 0.58},
-	{"at": 0.65, "count": 9, "models": ["Low_Poly_Grass_002", "Low_Poly_Grass_001"], "height": 0.52},
-	{"at": 0.92, "count": 13, "models": ["Low_Poly_Grass_001", "Low_Poly_Grass_002"], "height": 0.45},
-]
 
 ## 平塗舊場景的方塊草叢：Arena 給 floor_cells 時，草叢佔的是那幾塊完整的地板磚，能躲的範圍、壓平的範圍也照那幾塊磚算
 ## （contains／distance_to_point）；沒給才是圓（圓範圍切成 TILE_SIZE 的小方格，格子中心在圓裡、往內縮 TILE_EDGE_MARGIN 的才算）。
@@ -119,16 +110,6 @@ const TILE_STUB_LENGTH := 0.3
 const TILE_STUB_ANGLE_DEG := 35.0
 const TILE_STUB_HEIGHT := 0.02
 
-## 新場景的堆疊草叢（GrassClump）：一叢多寬（公尺）、相鄰兩叢中心隔多遠（六角形排列，小於寬度才會疊在一起）、
-## 高度（中間高、外圈矮，實際再乘 0.92～1.08）、整叢離草皮圓邊至少留多少。
-const CLUMP_WIDTH := 1.12
-const CLUMP_SPACING := 0.62
-const CLUMP_CENTER_HEIGHT := 1.1
-const CLUMP_EDGE_HEIGHT := 0.8
-const CLUMP_EDGE_MARGIN := 0.36
-## 新場景草叢沒被壓平時，底下那塊圓草皮縮到幾成（藏在草叢根部當深色底，不露出一圈尖尖的外緣）；壓平時照原大小。
-const CLUMP_BASE_SCALE := 0.82
-
 ## 方塊草叢的小格對齊地板棋盤格（Arena 建草叢時設）：一格多寬、格子原點（世界 XZ）。沒設就用 TILE_SIZE、以草叢中心對齊。
 var tile_size := 0.0
 var tile_origin := Vector2.ZERO
@@ -156,7 +137,7 @@ func _ready() -> void:
 	_cfg = Cfg.data
 	# 平塗舊場景（定案）只放草（多米 2026-12-17 深夜：不要外面那圈、也不要綠色地板）：不鋪底下的圓草皮，
 	# 壓平時葉子藏起來、換成貼地的小葉子殘株，看得出這叢被踩過。
-	if not (Art.is_flat() and not Art.is_new_scene()):
+	if not Art.is_flat():
 		_build_base()
 	_build_blades()
 	_apply_look(false)
@@ -249,8 +230,6 @@ func _apply_look(flat: bool) -> void:
 		return
 	_base_material.albedo_texture = Art.tex(FLAT_TEXTURE_PATH if flat else BASE_TEXTURE_PATH)
 	_blades.visible = not flat
-	if Art.is_new_scene():
-		_base.scale = Vector3.ONE * (1.0 if flat else CLUMP_BASE_SCALE)
 
 
 func _spawn_scraps() -> void:
@@ -292,9 +271,6 @@ func _build_blades() -> void:
 	# 用自己的位置當亂數種子：每次開場草都長得一樣，五叢彼此又不一樣。
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(position)
-	if Art.is_new_scene():
-		_build_clumps(rng)
-		return
 	if Art.is_flat():
 		_build_tiles(rng)
 		return
@@ -322,63 +298,6 @@ func _build_blades() -> void:
 		tuft.offset = Vector2(0.0, texture.get_height() * 0.5)
 		tuft.position = Vector3(cos(angle) * from_center, 0.0, sin(angle) * from_center + TUFT_FORWARD_SHIFT)
 		_blades.add_child(tuft)
-
-
-## 平塗（2026-12-17 場景大改造）：草叢是一叢叢 3D 低多邊形草（EEE 葉子包草 1、草 2，上色成草綠，見 NatureKit）。
-## 多米看了灌木版說「很不像草」改成長葉草，後來換成他挑的 EEE 草：中間一叢、內圈三叢、外圈五叢矮的（多米：草要稀疏）。
-## 全部放在 _blades 底下，壓平、長回來的動畫照舊。每叢都縮到整叢留在草皮圓裡（半徑 grass_radius）。
-func _build_bushes(rng: RandomNumberGenerator) -> void:
-	var radius := _cfg.grass_radius
-	_spawn_grass(rng, GRASS_CENTER_MODEL, Vector3.ZERO, GRASS_TALL_HEIGHT)
-	for ring in GRASS_RINGS:
-		var count: int = ring["count"]
-		var start := rng.randf() * TAU
-		for i in count:
-			var model: String = ring["models"][i % ring["models"].size()]
-			var height: float = ring["height"] * rng.randf_range(0.9, 1.1)
-			var size := NatureKit.size_of(model)
-			# 草葉往外撇，隨機轉向時最寬是底面的對角線，用對角線的一半算才保證整叢留在圓裡。
-			var half_width := Vector2(size.x, size.z).length() * height / size.y * 0.5
-			var reach := minf(radius * ring["at"], radius - half_width)
-			var angle := start + TAU * i / count + rng.randf_range(-0.2, 0.2)
-			_spawn_grass(rng, model, Vector3(cos(angle), 0.0, sin(angle)) * maxf(reach, 0.0), height)
-
-
-func _spawn_grass(rng: RandomNumberGenerator, model: String, at: Vector3, height: float) -> void:
-	var scale := height / NatureKit.size_of(model).y
-	NatureKit.spawn(_blades, model, at, rng.randf() * TAU, scale, NatureKit.Look.GRASS)
-
-
-## 新場景（多米 2026-12-17 晚：草要像 arcade_grass 那樣堆疊）：草皮圓裡用六角形排滿一叢叢 GrassClump，
-## 叢跟叢的間距比一叢的寬度小，疊成一整團；中間高、外圈矮，外輪廓是不規則的圓。整團放在 _blades 底下，壓平動畫照舊。
-func _build_clumps(rng: RandomNumberGenerator) -> void:
-	var reach := _cfg.grass_radius - CLUMP_EDGE_MARGIN
-	var row_step := CLUMP_SPACING * sqrt(3.0) * 0.5
-	var rows := int(ceil(reach / row_step))
-	var spots: Array[Vector2] = []
-	for row in range(-rows, rows + 1):
-		var shift := CLUMP_SPACING * 0.5 if posmod(row, 2) == 1 else 0.0
-		var columns := int(ceil(reach / CLUMP_SPACING)) + 1
-		for column in range(-columns, columns + 1):
-			var spot := Vector2(column * CLUMP_SPACING + shift, row * row_step)
-			spot += Vector2(rng.randf_range(-0.08, 0.08), rng.randf_range(-0.08, 0.08))
-			if spot.length() <= reach:
-				spots.append(spot)
-	# 從後面（-Z）排到前面，前面的草蓋在後面的上面（不透明，排序只是讓節點順序好讀）。
-	spots.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y < b.y)
-	var material := GrassClump.material()
-	for spot in spots:
-		var t := clampf(spot.length() / maxf(reach, 0.01), 0.0, 1.0)
-		var height := lerpf(CLUMP_CENTER_HEIGHT, CLUMP_EDGE_HEIGHT, t * t) * rng.randf_range(0.92, 1.08)
-		var clump := MeshInstance3D.new()
-		clump.name = "Clump"
-		clump.mesh = GrassClump.mesh(rng.randi() % GrassClump.VARIANTS)
-		clump.material_override = material
-		clump.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		clump.position = Vector3(spot.x, 0.0, spot.y)
-		clump.rotation.y = rng.randf() * TAU
-		clump.scale = Vector3(CLUMP_WIDTH, height, CLUMP_WIDTH)
-		_blades.add_child(clump)
 
 
 ## 平塗舊場景的方塊草叢（外觀說明見 TILE_SHADER 那段）：草叢佔的地板磚（floor_cells）一塊一格；

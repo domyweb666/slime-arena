@@ -24,7 +24,7 @@ func _run() -> void:
 		# 自動載入的 Art 只在開遊戲時建一次：另外建一個，走一樣的啟動路。
 		var fresh := (load("res://scripts/autoload/art.gd") as GDScript).new() as Node
 		add_child(fresh)
-		_check(fresh.is_flat() and not fresh.is_new_scene() and fresh.skin().is_classic(), "舊存檔是 %s：還是羅馬外觀" % [old])
+		_check(fresh.is_flat() and fresh.skin().is_classic(), "舊存檔是 %s：還是羅馬外觀" % [old])
 		fresh.queue_free()
 	if had_save:
 		var back := FileAccess.open(OLD_SAVE_PATH, FileAccess.WRITE)
