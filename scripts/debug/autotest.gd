@@ -4084,8 +4084,6 @@ func _flat_gap(a: Vector3, b: Vector3) -> float:
 func _test_full_match() -> void:
 	var saved_mode := _cfg.pickup_mode
 	_cfg.pickup_mode = GameConfig.PickupMode.BOTH
-	# 趣味獎的統計從這場開始算（前面單項測試的紀錄清掉）。
-	_gm.match_stats.reset()
 	for character in _gm.characters:
 		character.kills = 0
 		character.deaths = 0
@@ -4182,7 +4180,7 @@ func _test_full_match() -> void:
 	await _real_wait(2.0)
 	_check(_gm.hud._result.visible, "完整對戰：結算畫面出現")
 	await _shot("16_result")
-	await _check_podium("74_podium_" + ("flat" if Art.is_flat() else "cartoon"))
+	_check_result_stage()
 
 
 ## 完整對戰打到一半拍一張：先回到正常速度等 0.3 秒（遊戲時間）再拍，拍完繼續快轉。
@@ -4257,7 +4255,7 @@ func _test_time_up() -> void:
 ## 命數與目標殺數還是 _test_time_up 調的用不完，測完才還原。
 ## 依序檢查：同分的三人留下、第四人出局 → 大字預告（截圖）→ 血變 1、HUD 血條看得出來 → 天上自己掉炸彈、越掉越快（截圖）
 ## → 不出書、不出問號箱（木箱打碎也不掉）、不出必殺球、不觸發場地事件 → 炸死不算擊殺 → AI 會躲預告圈
-## → 玩家打死最後的對手獲勝、放決勝特寫、只結束一次、炸彈收掉 → 頒獎台。
+## → 玩家打死最後的對手獲勝、放決勝特寫、只結束一次、炸彈收掉 → 結算舞台。
 func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 	var mm := _gm.match_manager
 	var sd := _gm.sudden_death
@@ -4419,48 +4417,22 @@ func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 	mm.match_ended.disconnect(count_end)
 	await _real_wait(1.0)
 	_check(_gm.hud._result.visible, "時間到：結算畫面出現")
-	await _check_podium("73_sudden_death_podium_" + style)
+	_check_result_stage()
 	await _shot("17_time_up_result")
 
 
-## 頒獎台：前三名照排名站上一、二、三名的台子（第一名的台子最高），至少發出 2 個趣味獎，
-## 每個獎的得主跟整場統計一致（他的數字唯一最高）。
-func _check_podium(shot_name: String) -> void:
-	var mm := _gm.match_manager
+## 結算舞台：四隻都站上台，只有贏家戴王冠、開心，沒有人是倒下的樣子。
+func _check_result_stage() -> void:
 	var result := _gm.hud._result
-	var ranking := mm.get_ranking()
-	var top := ranking.slice(0, 3)
-	var names := PackedStringArray()
-	for character in result.podium_characters:
-		names.append(character.display_name)
-	_check(result.podium_characters == top, "頒獎台：前三名照排名站上台（%s）" % "、".join(names))
-	await _real_wait(1.2)
-	var heights: Array[float] = []
-	for place in 3:
-		var block: Control = null
-		var slot := result.find_child("PodiumSlot%d" % (place + 1), true, false)
-		if slot != null:
-			block = slot.find_child("Block", true, false) as Control
-		heights.append(block.size.y if block != null else -1.0)
-	_check(
-		heights[0] > heights[1] and heights[1] > heights[2] and heights[2] > 0.0,
-		"頒獎台：第一名的台子最高、第三名最矮（%.0f／%.0f／%.0f）" % [heights[0], heights[1], heights[2]],
-	)
-	var stats := _gm.match_stats
-	var lines := PackedStringArray()
-	var consistent := true
-	for award in result.awards:
-		var winner: SlimeCharacter = award["winner"]
-		var award_id: StringName = award["id"]
-		var best := stats.value_of(award_id, winner)
-		for character in _gm.characters:
-			if character != winner and stats.value_of(award_id, character) >= best:
-				consistent = false
-		consistent = consistent and best > 0.0 and stats.winner_of(award_id) == winner
-		lines.append("%s %s %s" % [award["title"], winner.display_name, award["detail"]])
-	_check(result.awards.size() >= 2, "頒獎台：發出 %d 個趣味獎（%s）" % [result.awards.size(), "；".join(lines)])
-	_check(consistent, "頒獎台：趣味獎得主跟整場統計一致")
-	await _shot(shot_name)
+	var winner := _gm.match_manager.winner
+	var fine := result.stage != null and result.stage.cast.size() == _gm.characters.size()
+	for character in _gm.characters:
+		var is_winner := character == winner
+		fine = fine and character.is_alive() and character.visual.stage_crown == is_winner
+		fine = fine and (character.visual.stage_face == &"happy") == is_winner
+	_check(fine, "結算舞台：四隻都在台上，只有贏家（%s）戴王冠、開心" % winner.display_name)
+	var place := _gm.match_manager.get_ranking().find(_player) + 1
+	_check(result._title.text == ("你贏了！" if winner == _player else "第 %d 名" % place), "結算舞台：大字是「%s」" % result._title.text)
 
 
 ## 「再來一局」之後：應該是一場全新的對戰。

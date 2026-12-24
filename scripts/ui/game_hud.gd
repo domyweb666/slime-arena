@@ -426,7 +426,11 @@ func _on_match_ended(winner: SlimeCharacter) -> void:
 
 
 func _show_result(winner: SlimeCharacter) -> void:
-	_result.show_result(winner, _match.get_ranking())
+	# 結算是場上慶祝，對戰的介面全部收起來。
+	for child in _root.get_children() + get_children():
+		if child is CanvasItem and child != _root and child != _result:
+			child.hide()
+	_result.show_result(get_parent() as GameManager, winner, _match.get_ranking())
 
 
 ## 時間下面那一行小字換一句，停 seconds 秒。
@@ -789,13 +793,6 @@ func _update_one_hit() -> void:
 
 func _on_bomb_damaged(victim: SlimeCharacter, _damage: int) -> void:
 	_bomb_victim = victim
-
-
-# ---------- 頒獎台 ----------
-
-## 由 GameManager 在 setup() 之後呼叫：結算頒獎台要問命數（MatchManager）與整場統計（趣味獎）。
-func setup_podium(stats: MatchStats) -> void:
-	_result.setup(_match, stats)
 
 
 # ---------- 排名板的一行 ----------

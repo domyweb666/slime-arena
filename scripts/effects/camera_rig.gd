@@ -30,6 +30,12 @@ var _zoom := 1.0
 var _finale_point := Vector3.ZERO
 var _finale_weight := 0.0
 var _finale_zoom := 1.0
+## 結算舞台：開著就不跟目標了，從出發時的位置與距離推到舞台的。
+var _stage_on := false
+var _stage_clock := 0.0
+var _stage_time := 0.0
+var _stage_from := Vector4.ZERO
+var _stage_to := Vector4.ZERO
 
 
 func _ready() -> void:
@@ -57,6 +63,11 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	# 鏡頭用真實時間，慢動作時一樣順。
 	var real_delta := delta / maxf(Engine.time_scale, 0.001)
+	if _stage_on:
+		_stage_clock += real_delta
+		_place_on_stage()
+		_update_shake(real_delta)
+		return
 	if target != null:
 		var step := (_focus_for(target.global_position) - _follow) * (1.0 - exp(-_cfg.camera_follow_speed * real_delta))
 		_follow += step.limit_length(_cfg.camera_follow_max_speed * real_delta)
@@ -86,6 +97,35 @@ func set_finale_focus(at: Vector3, weight: float, zoom: float) -> void:
 	_finale_weight = clampf(weight, 0.0, 1.0)
 	_finale_zoom = zoom
 	_update_punch(0.0)
+
+
+## 結算舞台：time 秒內從現在的位置（決勝特寫推近到一半也算）順順推到「畫面高剛好涵蓋 view_height 公尺，
+## 世界上的 point 落在畫布的 screen」。之後就停在那裡，不再跟著目標。
+func enter_stage(point: Vector3, view_height: float, screen: Vector2, time: float) -> void:
+	var half := tan(deg_to_rad(_cfg.camera_fov_deg) * 0.5)
+	var distance := view_height * 0.5 / half
+	var canvas := get_viewport().get_visible_rect().size
+	var aside := (screen - canvas * 0.5) / (canvas.y * 0.5) * half * distance
+	var rig := point - basis * Vector3(aside.x, -aside.y, 0.0)
+	var now := position + basis * Vector3(camera.position.x, camera.position.y, 0.0)
+	_stage_from = Vector4(now.x, now.y, now.z, camera.position.z)
+	_stage_to = Vector4(rig.x, rig.y, rig.z, distance)
+	_stage_on = true
+	_stage_clock = 0.0
+	_stage_time = time
+	_place_on_stage()
+
+
+## 結算舞台：不用等，直接到定位。
+func finish_stage_move() -> void:
+	_stage_clock = _stage_time
+
+
+func _place_on_stage() -> void:
+	var ratio := clampf(_stage_clock / _stage_time, 0.0, 1.0) if _stage_time > 0.0 else 1.0
+	var at := _stage_from.lerp(_stage_to, smoothstep(0.0, 1.0, ratio))
+	position = Vector3(at.x, at.y, at.z)
+	camera.position = Vector3(0.0, 0.0, at.w)
 
 
 ## 現在拉近了幾倍（1 = 沒拉近）。

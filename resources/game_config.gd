@@ -440,13 +440,6 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 爆炸時鏡頭震多大（0～1）。
 @export_range(0.0, 1.0) var bomb_shake := 0.45
 
-@export_group("頒獎")
-## 賽後頒獎台下面發幾個趣味獎：從有明確得主的獎裡隨機挑（同分的獎不發）。
-@export var award_count := 3
-## 神射手：跳斬至少出手幾次才算。
-@export var sharpshooter_min_attempts := 5
-
-
 @export_group("操作手感")
 ## 跳斬預存：冷卻快好、剛落地還不能動、復活無敵快結束時放開跳斬，記住這一下，這麼多秒內一能跳就自動跳出去（只給本機玩家）。
 @export var slash_input_buffer := 0.3

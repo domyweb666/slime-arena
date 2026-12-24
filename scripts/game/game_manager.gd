@@ -56,8 +56,6 @@ var finisher_director: FinisherOrbDirector
 var sudden_death: SuddenDeath
 ## 搶果凍玩法的規則（原本的玩法是 null）。
 var jelly: JellySystem
-## 整場統計（賽後趣味獎用）。
-var match_stats: MatchStats
 ## 每隻各自的統計（成就用），與自己的成就判定、存檔（模擬模式沒有後面這個）。
 var achievement_stats: AchievementStats
 var achievements: AchievementTracker
@@ -180,11 +178,6 @@ func _ready() -> void:
 		jelly.setup(match_manager, safe_zone, characters)
 		add_child(jelly)
 
-	match_stats = MatchStats.new()
-	match_stats.name = "MatchStats"
-	match_stats.setup(match_manager, stealth, characters, finisher_director)
-	add_child(match_stats)
-
 	kill_announcer = KillAnnouncer.new()
 	kill_announcer.name = "KillAnnouncer"
 	kill_announcer.setup(match_manager)
@@ -219,11 +212,10 @@ func _ready() -> void:
 	stage_event_hud.name = "StageEventHud"
 	stage_event_hud.setup(stage_events, camera_rig.camera, match_manager)
 	hud.add_child(stage_event_hud)
-	# 突然死亡的預告大字掛在 HUD 底下；結算頒獎台要整場統計發趣味獎。
+	# 突然死亡的預告大字掛在 HUD 底下。
 	var sudden_death_hud := SuddenDeathHud.new()
 	sudden_death_hud.setup(sudden_death)
 	hud.add_child(sudden_death_hud)
-	hud.setup_podium(match_stats)
 
 	if sim == null:
 		var controller := _find_player_controller(player)

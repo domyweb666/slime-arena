@@ -1,32 +1,12 @@
 class_name GameResult
 extends Control
-## 對戰結束畫面（頒獎台）：上面寫誰贏；左邊是前三名站在一、二、三名的台子上（第一名最高、站中間），
-## 每個人頭上是名字、擊殺數與剩幾條命（出局寫出局），第四名以後排在台子下面；
-## 右邊是趣味獎（MatchStats 挑的，一個獎一行：獎名＋得主＋一句數字說明）；最下面「再來一局」「回主畫面」「改名」。
-## 台子用平塗色票畫（兩種畫風共用），角色用各自的 2D 頭像圖（就是整隻史萊姆的樣子），不是 3D 模型。
-## 內容放在一塊米色石板面板上，樣式都從 UiStyle 拿：深色字不描邊、獎名是深色膠囊配淺色字、
-## 主要按鈕琥珀、其他按鈕米色石板。
+## 對戰結束畫面「場上慶祝」：鏡頭推近真的場地，四隻史萊姆在上面慶祝或難過（ResultStage），字與按鈕疊在兩邊。
+## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、還差多少；每隻腳下一塊名牌（名字、果凍或擊殺數）；
+## 右邊這局拿到的成就、快拿到的、「再來一局」「成就」「回主畫面」。
+## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。版面照設計稿 .uiux/風格與結算-2026-12-24/results.py。
 
 signal restart_requested
 signal home_requested
-
-## 標題：自己贏是琥珀字加深色描邊（跟開始畫面的遊戲名同一種），別人贏是深色字。
-const WIN_COLOR := UiStyle.PRIMARY
-const LOSE_COLOR := UiStyle.TEXT
-const TITLE_OUTLINE := 10
-
-## 字離面板外緣多遠（左右、上下）。
-const PANEL_PAD_X := 60.0
-const PANEL_PAD_Y := 36.0
-## 整塊面板離畫面邊緣（或安全區）至少多遠；字太長放不下時整塊等比例縮小。
-const SCREEN_MARGIN := 12.0
-## 標題、頒獎台、按鈕、致謝之間的空隙，按鈕之間的空隙。
-const COLUMN_GAP := 10.0
-const BUTTON_GAP := 20.0
-const BUTTON_HEIGHT := 76.0
-## 改名時虛擬鍵盤跳出來：按鈕那一排離鍵盤上緣多遠、面板往上讓開的速度（畫布座標／秒）。
-const KEYBOARD_GAP := 12.0
-const KEYBOARD_LIFT_SPEED := 2400.0
 
 ## 頭像：綠色（自己那一格）用綠色那張；AI 照身體顏色對（GameManager.AI_COLORS 的順序：紅、藍、黃）。
 ## 名字是隨機暱稱，所以照顏色對，不照名字。顏色對不到就不顯示頭像，不拿別人的頂替。
@@ -36,70 +16,76 @@ const AI_AVATAR_PATHS: Array[String] = [
 	"ui/avatar_blue.png",
 	"ui/avatar_yellow.png",
 ]
-## 改名（結算畫面「改名」鈕）：下一局開始生效。
-const RENAME_TEXT := "改名"
-const RENAME_CONFIRM_TEXT := "確定"
-const RENAME_SAVED_TEXT := "下一局就叫「%s」"
-const CROWN_ICON_PATH := "ui/icon_crown.png"
-## 第四名以後那一行、趣味獎那一行的頭像邊長。
-const ROW_AVATAR_SIZE := 34.0
+const KILL_ICON_PATH := "ui/icon_kill.png"
 
-## 頒獎台：一、二、三名台子的高度、每座台子多寬、台子之間的空隙、台子外框多粗與圓角、
-## 台面上緣一條亮色多高、名次數字多大。站在台上的頭像多大（第一名大一點）、冠軍頭上的皇冠多大。
-const PODIUM_HEIGHTS: Array[float] = [130.0, 98.0, 78.0]
-## 頒獎台那一排固定多高（要放得下第一名：皇冠＋名字＋擊殺＋頭像＋台子），台子長出來時面板才不會跟著跳。
-const PODIUM_ROW_HEIGHT := 360.0
-const PODIUM_WIDTH := 150.0
-const PODIUM_GAP := 8.0
-const PODIUM_BORDER := UiStyle.BORDER
-const PODIUM_CORNER := 6
-const PODIUM_TOP_STRIP := 14.0
-const PODIUM_NUMBER_SIZE := 40
-const PODIUM_AVATAR_SIZES: Array[float] = [110.0, 92.0, 92.0]
-const CROWN_SIZE := 40.0
-## 台子顏色（本色、台面亮色）：第一名琥珀、第二名銀灰、第三名陶土色（金銀銅的意思）。
-## 面板改成米色石板後，原本淺木色的台子會跟面板糊在一起，所以第二、三名換成 AAP-64 的銀灰（b3b9d1／dae0ea）與陶土（bb7547／dba463）。
-const PODIUM_COLORS: Array[Color] = [FlatPalette.AMBER, Color("b3b9d1"), Color("bb7547")]
-const PODIUM_TOP_COLORS: Array[Color] = [FlatPalette.CREAM, Color("dae0ea"), Color("dba463")]
-## 左右兩大塊（頒獎台、趣味獎）之間的空隙。
-const BODY_GAP := 40.0
-## 台子從底下長出來、頭像彈出來花幾秒；第一名、第二名、第三名依序晚多少出來（真實時間）。
-const RISE_TIME := 0.35
-const RISE_STAGGER := [0.3, 0.15, 0.0]
-## 趣味獎的標題。
-const AWARDS_HEADER := "趣味獎"
-const AWARDS_NONE := "這場沒有人拿到趣味獎"
-## 獎名的膠囊：字多大、最少多寬（每個獎名一樣寬，後面的頭像才對得齊）。
-const AWARD_TITLE_FONT_SIZE := 22
-const AWARD_TITLE_WIDTH := 116.0
-## 面板最底下的素材致謝（葉子包與音效的授權都要求標作者；連結與全文在開始畫面的授權頁）：字多大、多淡。
-const CREDIT_TEXT := "場景素材：Emerald Eel Entertainment　　音效：Helton Yan（CC BY 4.0，有修改）"
-const CREDIT_FONT_SIZE := 16
-const CREDIT_ALPHA := 0.6
+## 離畫面邊多遠（有瀏海的那邊讓開瀏海）。
+const SIDE_MARGIN := 36.0
+const TITLE_Y := 34.0
+const TITLE_SIZE := 92
+## 窄螢幕（16:9）：大字小一點、左邊壓暗淡一點，左邊那隻才不會被蓋住。
+const NARROW_WIDTH := 1400.0
+const TITLE_SIZE_NARROW := 72
+const SHADE_NARROW := 0.55
+const REASON_Y := 146.0
+const REASON_SIZE := 26
+const TEXT_OUTLINE := 8
+## 右欄：寬、上緣；小標題與內文多大。
+const COLUMN_WIDTH := 386.0
+const COLUMN_Y := 40.0
+const COLUMN_GAP := 12
+const SECTION_GAP := 16.0
+const HEAD_SIZE := 22
+const GOT_NAME_SIZE := 30
+const GOT_BADGE_SIDE := 104.0
+const NEXT_BADGE_SIDE := 74.0
+const BAR_HEIGHT := 14.0
+## 一次最多列幾個新成就；列了兩個就只放一條「快拿到了」，不然放兩條。
+const MAX_GOT := 2
+const AGAIN_Y := 494.0
+const AGAIN_HEIGHT := 80.0
+const SMALL_Y := 594.0
+const SMALL_HEIGHT := 60.0
+const SMALL_GAP := 16.0
+## 左右壓暗：左邊從邊緣往右淡掉多寬；右邊從右欄往左多寬開始變暗。
+const LEFT_SHADE := 470.0
+const RIGHT_SHADE_LEAD := 173.0
+## 名牌離腳底多遠（自己那隻大一點）、名牌之間至少隔多遠、字多大。
+const OWN_TAG_DROP := 26.0
+const TAG_DROP := 16.0
+const TAG_GAP := 4.0
+const TAG_SIZE := 22
 
-## 頒獎台上的人，照名次 1、2、3（測試看順序用）。
-var podium_characters: Array[SlimeCharacter] = []
-## 這次發出去的趣味獎（MatchStats.pick_awards 的結果）。
-var awards: Array[Dictionary] = []
+## 出場的時間表（秒）。按鈕出來以前不收手指：對戰最後還在連點的手指就在同一個地方，會不小心按到「再來一局」。
+const TITLE_AT := 0.35
+const REASON_AT := 0.6
+const BUTTONS_AT := 0.45
+const TAGS_AT := 0.75
+const COLUMN_AT := 0.95
+const COLUMN_EVERY := 0.28
+const FADE_TIME := 0.22
 
-var _match: MatchManager
-var _stats: MatchStats
-var _panel: PanelContainer
+var stage: ResultStage
+var page: AchievementPage
+var again_button: TouchButton
+var achievements_button: TouchButton
+var home_button: TouchButton
+## 名牌，順序同 stage.cast（測試看有沒有疊到）。
+var tags: Array[PanelContainer] = []
+
+var _game: GameManager
+var _ui: Control
 var _title: Label
-var _podium_row: HBoxContainer
-var _others: VBoxContainer
-var _award_list: VBoxContainer
-## 改名鈕與輸入框（自動試玩要點）。
-var rename_button: TouchButton
-var name_edit: LineEdit
-var rename_confirm: TouchButton
-
-var _buttons: HBoxContainer
-## 面板現在為了讓開鍵盤往上移了多少。
-var _keyboard_lift := 0.0
+var _reason: Label
+var _column: VBoxContainer
+var _left_shade: TextureRect
+var _right_shade: TextureRect
+var _dot: Control
+var _clock := 0.0
+## 一個一個出來的東西：{"control", "at", "sound"}。
+var _steps: Array[Dictionary] = []
 
 
-## 這個角色的頭像；對不到就回 null（呼叫的地方要把頭像藏起來）。HUD 排名欄也用這個。
+## 這個角色的頭像；對不到就回 null（呼叫的地方要把頭像藏起來）。HUD 排名欄用這個。
 static func avatar_of(character: SlimeCharacter) -> Texture2D:
 	if character.is_local_player or character.body_color == GameManager.player_color():
 		return Art.tex(PLAYER_AVATAR_PATH)
@@ -109,328 +95,424 @@ static func avatar_of(character: SlimeCharacter) -> Texture2D:
 	return Art.tex(AI_AVATAR_PATHS[look])
 
 
-## 由 HUD 在對戰開始時交進來：命數要問 MatchManager，趣味獎要問 MatchStats。
-func setup(match_manager: MatchManager, stats: MatchStats) -> void:
-	_match = match_manager
-	_stats = stats
+static func is_narrow() -> bool:
+	return SafeArea.canvas_size.x < NARROW_WIDTH
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var dim := ColorRect.new()
-	dim.color = UiStyle.DIM
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_left_shade = _make_shade(PackedFloat32Array([0.0, 1.0]), PackedFloat32Array([0.88, 0.0]))
+	_right_shade = _make_shade(PackedFloat32Array([0.0, 0.3, 1.0]), PackedFloat32Array([0.0, 0.88, 0.95]))
+	_ui = Control.new()
+	_ui.name = "Ui"
+	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_ui)
+	_title = _make_label("", TITLE_SIZE, ResultSkin.current().win)
+	_title.name = "Title"
+	_ui.add_child(_title)
+	_reason = _make_label("", REASON_SIZE, ResultSkin.current().text)
+	_reason.name = "Reason"
+	_ui.add_child(_reason)
+	_column = VBoxContainer.new()
+	_column.name = "Column"
+	_column.custom_minimum_size.x = COLUMN_WIDTH
+	_column.add_theme_constant_override(&"separation", COLUMN_GAP)
+	_ui.add_child(_column)
 
-	_panel = PanelContainer.new()
-	_panel.name = "ResultPanel"
-	_panel.add_theme_stylebox_override(&"panel", UiStyle.panel(PANEL_PAD_X, PANEL_PAD_Y))
-	add_child(_panel)
-	_panel.minimum_size_changed.connect(_fit_panel)
-	SafeArea.changed.connect(_fit_panel)
-	var column := VBoxContainer.new()
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override(&"separation", int(COLUMN_GAP))
-	_panel.add_child(column)
-
-	_title = Label.new()
-	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.add_theme_font_size_override(&"font_size", 50)
-	_title.add_theme_color_override(&"font_outline_color", UiStyle.INK)
-	column.add_child(_title)
-
-	var body := HBoxContainer.new()
-	body.add_theme_constant_override(&"separation", int(BODY_GAP))
-	column.add_child(body)
-
-	# 左邊：頒獎台（台子底部對齊），底下是第四名以後。
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override(&"separation", 8)
-	body.add_child(left)
-	_podium_row = HBoxContainer.new()
-	_podium_row.name = "Podium"
-	_podium_row.add_theme_constant_override(&"separation", int(PODIUM_GAP))
-	_podium_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_podium_row.custom_minimum_size.y = PODIUM_ROW_HEIGHT
-	left.add_child(_podium_row)
-	_others = VBoxContainer.new()
-	_others.name = "Others"
-	_others.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	left.add_child(_others)
-
-	# 右邊：趣味獎，上下置中。
-	var right := VBoxContainer.new()
-	right.alignment = BoxContainer.ALIGNMENT_CENTER
-	right.add_theme_constant_override(&"separation", 10)
-	body.add_child(right)
-	var header := _make_label(AWARDS_HEADER, 28, UiStyle.TEXT)
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	right.add_child(header)
-	_award_list = VBoxContainer.new()
-	_award_list.name = "Awards"
-	_award_list.add_theme_constant_override(&"separation", 8)
-	right.add_child(_award_list)
-
-	var buttons := HBoxContainer.new()
-	buttons.name = "Buttons"
-	_buttons = buttons
-	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
-	buttons.add_theme_constant_override(&"separation", int(BUTTON_GAP))
-	column.add_child(buttons)
-	var again := TouchButton.create("再來一局", TouchButton.Look.PRIMARY, Vector2(260.0, BUTTON_HEIGHT), 32)
-	again.name = "AgainButton"
-	again.pressed.connect(func() -> void: restart_requested.emit())
-	buttons.add_child(again)
-	var home := TouchButton.create("回主畫面", TouchButton.Look.NORMAL, Vector2(200.0, BUTTON_HEIGHT), 28)
-	home.name = "HomeButton"
-	home.pressed.connect(func() -> void: home_requested.emit())
-	buttons.add_child(home)
-	_build_rename(buttons)
-	# 素材致謝：面板最底下一行小字，淡一點不搶畫面。
-	var credit := _make_label(CREDIT_TEXT, CREDIT_FONT_SIZE, UiStyle.TEXT)
-	credit.name = "Credit"
-	credit.modulate.a = CREDIT_ALPHA
-	column.add_child(credit)
+	var small := Vector2((COLUMN_WIDTH - SMALL_GAP) * 0.5, SMALL_HEIGHT)
+	again_button = _make_button("再來一局", TouchButton.Look.PRIMARY, Vector2(COLUMN_WIDTH, AGAIN_HEIGHT), 34, "AgainButton")
+	again_button.pressed.connect(func() -> void: restart_requested.emit())
+	achievements_button = _make_button("成就", TouchButton.Look.NORMAL, small, 24, "AchievementsButton")
+	achievements_button.pressed.connect(_open_page)
+	home_button = _make_button("回主畫面", TouchButton.Look.NORMAL, small, 24, "HomeButton")
+	home_button.pressed.connect(func() -> void: home_requested.emit())
+	SafeArea.changed.connect(_on_area_changed)
 	hide()
 
 
-## 改名：按「改名」換成輸入框＋「確定」，存起來下一局生效。
-func _build_rename(buttons: HBoxContainer) -> void:
-	rename_button = TouchButton.create(RENAME_TEXT, TouchButton.Look.NORMAL, Vector2(140.0, BUTTON_HEIGHT), 28)
-	rename_button.name = "RenameButton"
-	buttons.add_child(rename_button)
-
-	name_edit = LineEdit.new()
-	name_edit.name = "NameEdit"
-	name_edit.max_length = PlayerNames.MAX_LENGTH
-	name_edit.custom_minimum_size = Vector2(260.0, BUTTON_HEIGHT)
-	name_edit.add_theme_font_size_override(&"font_size", 28)
-	name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UiStyle.style_line_edit(name_edit)
-	name_edit.hide()
-	buttons.add_child(name_edit)
-
-	var confirm := TouchButton.create(RENAME_CONFIRM_TEXT, TouchButton.Look.PRIMARY, Vector2(120.0, BUTTON_HEIGHT), 28)
-	confirm.name = "RenameConfirm"
-	confirm.hide()
-	buttons.add_child(confirm)
-	rename_confirm = confirm
-
-	rename_button.pressed.connect(func() -> void:
-		rename_button.hide()
-		name_edit.text = PlayerNames.player_name()
-		name_edit.show()
-		confirm.show()
-		# 只拿焦點不會進入輸入狀態（手機鍵盤不會跳出來），要再叫 edit()。
-		name_edit.grab_focus()
-		name_edit.edit()
-		name_edit.select_all()
-	)
-	var submit := func(_text: String = "") -> void:
-		if PlayerNames.save_player_name(name_edit.text):
-			rename_button.text = RENAME_SAVED_TEXT % PlayerNames.player_name()
-		name_edit.hide()
-		confirm.hide()
-		rename_button.show()
-	confirm.pressed.connect(submit)
-	name_edit.text_submitted.connect(submit)
-
-
-func show_result(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void:
-	assert(_match != null and _stats != null, "GameResult 要先呼叫 setup() 才能顯示結算")
+func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void:
 	assert(not ranking.is_empty(), "結算排名不能是空的")
-	var player_won := winner.is_local_player
-	_title.text = "你贏了！" if player_won else "%s 獲勝" % winner.display_name
-	_title.add_theme_color_override(&"font_color", WIN_COLOR if player_won else LOSE_COLOR)
-	_title.add_theme_constant_override(&"outline_size", TITLE_OUTLINE if player_won else 0)
-	for container: Node in [_podium_row, _others, _award_list]:
-		for child in container.get_children():
-			child.queue_free()
-
-	# 搶果凍：戴王冠撐完的人就是第一名，就算那一刻有人顆數比他多，也不能站在他上面。
-	if Cfg.data.jelly_mode and ranking[0] != winner:
+	_game = game
+	# 搶果凍：戴王冠撐完的人就是第一名，就算那一刻有人顆數比他多，也不能排在他上面。
+	if ranking[0] != winner:
 		ranking = ranking.duplicate()
 		ranking.erase(winner)
 		ranking.push_front(winner)
+	var skin := ResultSkin.current()
+	var won := winner == game.player
+	_title.text = "你贏了！" if won else "第 %d 名" % (ranking.find(game.player) + 1)
+	_title.add_theme_color_override(&"font_color", skin.win if won else skin.text)
+	_reason.text = _reason_text(winner, ranking)
+	_reason.add_theme_color_override(&"font_color", skin.text if won else skin.gold)
 
-	podium_characters = ranking.slice(0, mini(3, ranking.size()))
-	# 由左到右：第二名、第一名、第三名。
-	for place: int in [1, 0, 2]:
-		if place < podium_characters.size():
-			_podium_row.add_child(_make_podium_slot(place, podium_characters[place]))
-	for i in range(podium_characters.size(), ranking.size()):
-		_others.add_child(_make_other_row(i, ranking[i]))
-
-	awards = _stats.pick_awards()
-	for award in awards:
-		_award_list.add_child(_make_award_row(award))
-	if awards.is_empty():
-		_award_list.add_child(_make_label(AWARDS_NONE, 22, UiStyle.TEXT))
-	_fit_panel()
+	_steps.clear()
+	_clock = 0.0
+	_add_step(_title, TITLE_AT, &"kill" if won else &"")
+	_add_step(_reason, REASON_AT)
+	for button: TouchButton in [again_button, achievements_button, home_button]:
+		_add_step(button, BUTTONS_AT)
+	_fill_column()
+	stage = ResultStage.new()
+	stage.name = "ResultStage"
+	game.add_child(stage)
+	_place()
+	stage.begin(game, winner, ranking, _column.position.x)
+	for actor in stage.cast:
+		var tag := _make_tag(actor["character"])
+		tags.append(tag)
+		_ui.add_child(tag)
+		_add_step(tag, TAGS_AT)
+	if _dot == null and _progress().has_unseen():
+		_dot = AchievementBadge.add_dot(achievements_button)
+	_apply_steps()
 	show()
 
 
-## 面板擺在安全區正中間；名字太長、面板比安全區大時整塊等比例縮小，字才不會被切到。
-func _fit_panel() -> void:
-	var panel_size := _panel.get_combined_minimum_size()
-	var area := SafeArea.rect().grow(-SCREEN_MARGIN)
-	_panel.size = panel_size
-	_panel.pivot_offset = panel_size * 0.5
-	_panel.scale = Vector2.ONE * minf(1.0, minf(area.size.x / panel_size.x, area.size.y / panel_size.y))
-	_panel.position = area.get_center() - panel_size * 0.5 - Vector2(0.0, _keyboard_lift)
+## 全部都出來了。
+func is_settled() -> bool:
+	return _clock >= _end_time() and stage.is_settled()
+
+
+## 直接跳到全部都出來的樣子。
+func skip() -> void:
+	_clock = maxf(_clock, _end_time())
+	stage.skip()
+	_apply_steps()
+
+
+func _progress() -> AchievementProgress:
+	return _game.achievements.progress
+
+
+# ---------- 那一句話 ----------
+
+## 贏：怎麼贏的。輸：還差多少。
+func _reason_text(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> String:
+	var own := _game.player
+	var match_manager := _game.match_manager
+	var won := winner == own
+	if Cfg.data.jelly_mode:
+		var target := Cfg.data.jelly_crown_target
+		var by_crown := _game.jelly.crown_holder == winner and _game.jelly.crown_left <= 0.0
+		if won:
+			if by_crown:
+				return "王冠撐滿 %d 秒" % roundi(Cfg.data.jelly_crown_hold)
+			if ranking.size() > 1 and ranking[1].jelly == own.jelly:
+				return "果凍一樣多，你打倒的比較多" if own.kills > ranking[1].kills else "時間到，你排第一"
+			return "時間到，你的果凍最多"
+		if own.jelly < target:
+			return "再 %d 顆就有王冠了" % (target - own.jelly)
+		if by_crown:
+			return "你也有 %d 顆，可是王冠在別人頭上" % own.jelly
+		if winner.jelly > own.jelly:
+			return "時間到，第 1 名比你多 %d 顆" % (winner.jelly - own.jelly)
+		return "果凍一樣多，第 1 名打倒的比較多"
+	if won:
+		if own.kills >= Cfg.data.kill_target:
+			return "第一個打倒 %d 隻" % Cfg.data.kill_target
+		if match_manager.survivors().size() <= 1:
+			return "最後只剩你還站著"
+		return "時間到，你打倒的最多"
+	if match_manager.is_eliminated(own):
+		return "你的命用完了"
+	return "再打倒 %d 隻就贏了" % (Cfg.data.kill_target - own.kills)
+
+
+# ---------- 右欄 ----------
+
+func _fill_column() -> void:
+	_steps.assign(_steps.filter(func(step: Dictionary) -> bool: return not _column.is_ancestor_of(step["control"])))
+	for child in _column.get_children():
+		_column.remove_child(child)
+		child.queue_free()
+	var fresh := _game.achievements.fresh
+	var at := COLUMN_AT
+	if fresh.is_empty():
+		# 沒有新的：右欄不空著，改放一個還沒拿到的，讓人知道下次可以試什麼。
+		var idea := _idea()
+		if idea.is_empty():
+			_add_row(_make_head("15 個成就都拿到了"), at)
+			for i in MAX_GOT:
+				_add_row(_make_badge_row(Achievements.LIST[i], true), at)
+		else:
+			_add_row(_make_head("下次試試看"), at)
+			_add_row(_make_badge_row(idea, false), at)
+	else:
+		var head := HBoxContainer.new()
+		var got := _make_head("拿到 %d 個成就" % fresh.size())
+		got.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(got)
+		if fresh.size() > MAX_GOT:
+			head.add_child(_make_head("還有 %d 個" % (fresh.size() - MAX_GOT)))
+		_add_row(head, at)
+		for entry in fresh.slice(0, MAX_GOT):
+			_add_row(_make_badge_row(entry, true), at, &"pickup")
+			at += COLUMN_EVERY
+	at += COLUMN_EVERY
+	var next := Achievements.nearest(_progress(), Cfg.data.jelly_mode, 1 if fresh.size() >= MAX_GOT else 2)
+	if next.is_empty():
+		return
+	var gap := Control.new()
+	gap.custom_minimum_size.y = maxf(SECTION_GAP - COLUMN_GAP, 0.0)
+	_column.add_child(gap)
+	_add_row(_make_head("快拿到了"), at)
+	for entry in next:
+		_add_row(_make_next_row(entry), at)
+		at += COLUMN_EVERY * 0.5
+
+
+## 一場就拿得到、還沒拿到的，照玩過幾場輪流；都拿到了就給累積的；全部拿到是空的。
+func _idea() -> Dictionary:
+	var quick: Array[Dictionary] = []
+	var slow: Array[Dictionary] = []
+	for entry in Achievements.LIST:
+		if _progress().has(entry["id"]) or (entry.get("jelly_only", false) and not Cfg.data.jelly_mode):
+			continue
+		if Achievements.shows_progress(_progress(), entry):
+			slow.append(entry)
+		else:
+			quick.append(entry)
+	var pool := slow if quick.is_empty() else quick
+	return {} if pool.is_empty() else pool[_progress().plays % pool.size()]
+
+
+func _add_row(row: Control, at: float, sound := &"") -> void:
+	_column.add_child(row)
+	_add_step(row, at, sound)
+
+
+func _make_head(text: String) -> Label:
+	return _make_label(text, HEAD_SIZE, ResultSkin.current().head)
+
+
+## 圖、名字、怎麼拿的。
+func _make_badge_row(entry: Dictionary, lit: bool) -> HBoxContainer:
+	var skin := ResultSkin.current()
+	var row := HBoxContainer.new()
+	row.name = "Got_%s" % entry["id"]
+	row.add_theme_constant_override(&"separation", 14)
+	row.add_child(AchievementBadge.make(entry, lit, GOT_BADGE_SIDE))
+	var words := VBoxContainer.new()
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.add_theme_constant_override(&"separation", 0)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(words)
+	words.add_child(_make_label(entry["name"], GOT_NAME_SIZE, skin.gold if lit else skin.text))
+	var desc := _make_label(entry["desc"], HEAD_SIZE, skin.text)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	words.add_child(desc)
+	return row
+
+
+## 圖、名字、幾分之幾、進度條。
+func _make_next_row(entry: Dictionary) -> HBoxContainer:
+	var skin := ResultSkin.current()
+	var amount := Achievements.amount(_progress(), entry)
+	var row := HBoxContainer.new()
+	row.name = "Next_%s" % entry["id"]
+	row.add_theme_constant_override(&"separation", 14)
+	row.add_child(AchievementBadge.make(entry, false, NEXT_BADGE_SIDE))
+	var words := VBoxContainer.new()
+	words.alignment = BoxContainer.ALIGNMENT_CENTER
+	words.add_theme_constant_override(&"separation", 4)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(words)
+	var line := HBoxContainer.new()
+	words.add_child(line)
+	var entry_name := _make_label(entry["name"], HEAD_SIZE, skin.text)
+	entry_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line.add_child(entry_name)
+	line.add_child(_make_label("%d / %d" % [amount, entry["goal"]], HEAD_SIZE, skin.text))
+	var bar := Panel.new()
+	bar.name = "Bar"
+	bar.custom_minimum_size.y = BAR_HEIGHT
+	bar.add_theme_stylebox_override(&"panel", UiStyle.flat(skin.bar_back, 7))
+	words.add_child(bar)
+	var fill := Panel.new()
+	fill.add_theme_stylebox_override(&"panel", UiStyle.flat(skin.bar, 7))
+	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fill.anchor_right = float(amount) / float(entry["goal"])
+	bar.add_child(fill)
+	return row
+
+
+# ---------- 名牌 ----------
+
+func _make_tag(character: SlimeCharacter) -> PanelContainer:
+	var tag := PanelContainer.new()
+	tag.name = "Tag"
+	tag.add_theme_stylebox_override(&"panel", UiStyle.capsule())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 8)
+	tag.add_child(row)
+	var color := ResultSkin.current().own if character == _game.player else UiStyle.skin().count_text
+	row.add_child(_make_plain(character.display_name, color))
+	if Cfg.data.jelly_mode:
+		var icon := JellyIcon.make(24.0)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(icon)
+	else:
+		var icon := TextureRect.new()
+		icon.texture = Art.tex(KILL_ICON_PATH)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon.custom_minimum_size = Vector2.ONE * 24.0
+		row.add_child(icon)
+	row.add_child(_make_plain(str(character.score()), color))
+	return tag
+
+
+## 名牌貼在腳下，左右不出安全區、不壓到右欄；疊到了就把別人的往上挪（自己那塊不動）。
+func _place_tags() -> void:
+	var camera := _game.camera_rig.camera
+	var left := maxf(SafeArea.left, 0.0) + TAG_GAP
+	var right := _column.position.x - TAG_GAP * 2.0
+	var placed: Array[Rect2] = []
+	for i in tags.size():
+		var tag := tags[i]
+		var at := camera.unproject_position(stage.foot_of(i))
+		var box := Rect2(at + Vector2(-tag.size.x * 0.5, OWN_TAG_DROP if i == 0 else TAG_DROP), tag.size)
+		box.position.x = clampf(box.position.x, left, maxf(right - tag.size.x, left))
+		for other in placed:
+			if other.grow(TAG_GAP).intersects(box):
+				box.position.y = other.position.y - TAG_GAP - box.size.y
+		placed.append(box)
+		tag.position = box.position
+
+
+# ---------- 出場 ----------
+
+func _add_step(control: Control, at: float, sound := &"") -> void:
+	_steps.append({"control": control, "at": at, "sound": sound})
+
+
+func _end_time() -> float:
+	var last := 0.0
+	for step in _steps:
+		last = maxf(last, step["at"])
+	return last + FADE_TIME
 
 
 func _process(delta: float) -> void:
-	if visible:
-		_update_keyboard_lift(delta)
-
-
-## 正在改名而且虛擬鍵盤跳出來：整塊面板往上移，輸入框和「確定」露在鍵盤上面；
-## 按確定、按 Return、或自己把鍵盤收起來，就回到原位。
-func _update_keyboard_lift(delta: float) -> void:
-	# 手指還按在「確定」上就先不動，不然按鈕跑掉，放開時會變成沒按到。
-	if rename_confirm.is_held():
+	if not visible:
 		return
-	var wanted := 0.0
-	var keyboard := SafeArea.keyboard_height()
-	if name_edit.visible and keyboard > 0.0:
-		var row_bottom := (_buttons.get_global_transform() * Vector2(0.0, _buttons.size.y)).y + _keyboard_lift
-		wanted = maxf(row_bottom + KEYBOARD_GAP - (SafeArea.canvas_size.y - keyboard), 0.0)
-	if is_equal_approx(wanted, _keyboard_lift):
+	var before := _clock
+	_clock += delta / maxf(Engine.time_scale, 0.001)
+	for step in _steps:
+		if step["sound"] != &"" and before < step["at"] and _clock >= step["at"]:
+			Sfx.play(step["sound"], -3.0)
+	_apply_steps()
+	_place_tags()
+
+
+func _apply_steps() -> void:
+	for step in _steps:
+		var control: Control = step["control"]
+		var ratio := clampf((_clock - step["at"]) / FADE_TIME, 0.0, 1.0)
+		control.modulate.a = ratio
+		if control is TouchButton:
+			# 看不見的按鈕不收手指。
+			control.visible = _clock >= step["at"]
+		elif control == _title:
+			_title.pivot_offset = _title.size * 0.5
+			_title.scale = Vector2.ONE * lerpf(1.5, 1.0, 1.0 - pow(1.0 - ratio, 3.0))
+
+
+## 點在按鈕外面：跳到最後。按鈕先收到手指，收了就不會傳到這裡。
+func _input(event: InputEvent) -> void:
+	var touch := event as InputEventScreenTouch
+	if touch == null or not touch.pressed or not is_visible_in_tree() or not _ui.visible:
 		return
-	_keyboard_lift = move_toward(_keyboard_lift, wanted, KEYBOARD_LIFT_SPEED * delta)
-	_fit_panel()
+	if _clock >= BUTTONS_AT and not is_settled():
+		skip()
 
 
-## 一座台子：最上面名字、擊殺與命數，中間頭像（冠軍頭上戴皇冠），底下台子（名次數字），由下往上長出來。
-func _make_podium_slot(place: int, character: SlimeCharacter) -> VBoxContainer:
-	var slot := VBoxContainer.new()
-	slot.name = "PodiumSlot%d" % (place + 1)
-	slot.alignment = BoxContainer.ALIGNMENT_END
-	slot.size_flags_vertical = Control.SIZE_SHRINK_END
-	slot.custom_minimum_size.x = PODIUM_WIDTH
-	slot.add_theme_constant_override(&"separation", 2)
+# ---------- 成就頁 ----------
 
-	if place == 0:
-		var crown := TextureRect.new()
-		crown.texture = Art.tex(CROWN_ICON_PATH)
-		crown.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		crown.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		crown.custom_minimum_size = Vector2.ONE * CROWN_SIZE
-		slot.add_child(crown)
-	var name_label := _make_label(character.display_name, 28, UiStyle.TEXT)
-	slot.add_child(name_label)
-	slot.add_child(_make_label(_score_text(character), 20, UiStyle.TEXT))
-
-	var avatar := TextureRect.new()
-	avatar.name = "Avatar"
-	avatar.texture = avatar_of(character)
-	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	avatar.custom_minimum_size = Vector2.ONE * PODIUM_AVATAR_SIZES[place]
-	slot.add_child(avatar)
-
-	var block := Panel.new()
-	block.name = "Block"
-	block.custom_minimum_size = Vector2(PODIUM_WIDTH, PODIUM_HEIGHTS[place])
-	block.clip_contents = true
-	block.add_theme_stylebox_override(&"panel", _block_style(PODIUM_COLORS[place]))
-	slot.add_child(block)
-	var strip := Panel.new()
-	strip.add_theme_stylebox_override(&"panel", _strip_style(PODIUM_TOP_COLORS[place]))
-	strip.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	strip.offset_left = PODIUM_BORDER
-	strip.offset_right = -PODIUM_BORDER
-	strip.offset_top = PODIUM_BORDER
-	strip.offset_bottom = PODIUM_BORDER + PODIUM_TOP_STRIP
-	block.add_child(strip)
-	var number := _make_label(str(place + 1), PODIUM_NUMBER_SIZE, UiStyle.TEXT)
-	number.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	number.offset_top = PODIUM_TOP_STRIP
-	number.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	block.add_child(number)
-
-	# 台子從 0 長到原本的高度、頭像從小彈到原大（真實時間，不受慢動作影響）。
-	var full_height: float = PODIUM_HEIGHTS[place]
-	block.custom_minimum_size.y = 0.0
-	avatar.pivot_offset = avatar.custom_minimum_size * 0.5
-	avatar.scale = Vector2.ZERO
-	var tween := create_tween().set_ignore_time_scale(true)
-	tween.tween_interval(RISE_STAGGER[place])
-	tween.tween_property(block, ^"custom_minimum_size:y", full_height, RISE_TIME).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tween.tween_property(avatar, ^"scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	return slot
+func _open_page() -> void:
+	if page == null:
+		page = AchievementPage.new()
+		page.name = "AchievementPage"
+		add_child(page)
+		page.closed.connect(_ui.show)
+	skip()
+	_ui.hide()
+	if _dot != null:
+		_dot.hide()
+	page.open(_progress())
 
 
-## 第四名以後：一行「名次. 頭像 名字　擊殺　命數」。
-func _make_other_row(index: int, character: SlimeCharacter) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 10)
-	row.add_child(_make_label("%d." % (index + 1), 24, UiStyle.TEXT))
-	row.add_child(_make_avatar(character))
-	row.add_child(_make_label("%s　%s" % [character.display_name, _score_text(character)], 24, UiStyle.TEXT))
-	return row
+# ---------- 版面 ----------
+
+func _on_area_changed() -> void:
+	if not visible:
+		return
+	_place()
+	stage.frame_camera(_column.position.x, 0.0)
 
 
-## 趣味獎一行：獎名（深色膠囊配淺色字）、得主頭像與名字、一句數字說明。
-func _make_award_row(award: Dictionary) -> HBoxContainer:
-	var winner: SlimeCharacter = award["winner"]
-	var row := HBoxContainer.new()
-	row.name = "Award_%s" % award["id"]
-	row.add_theme_constant_override(&"separation", 10)
-	var title := _make_label(award["title"], AWARD_TITLE_FONT_SIZE, UiStyle.TEXT_LIGHT)
-	title.custom_minimum_size.x = AWARD_TITLE_WIDTH
-	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	title.add_theme_stylebox_override(&"normal", UiStyle.capsule())
-	row.add_child(title)
-	row.add_child(_make_avatar(winner))
-	row.add_child(_make_label(winner.display_name, 24, UiStyle.TEXT))
-	row.add_child(_make_label(award["detail"], 22, UiStyle.TEXT))
-	return row
+func _place() -> void:
+	var canvas := SafeArea.canvas_size
+	var left := SafeArea.margin_left(SIDE_MARGIN)
+	var column_x := canvas.x - SafeArea.margin_right(SIDE_MARGIN) - COLUMN_WIDTH
+	_title.add_theme_font_size_override(&"font_size", TITLE_SIZE_NARROW if is_narrow() else TITLE_SIZE)
+	_title.position = Vector2(left, TITLE_Y)
+	_title.reset_size()
+	_reason.position = Vector2(left + 4.0, REASON_Y - (TITLE_SIZE - TITLE_SIZE_NARROW if is_narrow() else 0))
+	_column.position = Vector2(column_x, COLUMN_Y)
+	again_button.position = Vector2(column_x, AGAIN_Y)
+	achievements_button.position = Vector2(column_x, SMALL_Y)
+	home_button.position = Vector2(column_x + (COLUMN_WIDTH + SMALL_GAP) * 0.5, SMALL_Y)
+	_left_shade.position = Vector2.ZERO
+	_left_shade.modulate.a = SHADE_NARROW if is_narrow() else 1.0
+	_left_shade.size = Vector2(left - 112.0 + LEFT_SHADE, canvas.y)
+	_right_shade.position = Vector2(column_x - RIGHT_SHADE_LEAD, 0.0)
+	_right_shade.size = Vector2(canvas.x - _right_shade.position.x, canvas.y)
 
 
-## 「N 殺｜剩 N 條命」，出局的寫「N 殺｜出局」；搶果凍是「N 顆果凍｜N 殺」。
-func _score_text(character: SlimeCharacter) -> String:
-	if Cfg.data.jelly_mode:
-		return "%d 顆果凍｜%d 殺" % [character.jelly, character.kills]
-	var life_text := "出局" if _match.is_eliminated(character) else "剩 %d 條命" % _match.lives_left(character)
-	return "%d 殺｜%s" % [character.kills, life_text]
+func _make_shade(offsets: PackedFloat32Array, alphas: PackedFloat32Array) -> TextureRect:
+	var gradient := Gradient.new()
+	var colors := PackedColorArray()
+	for alpha in alphas:
+		colors.append(Color(ResultSkin.current().shade, alpha))
+	gradient.offsets = offsets
+	gradient.colors = colors
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.width = 256
+	texture.height = 4
+	var shade := TextureRect.new()
+	shade.texture = texture
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(shade)
+	return shade
 
 
-## 對不到頭像時留一格同寬的空位，字才不會跟別行錯開。
-func _make_avatar(character: SlimeCharacter) -> TextureRect:
-	var avatar := TextureRect.new()
-	avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	avatar.custom_minimum_size = Vector2.ONE * ROW_AVATAR_SIZE
-	avatar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	avatar.texture = avatar_of(character)
-	return avatar
+func _make_button(label: String, look: TouchButton.Look, button_size: Vector2, font_size: int, button_name: String) -> TouchButton:
+	var button := TouchButton.create(label, look, button_size, font_size)
+	button.name = button_name
+	button.size = button_size
+	_ui.add_child(button)
+	return button
 
 
 func _make_label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override(&"font_size", font_size)
 	UiStyle.plain_text(label, color)
+	# 壓在場地上，描一圈跟壓暗同色的邊才看得清楚。
+	label.add_theme_constant_override(&"outline_size", TEXT_OUTLINE)
+	label.add_theme_color_override(&"font_outline_color", ResultSkin.current().shade)
 	return label
 
 
-## 台子：本色、深色粗外框、上面兩角小圓角。
-func _block_style(color: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.border_color = UiStyle.INK
-	style.set_border_width_all(PODIUM_BORDER)
-	style.corner_radius_top_left = PODIUM_CORNER
-	style.corner_radius_top_right = PODIUM_CORNER
-	return style
-
-
-## 台面上緣那條亮色（沒有外框）。
-func _strip_style(color: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	return style
+func _make_plain(text: String, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override(&"font_size", TAG_SIZE)
+	UiStyle.plain_text(label, color)
+	return label

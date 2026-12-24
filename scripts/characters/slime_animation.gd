@@ -101,6 +101,11 @@ const GULP_PUFF := 0.12
 const GULP_TIME := 0.2
 const GULP_KICK := 1.6
 
+## 結算舞台（ResultStage）指定的：身體幾倍大（0 = 沒上台，照平常）、哪張臉、戴不戴王冠。
+var stage_scale := 0.0
+var stage_face := &""
+var stage_crown := false
+
 var _character: SlimeCharacter
 var _cfg: GameConfig
 var _radius := 0.6
@@ -211,7 +216,7 @@ func update_visual(delta: float) -> void:
 	else:
 		_step_spring(stretch_target, delta)
 	_appear = move_toward(_appear, 1.0, delta * 4.0)
-	var grow_target := _character.body_scale()
+	var grow_target := stage_scale if stage_scale > 0.0 else _character.body_scale()
 	_grow = move_toward(_grow, grow_target, delta * GROW_SPEED)
 	var wide := 1.0 / sqrt(_stretch)
 	_squash.scale = Vector3(wide, _stretch, wide) * maxf(_appear, 0.001) * _grow
@@ -435,6 +440,8 @@ func _apply_ghost() -> void:
 
 ## 現在該擺哪張臉：死掉 > 受傷 > 瞄準／蓄勢 > 平常。
 func _face_texture() -> Texture2D:
+	if stage_face != &"":
+		return Art.tex("characters/face_%s.png" % stage_face)
 	if not _character.is_alive():
 		return Art.tex(FACE_DEAD_PATH)
 	if _hurt_face_left > 0.0:
@@ -472,7 +479,9 @@ func _update_crown() -> void:
 	if game == null or game.match_manager == null:
 		return
 	var crowned := false
-	if _cfg.jelly_mode:
+	if stage_scale > 0.0:
+		crowned = stage_crown
+	elif _cfg.jelly_mode:
 		crowned = game.jelly != null and game.jelly.crown_holder == _character
 	else:
 		crowned = _current_leader(game.match_manager) == _character

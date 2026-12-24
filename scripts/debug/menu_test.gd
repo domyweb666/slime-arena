@@ -1,5 +1,6 @@
 extends Node
 ## 選單流程測試（正常遊玩不會載入）：開始畫面、暫停、結算、瀏海避讓、手指壓著搖桿時暫停。
+## 結算是場上慶祝（ResultStage），成就頁從開始畫面與結算都進得去，改名在開始畫面。
 ## 用法：godot --path . --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
 ##       godot --path . --resolution 1280x720 -- --menutest --art=flat
 ## 預設測搶果凍；加 --mode=classic 測原本的 11 殺。決勝特寫只有 11 殺有，搶果凍改測王冠撐滿跳結算。
@@ -11,6 +12,7 @@ const STICK_FINGER := 0
 const TAP_FINGER := 1
 ## 會動到的存檔，測完還原。
 const SAVE_PATHS: Array[String] = [MatchSetup.SAVE_PATH, PlayerNames.SAVE_PATH]
+const LONG_NAME := "阿嬤的拖鞋最厲害"
 ## 模擬的鍵盤高度（畫布座標）：iPhone 橫拿的中文鍵盤連選字列大約佔畫面六成。
 const KEYBOARD_HEIGHT := 430.0
 
@@ -19,6 +21,8 @@ var _failures: Array[String] = []
 var _tag := ""
 ## 原本的存檔內容；本來沒有的檔不在裡面。
 var _saved_files: Dictionary[String, PackedByteArray] = {}
+## 真的成就存檔，測完要一個位元組都沒動。
+var _real_progress := PackedByteArray()
 ## 每根手指上一次的位置（拖曳事件要帶移動量）。
 var _last_points: Dictionary[int, Vector2] = {}
 
@@ -30,10 +34,15 @@ func _ready() -> void:
 	for path in SAVE_PATHS:
 		if FileAccess.file_exists(path):
 			_saved_files[path] = FileAccess.get_file_as_bytes(path)
+	_real_progress = FileAccess.get_file_as_bytes(AchievementProgress.SAVE_PATH)
+	_prepare_progress()
 	_run.call_deferred()
 
 
 func _run() -> void:
+	# 開始畫面比這個測試早建好，已經讀過成就存檔了：重載一次才讀得到測試擺好的那一份。
+	get_tree().reload_current_scene()
+	await _frames(3)
 	await _test_license_page()
 	await _test_start_screen()
 	await _test_pause_and_resume()
@@ -70,7 +79,7 @@ func _test_license_page() -> void:
 		"Noto Sans TC", "SIL OPEN FONT LICENSE", Engine.get_license_text(), "FreeType",
 	]:
 		_check(text.contains(needed), "授權頁寫了「%s」" % needed.get_slice("\n", 0))
-	_check(GameResult.CREDIT_TEXT.contains("Emerald Eel") and GameResult.CREDIT_TEXT.contains("Helton Yan"), "結算的致謝兩位作者都在")
+	_check(text.contains("有修改") and text.contains("https://heltonyan.itch.io/pixelcombat"), "授權頁寫了音效有修改與出處（結算那行拿掉了，只剩這裡）")
 	await _shot("0_license")
 	# 手指往上滑，清單要跟著捲，滑過網址不會把它點開。
 	var from := page.scroll.get_global_rect().get_center()
@@ -96,6 +105,8 @@ func _test_start_screen() -> void:
 	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "開始畫面：改選「困難」有存")
 	_check_layout("開始畫面")
 	await _shot("1_start")
+	await _test_rename(start)
+	await _test_page_from_start(start)
 	# 按下去之後滑出按鈕才放開＝取消。
 	var from := _center(start.start_button)
 	_touch(TAP_FINGER, from, true)
@@ -266,9 +277,9 @@ func _test_leave_before_result() -> void:
 
 func _test_result_to_home() -> void:
 	var gm := await _wait_match()
-	# 名字取最長、最寬的，看面板放不放得下。
+	# 名字取最長、最寬的，看名牌放不放得下。
 	for character in gm.characters:
-		character.display_name = "阿嬤的拖鞋最厲害"
+		character.display_name = LONG_NAME
 	# 左手一直壓著搖桿到結算，另一根手指也要點得到按鈕。
 	var home := _center(gm.hud.move_stick)
 	_touch(STICK_FINGER, home, true)
@@ -282,86 +293,223 @@ func _test_result_to_home() -> void:
 		gm.player.kills = Cfg.data.kill_target - 1
 		_kill(gm, gm.characters[1])
 	await _until(func() -> bool: return gm.hud._result.visible, 15.0)
-	_check(gm.hud._result.visible, "分出勝負後跳結算")
-	_check(gm.hud.move_stick.value == Vector2.ZERO and not gm.hud.pause_button.visible, "結算：搖桿歸零、沒有暫停鈕")
-	await _wait(2.0)
+	var result := gm.hud._result
+	_check(result.visible, "分出勝負後跳結算")
+	_check(gm.hud.move_stick.value == Vector2.ZERO and not gm.hud.pause_button.is_visible_in_tree(), "結算：搖桿歸零、沒有暫停鈕")
+	_check(not result.again_button.is_visible_in_tree(), "結算剛跳出來：按鈕還沒出來，連點的手指不會按到「再來一局」")
+	await _until(func() -> bool: return result.again_button.is_visible_in_tree(), 2.0)
+	_check(result.again_button.is_visible_in_tree() and not result.is_settled(), "結算：還在出場，按鈕已經能按")
+	await _touch_empty()
+	_check(result.is_settled(), "結算：點一下空的地方跳到最後")
+	await _wait(1.0)
 	_check(is_equal_approx(Engine.time_scale, 1.0), "結算：速度 1")
+	_check(gm.camera_rig.camera.position.z < 17.0, "結算：鏡頭推近到舞台")
+	_check_stage(gm, result)
 	_check_layout("結算")
 	await _shot("5_result")
-	# 最擠的情況：三個趣味獎、名字都最長。面板放不下時要整塊縮小，不能被切到。
-	var result := gm.hud._result
-	for award_title: String in ["神射手", "飛最遠", "空中霸主"]:
-		result._award_list.add_child(result._make_award_row({
-			"id": "test", "title": award_title, "winner": gm.characters[1], "detail": "跳斬命中 15 / 20（75%）",
-		}))
-	await _frames(3)
-	_check_layout("結算（最擠，縮成 %.2f 倍）" % result._panel.scale.x)
-	await _shot("5b_result_crowded")
-	await _tap(gm.hud._result.rename_button)
-	await _frames(3)
-	_check(gm.hud._result.name_edit.visible, "壓著搖桿時點得到結算的按鈕（改名）")
-	_check(gm.hud._result.name_edit.is_editing(), "點「改名」直接進入輸入狀態（手機鍵盤才會跳出來）")
-	_check_layout("結算改名中")
-	await _shot("6_result_rename")
-	await _test_rename_keyboard(result)
-	await _tap(gm.hud._result.find_child("HomeButton", true, false) as TouchButton)
+	await _test_page_from_result(gm, result)
+	await _test_crowded_result(gm, result)
+	await _tap(result.home_button)
 	_touch(STICK_FINGER, home, false)
-	await _wait_start()
+	var start := await _wait_start()
 	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, 1.0), "結算回主畫面：沒暫停、速度 1")
+	_check(FileAccess.get_file_as_bytes(AchievementProgress.SAVE_PATH) == _real_progress, "真的成就存檔一個位元組都沒動")
+	_check(start.achievements_button.is_visible_in_tree(), "開始畫面有「成就」入口")
 
 
-## 改名時鍵盤跳出來：輸入框和「確定」要露在鍵盤上面；收鍵盤、按 Return、按確定都要回到原位。
-func _test_rename_keyboard(result: GameResult) -> void:
-	var home_position := result._panel.position
+## 舞台：四隻都在、只有贏家戴王冠、自己開心、名牌沒疊到也沒出界；大字與那一句話是對的。
+func _check_stage(gm: GameManager, result: GameResult) -> void:
+	_check(result.stage.cast.size() == gm.characters.size() and result.tags.size() == gm.characters.size(), "結算：四隻都在台上，各有一塊名牌")
+	var crowned: Array[SlimeCharacter] = []
+	for character in gm.characters:
+		if character.visual._crowned:
+			crowned.append(character)
+	_check(crowned.size() == 1 and crowned[0] == gm.player, "結算：只有贏家戴王冠")
+	_check(gm.player.visual.stage_face == &"happy" and result._title.text == "你贏了！", "贏：大字「你贏了！」、自己是開心的臉")
+	var reason := "王冠撐滿 %d 秒" % roundi(Cfg.data.jelly_crown_hold) if Cfg.data.jelly_mode else "第一個打倒 %d 隻" % Cfg.data.kill_target
+	_check(result._reason.text == reason, "贏：寫怎麼贏的（%s）" % result._reason.text)
+	_check(gm.achievements.fresh.size() >= 1 and _column_text(result).contains("拿到 %d 個成就" % gm.achievements.fresh.size()), "結算：列出這局拿到的成就")
+	_check_tags(result, "結算")
+
+
+func _check_tags(result: GameResult, where: String) -> void:
+	var clean := true
+	var area := SafeArea.rect().grow(0.5)
+	for i in result.tags.size():
+		var box := result.tags[i].get_global_rect()
+		clean = clean and area.encloses(box) and box.end.x < result._column.global_position.x
+		for j in i:
+			clean = clean and not box.intersects(result.tags[j].get_global_rect())
+	_check(clean, "%s：四塊名牌（都是最長的名字）沒有互疊、沒被切、沒壓到右欄" % where)
+
+
+func _column_text(result: GameResult) -> String:
+	var text := ""
+	for node in result._column.find_children("*", "Label", true, false):
+		text += (node as Label).text + "\n"
+	return text
+
+
+## 右欄最擠與最空的樣子、輸的時候的字。
+func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
+	var fresh := gm.achievements.fresh
+	var crowd: Array[Dictionary] = []
+	for id: String in ["miss", "crash", "two", "alive"]:
+		crowd.append(Achievements.find(id))
+	gm.achievements.fresh = crowd
+	result._fill_column()
+	result.skip()
+	await _frames(3)
+	_check(_column_text(result).contains("還有 2 個"), "結算：一次拿到 4 個，列 2 個、寫「還有 2 個」")
+	_check_column(result, "結算（最擠）")
+	_check_layout("結算（最擠）")
+	await _shot("5b_result_crowded")
+	gm.achievements.fresh = []
+	result._fill_column()
+	result.skip()
+	await _frames(3)
+	_check(_column_text(result).contains("下次試試看") and _column_text(result).contains("快拿到了"), "結算：沒有新成就時右欄放還沒拿到的與進度")
+	_check_column(result, "結算（沒有新成就）")
+	await _shot("5c_result_none")
+	gm.achievements.fresh = fresh
+
+	var rival := gm.characters[1]
+	var order: Array[SlimeCharacter] = [rival, gm.characters[2], gm.player, gm.characters[3]]
+	var jelly := gm.player.jelly
+	var kills := gm.player.kills
+	if Cfg.data.jelly_mode:
+		gm.player.jelly = 21
+		_check(result._reason_text(rival, order) == "再 9 顆就有王冠了", "輸：寫還差幾顆")
+		gm.player.jelly = 32
+		rival.jelly = 35
+		_check(result._reason_text(rival, order) == "時間到，第 1 名比你多 3 顆", "輸：已經有 30 顆還輸，寫差第一名幾顆")
+		gm.jelly.crown_holder = rival
+		_check(result._reason_text(rival, order) == "你也有 32 顆，可是王冠在別人頭上", "輸：已經有 30 顆、別人的王冠撐滿")
+		rival.jelly = 20
+		order = [gm.player, rival]
+		_check(result._reason_text(gm.player, order) == "時間到，你的果凍最多", "贏：時間到靠數量贏")
+		gm.jelly.crown_holder = gm.player
+	else:
+		gm.player.kills = 8
+		_check(result._reason_text(rival, order) == "再打倒 %d 隻就贏了" % (Cfg.data.kill_target - 8), "輸：寫還差幾隻")
+	gm.player.jelly = jelly
+	gm.player.kills = kills
+
+
+## 右欄的字都在按鈕上面、不會壓到。
+func _check_column(result: GameResult, where: String) -> void:
+	var bottom := result._column.global_position.y + result._column.get_combined_minimum_size().y
+	_check(
+		bottom <= result.again_button.global_position.y and result._column.get_combined_minimum_size().x <= GameResult.COLUMN_WIDTH + 0.5,
+		"%s：右欄放得下（底 %.0f，按鈕從 %.0f 開始）" % [where, bottom, result.again_button.global_position.y],
+	)
+
+
+# ---------- 成就頁 ----------
+
+## 測試用的成就存檔：拿到三個，其中「壓線」還沒看過。
+func _prepare_progress() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(AchievementProgress.TEST_PATH))
+	var progress := AchievementProgress.load_saved()
+	progress.plays = 12
+	progress.total_eaten = 940
+	for id: String in ["two", "fly", "clock"]:
+		progress.unlock(id)
+	progress.mark_seen("two")
+	progress.mark_seen("fly")
+	progress.save()
+
+
+func _test_page_from_start(start: StartScreen) -> void:
+	var dot := start.achievements_button.get_node("Dot") as Control
+	_check(dot.is_visible_in_tree(), "開始畫面：有還沒看過的成就，「成就」鈕上有紅點")
+	await _tap(start.achievements_button)
+	var page := start.achievement_page
+	_check(page.visible and not start.start_button.is_visible_in_tree(), "開始畫面點「成就」打開成就頁，選單收起來")
+	_check(page.dots.has("clock") and page.dots.size() == 1, "成就頁：新拿到的有小紅點，看過的沒有")
+	await _check_page(page)
+	await _shot("1b_achievements")
+	await _tap(page.back_button)
+	_check(not page.visible and start.start_button.is_visible_in_tree(), "成就頁點「返回」回到開始畫面")
+	_check(not dot.is_visible_in_tree(), "看過成就頁，「成就」鈕上的紅點消失")
+	await _tap(start.achievements_button)
+	_check(page.dots.is_empty() and not AchievementProgress.load_saved().has_unseen(), "再打開一次：小紅點沒了，有存起來")
+	await _tap(page.back_button)
+
+
+## 15 格都在安全區裡、不互疊，點了換說明；累積型有寫進度。
+func _check_page(page: AchievementPage) -> void:
+	var area := SafeArea.rect().grow(0.5)
+	var clean := true
+	var boxes: Array[Rect2] = []
+	for i in Achievements.LIST.size():
+		var box := Rect2(page.cell_center(i) + AchievementPage.FRAME.position, AchievementPage.FRAME.size)
+		clean = clean and area.encloses(box)
+		for other in boxes:
+			clean = clean and not other.intersects(box)
+		boxes.append(box)
+	_check(clean, "成就頁：15 格都在安全區裡、沒有互疊")
+	_check_layout("成就頁")
+	for id: String in ["thief", "again"]:
+		var index := Achievements.LIST.find(Achievements.find(id))
+		_touch(TAP_FINGER, page.cell_center(index), true)
+		_touch(TAP_FINGER, page.cell_center(index), false)
+		await _frames(3)
+		_check(page.picked == index and page.detail_text().begins_with(Achievements.LIST[index]["name"]), "成就頁：點「%s」看說明（%s）" % [Achievements.LIST[index]["name"], page.detail_text()])
+	_check(page.detail_text().contains("現在 12 / 50"), "成就頁：累積型寫現在幾分之幾")
+
+
+func _test_page_from_result(gm: GameManager, result: GameResult) -> void:
+	await _tap(result.achievements_button)
+	var page := result.page
+	_check(page != null and page.visible and not result.again_button.is_visible_in_tree(), "壓著搖桿時點得到結算的「成就」，結算的字收起來")
+	_check(page.dots.size() == gm.achievements.fresh.size(), "從結算進成就頁：這局拿到的都有小紅點")
+	await _tap(page.back_button)
+	_check(not page.visible and result.again_button.is_visible_in_tree() and get_tree().current_scene == gm, "成就頁點「返回」回到結算")
+
+
+# ---------- 改名 ----------
+
+## 開始畫面左上角改名：鍵盤跳出來時輸入框和「確定」要露在外面；按確定、按 Return 都存。
+func _test_rename(start: StartScreen) -> void:
+	await _tap(start.rename_button)
+	_check(start.name_edit.is_visible_in_tree() and start.name_edit.is_editing(), "點「改名」直接進入輸入狀態（手機鍵盤才會跳出來）")
 	SafeArea.simulate_keyboard(KEYBOARD_HEIGHT)
-	await _wait(0.5)
-	_check_above_keyboard(result, "鍵盤跳出來")
+	await _frames(3)
+	var limit := SafeArea.canvas_size.y - KEYBOARD_HEIGHT
+	for control: Control in [start.name_edit, start.rename_confirm]:
+		var box := control.get_global_rect()
+		_check(box.position.y >= 0.0 and box.end.y <= limit, "改名：%s 完整露在鍵盤上面（%.0f～%.0f，鍵盤從 %.0f 開始）" % [
+			control.name, box.position.y, box.end.y, limit,
+		])
+	_check_layout("改名中")
 	var keyboard := _add_fake_keyboard()
-	await _shot("7_rename_keyboard")
+	await _shot("1c_rename_keyboard")
 	keyboard.free()
-
-	SafeArea.simulate_keyboard(0.0)
-	await _wait(0.5)
-	_check(result.name_edit.visible and result._panel.position.is_equal_approx(home_position), "自己收鍵盤：面板回原位，還能繼續改")
-	SafeArea.simulate_keyboard(KEYBOARD_HEIGHT)
-	await _wait(0.5)
-	_check_above_keyboard(result, "鍵盤又跳出來")
-
-	# 按在「確定」上的那一刻鍵盤先收起來：按鈕不能跑掉，放開還是要算按到。
-	var at := _center(result.rename_confirm)
-	_touch(TAP_FINGER, at, true)
-	await _frames(2)
-	SafeArea.simulate_keyboard(0.0)
-	await _wait(0.3)
-	_touch(TAP_FINGER, at, false)
-	await _wait(0.5)
-	_check(not result.name_edit.visible and result.rename_button.visible, "按「確定」的同時鍵盤收起來，照樣算按到")
-	var moved := absf(result._panel.position.y - home_position.y)
-	_check(moved < 0.5, "按「確定」之後面板回原位")
-
-	# 按 Return：鍵盤還沒收完也要回原位。
-	await _tap(result.rename_button)
-	SafeArea.simulate_keyboard(KEYBOARD_HEIGHT)
-	await _wait(0.5)
-	_check_above_keyboard(result, "第二次改名")
+	start.name_edit.text = LONG_NAME
+	await _tap(start.rename_confirm)
+	_check(PlayerNames.player_name() == LONG_NAME and start.name_label.text == LONG_NAME and start.rename_button.is_visible_in_tree(), "按「確定」：名字存起來，馬上顯示新的")
+	_check_layout("開始畫面（最長的名字）")
+	await _tap(start.rename_button)
+	start.name_edit.text = "米粉湯"
 	for is_down: bool in [true, false]:
 		var event := InputEventKey.new()
 		event.keycode = KEY_ENTER
 		event.physical_keycode = KEY_ENTER
 		event.pressed = is_down
 		Input.parse_input_event(event)
-	await _wait(0.5)
-	_check(not result.name_edit.visible and absf(result._panel.position.y - home_position.y) < 0.5, "按 Return：改完名字、面板回原位")
+	await _frames(5)
+	_check(PlayerNames.player_name() == "米粉湯" and not start.name_edit.visible, "按 Return：改完名字、收起輸入框")
 	SafeArea.simulate_keyboard(-1.0)
 
 
-func _check_above_keyboard(result: GameResult, label: String) -> void:
-	var limit := SafeArea.canvas_size.y - KEYBOARD_HEIGHT
-	for control: Control in [result.name_edit, result.rename_confirm]:
-		var box := control.get_global_rect()
-		_check(box.position.y >= 0.0 and box.end.y <= limit, "%s：%s 完整露在鍵盤上面（%.0f～%.0f，鍵盤從 %.0f 開始）" % [
-			label, control.name, box.position.y, box.end.y, limit,
-		])
+## 點畫面中間偏上沒有東西的地方。
+func _touch_empty() -> void:
+	var at := Vector2(SafeArea.canvas_size.x * 0.45, 20.0)
+	_touch(TAP_FINGER, at, true)
+	await _frames(1)
+	_touch(TAP_FINGER, at, false)
+	await _frames(2)
 
 
 ## 截圖用：畫一塊灰色假鍵盤蓋在最上層。
@@ -407,6 +555,8 @@ func _check_layout(where: String) -> void:
 				scope = scene.pause_menu
 			elif scene.hud._result.visible:
 				scope = scene.hud._result
+		elif scene is StartScreen and scene.achievement_page.visible:
+			scope = scene.achievement_page
 		if scope != null and not scope.is_ancestor_of(control):
 			continue
 		var box := control.get_global_rect()
