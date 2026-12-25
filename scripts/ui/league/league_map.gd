@@ -131,7 +131,7 @@ func _make_venue(index: int) -> PanelContainer:
 	row.add_child(words)
 	words.add_child(LeagueStyle.label(venue["name"], 28, LeagueStyle.INK if here else LeagueStyle.CREAM, true))
 	words.add_child(LeagueStyle.label(
-		"%d 個人，先打倒 %d 個就贏" % [venue["fighters"], venue["kills"]], 20, LeagueStyle.INK_SUB if here else LeagueStyle.SUB
+		"%d 個人，活到最後一個就贏" % venue["fighters"], 20, LeagueStyle.INK_SUB if here else LeagueStyle.SUB
 	))
 	var won: int = venue["win_goal"] if passed else (_progress.wins if here else 0)
 	var line := LeagueStyle.win_row(won, venue["win_goal"], 32.0)

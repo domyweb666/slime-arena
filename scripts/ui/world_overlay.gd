@@ -97,7 +97,6 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameEvents.character_hit.connect(_on_character_hit)
-	GameEvents.character_died.connect(_on_character_died)
 
 
 func _process(delta: float) -> void:
@@ -351,17 +350,6 @@ func _on_character_hit(
 ) -> void:
 	var own := victim == _player or attacker == _player
 	_add_damage_text(victim, damage, UiStyle.skin().pop_text if Art.is_flat() else DAMAGE_COLOR, own)
-
-
-## 打倒菁英：他頭上跳「+2」「+3」。
-func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
-	if killer == null or victim.kill_worth <= 1:
-		return
-	var head := victim.global_position + Vector3.UP * (victim.visual_height + _cfg.body_height * 1.5)
-	_damage_texts.append({
-		"victim": 0, "damage": 0, "position": head, "slot": Vector2.ZERO, "text": "+%d" % victim.kill_worth,
-		"size": DAMAGE_FONT_SIZE + 12 if killer == _player else DAMAGE_FONT_SIZE, "color": EliteVfx.GOLD, "age": -0.7,
-	})
 
 
 func _add_damage_text(victim: SlimeCharacter, damage: int, color: Color, own: bool) -> void:

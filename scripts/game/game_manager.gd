@@ -116,6 +116,8 @@ func _ready() -> void:
 	match_manager = MatchManager.new()
 	match_manager.name = "MatchManager"
 	match_manager.setup(characters, rules)
+	# 玩家（模擬時是代打的那一格）一倒下這場就結束。
+	match_manager.player = player
 	add_child(match_manager)
 	match_manager.death_resolved.connect(_on_death_resolved)
 	if league != null:
@@ -238,6 +240,9 @@ func _play_elite_intro(rules: MatchRules) -> void:
 func _on_death_resolved(victim: SlimeCharacter, _killer: SlimeCharacter, eliminated: bool) -> void:
 	if not eliminated or victim != camera_rig.target:
 		return
+	# 玩家倒下這場就結束了：鏡頭留在他身上，看他倒地。
+	if victim == player:
+		return
 	if not match_manager.survivors().is_empty():
 		camera_rig.target = match_manager.get_ranking()[0]
 
@@ -247,7 +252,7 @@ func _difficulty() -> MatchSetup.Difficulty:
 	return league.venue_data()["difficulty"] if league != null else MatchSetup.load_difficulty()
 
 
-## 聯賽：拿第一名才算贏。輸了什麼都不記，重打同一場。
+## 聯賽：拿第一名才算贏。輸了（玩家倒下時 winner 是別人或 null）什麼都不記，重打同一場。
 func _record_league(winner: SlimeCharacter) -> void:
 	if _league_recorded:
 		return

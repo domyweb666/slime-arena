@@ -8,6 +8,8 @@ extends Node
 ## 一格寫 {"style": "hunter", "difficulty": "hard", "params": {"aim_error": 0.5}, "tuning": {"dodge_scale": 0.5}, "label": "隨便取"}：
 ## 從 resources/ai/ 那種打法的參數開始，params 蓋掉個別參數，再照 difficulty 調（tuning 可以蓋掉難度表的個別數字）。
 ## "style": "plain" 是沒有特色的普通電腦（AIProfile 的預設值）。除了 style 都可以不寫，difficulty 不寫就是 hard。
+## 規則跟正式對戰一樣：第一格（代打玩家）一倒下這場就結束。每場的 duration 是秒數、ended_by 是怎麼結束的、
+## player_place 是第一格的名次、player_won 是他有沒有贏。
 ## --sim-venue=pit|wood|stone|rome 照聯賽的場地打（人數、殺數、大小、命數、對手血量、電腦強度）：第一格是代打玩家 PROXY，
 ## 帶這一級合理的卡片與裝備（VENUE_KIT，每場照遊戲裡的抽卡規則隨機抽三選一再隨機選）。--sim-proxy=rookie 換成像新手的代打玩家。
 ## --sim-kit=hp,hp,sword_heavy 代打玩家固定帶這幾張卡、這幾件裝備（比哪張卡強；none = 都不帶）。
@@ -675,8 +677,9 @@ func _on_zone_killed(_victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	if _ended:
 		return
-	# 比賽已經分出勝負：只收決勝那一殺（MatchManager 有替他加到擊殺數的那一次）。
-	if _match.state == MatchManager.State.ENDED:
+	# 比賽已經分出勝負：只收決勝那一殺（MatchManager 有替他加到擊殺數的那一次），與讓這場結束的代打玩家倒下（掉出圈時沒有擊殺者）。
+	var player_fall := _match.ended_by_player_down and victim == _match.player
+	if _match.state == MatchManager.State.ENDED and not player_fall:
 		if killer == null or killer.kills <= _kills[_chars.find(killer)]:
 			return
 	var v := _chars.find(victim)
@@ -902,13 +905,16 @@ func _track_clump(delta: float) -> void:
 	_clump_sum += most * delta
 
 
-## 怎麼結束的：有人拿滿、剩一個人、時間到、突然死亡。
+## 怎麼結束的：代打玩家（第一格）倒下、有人拿滿（有殺數目標才有）、剩一個人。
+## 代打玩家倒下時只剩另一個人也算 player_down。進過突然死亡看 overtime 那一欄。
 func _ended_by() -> String:
-	if _overtime:
-		return "sudden_death"
-	if _match.winner != null and _match.winner.kills >= _match.rules.kill_target:
+	if _aborted:
+		return "aborted"
+	if _match.ended_by_player_down:
+		return "player_down"
+	if _match.rules.kill_target > 0 and _match.winner != null and _match.winner.kills >= _match.rules.kill_target:
 		return "kills"
-	return "time_up" if _match.time_left <= 0.0 else "last_one"
+	return "last_one"
 
 
 ## 每幀累計：離圈心、被圍毆、想走卻走不動。
@@ -1145,6 +1151,8 @@ func _build_record() -> Dictionary:
 		"aborted": _aborted,
 		"time_up": _match.time_left <= 0.0,
 		"ended_by": _ended_by(),
+		"player_place": per_character[0]["place"],
+		"player_won": winner_index == 0,
 		"kills_total": _slash_kills,
 		"melee_kills": _melee_kills,
 		"moves": _moves,

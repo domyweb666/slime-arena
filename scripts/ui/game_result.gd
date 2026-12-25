@@ -3,7 +3,7 @@ extends Control
 ## 對戰結束畫面「場上慶祝」：鏡頭推近真的場地，前幾名在上面慶祝或難過（ResultStage），字與按鈕疊在兩邊。
 ## 外觀是聯賽那一套（LeagueStyle）：紅布標題、木板右欄。聯賽的場次左邊多一行「還要贏幾場」，
 ## 贏了大按鈕是去選卡，輸了是再打一次、旁邊可以回聯賽。
-## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、還差多少；每隻腳下一塊名牌（名字、擊殺數）；
+## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、倒下時還剩幾人；每隻腳下一塊名牌（名字、擊殺數）；
 ## 右邊木板：這場的名次表、這局拿到的成就（沒有就放一個快拿到的），高度跟著內容走；下面是「再來一局」「成就」「回主畫面」。
 ## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。版面照設計稿 .uiux/風格與結算-2026-12-24/results.py。
 
@@ -150,20 +150,25 @@ func _ready() -> void:
 	hide()
 
 
+## winner 是 null：玩家倒下時場上還有好幾個人，還沒有贏家。ranking 裡還活著的排前面（不分先後），玩家接在後面。
 func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> void:
 	assert(not ranking.is_empty(), "結算排名不能是空的")
 	_game = game
 	# 贏家一定排第一（他出局之後才靠先前打飛的人湊滿目標殺數，排名會把他排在後面）。
-	if ranking[0] != winner:
+	if winner != null and ranking[0] != winner:
 		ranking = ranking.duplicate()
 		ranking.erase(winner)
 		ranking.push_front(winner)
+	if not ranking.has(game.player):
+		push_error("[GameResult] 結算排名裡找不到玩家，當成最後一名")
+		ranking = ranking.duplicate()
+		ranking.append(game.player)
 	_ranking = ranking
 	var skin := ResultSkin.current()
 	var won := winner == game.player
 	_title.text = "你贏了！" if won else "第 %d 名" % (ranking.find(game.player) + 1)
 	_title.add_theme_color_override(&"font_color", skin.win if won else skin.text)
-	_reason.text = _reason_text(winner, ranking)
+	_reason.text = _reason_text(winner)
 	_fill_league()
 	_reason.add_theme_color_override(&"font_color", skin.text if won else skin.gold)
 
@@ -180,7 +185,8 @@ func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[Slime
 	stage.name = "ResultStage"
 	game.add_child(stage)
 	_place()
-	stage.begin(game, winner, ranking, _column.position.x)
+	# 還沒有贏家時，台上高興的那一位放排最前面的（還活著的人）。
+	stage.begin(game, winner if winner != null else ranking[0], ranking, _column.position.x)
 	for actor in stage.cast:
 		var tag := _make_tag(actor["character"])
 		tags.append(tag)
@@ -210,22 +216,21 @@ func _progress() -> AchievementProgress:
 
 # ---------- 那一句話 ----------
 
-## 贏：怎麼贏的。輸：還差多少。
-func _reason_text(winner: SlimeCharacter, ranking: Array[SlimeCharacter]) -> String:
+## 贏：怎麼贏的。輸：倒下時還剩幾人。有殺數目標的那兩句只有測試的多命模式（kill_target 大於 0）才會出現。
+func _reason_text(winner: SlimeCharacter) -> String:
 	var own := _game.player
 	var match_manager := _game.match_manager
-	var won := winner == own
-	if won:
-		if own.kills >= match_manager.rules.kill_target:
-			return "第一個拿到 %d 殺" % match_manager.rules.kill_target
-		if match_manager.survivors().size() <= 1:
-			return "最後只剩你還站著"
-		return "時間到，你打倒的最多"
-	# 時間到、沒進突然死亡的人是直接退場，不是命用完了。
-	var finalists := _game.sudden_death.fighters
-	if match_manager.is_eliminated(own) and (finalists.is_empty() or finalists.has(own)):
-		return "你的命用完了"
-	return "再拿 %d 殺就贏了" % (match_manager.rules.kill_target - own.kills)
+	var kill_target := match_manager.rules.kill_target
+	if winner == own:
+		if kill_target > 0 and own.kills >= kill_target:
+			return "第一個拿到 %d 殺" % kill_target
+		return "最後只剩你還站著"
+	if match_manager.is_eliminated(own):
+		return "你倒下時，場上還剩 %d 人" % match_manager.survivors().size()
+	if kill_target > 0:
+		return "再拿 %d 殺就贏了" % (kill_target - own.kills)
+	push_error("[GameResult] 沒有殺數目標、玩家沒贏也沒倒下，不該走到結算")
+	return ""
 
 
 # ---------- 聯賽 ----------
@@ -300,7 +305,7 @@ func _fill_column() -> void:
 		_add_row(_make_badge_row(idea, false), at)
 
 
-## 名次表：第幾名、頭像、名字、打倒幾個、倒下幾次。
+## 名次表：第幾名、頭像、名字、打倒幾個。倒下幾次只有每人不只一條命（測試）才列：一條命時不是 0 就是 1，沒資訊。
 func _add_places(most: int, at: float) -> void:
 	var table := VBoxContainer.new()
 	table.name = "Places"
@@ -308,7 +313,8 @@ func _add_places(most: int, at: float) -> void:
 	_add_row(table, at)
 	var head := _make_place_row(null, false)
 	head.add_child(_place_words("這場名次", HEAD_SIZE, ResultSkin.current().head, 0.0))
-	for words: String in ["打倒", "倒下"]:
+	var with_deaths := _game.match_manager.max_lives() > 1
+	for words: String in ["打倒", "倒下"] if with_deaths else ["打倒"]:
 		head.add_child(_place_words(words, HEAD_SIZE, ResultSkin.current().head, PLACE_COUNT_WIDTH))
 	table.add_child(head)
 	var shown := _ranking.slice(0, most)
@@ -321,7 +327,7 @@ func _add_places(most: int, at: float) -> void:
 		row.add_child(_place_words(str(_ranking.find(character) + 1), HEAD_SIZE, color, 26.0))
 		row.add_child(LeagueStyle.picture(avatar_of(character), Vector2.ONE * 28.0))
 		row.add_child(_place_words(character.display_name, HEAD_SIZE, color, 0.0))
-		for count: int in [character.kills, character.deaths]:
+		for count: int in [character.kills, character.deaths] if with_deaths else [character.kills]:
 			row.add_child(_place_words(str(count), HEAD_SIZE, color, PLACE_COUNT_WIDTH))
 		table.add_child(row)
 

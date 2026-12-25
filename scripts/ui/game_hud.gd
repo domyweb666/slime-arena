@@ -1,9 +1,9 @@
 class_name GameHUD
 extends CanvasLayer
 ## 對戰中的畫面資訊。
-## 版面是 2026-12-22 多米選的「乙：保留名字」：左上四行排名（頭像、名字、擊殺，自己那行綠底；
-## 同一天多米說顯示再精簡，名次數字與命那兩欄收起來，行的順序就是名次），
-## 中上剩餘時間與下面一行小字，右上自己的擊殺與命、暫停鈕。血量只看頭上的血條。
+## 中上剩餘時間與下面一行小字，右上「還剩 N 人」與暫停鈕。血量只看頭上的血條。
+## 2026-12-25 改成一條命、活到最後一個贏：左上的擊殺排名板、右上自己的擊殺與命都還在更新但不顯示
+## （排名板照擊殺排，不再代表誰領先；測試的多命模式還會讀它們）。
 ## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD，再上面一排是持有的技能書）、跳斬搖桿左下方的道具鈕。
 ## 對戰結束後換成結算畫面。
 ## 樣式都從 UiStyle 拿（2026-12-22 美術升級 B 版）：排名板、時間牌、右上兩顆膠囊、暫停鈕、技能書的底
@@ -61,6 +61,8 @@ const NOTICE_FADE_TIME := 0.15
 const NOTICE_TIME := 2.5
 const GOAL_TIME := 6.0
 const RESULT_DELAY := 1.2
+## 自己倒下而結束：先看自己倒地這麼久才跳結算。
+const PLAYER_DOWN_RESULT_DELAY := 1.5
 const ZONE_SHRINK_TEXT := "安全區開始縮小"
 ## 預告下一圈時的提示，%d 是幾秒後開始縮。
 const ZONE_ANNOUNCE_TEXT := "%d 秒後縮圈，留在白線裡"
@@ -68,10 +70,12 @@ const ZONE_DEATH_TEXT := "掉在安全區外"
 ## 被打出圈死掉（算打飛他的人的擊殺）：%s 是對方名字。
 const RING_OUT_DEATH_TEXT := "被 %s 打出圈"
 const KILLED_TEXT := "被 %s 擊殺"
-## 勝利條件，%d 是目標殺數。
-const GOAL_TEXT := "先拿 %d 殺，或活到最後"
-## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。
-const RESPAWN_CLOSED_TEXT := "安全區開始縮小，死了不再復活"
+## 勝利條件。
+const GOAL_TEXT := "活到最後一個就贏"
+## 右上角：場上還沒出局的有幾個人（含自己）。
+const LEFT_TEXT := "還剩 %d 人"
+## 到了不再復活的那一圈：那一刻縮圈也剛好開始，兩個提示合成一句（誰先發都一樣）。一條命本來就不復活，不提復活。
+const RESPAWN_CLOSED_TEXT := "安全區開始縮小，留在白線裡"
 const SPECTATE_TEXT := "你出局了，觀戰中"
 const KILL_ICON_PATH := "ui/icon_kill.png"
 const LIFE_ICON_PATH := "ui/icon_heart.png"
@@ -128,6 +132,7 @@ var _overlay: WorldOverlay
 var _timer_label: Label
 var _kills_label: Label
 var _lives_label: Label
+var _left_label: Label
 var _book_row: HBoxContainer
 var _book_icons: Array[TextureRect] = []
 var _rank_rows: Array[RankRow] = []
@@ -196,7 +201,7 @@ func setup(
 	_player = player
 	_zone = safe_zone
 	_overlay.setup(camera, characters, player)
-	_show_notice(GOAL_TEXT % _match.rules.kill_target, UiStyle.chip_text(), GOAL_TIME)
+	_show_notice(GOAL_TEXT, UiStyle.chip_text(), GOAL_TIME)
 	_match.match_ended.connect(_on_match_ended)
 	_zone.shrink_started.connect(_on_zone_shrink_started)
 	_zone.next_zone_announced.connect(_on_next_zone_announced)
@@ -240,6 +245,7 @@ func _update_player_info() -> void:
 	_lives_label.text = str(lives)
 	# 剩最後一條命變紅。
 	_lives_label.add_theme_color_override(&"font_color", UiStyle.text() if lives > 1 else UiStyle.danger())
+	_left_label.text = LEFT_TEXT % _match.survivors().size()
 	_update_books()
 
 
@@ -429,7 +435,7 @@ func _on_match_ended(winner: SlimeCharacter) -> void:
 		_show_result(winner)
 		return
 	var wait := create_tween().set_ignore_time_scale(true)
-	wait.tween_interval(RESULT_DELAY)
+	wait.tween_interval(PLAYER_DOWN_RESULT_DELAY if _match.ended_by_player_down else RESULT_DELAY)
 	wait.tween_callback(_show_result.bind(winner))
 
 
@@ -494,6 +500,8 @@ func _build_ranking() -> void:
 	var panel := PanelContainer.new()
 	panel.name = "Ranking"
 	_rank_board = panel
+	# 一條命、活到最後一個贏：照擊殺排的名次會讓人以為在比擊殺，不顯示（內容照樣更新）。
+	panel.hide()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := UiStyle.slab()
 	style.set_content_margin_all(RANK_PADDING + UiStyle.skin().panel_border)
@@ -514,7 +522,8 @@ func _build_ranking() -> void:
 		_shown_ranks.append("")
 
 
-## 右上自己的成績：擊殺／目標、剩幾條命，各一顆石板膠囊，排在暫停鈕左邊。
+## 右上：「還剩 N 人」一顆石板膠囊，排在暫停鈕左邊。
+## 自己的擊殺／目標、剩幾條命那兩顆還在（內容照樣更新）但不顯示。
 func _build_score() -> void:
 	var row := HBoxContainer.new()
 	row.name = "Score"
@@ -531,8 +540,20 @@ func _build_score() -> void:
 	_kills_label.name = "KillsLabel"
 	_lives_label = _make_label(SCORE_FONT_SIZE, UiStyle.text())
 	_lives_label.name = "LivesLabel"
-	row.add_child(_make_score_chip(_make_picture(Art.tex(KILL_ICON_PATH), SCORE_ICON_SIZE), _kills_label))
-	row.add_child(_make_score_chip(_make_picture(Art.tex(LIFE_ICON_PATH), SCORE_ICON_SIZE * 0.86), _lives_label))
+	for chip: PanelContainer in [
+		_make_score_chip(_make_picture(Art.tex(KILL_ICON_PATH), SCORE_ICON_SIZE), _kills_label),
+		_make_score_chip(_make_picture(Art.tex(LIFE_ICON_PATH), SCORE_ICON_SIZE * 0.86), _lives_label),
+	]:
+		chip.hide()
+		row.add_child(chip)
+	_left_label = _make_label(SCORE_FONT_SIZE, UiStyle.text())
+	_left_label.name = "LeftLabel"
+	_left_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var left_style := UiStyle.slab()
+	left_style.content_margin_left = SCORE_PAD
+	left_style.content_margin_right = SCORE_PAD
+	_left_label.add_theme_stylebox_override(&"normal", left_style)
+	row.add_child(_left_label)
 
 
 ## 右上的一顆石板膠囊：圖示加數字。
