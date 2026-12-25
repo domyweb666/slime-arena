@@ -325,7 +325,7 @@ func body_scale() -> float:
 
 ## 走路最快幾公尺／秒（揮劍時比較慢）。
 func current_move_speed() -> float:
-	return stats.move_speed * (stats.attack_move_scale if melee.is_attacking() else 1.0) * limits.speed_scale()
+	return stats.move_speed * (stats.attack_move_scale if melee.is_attacking() else 1.0) * limits.speed_scale() * slash.charge_move_scale()
 
 
 ## 胸口離腳底多高（打擊特效噴在這裡）。

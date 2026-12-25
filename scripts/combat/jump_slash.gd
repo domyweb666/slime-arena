@@ -52,6 +52,15 @@ var _cast_is_followup := false
 var _cast_is_finisher := false
 ## 這一下花掉了一格（不是額外出手、不是三連斬）。實驗規則「連斬」：這種出手打中人才還一格。
 var _cast_used_charge := false
+## 這一下的曲線：上升到滯空的幾成、頂端停頓到幾成結束、是不是樣張「重摔」那組曲線（SlashStyle，出手當下決定）。
+var _rise_ratio := 0.0
+var _hang_end_ratio := 0.0
+var _cast_heavy := false
+## 這一下落地後硬直幾秒。
+var _recovery_time := 0.0
+## 樣張「蓄力」：瞄準按住了幾秒（只有本機玩家、放得出來的時候才累計）；這一下出手時蓄了幾成（0～1）。
+var _charge_time := 0.0
+var _cast_charge := 0.0
 
 ## 必殺「三連斬」的狀態（剩幾斬、剩幾秒），在 _ready 建。
 var finisher: Finisher
@@ -65,6 +74,9 @@ func _ready() -> void:
 		_cfg.slash_rise_ratio < _cfg.slash_hang_end_ratio,
 		"slash_rise_ratio 必須小於 slash_hang_end_ratio（起跳要在停頓結束前完成）"
 	)
+	_rise_ratio = _cfg.slash_rise_ratio
+	_hang_end_ratio = _cfg.slash_hang_end_ratio
+	_recovery_time = _cfg.slash_recovery_time
 	finisher = Finisher.new()
 	finisher.name = "Finisher"
 	add_child(finisher)
@@ -109,7 +121,49 @@ func next_cast_radius() -> float:
 	var radius := _character.slash_radius()
 	if finisher.is_active():
 		radius *= _cfg.finisher_radius_scale
-	return radius
+	return radius * (1.0 + SlashStyle.CHARGE_RADIUS * charge_ratio())
+
+
+## 樣張「蓄力」：現在蓄了幾成（0～1；沒在蓄就是 0）。
+func charge_ratio() -> float:
+	return clampf((_charge_time - SlashStyle.CHARGE_DELAY) / SlashStyle.CHARGE_FULL, 0.0, 1.0)
+
+
+## 最近一次出手蓄了幾成（落地特效用；下一次出手才會變）。
+func cast_charge() -> float:
+	return _cast_charge
+
+
+## 現在最遠能跳多遠：蓄力會變遠。
+func aim_range() -> float:
+	return _character.stats.slash_range * (1.0 + SlashStyle.CHARGE_RANGE * charge_ratio())
+
+
+## 蓄力中跑速剩幾成（沒在蓄就是 1）。
+func charge_move_scale() -> float:
+	return lerpf(1.0, SlashStyle.CHARGE_MOVE, clampf(charge_ratio() * 3.0, 0.0, 1.0))
+
+
+## 最近一次出手用的是樣張「重摔」那組節奏（外觀配動作用）。
+func is_heavy_cast() -> bool:
+	return _cast_heavy
+
+
+## 滯空中現在是哪一段：0 上升、1 頂端停頓、2 往下砸。
+func air_phase() -> int:
+	var ratio := air_progress()
+	if ratio < _rise_ratio:
+		return 0
+	return 1 if ratio < _hang_end_ratio else 2
+
+
+## 落地後過了幾秒（不在落地硬直裡就是 0）。
+func recovery_elapsed() -> float:
+	return _cast_time if _character.state == SlimeCharacter.State.RECOVERY else 0.0
+
+
+func recovery_time() -> float:
+	return _recovery_time
 
 
 ## 最近一次出手是三連斬（落地特效、測試用；下一次出手才會變）。
@@ -124,6 +178,7 @@ func is_instant_cast() -> bool:
 
 func tick_cooldown(delta: float) -> void:
 	cooldown_left = maxf(cooldown_left - delta, 0.0)
+	_tick_charge(delta)
 	_tick_buffer(delta)
 	# 三連斬的倒數跟冷卻一起走（被定格時一起停）。
 	finisher.tick(delta)
@@ -172,7 +227,7 @@ func air_progress() -> float:
 func is_rising() -> bool:
 	if _character.state != SlimeCharacter.State.AIRBORNE:
 		return false
-	var fall_start := INSTANT_RISE_RATIO if _cast_instant else _cfg.slash_hang_end_ratio
+	var fall_start := INSTANT_RISE_RATIO if _cast_instant else _hang_end_ratio
 	return air_progress() < fall_start
 
 
@@ -204,6 +259,7 @@ func update_aim(world_point: Vector3) -> void:
 
 func cancel_aim() -> void:
 	is_aiming = false
+	_charge_time = 0.0
 
 
 ## 成名技的跳躍落地也用跳斬的落地特效：告訴特效這一圈多大。
@@ -228,6 +284,7 @@ func release_toward(offset: Vector3) -> bool:
 	if _character.can_slash():
 		_start_cast(_character.global_position + offset)
 		return true
+	_charge_time = 0.0
 	if _can_buffer():
 		_buffer_left = _cfg.slash_input_buffer
 		_buffered_offset = offset
@@ -286,12 +343,22 @@ func _tick_buffer(delta: float) -> void:
 func interrupt() -> void:
 	is_aiming = false
 	_buffer_left = 0.0
+	_charge_time = 0.0
+
+
+## 樣張「蓄力」：本機玩家瞄準按著、而且現在放得出來，才累計。
+func _tick_charge(delta: float) -> void:
+	if not SlashStyle.charging() or not _character.is_local_player or not is_aiming or not _character.can_slash():
+		_charge_time = 0.0
+		return
+	_charge_time += delta
 
 
 ## 復活時恢復基礎跳斬（三連斬死掉時已經沒了，這裡再確認一次）。
 func reset() -> void:
 	is_aiming = false
 	_buffer_left = 0.0
+	_charge_time = 0.0
 	cooldown_left = 0.0
 	_followup_ready = false
 	_cast_is_finisher = false
@@ -303,7 +370,7 @@ func clamp_target(world_point: Vector3) -> Vector3:
 	var origin := _character.global_position
 	var offset := world_point - origin
 	offset.y = 0.0
-	offset = offset.limit_length(_character.stats.slash_range)
+	offset = offset.limit_length(aim_range())
 	return ArenaBounds.clamp_point(origin + offset, _character.solid_radius())
 
 
@@ -318,27 +385,38 @@ func update_cast(delta: float) -> void:
 				GameEvents.slash_jumped.emit(_character)
 		SlimeCharacter.State.AIRBORNE:
 			var ratio := air_progress()
-			_character.global_position = _cast_start.lerp(cast_target, _travel_curve(ratio, _cast_instant))
-			_character.visual_height = _jump_height * _height_curve(ratio, _cast_instant)
+			var shape := Vector3(_rise_ratio, _hang_end_ratio, float(_cast_heavy))
+			_character.global_position = _cast_start.lerp(cast_target, _travel_curve(ratio, _cast_instant, shape))
+			_character.visual_height = _jump_height * _height_curve(ratio, _cast_instant, shape)
 			if ratio >= 1.0:
 				_land()
 			else:
 				_check_air_clash()
 		SlimeCharacter.State.RECOVERY:
-			if _cast_time >= _cfg.slash_recovery_time:
+			if _cast_time >= _recovery_time:
 				_character.state = SlimeCharacter.State.FREE
 
 
 func _start_cast(target: Vector3) -> void:
+	# 蓄力的遠近、圈的大小都照放開這一刻蓄了幾成算，算完才歸零。
+	_cast_charge = charge_ratio()
 	cast_target = clamp_target(target)
 	_cast_start = _character.global_position
 	var offset := cast_target - _cast_start
 	var distance := offset.length()
 	_cast_instant = _has_instant_book()
 	_cast_radius = next_cast_radius()
+	_charge_time = 0.0
 	_windup_time = _windup_time_for(_cast_instant)
+	if _cast_charge > 0.0 and not _cast_instant:
+		_windup_time = lerpf(_windup_time, SlashStyle.CHARGE_WINDUP, _cast_charge)
 	_air_time = _air_time_for(distance, _cast_instant)
-	_jump_height = _jump_height_for(distance, _cast_instant)
+	_jump_height = _jump_height_for(distance, _cast_instant) * (1.0 + SlashStyle.CHARGE_HEIGHT * _cast_charge)
+	var shape := _shape_for(distance, _cast_instant)
+	_rise_ratio = shape.x
+	_hang_end_ratio = shape.y
+	_cast_heavy = shape.z > 0.5
+	_recovery_time = SlashStyle.RECOVERY if _cast_heavy else _cfg.slash_recovery_time
 	_cast_time = 0.0
 	# 三連斬：先記下冷卻與額外出手，下面照常算完再還原（這一下不進冷卻、不用掉額外出手），用掉一斬。
 	_cast_is_finisher = finisher.is_active()
@@ -374,8 +452,10 @@ func _land() -> void:
 
 
 func _resolve_landing() -> void:
+	# 蓄力：打飛比較遠（傷害不加）；沒蓄力就照原本的距離（-1）。
+	var knock := _cfg.knockback_distance * (1.0 + SlashStyle.CHARGE_KNOCK * _cast_charge) if _cast_charge > 0.0 else -1.0
 	var result := DamageSystem.circle_attack(
-		_character, cast_target, _cast_radius, _character.stats.slash_damage
+		_character, cast_target, _cast_radius, _character.stats.slash_damage, knock
 	)
 	var books := _character.inventory
 	# 二段跳斬：冷卻好的那一下落地後，送一次額外出手（額外那一下、三連斬那幾下都不再送）。
@@ -436,13 +516,26 @@ func _has_instant_book() -> bool:
 
 
 func _windup_time_for(instant: bool) -> float:
-	return _cfg.instant_windup_time if instant else _cfg.slash_windup_time
+	if instant:
+		return _cfg.instant_windup_time
+	return SlashStyle.WINDUP if SlashStyle.heavy() else _cfg.slash_windup_time
 
 
 func _air_time_for(distance: float, instant: bool) -> float:
 	if instant:
 		return _cfg.instant_air_time_base + distance * _cfg.instant_air_time_per_unit
+	if SlashStyle.heavy():
+		return SlashStyle.air_time(distance)
 	return _cfg.slash_air_time_base + distance * _cfg.slash_air_time_per_unit
+
+
+## 跳 distance 公尺這一下的曲線：x 上升到滯空的幾成、y 頂端停頓到幾成結束、z 是 1 就用樣張「重摔」那組曲線。
+func _shape_for(distance: float, instant: bool) -> Vector3:
+	if instant or not SlashStyle.heavy():
+		return Vector3(_cfg.slash_rise_ratio, _cfg.slash_hang_end_ratio, 0.0)
+	var total := SlashStyle.air_time(distance)
+	var rise := SlashStyle.rise_time(distance)
+	return Vector3(rise / total, (rise + SlashStyle.HANG) / total, 1.0)
 
 
 ## 瞄準預覽用：照身上現在的書，從 start 跳到 target，滯空進度 ratio（0～1）時人在哪。
@@ -451,8 +544,9 @@ func preview_point(start: Vector3, target: Vector3, ratio: float) -> Vector3:
 	var instant := _has_instant_book()
 	var offset := target - start
 	offset.y = 0.0
-	var point := start.lerp(target, _travel_curve(ratio, instant))
-	point.y = _jump_height_for(offset.length(), instant) * _height_curve(ratio, instant)
+	var shape := _shape_for(offset.length(), instant)
+	var point := start.lerp(target, _travel_curve(ratio, instant, shape))
+	point.y = _jump_height_for(offset.length(), instant) * _height_curve(ratio, instant, shape)
 	return point
 
 
@@ -464,11 +558,13 @@ func _jump_height_for(distance: float, instant: bool) -> float:
 
 ## 高度曲線 0→1→0：爆發起跳 → 頂端停頓（微微下沉） → 越掉越快砸下。
 ## 刻意不照真實物理（真實是左右對稱的拋物線），要的是蓄力砸地的力量感。
-func _height_curve(ratio: float, instant: bool) -> float:
+func _height_curve(ratio: float, instant: bool, shape: Vector3) -> float:
 	if instant:
 		return _instant_height_curve(ratio)
-	var rise := _cfg.slash_rise_ratio
-	var hang_end := _cfg.slash_hang_end_ratio
+	var rise := shape.x
+	var hang_end := shape.y
+	if shape.z > 0.5:
+		return _heavy_height_curve(ratio, rise, hang_end)
 	if ratio < rise:
 		return 1.0 - pow(1.0 - ratio / rise, RISE_POWER)
 	if ratio < hang_end:
@@ -480,10 +576,12 @@ func _height_curve(ratio: float, instant: bool) -> float:
 
 
 ## 水平進度 0→1：起跳到停頓一路等速往前飛，砸下時水平也加速，整段是直接撲過去。
-func _travel_curve(ratio: float, instant: bool) -> float:
+func _travel_curve(ratio: float, instant: bool, shape: Vector3) -> float:
 	if instant:
 		return ratio
-	var hang_end := _cfg.slash_hang_end_ratio
+	var hang_end := shape.y
+	if shape.z > 0.5:
+		return _heavy_travel_curve(ratio, shape.x, hang_end)
 	if ratio < hang_end:
 		return HANG_TRAVEL * ratio / hang_end
 	return lerpf(HANG_TRAVEL, 1.0, (ratio - hang_end) / (1.0 - hang_end))
@@ -496,3 +594,25 @@ func _instant_height_curve(ratio: float) -> float:
 		return 1.0 - (1.0 - up) * (1.0 - up)
 	var down := (ratio - INSTANT_RISE_RATIO) / (1.0 - INSTANT_RISE_RATIO)
 	return 1.0 - pow(down, INSTANT_FALL_POWER)
+
+
+## 樣張「重摔」的高度曲線 0→1→0：上升看得到（不是一瞬間彈上去）→ 頂端停一下 → 一開始慢、越掉越快砸下。
+func _heavy_height_curve(ratio: float, rise: float, hang_end: float) -> float:
+	if ratio < rise:
+		return 1.0 - pow(1.0 - ratio / rise, SlashStyle.RISE_POWER)
+	if ratio < hang_end:
+		var t := (ratio - rise) / (hang_end - rise)
+		return 1.0 - (1.0 - SlashStyle.HANG_SAG) * smoothstep(0.0, 1.0, t)
+	var down := (ratio - hang_end) / (1.0 - hang_end)
+	var fallen := SlashStyle.FALL_KICK * down + (1.0 - SlashStyle.FALL_KICK) * pow(down, SlashStyle.FALL_POWER)
+	return SlashStyle.HANG_SAG * (1.0 - fallen)
+
+
+## 樣張「重摔」的水平進度 0→1：上升時往前飛、頂端幾乎停住、砸下時斜斜撲向落點。
+func _heavy_travel_curve(ratio: float, rise: float, hang_end: float) -> float:
+	if ratio < rise:
+		return SlashStyle.RISE_TRAVEL * ratio / rise
+	if ratio < hang_end:
+		return lerpf(SlashStyle.RISE_TRAVEL, SlashStyle.HANG_TRAVEL, (ratio - rise) / (hang_end - rise))
+	var down := (ratio - hang_end) / (1.0 - hang_end)
+	return lerpf(SlashStyle.HANG_TRAVEL, 1.0, pow(down, 1.5))

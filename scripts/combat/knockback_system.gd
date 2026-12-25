@@ -23,6 +23,8 @@ var _distance := 0.0
 var _duration := 0.0
 ## 這次彈多高。
 var _height := 0.0
+## 這次先快後慢的曲線次方（2 = 原本：速度直線降到 0）。
+var _power := 2.0
 ## 連鎖碰撞（實驗規則 exp_crash）：這次擊飛會不會撞人、撞牆反彈（只有被跳斬打飛、被別人撞飛才會，arm_crash 打開）。
 var _crash_armed := false
 ## 最一開始出手的人（被我撞到的人，擊殺算他的）、這次不能再撞的人、我是第幾層（0 = 直接被跳斬打飛）。
@@ -46,7 +48,9 @@ func start(direction: Vector3, start_height: float, distance: float, duration :=
 	var multiplier := hurt_multiplier(_character.health.ratio())
 	_direction = Vector3(direction.x, 0.0, direction.z).normalized()
 	_distance = distance * multiplier
-	_height = _cfg.knockback_height if height < 0.0 else height
+	# 樣張「裂地」：一開始衝得更猛、後面更慢，彈得高一點；距離與時間不變，所以落點一樣。普攻那種自己給高度的輕推不套。
+	_power = SlashStyle.KNOCK_POWER if SlashStyle.cracking() and height < 0.0 else 2.0
+	_height = (SlashStyle.KNOCK_HEIGHT if _power > 2.0 else _cfg.knockback_height) if height < 0.0 else height
 	_duration = (_cfg.knockback_time if duration < 0.0 else duration) * pow(multiplier, _cfg.knockback_hurt_time_share)
 	_time = 0.0
 	_start_height = start_height
@@ -94,7 +98,7 @@ func update(delta: float) -> bool:
 	# 這一格走「曲線上這一格的起點到終點」那麼長。拿這一格最後的速度乘時間的話，格子越長走得越短。
 	_character.velocity = _direction * (_distance * maxf(_travelled(ratio) - before, 0.0) / maxf(delta, 0.0001))
 	# 現在飛多快（連鎖碰撞用）：一開始最快，線性降到 0。
-	var speed := _distance * 2.0 * (1.0 - ratio) / _duration
+	var speed := _speed_at(ratio)
 	# 撞到方塊圍牆或木箱只會被擋住（沿著滑），不扣血。
 	_character.move_and_slide()
 	_character.keep_in_arena()
@@ -117,14 +121,21 @@ func _crash_on_the_way(from: Vector3, delta: float) -> void:
 	for step in range(1, steps):
 		var share := float(step) / steps
 		var ratio := clampf((_time - delta * (1.0 - share)) / _duration, 0.0, 1.0)
-		if _distance * 2.0 * (1.0 - ratio) / _duration >= _cfg.exp_crash_min_speed:
+		if _speed_at(ratio) >= _cfg.exp_crash_min_speed:
 			_crash_into_others(from.lerp(to, share))
 
 
 ## 飛到 ratio 的時候走了全程的幾成：先快後慢。每秒 60 格一格一格加起來剛好就是這條，
 ## 所以飛完會比全程少一格的份（1 - REFERENCE_STEP / 飛幾秒），數值都是照這樣調的，不要補回去。
 func _travelled(ratio: float) -> float:
+	if _power > 2.0:
+		return (1.0 - pow(1.0 - ratio, _power)) * (1.0 - REFERENCE_STEP / _duration)
 	return ratio * (2.0 - ratio - REFERENCE_STEP / _duration)
+
+
+## 飛到 ratio 的時候多快（公尺／秒）：原本的曲線是 2 ×（1 − ratio）× 距離 ÷ 時間。
+func _speed_at(ratio: float) -> float:
+	return _distance * _power * pow(1.0 - ratio, _power - 1.0) / _duration
 
 
 ## 撞牆反彈：貼到圓牆、而且還在往外飛，就照那一點的法線彈開，剩下的距離打折。

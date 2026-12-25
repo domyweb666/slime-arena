@@ -127,7 +127,7 @@ func _update_aim() -> void:
 		slash.begin_aim()
 	if _aim_stick.is_pressed:
 		var stick: Vector2 = _aim_stick.raw_value
-		var offset := Vector3(stick.x, 0.0, stick.y) * _character.stats.slash_range
+		var offset := Vector3(stick.x, 0.0, stick.y) * slash.aim_range()
 		slash.update_aim(_character.global_position + offset)
 	else:
 		slash.update_aim(_mouse_ground_point())
@@ -136,7 +136,7 @@ func _update_aim() -> void:
 func _on_aim_stick_released(final_value: Vector2) -> void:
 	var slash := _character.slash
 	if final_value.length() >= AIM_CANCEL_THRESHOLD:
-		slash.release_toward(Vector3(final_value.x, 0.0, final_value.y) * _character.stats.slash_range)
+		slash.release_toward(Vector3(final_value.x, 0.0, final_value.y) * slash.aim_range())
 	elif _aim_stick.peak < AIM_CANCEL_THRESHOLD:
 		slash.release_toward(_tap_offset())
 	else:

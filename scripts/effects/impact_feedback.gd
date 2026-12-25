@@ -85,6 +85,11 @@ var finale_time_scale := 1.0:
 var _camera_rig: CameraRig
 var _cfg: GameConfig
 var _slowmo_left := 0.0
+## 跳斬樣張：整個畫面頓一小格還剩幾秒、離可以再頓一次還有幾秒（都是真實時間）。
+var _freeze_left := 0.0
+var _freeze_gap := 0.0
+## 跳斬樣張的演出（樣式 0 時什麼都不做）。
+var slash_show: SlashShow
 ## 玩家連續擊殺幾隻，與離歸零還剩幾秒（真實時間）。
 var kill_streak := 0
 var _kill_streak_left := 0.0
@@ -126,6 +131,10 @@ func _ready() -> void:
 	screen_flash = ScreenFlash.new()
 	screen_flash.name = "ScreenFlash"
 	add_child(screen_flash)
+	# 排在上面那些事件之後才接：它的東西加在原本的落地特效後面。
+	slash_show = SlashShow.new()
+	slash_show.setup(self, _camera_rig)
+	add_child(slash_show)
 
 
 func _exit_tree() -> void:
@@ -140,6 +149,11 @@ func _process(delta: float) -> void:
 			kill_streak = 0
 	_update_knockback_trails(delta)
 	_ensure_trails()
+	_freeze_gap = maxf(_freeze_gap - real_delta, 0.0)
+	if _freeze_left > 0.0:
+		_freeze_left -= real_delta
+		if _freeze_left <= 0.0:
+			_apply_time_scale()
 	if _slowmo_left <= 0.0:
 		return
 	_slowmo_left -= real_delta
@@ -695,8 +709,20 @@ func _start_slowmo() -> void:
 	_apply_time_scale()
 
 
+## 跳斬樣張：整個畫面頓 seconds 秒（真實時間）。跟擊殺慢動作同一套（改 Engine.time_scale，頓完照原本的慢動作接下去）。
+## 正在頓、或剛頓完 FREEZE_GAP 秒內再叫不會疊加，所以好幾個人連著砸也不會一直卡。
+func freeze_frame(seconds: float) -> void:
+	if seconds <= 0.0 or _freeze_left > 0.0 or _freeze_gap > 0.0:
+		return
+	_freeze_left = seconds
+	_freeze_gap = seconds + SlashStyle.FREEZE_GAP
+	_apply_time_scale()
+
+
 func _apply_time_scale() -> void:
 	var slow := _cfg.kill_slowmo_scale if _slowmo_left > 0.0 else 1.0
+	if _freeze_left > 0.0:
+		slow = minf(slow, SlashStyle.FREEZE_SCALE)
 	Engine.time_scale = base_time_scale * minf(slow, finale_time_scale)
 
 
