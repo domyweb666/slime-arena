@@ -221,7 +221,12 @@ func _test_line_up(tied: int) -> void:
 	var last := _gm.camera_rig.position
 	var heading := Vector3.ZERO
 	var clock := 0.0
+	var stacked := PackedStringArray()
 	while _gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE and clock < 4.0:
+		if clock > 0.4:
+			for name_shown in _stacked_names():
+				if not name_shown in stacked:
+					stacked.append(name_shown)
 		var step := _gm.camera_rig.position - last
 		last = _gm.camera_rig.position
 		fastest = maxf(fastest, step.length() / get_process_delta_time())
@@ -235,11 +240,25 @@ func _test_line_up(tied: int) -> void:
 		clock += get_process_delta_time()
 		await get_tree().process_frame
 	_check(fastest <= _gm.camera_rig.max_follow_speed() + 0.5 and not turned, "%d 人同分：鏡頭順順滑過去，沒有甩（最快每秒 %.1f 公尺）" % [tied, fastest])
+	_check(stacked.is_empty(), "%d 人同分：預告時敵人的名字不跟提示、大橫幅疊在一起（疊到的：%s）" % [tied, "、".join(stacked)])
 	var kept := true
 	for i in fighters.size():
 		kept = kept and fighters[i].flat_distance_to(spots[i]) < 0.05
 	await _frames(3)
 	_check(kept and _alive() == tied and not outside.controls_locked, "%d 人同分：預告時站著不動，解鎖後一個都沒少（圈外那個也在）" % tied)
+
+
+## 名字還看得到、卻跟時間下面的提示或中間的大橫幅疊在一起的敵人。
+func _stacked_names() -> PackedStringArray:
+	var overlay := _gm.hud._overlay
+	var found := PackedStringArray()
+	for character in overlay._shown_others():
+		if overlay._name_alphas.get(character, 1.0) < 0.35:
+			continue
+		var words := overlay.name_rect(character)
+		if words.intersects(overlay.notice_area) or words.intersects(overlay.banner_area):
+			found.append(character.display_name)
+	return found
 
 
 ## 時間到那一刻站在圈外：預告一開始就移回圈內（_test_line_up）。預告中才跑出圈的，預告時沒事，預告結束才出局。

@@ -335,9 +335,13 @@ func _update_notice(delta: float) -> void:
 	_notice.visible = _notice_left > 0.0 and not _respawn_label.visible and _match.is_running()
 
 
-## 那行提示壓到自己的身體或名牌：淡掉讓自己看得到，離開再淡回來。只看自己，不看敵人；時間牌不動。
+## 那行提示壓到自己的身體或名牌：淡掉讓自己看得到，離開再淡回來。敵人的名牌反過來，由 WorldOverlay 讓開提示；時間牌不動。
 func _fade_notice_over_player(delta: float) -> void:
 	var wanted := 1.0
+	_overlay.notice_area = Rect2()
+	for label: Label in [_notice, _respawn_label]:
+		if label.is_visible_in_tree() and _notice_line.modulate.a > NOTICE_PLATE_ALPHA:
+			_overlay.notice_area = label.get_global_rect()
 	if _player.is_alive():
 		for label: Label in [_notice, _respawn_label]:
 			if not label.visible:

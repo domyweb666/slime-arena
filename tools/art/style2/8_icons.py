@@ -312,7 +312,7 @@ def badges():
 if __name__ == "__main__":
     mu.Pen, mu.medallion = Pen, medallion
     mu.save = lambda img, name: out(img, "assets/league/%s.png" % name)
-    steps = {f.__name__: f for f in (boards, mu.banner, mu.icons, mu.pips, mu.venues, items, small, books, props, badges)}
+    steps = {f.__name__: f for f in (boards, mu.banner, mu.banner_big, mu.icons, mu.pips, mu.venues, items, small, books, props, badges)}
     for name in sys.argv[1:] or steps:                   # 只重畫幾組：python 8_icons.py props badges
         steps[name]()
     print("圖示與板子畫好了")

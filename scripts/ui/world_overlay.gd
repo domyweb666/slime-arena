@@ -67,6 +67,10 @@ const STUN_COLOR := Color(1.0, 0.9, 0.35)
 
 ## 畫面上緣中間的時間牌（GameHUD 給）：站在場地上緣時，名牌讓到它下面。
 var top_plate: Control
+## 時間下面那行提示現在占的一塊（GameHUD 每幀給，沒有就是空的）：別人的名牌先往旁邊讓，讓不開就收起名字，字才不會疊在一起。
+var notice_area := Rect2()
+## 畫面中間的大橫幅現在占的一塊（SuddenDeathHud 給）：底下的人把名字收起來，才不會只露出半截字。
+var banner_area := Rect2()
 
 var _camera: Camera3D
 var _characters: Array[SlimeCharacter] = []
@@ -125,6 +129,8 @@ func _shown_others() -> Array[SlimeCharacter]:
 func _lay_out_tags(delta: float) -> void:
 	var shown := _shown_others()
 	var taken: Array[Rect2] = []
+	if notice_area.has_area():
+		taken.append(notice_area)
 	if _characters.has(_player) and _player.is_alive():
 		taken.append(tag_rect(_player))
 	for character in shown:
@@ -141,15 +147,22 @@ func _lay_out_tags(delta: float) -> void:
 		if free:
 			bar.position.y += wanted
 			taken.append(bar)
+	if banner_area.has_area():
+		taken.append(banner_area)
 	for character in shown:
-		var anchor := bar_anchor(character) + Vector2(0.0, _tag_lifts[character])
-		var words := _tag_rect_at(character, anchor)
-		words.size.y -= BAR_SIZE.y + BAR_BORDER * 2.0 + 1.0
+		var words := name_rect(character)
 		var alpha: float = _name_alphas.get(character, 1.0)
 		var fits := not _hits_any(words if alpha > 0.5 else words.grow_individual(NAME_CLEARANCE, NAME_CLEARANCE, NAME_CLEARANCE, 0.0), taken)
 		_name_alphas[character] = move_toward(alpha, 1.0 if fits else 0.0, NAME_FADE_SPEED * delta)
 		if fits:
 			taken.append(words)
+
+
+## 別人的名字（含菁英的金冠）現在在畫面上占的一塊，不含血條。
+func name_rect(character: SlimeCharacter) -> Rect2:
+	var words := _tag_rect_at(character, bar_anchor(character) + Vector2(0.0, _tag_lifts[character]))
+	words.size.y -= BAR_SIZE.y + BAR_BORDER * 2.0 + 1.0
+	return words
 
 
 func _bar_rect(anchor: Vector2) -> Rect2:

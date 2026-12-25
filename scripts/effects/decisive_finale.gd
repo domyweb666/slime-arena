@@ -13,19 +13,19 @@ const LAYER := 2
 const SPOTLIGHT_SHADER := preload("res://shaders/finale_spotlight.gdshader")
 const TITLE_TEXT := "決勝！"
 const TITLE_FONT_SIZE := 150
-const TITLE_OUTLINE := 26
+const TITLE_OUTLINE := 18
 ## 字底下往右下錯開一層深色影子，看起來有厚度。
 const TITLE_SHADOW_OFFSET := Vector2(6.0, 10.0)
+## 大字從石牌正中間挪多少：驚嘆號只占一格的左半邊要往右，影子往下掉要往上，看起來才在正中間。
+const TITLE_NUDGE := Vector2(16.0, -6.0)
 ## 大字蓋出來：從幾倍大縮回原大、花幾秒（回彈緩動）。
 const TITLE_POP_SCALE := 2.4
 const TITLE_POP_TIME := 0.22
-## 大字底下的紅色斜帶：高度、比畫面寬多少、斜幾度、上下兩條奶油白細邊多粗、從中間往兩邊展開花幾秒。
+## 大字底下的石牌鐵框（紅色只留給警示）：高度、比大字左右各多多少、從中間往兩邊展開花幾秒。
 const BAND_HEIGHT := 190.0
-const BAND_WIDTH_RATIO := 1.3
-const BAND_TILT_DEG := -4.0
-const BAND_EDGE := 8.0
+const BAND_SIDE_ROOM := 56.0
 const BAND_OPEN_TIME := 0.14
-## 字和斜帶的中心放在畫面高度的哪裡（0 上、1 下）：偏上，鏡頭推近後擊殺點在畫面正中，不要被字蓋住。
+## 字和石牌的中心放在畫面高度的哪裡（0 上、1 下）：偏上，鏡頭推近後擊殺點在畫面正中，不要被字蓋住。
 const TITLE_CENTER_Y := 0.2
 ## 鏡頭推近的點：從被打的人往攻擊者挪幾成（最多挪幾公尺），兩個人靠得近時都框得進來；
 ## 離很遠（例如被打飛出圈才死）就以被打的人為主，不會兩邊都沒框到。
@@ -169,7 +169,7 @@ func _update_fade(t: float) -> void:
 		visible = false
 
 
-## 大字與紅帶：紅帶從中間往兩邊展開，字從大縮回原大（回彈）。
+## 大字與石牌：石牌從中間往兩邊展開，字從大縮回原大（回彈）。
 func _update_title(t: float) -> void:
 	if not _title_shown:
 		_title_shown = true
@@ -227,23 +227,11 @@ func _build() -> void:
 	_dim.material = _dim_material
 	_root.add_child(_dim)
 
-	# 橫帶：上下各一條亮銅細邊，中間是深色的鐵（紅色只留給警示）。
-	_band = Control.new()
+	_band = Panel.new()
+	_band.add_theme_stylebox_override(&"panel", LeagueStyle.board())
 	_band.name = "Band"
 	_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_band)
-	var edge := ColorRect.new()
-	edge.color = FlatPalette.GOLD
-	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_band.add_child(edge)
-	var fill := ColorRect.new()
-	fill.color = Color("1c1a2a")
-	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	fill.offset_top = BAND_EDGE
-	fill.offset_bottom = -BAND_EDGE
-	_band.add_child(fill)
 
 	_title = Label.new()
 	_title.name = "Title"
@@ -252,30 +240,29 @@ func _build() -> void:
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_title.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
-	_title.add_theme_color_override(&"font_color", FlatPalette.AMBER)
+	_title.add_theme_font_override(&"font", LeagueStyle.TITLE_FONT)
+	_title.add_theme_color_override(&"font_color", LeagueStyle.GOLD)
 	_title.add_theme_constant_override(&"outline_size", TITLE_OUTLINE)
-	_title.add_theme_color_override(&"font_outline_color", FlatPalette.INK)
-	_title.add_theme_color_override(&"font_shadow_color", FlatPalette.INK)
+	_title.add_theme_color_override(&"font_outline_color", LeagueStyle.INK)
+	_title.add_theme_color_override(&"font_shadow_color", LeagueStyle.INK)
 	_title.add_theme_constant_override(&"shadow_offset_x", int(TITLE_SHADOW_OFFSET.x))
 	_title.add_theme_constant_override(&"shadow_offset_y", int(TITLE_SHADOW_OFFSET.y))
 	_title.add_theme_constant_override(&"shadow_outline_size", TITLE_OUTLINE)
 	_root.add_child(_title)
 
 
-## 照現在的畫面大小擺紅帶與大字（置中，縮放、旋轉都以中心為準）。
+## 照現在的畫面大小擺石牌與大字（置中，縮放以中心為準）。
 func _layout() -> void:
 	var view := get_viewport().get_visible_rect().size
 	var center := Vector2(view.x * 0.5, view.y * TITLE_CENTER_Y)
-	var band_size := Vector2(view.x * BAND_WIDTH_RATIO, BAND_HEIGHT)
+	var title_size := _title.get_combined_minimum_size()
+	var band_size := Vector2(title_size.x + BAND_SIDE_ROOM * 2.0, BAND_HEIGHT)
 	_band.size = band_size
 	_band.position = center - band_size * 0.5
 	_band.pivot_offset = band_size * 0.5
-	_band.rotation = deg_to_rad(BAND_TILT_DEG)
-	var title_size := _title.get_combined_minimum_size()
 	_title.size = title_size
-	_title.position = center - title_size * 0.5
+	_title.position = center - title_size * 0.5 + TITLE_NUDGE
 	_title.pivot_offset = title_size * 0.5
-	_title.rotation = deg_to_rad(BAND_TILT_DEG)
 
 
 func _seconds_since(start_usec: int) -> float:

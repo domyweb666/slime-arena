@@ -205,6 +205,7 @@ func _build_plate() -> void:
 	row.add_child(words)
 	_name_label = _add_label(words, NAME_FONT_SIZE, UiStyle.text())
 	_name_label.name = "Name"
+	_name_label.add_theme_font_override(&"font", LeagueStyle.TITLE_FONT)
 	_line_label = _add_label(words, LINE_FONT_SIZE, UiStyle.text())
 	_line_label.name = "Line"
 

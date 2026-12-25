@@ -253,6 +253,20 @@ def banner():
     save(pen.result(), "banner")
 
 
+def banner_big():
+    """對戰中大字（突然死亡！）用的紅布：跟 banner 同一個樣子，放大 2.4 倍重畫，大字底下的邊才不會糊。"""
+    k = 2.4
+    w, h, tail = 1200, 422, 84 * k
+    pen = Pen(w, h)
+    for flip in (False, True):
+        pts = [(8, 34 * k), (tail + 34 * k, 34 * k), (tail + 34 * k, h - 10), (8, h - 10), (44 * k, (h + 26 * k) / 2)]
+        pen.poly([(w - x, y) for x, y in pts] if flip else pts, (112, 24, 20), bevel=6, outline=7)
+    pen.box(tail, 8 * k, w - tail, h - 30 * k, RED, bevel=12, outline=7, mottle=0.1)
+    for y in (16 * k, h - 48 * k):
+        pen.box(tail, y, w - tail, y + 9 * k, GOLD, bevel=8, outline=3)
+    save(pen.result(), "banner_big")
+
+
 # ---------- 圖示 ----------
 
 def medallion(pen, color, s=192):
@@ -506,4 +520,5 @@ if __name__ == "__main__":
     icons()
     pips()
     venues()
+    banner_big()
     print("畫好了：", len(list(OUT.glob("*.png"))), "張")

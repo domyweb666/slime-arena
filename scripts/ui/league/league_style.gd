@@ -24,6 +24,8 @@ const MARGIN := Vector2(28.0, 18.0)
 ## 一般按鈕多高（手機上 60 × 1.625 = 98 像素）。
 const BUTTON_HEIGHT := 60.0
 const PRESS_DEPTH := 6.0
+## big_ribbon() 整塊多高（含兩頭燕尾）。
+const BIG_RIBBON_HEIGHT := 211.0
 
 static var _textures: Dictionary[String, Texture2D] = {}
 
@@ -108,6 +110,15 @@ static func banner(text: String, font_size := 40) -> Label:
 	made.add_theme_stylebox_override(&"normal", style)
 	made.custom_minimum_size.y = 88.0
 	return made
+
+
+## 對戰中大字底下的紅布（「突然死亡！」）：跟 banner() 同一塊布，放大重畫的，高度固定 BIG_RIBBON_HEIGHT，只拉寬。
+static func big_ribbon() -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = texture("banner_big")
+	style.texture_margin_left = 148.0
+	style.texture_margin_right = 148.0
+	return style
 
 
 static func picture(source: Texture2D, size: Vector2) -> TextureRect:
