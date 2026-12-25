@@ -3,7 +3,9 @@ extends Node
 ## 用法：godot --path . --fixed-fps 60 -- --autotest → 操作、戰鬥、搖桿、無敵、技能書、縮圈、
 ##                                                 撿取模式、問號箱與五個道具、打到目標殺數結束（這場用「書和道具都有」）
 ##       godot --path . --fixed-fps 60 -- --autotest --aitest   → 只跑電腦對手那幾項（打法、難度、四種打法的行為），不截圖，可以加 --headless
-##       godot --path . --fixed-fps 60 -- --autotest --timeup   → 跑滿 180 秒、時間到同分進突然死亡、打到分出勝負
+##       godot --path . --fixed-fps 60 -- --autotest --timeup   → 跑滿 180 秒、時間到活著的全部進突然死亡、打到只剩一個人
+## 這裡開的是測試專用的設定（GameConfig 的預設：多條命、有殺數目標），單項測試才能反覆打倒、復活。
+## 正式規則（一條命、沒有殺數目標、自己倒下就結束）在 RulesTest、LeagueTest、MenuTest、SuddenTest 驗。
 ## --fixed-fps 60：每一幀都算六十分之一秒，量的是遊戲時間。照真實時間跑的話，機器一忙一幀就跳過好幾步，煙尾、拖尾會少量到幾個。
 ## 會模擬真的鍵盤、滑鼠、觸控事件（走跟玩家一樣的輸入路徑），逐項檢查並截圖到 .autotest/。
 
@@ -2158,7 +2160,7 @@ func _test_notice_fade() -> void:
 	_park_enemies()
 	await _settle()
 	var top := -(_cfg.arena_half_size - _cfg.body_radius)
-	var goal := GameHUD.GOAL_TEXT % _gm.match_manager.rules.kill_target
+	var goal := GameHUD.GOAL_TEXT
 	_gm.hud._show_notice(goal, FlatPalette.CREAM, 30.0)
 	_ready_fighter(_player, Vector3(0, 0, 3))
 	_place(_dummy, Vector3(0, 0, top))
@@ -2222,7 +2224,7 @@ func _test_foot_rings() -> void:
 	for color in TeamPalette.COLORS:
 		not_body_color = not_body_color and color != own_color
 	var own_ok := (
-		own.is_visible_in_tree() and own_color == _player.body_color.lightened(0.15) and not_body_color
+		own.is_visible_in_tree() == GladiatorVisual.SHOW_OWN_FOOT_RING and own_color == _player.body_color.lightened(0.15) and not_body_color
 		and own_fill.a > 0.2 and own_fill.a < 0.5
 		and own_outline != null and not own_outline.visible and outline_color == FlatPalette.INK
 	)
@@ -2232,7 +2234,8 @@ func _test_foot_rings() -> void:
 			continue
 		var ring := character.visual.foot_ring()
 		enemies_ok = enemies_ok and ring != null and not ring.is_visible_in_tree()
-	_check(own_ok and enemies_ok, "腳下的圈：只有自己有（奶油白外環與圓盤、深色描邊，不是角色色），敵人的圈節點在但不顯示")
+	# 2026-12-25 自己腳下那一圈拿掉了（GladiatorVisual.SHOW_OWN_FOOT_RING 是 false）：節點與顏色都還在，只是不顯示；開回來就要看得到。
+	_check(own_ok and enemies_ok, "腳下的圈：自己的%s（奶油白外環與圓盤、深色描邊，不是角色色），敵人的圈節點在但不顯示" % ("看得到" if GladiatorVisual.SHOW_OWN_FOOT_RING else "也不顯示"))
 	_check(
 		own.global_position.y < 0.1 and own.scale.x > _cfg.body_radius,
 		"腳下的圈貼在地上（離地 %.2f）、比身體大一圈（半徑 %.2f）" % [own.global_position.y, own.scale.x],
@@ -2244,8 +2247,8 @@ func _test_foot_rings() -> void:
 	await _until(func() -> bool: return _player.visual_height > 1.5, 1.5)
 	var flat_offset := Vector2(own.global_position.x - _player.global_position.x, own.global_position.z - _player.global_position.z)
 	_check(
-		own.is_visible_in_tree() and own.global_position.y < 0.1 and flat_offset.length() < 0.01,
-		"跳起來時腳下的圈留在地上、跟著人走",
+		own.is_visible_in_tree() == GladiatorVisual.SHOW_OWN_FOOT_RING and own.global_position.y < 0.1 and flat_offset.length() < 0.01,
+		"跳起來時腳下的圈（%s）留在地上、跟著人走" % ("看得到" if GladiatorVisual.SHOW_OWN_FOOT_RING else "不顯示"),
 	)
 	await _settle()
 
@@ -3004,14 +3007,15 @@ func _test_item_death_clear() -> void:
 	await _settle()
 
 
-## 命數與出局：命用完出局不再復活、排名與 HUD 標出局、最後一圈開始縮之後死了直接出局、玩家出局進觀戰。
+## 命數與出局（測試用的多條命）：命用完出局不再復活、排名與 HUD 標出局、最後一圈開始縮之後死了直接出局。
+## 玩家自己出局這場就當下結束（不再有觀戰），那一段在 RulesTest、MenuTest 各開一場驗，這裡不能做：做了整組就結束了。
 func _test_lives_and_elimination() -> void:
 	await _settle()
 	var mm := _gm.match_manager
 	var saved_lives := _cfg.lives
 	var notice := _hud_label("Notice")
 	var lives_label := _hud_label("LivesLabel")
-	var respawn_label := _hud_label("RespawnLabel")
+	var left_label := _hud_label("LeftLabel")
 	var home := Vector3(0, 0, 1.5)
 	_ready_fighter(_player, home)
 
@@ -3028,6 +3032,11 @@ func _test_lives_and_elimination() -> void:
 	_ready_fighter(_dummy, Vector3(-3, 0, -2))
 	_kill_by_zone(_dummy)
 	_check(mm.is_eliminated(_dummy), "命用完就出局")
+	await _frames(2)
+	_check(
+		left_label.is_visible_in_tree() and left_label.text == GameHUD.LEFT_TEXT % (_gm.characters.size() - 1) and not lives_label.is_visible_in_tree(),
+		"有人出局，右上角「%s」馬上少一個人；命數那一顆不顯示" % left_label.text,
+	)
 	_check_middle_clear("別人出局")
 	await _wait(_cfg.respawn_delay + 1.0)
 	_check(not _dummy.is_alive(), "出局的人不會復活")
@@ -3038,24 +3047,8 @@ func _test_lives_and_elimination() -> void:
 	_check(mm.is_running(), "還有好幾個人沒出局，比賽繼續")
 	_revive(_dummy, Vector3(-3, 0, -2))
 
-	# 玩家只剩一條命：被圈扣死就出局，時間下面的小字寫觀戰中。
-	_cfg.lives = 1
-	_player.deaths = 0
-	_ready_fighter(_player, home)
-	_kill_by_zone(_player)
 	await _frames(2)
-	_check(
-		mm.is_eliminated(_player) and respawn_label.visible and respawn_label.text == GameHUD.SPECTATE_TEXT,
-		"玩家出局，小字馬上寫「%s」" % respawn_label.text,
-	)
-	_check_middle_clear("玩家出局")
-	await _wait(_cfg.respawn_delay + 0.5)
-	_check(
-		not _player.is_alive() and respawn_label.visible and respawn_label.text == GameHUD.SPECTATE_TEXT,
-		"玩家出局後不復活，畫面寫「%s」" % respawn_label.text,
-	)
-	_check(lives_label.text == "0", "右上角命數寫 0（%s）" % lives_label.text)
-	_revive(_player, home)
+	_check(left_label.text == GameHUD.LEFT_TEXT % _gm.characters.size(), "（把出局的人放回場上，右上角回到「%s」）" % left_label.text)
 
 	# 最後一圈開始縮的那一刻起，命再多死了也直接出局。
 	_cfg.lives = 999
@@ -3536,7 +3529,8 @@ func _flat_gap(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
 
 
-## AI 全開、時間快轉，玩家掛機，打到分出勝負（最後活著的人，或時間到活著的人裡擊殺最多）。
+## AI 全開、時間快轉，玩家掛機，打到結束：有人先殺滿（測試用的殺數目標）、只剩一個人，或玩家自己出局（當下結束）。
+## 玩家一出局這場就結束，所以第一圈開始縮之前先讓他無敵（電腦不打無敵的人），這場才打得到出書、出箱、縮圈。
 ## 這場用「書和道具都有」模式，順便看 AI 撿箱子、用道具。每次死亡都檢查出局規則。
 func _test_full_match() -> void:
 	var saved_mode := _cfg.pickup_mode
@@ -3578,12 +3572,17 @@ func _test_full_match() -> void:
 	# 那時已經有人超過的話，改成再多一殺就贏，贏的才會是殺最多的那個。
 	var kill_target := mm.rules.kill_target
 	var shot_taken := false
+	var protected := true
 	var deadline := FrameClock.usec() + 150000000
 	while _gm.match_manager.is_running() and FrameClock.usec() < deadline:
 		if not saw_shrink[0]:
 			mm.rules.kill_target = maxi(kill_target, mm.get_ranking()[0].kills + _gm.characters.size())
+			_player.invuln_left = 1000.0
 		elif mm.rules.kill_target > mm.get_ranking()[0].kills + 1:
 			mm.rules.kill_target = maxi(kill_target, mm.get_ranking()[0].kills + 1)
+		if saw_shrink[0] and protected:
+			protected = false
+			_player.invuln_left = 0.0
 		await get_tree().process_frame
 		if not shot_taken and _gm.match_manager.time_left < _cfg.match_duration - 20.0:
 			shot_taken = true
@@ -3617,17 +3616,22 @@ func _test_full_match() -> void:
 	_check(not used_names.is_empty(), "完整對戰：AI 會用道具（用過：%s）" % "、".join(used_names))
 	_check(saw_shrink[0], "完整對戰：安全區有開始縮小（結束時半徑 %.1f）" % _gm.safe_zone.radius)
 	var survivors := mm.survivors()
-	var by_kills := winner != null and winner.kills >= _gm.match_manager.rules.kill_target
-	var last_one := winner != null and survivors.size() == 1 and survivors[0] == winner
-	var by_time := (
-		winner != null and is_zero_approx(mm.time_left) and not mm.is_eliminated(winner)
-		and winner == mm.get_ranking()[0]
+	var down := mm.ended_by_player_down
+	var by_kills := not down and winner != null and winner.kills >= _gm.match_manager.rules.kill_target
+	var last_one := not down and winner != null and survivors.size() == 1 and survivors[0] == winner
+	# 玩家出局而結束：還有好幾個人就沒有贏家，只剩一個人就是他贏；不放特寫。
+	var player_down := (
+		down and mm.is_eliminated(_player) and not mm.ended_by_finale
+		and (winner == null) == (survivors.size() > 1) and (winner == null or winner == survivors[0])
 	)
-	var how := "先拿到 %d 殺" % _gm.match_manager.rules.kill_target if by_kills else ("最後活著的人" if last_one else "時間到，活著的人裡擊殺最多")
-	_check(by_kills or last_one or by_time, "勝負判定正確：%s 獲勝（%d 殺，剩 %.0f 秒，%s）" % [
+	var how := "先拿到 %d 殺" % _gm.match_manager.rules.kill_target if by_kills else ("最後活著的人" if last_one else "玩家出局，當下結束，場上還剩 %d 人" % survivors.size())
+	_check(by_kills or last_one or player_down, "勝負判定正確：%s 獲勝（%d 殺，剩 %.0f 秒，%s）" % [
 		winner.display_name if winner else "沒有人", winner.kills if winner else 0, mm.time_left, how,
 	])
-	_check(mm.get_ranking()[0] == winner, "結算排名第一是贏家")
+	if winner != null:
+		_check(mm.get_ranking()[0] == winner, "結算排名第一是贏家")
+	else:
+		_check(mm.get_ranking().find(_player) == survivors.size(), "沒有贏家：玩家的名次是還活著的人數加一（第 %d 名）" % (survivors.size() + 1))
 	_check(_player.controls_locked, "結束後鎖住操作")
 	_cfg.pickup_mode = saved_mode
 	if mm.ended_by_finale:
@@ -3658,7 +3662,7 @@ func _mid_match_shot(shot_name: String) -> void:
 
 
 ## 跑滿 180 秒，確認時間到會結束：命數調到用不完，到了不再復活的那一圈之前讓大家休戰（全員無敵），撐到時間到。
-## 時間快到時把擊殺數調成前三個人同分、第四個人少一殺，時間到就進突然死亡，由 _test_sudden_death 接著檢查。
+## 時間快到時把四個人的擊殺數調成都不一樣：時間到不比擊殺數，活著的全部進突然死亡，由 _test_sudden_death 接著檢查。
 func _test_time_up() -> void:
 	var saved_lives := _cfg.lives
 	var saved_kill_target := _gm.match_manager.rules.kill_target
@@ -3670,8 +3674,7 @@ func _test_time_up() -> void:
 	var boxes_seen := false
 	var button_seen := false
 	var truce := false
-	var tied_kills := -1
-	var odd_deaths := -1
+	var kills_set := false
 	var deadline := FrameClock.usec() + 240000000
 	while mm.state == MatchManager.State.PLAYING and FrameClock.usec() < deadline:
 		await get_tree().process_frame
@@ -3682,15 +3685,14 @@ func _test_time_up() -> void:
 		if truce:
 			for character in _gm.characters:
 				character.invuln_left = 1000.0
-		# 時間快到：前三個人調成同分、第四個人少一殺（休戰中不會再有人死）。
-		if tied_kills < 0 and mm.time_left < 1.0:
+		# 時間快到：每個人的擊殺數調成都不一樣（休戰中不會再有人死）。
+		if not kills_set and mm.time_left < 1.0:
+			kills_set = true
 			var top := 0
 			for character in _gm.characters:
 				top = maxi(top, character.kills)
-			tied_kills = top + 1
 			for i in _gm.characters.size():
-				_gm.characters[i].kills = tied_kills if i < 3 else tied_kills - 1
-			odd_deaths = _gm.characters[3].deaths
+				_gm.characters[i].kills = top + 1 + i
 	_gm.feedback.base_time_scale = 1.0
 	_check(is_zero_approx(mm.time_left), "180 秒時間到，計時器歸零")
 	_check(
@@ -3704,22 +3706,21 @@ func _test_time_up() -> void:
 			"有" if boxes_seen else "沒有", "有" if button_seen else "沒有",
 		],
 	)
-	await _test_sudden_death(tied_kills, odd_deaths)
+	await _test_sudden_death()
 	_cfg.lives = saved_lives
 	_gm.match_manager.rules.kill_target = saved_kill_target
 
 
-## 突然死亡：時間到前三個人同分（tied_kills 殺），第四個人少一殺（調分數那時死過 odd_deaths 次）。
+## 突然死亡：時間到四個人都活著、擊殺數都不一樣，四個人全部進突然死亡。
 ## 命數與目標殺數還是 _test_time_up 調的用不完，測完才還原。
-## 依序檢查：同分的三人留下、第四人出局 → 大字預告（截圖）→ 血變 1、HUD 血條看得出來 → 天上自己掉炸彈、越掉越快（截圖）
-## → 不出書、不出問號箱（木箱打碎也不掉）、不出必殺球 → 炸死不算擊殺 → AI 會躲預告圈
-## → 玩家打死最後的對手獲勝、放決勝特寫、只結束一次、炸彈收掉 → 結算舞台。
-func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
+## 依序檢查：四個人都留下 → 大字預告（截圖）→ 血變 1、HUD 血條看得出來 → 天上自己掉炸彈、越掉越快（截圖）
+## → 不出書、不出問號箱（木箱打碎也不掉）、不出必殺球 → 炸死不算擊殺 → 玩家打死一個人不會直接贏 → AI 會躲預告圈
+## → 玩家打死最後的對手、只剩自己才獲勝、放決勝特寫、只結束一次、炸彈收掉 → 結算舞台。
+func _test_sudden_death() -> void:
 	var mm := _gm.match_manager
 	var sd := _gm.sudden_death
 	var style := "flat" if Art.is_flat() else "cartoon"
-	var fighters: Array[SlimeCharacter] = [_gm.characters[0], _gm.characters[1], _gm.characters[2]]
-	var odd := _gm.characters[3]
+	var fighters: Array[SlimeCharacter] = [_gm.characters[0], _gm.characters[1], _gm.characters[2], _gm.characters[3]]
 	var ended_count := [0]
 	var count_end := func(_w: SlimeCharacter) -> void: ended_count[0] += 1
 	mm.match_ended.connect(count_end)
@@ -3738,19 +3739,21 @@ func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 	_place(fighters[0], center + Vector3(-2.5, 0, -1.0))
 	_place(fighters[1], center + Vector3(2.5, 0, -1.0))
 	_place(fighters[2], center + Vector3(0.0, 0, 2.5))
+	_place(fighters[3], center + Vector3(0.0, 0, -2.8))
 	_gm.camera_rig.snap_to_target()
 
-	var same := sd.fighters.size() == 3
+	var same := sd.fighters.size() == 4
+	var kill_counts: Array[int] = []
 	for character in fighters:
-		same = same and sd.fighters.has(character)
+		same = same and sd.fighters.has(character) and character.is_alive() and not mm.is_eliminated(character)
+		if not character.kills in kill_counts:
+			kill_counts.append(character.kills)
 	_check(
-		mm.is_sudden_death() and sd.phase == SuddenDeath.Phase.ANNOUNCE and same,
-		"時間到三人同分（%d 殺）：這三人進突然死亡" % tied_kills,
+		mm.is_sudden_death() and sd.phase == SuddenDeath.Phase.ANNOUNCE and same and kill_counts.size() == 4,
+		"時間到四個人都活著（擊殺數都不一樣）：全部進突然死亡，不比擊殺數、沒有人被請出場",
 	)
-	_check(
-		mm.is_eliminated(odd) and not odd.is_alive() and odd.deaths == odd_deaths,
-		"沒同分的人（%s，%d 殺）出局退場，不算死亡次數" % [odd.display_name, odd.kills],
-	)
+	await _frames(2)
+	_check(_hud_label("LeftLabel").text == GameHUD.LEFT_TEXT % 4, "突然死亡：右上角寫「%s」" % _hud_label("LeftLabel").text)
 	_check(_gm.hud._timer_label.text == "突然死亡", "計時器寫「突然死亡」（%s）" % _gm.hud._timer_label.text)
 	var sd_hud := _gm.hud.find_child("SuddenDeathHud", true, false) as SuddenDeathHud
 	var all_locked := true
@@ -3814,6 +3817,7 @@ func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 	_place(_player, center + Vector3(-2.5, 0, -1.0))
 	_place(fighters[1], center + Vector3(2.5, 0, -1.0))
 	_place(fighters[2], center + Vector3(0.0, 0, 2.5))
+	_place(fighters[3], center + Vector3(0.0, 0, -2.8))
 	for character in fighters:
 		character.invuln_left = 0.0
 	await _frames(2)
@@ -3833,7 +3837,16 @@ func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 		kills_after += character.kills
 	_check(not victim.is_alive() and mm.is_eliminated(victim), "站在預告圈裡的人被炸死、出局（%s）" % victim.display_name)
 	_check(kills_after == kills_before, "炸死不算任何人的擊殺（擊殺總數 %d → %d）" % [kills_before, kills_after])
-	_check(mm.is_sudden_death() and ended_count[0] == 0, "還剩兩個人，突然死亡繼續")
+	_check(mm.is_sudden_death() and ended_count[0] == 0 and mm.survivors().size() == 3, "還剩三個人，突然死亡繼續")
+
+	# 突然死亡裡打死人不會直接贏：還有別人活著就繼續。
+	fighters[3].receive_hit(_player, fighters[3].health.max_hp, Vector3.FORWARD)
+	await _frames(2)
+	_check(
+		not fighters[3].is_alive() and mm.is_eliminated(fighters[3]) and mm.is_sudden_death() and mm.winner == null and ended_count[0] == 0,
+		"突然死亡：玩家打死一個人不會直接贏，還剩兩個人繼續打",
+	)
+	_check(_hud_label("LeftLabel").text == GameHUD.LEFT_TEXT % 2, "突然死亡：右上角變成「%s」" % _hud_label("LeftLabel").text)
 
 	# AI 會躲炸彈：玩家無敵（AI 不打無敵的人），炸彈丟在 AI 腳下。
 	var dodger := fighters[1]
@@ -3861,10 +3874,8 @@ func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 	_check(_cast(_player, dodger.global_position), "突然死亡：玩家對最後的對手出手")
 	await _until(func() -> bool: return not mm.is_running(), 3.0)
 	_check(
-		mm.winner == _player and mm.ended_by_finale and _player.kills == tied_kills + 1,
-		"突然死亡：先打死對手的人獲勝（%s，%d 殺），這一殺放決勝特寫" % [
-			mm.winner.display_name if mm.winner else "沒有人", _player.kills,
-		],
+		mm.winner == _player and mm.ended_by_finale and mm.survivors().size() == 1,
+		"突然死亡：打到只剩一個人，他獲勝（%s），這一殺放決勝特寫" % (mm.winner.display_name if mm.winner else "沒有人"),
 	)
 	await _check_finale("72_sudden_death_finale_" + style)
 	_check(ended_count[0] == 1, "突然死亡：整場只結束一次（match_ended %d 次）" % ended_count[0])
@@ -3877,17 +3888,21 @@ func _test_sudden_death(tied_kills: int, odd_deaths: int) -> void:
 
 
 ## 結算舞台：四隻都站上台，只有贏家戴王冠、開心，沒有人是倒下的樣子。
+## 玩家出局而結束、還沒有贏家時，台上開心的是排最前面（還活著）的那一位。
 func _check_result_stage() -> void:
 	var result := _gm.hud._result
 	var winner := _gm.match_manager.winner
+	var cheering := winner if winner != null else result._ranking[0]
 	var fine := result.stage != null and result.stage.cast.size() == _gm.characters.size()
 	for character in _gm.characters:
-		var is_winner := character == winner
+		var is_winner := character == cheering
 		fine = fine and character.is_alive() and (character.visual.current_clip() == &"victory") == is_winner
 		fine = fine and (character.visual.stage_face == &"happy") == is_winner
-	_check(fine, "結算舞台：四隻都在台上，只有贏家（%s）戴王冠、開心" % winner.display_name)
-	var place := _gm.match_manager.get_ranking().find(_player) + 1
+	_check(fine and cheering != null, "結算舞台：四隻都在台上，只有%s（%s）戴王冠、開心" % ["贏家" if winner != null else "排最前面的", cheering.display_name])
+	var place := result._ranking.find(_player) + 1
 	_check(result._title.text == ("你贏了！" if winner == _player else "第 %d 名" % place), "結算舞台：大字是「%s」" % result._title.text)
+	if winner == null:
+		_check(place == _gm.match_manager.survivors().size() + 1 and result._reason.text.contains(str(place - 1)), "結算：玩家出局時寫還剩幾人（%s）" % result._reason.text)
 
 
 ## 「再來一局」之後：應該是一場全新的對戰。
@@ -3909,7 +3924,7 @@ func _test_after_restart() -> void:
 	_check(is_equal_approx(Engine.time_scale, 1.0), "再來一局：時間速度正常")
 	_check(_gm.hud.move_stick.visible and _gm.hud.aim_stick.visible, "再來一局：搖桿回來了")
 
-	# 另一種贏法：還有好幾個人活著，誰先拿到目標殺數就直接贏。
+	# 測試用的殺數目標（正式的聯賽與練習沒有）：還有好幾個人活著，誰先拿到目標殺數就直接贏。
 	var mm := _gm.match_manager
 	_player.kills = _gm.match_manager.rules.kill_target - 1
 	_dummy.invuln_left = 0.0

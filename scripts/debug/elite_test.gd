@@ -49,8 +49,9 @@ func _run() -> void:
 	get_tree().quit(1 if _failures > 0 else 0)
 
 
-func _load_match(id: String, more: Array[String] = []) -> void:
-	MatchRules.next = MatchRules.create(4, 6, 28.0, 9)
+## 預設開測試專用的多條命、6 殺目標（每招要反覆打倒、復活來驗）；lives 給 1 就是正式規則：一條命、沒有殺數目標。
+func _load_match(id: String, more: Array[String] = [], lives := 9) -> void:
+	MatchRules.next = MatchRules.create(4, 0 if lives == 1 else 6, 28.0, lives)
 	MatchRules.next.elites.assign([id] + more if not id.is_empty() else [])
 	get_tree().change_scene_to_file("res://scenes/main/Main.tscn")
 	await get_tree().process_frame
@@ -369,7 +370,25 @@ func _test_score() -> void:
 	_check(_gm.kill_announcer.streak_of(_victim) == 1, "連殺照人數算")
 	_victim.kills = 5
 	_elite.receive_hit(_victim, 9999, Vector3.LEFT)
-	_check(_victim.kills == 8 and _gm.match_manager.winner == _victim, "冠軍算 3 殺，超過目標也算贏")
+	_check(_victim.kills == 8 and _gm.match_manager.winner == _victim, "有殺數目標時（測試用，6 殺）：冠軍算 3 殺，超過目標也算贏")
+	_check(_gm.match_manager.shown_kills(_victim) == 8, "有殺數目標時（測試用）：給玩家看的打倒數照殺數，跟目標對得上")
+	# 正式規則（一條命、沒有殺數目標）：打倒菁英只是場上少一個人，不會因此贏；給玩家看的打倒數是人數。
+	await _load_match("champion", ["bull"], 1)
+	var mm := _gm.match_manager
+	var bull := _gm.characters[2]
+	_check(
+		_elite.health.max_hp == roundi(Cfg.data.one_life_max_hp * float(EliteData.entry("champion")["hp"])) and bull.health.max_hp == roundi(Cfg.data.one_life_max_hp * float(EliteData.entry("bull")["hp"])),
+		"一條命：菁英的血是一條命的基本血量乘上自己的倍數（冠軍 %d、瘋牛 %d）" % [_elite.health.max_hp, bull.health.max_hp],
+	)
+	for character in _gm.characters:
+		character.invuln_left = 0.0
+	_elite.receive_hit(_victim, 9999, Vector3.LEFT)
+	_check(_victim.kills == _elite.kill_worth and _victim.takedowns == 1 and mm.shown_kills(_victim) == 1, "一條命：打倒冠軍，給玩家看的打倒數是 1（殺數算 %d）" % _victim.kills)
+	_check(mm.is_running() and mm.winner == null and mm.is_eliminated(_elite), "一條命：打倒冠軍不會直接贏，他出局，比賽繼續")
+	bull.receive_hit(_victim, 9999, Vector3.LEFT)
+	_check(mm.shown_kills(_victim) == 2 and mm.is_running() and mm.survivors().size() == 2, "一條命：再打倒瘋牛，打倒數是 2，還剩兩個人繼續打")
+	_gm.characters[3].receive_hit(_victim, 9999, Vector3.LEFT)
+	_check(not mm.is_running() and mm.winner == _victim and mm.shown_kills(_victim) == 3, "一條命：別人都倒下才贏，打倒 3 個人")
 	await _load_match("")
 	_check(_gm.characters.all(func(c: SlimeCharacter) -> bool: return c.signature == null and c.kill_worth == 1 and c.stats.body_scale == 1.0), "沒選菁英就沒有菁英")
 

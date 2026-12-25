@@ -100,17 +100,22 @@ func _give(progress: LeagueProgress, venue: int, wins: int, cards: Array, gear: 
 func _open(shot: String) -> void:
 	if shot == "battle" or shot.begins_with("result"):
 		LeagueProgress.playing = not shot in ["result_practice", "result_ten"]
-		MatchRules.next = LeagueProgress.current().match_rules() if shot != "result_ten" else MatchRules.create(10, 12, 28.0)
+		MatchRules.next = LeagueProgress.current().match_rules() if shot != "result_ten" else MatchRules.create(10, 0, 28.0, 1)
 		get_tree().change_scene_to_file(MAIN)
 		await _wait(4.0 if shot == "battle" else 1.2)
 		if shot == "battle":
 			return
 		var gm := get_tree().current_scene as GameManager
-		for i in gm.characters.size():
-			gm.characters[i].kills = maxi(gm.match_manager.rules.kill_target - 1 - i, 0)
-		var winner := gm.characters[1] if shot in ["result_lose", "result_ten"] else gm.player
-		winner.kills = gm.match_manager.rules.kill_target
-		gm.match_manager._finish(winner)
+		if shot in ["result_lose", "result_ten"]:
+			# 輸：自己倒下，這場當下結束，等倒地那一段過了才有結算。
+			gm.player.invuln_left = 0.0
+			gm.player.receive_hit(gm.characters[1], gm.player.health.max_hp, Vector3.RIGHT)
+			await _wait(GameHUD.PLAYER_DOWN_RESULT_DELAY)
+		else:
+			# 贏：別人都倒下，只剩自己。
+			for foe in gm.characters.slice(1):
+				foe.invuln_left = 0.0
+				foe.die_in_zone()
 		await _wait(2.0)
 		gm.hud._result.skip()
 		await _wait(1.0)

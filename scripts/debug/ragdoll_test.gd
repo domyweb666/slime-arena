@@ -417,7 +417,8 @@ func _test_result_stage() -> void:
 	_foe.receive_hit(_me, 999, Vector3.RIGHT)
 	_gm.characters[2].receive_hit(_me, 10, Vector3.RIGHT)
 	await _frames(20)
-	_gm.match_manager.time_left = 0.0
+	# 時間到現在是進突然死亡、不會直接結算：有人還倒在地上時直接判這場結束，看結算台把人扶起來。
+	_gm.match_manager._finish(_me)
 	for i in 60 * 14:
 		await _frames(1)
 	var stood := true

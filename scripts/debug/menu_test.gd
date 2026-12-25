@@ -52,6 +52,7 @@ func _run() -> void:
 	await _test_pause_to_home()
 	await _test_leave_mid_finale()
 	await _test_leave_before_result()
+	await _test_player_down()
 	await _test_result_to_home()
 	_report()
 
@@ -243,8 +244,7 @@ func _test_pause_to_home() -> void:
 ## 決勝特寫播到一半：不能暫停；這時離開場景不能卡在慢動作。
 func _test_leave_mid_finale() -> void:
 	var gm := await _wait_match()
-	gm.player.kills = gm.match_manager.rules.kill_target - 1
-	_kill(gm, gm.characters[1])
+	_win(gm)
 	await _until(func() -> bool: return gm.finale.is_playing() and Engine.time_scale < 1.0, 2.0)
 	_check(gm.finale.is_playing(), "決勝特寫播放中")
 	await _frames(2)
@@ -273,6 +273,41 @@ func _test_leave_before_result() -> void:
 	await _tap(start.start_button)
 
 
+## 自己倒下：這場當下結束，不能暫停，約 1.5 秒後跳結算，寫第幾名、倒下時還剩幾人；「再來一局」開新的一場。
+func _test_player_down() -> void:
+	var gm := await _wait_match()
+	var mm := gm.match_manager
+	var left := mm.survivors().size() - 1
+	var old_id := gm.get_instance_id()
+	var down_at := Time.get_ticks_msec()
+	gm.player.invuln_left = 0.0
+	gm.player.receive_hit(gm.characters[1], gm.player.health.max_hp, Vector3.RIGHT)
+	_check(not mm.is_running() and mm.ended_by_player_down and mm.winner == null and not gm.finale.is_playing(), "自己倒下：這場當下結束，沒有贏家、不放決勝特寫")
+	await _frames(2)
+	get_tree().root.propagate_notification(NOTIFICATION_APPLICATION_PAUSED)
+	await _frames(2)
+	_check(not get_tree().paused and not gm.hud._result.visible and gm.camera_rig.target == gm.player, "自己倒下：先看自己倒地（鏡頭不換人），結算還沒出來，切到背景不會暫停")
+	await _until(func() -> bool: return gm.hud._result.visible, 6.0)
+	var waited := (Time.get_ticks_msec() - down_at) / 1000.0
+	var result := gm.hud._result
+	_check(result.visible and waited > GameHUD.PLAYER_DOWN_RESULT_DELAY - 0.2 and waited < GameHUD.PLAYER_DOWN_RESULT_DELAY + 2.0, "自己倒下：約 %.1f 秒後跳結算（等了 %.2f 秒）" % [GameHUD.PLAYER_DOWN_RESULT_DELAY, waited])
+	await _until(func() -> bool: return result.again_button.is_visible_in_tree(), 3.0)
+	await _touch_empty()
+	await _wait(1.0)
+	_check(result._title.text == "第 %d 名" % (left + 1) and result._reason.text == "你倒下時，場上還剩 %d 人" % left, "輸：大字「%s」，下面寫「%s」" % [result._title.text, result._reason.text])
+	_check(gm.player.visual.current_clip() != &"victory" and gm.player.visual.stage_face != &"happy", "輸：自己不舉劍、不是開心的臉")
+	var column := _column_text(result)
+	_check(column.contains("這場名次") and column.contains("打倒") and not column.contains("倒下"), "輸：名次表有「打倒」、沒有「倒下」欄")
+	_check(result.again_button.text == "再來一局" and not result._league_line.visible, "輸：單場練習的結算是一般的，可以再來一局")
+	_check_tags(result, "結算（輸）")
+	_check_column(result, "結算（輸）")
+	_check_layout("結算（輸）")
+	await _shot("5d_result_lose")
+	await _tap(result.again_button)
+	gm = await _wait_match(old_id)
+	_check(gm.player.is_alive() and gm.match_manager.survivors().size() == gm.characters.size(), "輸了按「再來一局」：新的一場，大家都在")
+
+
 func _test_result_to_home() -> void:
 	var gm := await _wait_match()
 	# 名字取最長、最寬的，看名牌放不放得下。
@@ -285,8 +320,16 @@ func _test_result_to_home() -> void:
 	await _frames(3)
 	_check_layout("對戰中（最長的名字）")
 	await _shot("4_battle_long_names")
-	gm.player.kills = gm.match_manager.rules.kill_target - 1
-	_kill(gm, gm.characters[1])
+	var left_label := gm.hud.find_child("LeftLabel", true, false) as Label
+	var fighters := gm.characters.size()
+	_check(left_label.is_visible_in_tree() and left_label.text == GameHUD.LEFT_TEXT % fighters, "對戰中：右上角寫「%s」" % left_label.text)
+	var first_out := gm.characters[-1]
+	first_out.invuln_left = 0.0
+	first_out.receive_hit(gm.characters[1], first_out.health.max_hp, Vector3.RIGHT)
+	await _frames(2)
+	_check(left_label.text == GameHUD.LEFT_TEXT % (fighters - 1) and gm.match_manager.is_running(), "對戰中：有人倒下，右上角馬上變「%s」，比賽繼續" % left_label.text)
+	_check_layout("對戰中（有人倒下）")
+	_win(gm)
 	await _until(func() -> bool: return gm.hud._result.visible, 15.0)
 	var result := gm.hud._result
 	_check(result.visible, "分出勝負後跳結算")
@@ -321,8 +364,8 @@ func _check_stage(gm: GameManager, result: GameResult) -> void:
 			cheering.append(character)
 	_check(cheering.size() == 1 and cheering[0] == gm.player, "結算：只有贏家舉劍")
 	_check(gm.player.visual.stage_face == &"happy" and result._title.text == "你贏了！", "贏：大字「你贏了！」、自己是開心的臉")
-	var reason := "第一個拿到 %d 殺" % gm.match_manager.rules.kill_target
-	_check(result._reason.text == reason, "贏：寫怎麼贏的（%s）" % result._reason.text)
+	_check(result._reason.text == "最後只剩你還站著", "贏：寫怎麼贏的（%s）" % result._reason.text)
+	_check(not _column_text(result).contains("倒下"), "贏：名次表沒有「倒下」欄")
 	_check(gm.achievements.fresh.size() >= 1 and _column_text(result).contains("拿到 %d 個成就" % gm.achievements.fresh.size()), "結算：列出這局拿到的成就")
 	_check_tags(result, "結算")
 
@@ -345,7 +388,7 @@ func _column_text(result: GameResult) -> String:
 	return text
 
 
-## 右欄最擠與最空的樣子、輸的時候的字。
+## 右欄最擠與最空的樣子（輸的時候的字在 _test_player_down）。
 func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
 	var fresh := gm.achievements.fresh
 	var crowd: Array[Dictionary] = []
@@ -367,13 +410,6 @@ func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
 	_check_column(result, "結算（沒有新成就）")
 	await _shot("5c_result_none")
 	gm.achievements.fresh = fresh
-
-	var rival := gm.characters[1]
-	var order: Array[SlimeCharacter] = [rival, gm.characters[2], gm.player, gm.characters[3]]
-	var kills := gm.player.kills
-	gm.player.kills = 4
-	_check(result._reason_text(rival, order) == "再拿 %d 殺就贏了" % (gm.match_manager.rules.kill_target - 4), "輸：寫還差幾隻")
-	gm.player.kills = kills
 
 
 ## 右欄的字都在按鈕上面、不會壓到。
@@ -565,6 +601,16 @@ func _kill(gm: GameManager, victim: SlimeCharacter) -> void:
 	victim.receive_hit(gm.player, victim.health.max_hp, Vector3.RIGHT)
 
 
+## 照正式規則贏一場：別人先被第一個對手打倒，玩家再親手打倒他，場上只剩自己。
+func _win(gm: GameManager) -> void:
+	var last := gm.characters[1]
+	for character in gm.characters:
+		if character != gm.player and character != last and character.is_alive():
+			character.invuln_left = 0.0
+			character.receive_hit(last, character.health.max_hp, Vector3.RIGHT)
+	_kill(gm, last)
+
+
 func _wait_start() -> StartScreen:
 	await _until(func() -> bool: return get_tree().current_scene is StartScreen, 20.0)
 	await _frames(5)
@@ -579,6 +625,13 @@ func _wait_match(old_id := 0) -> GameManager:
 	await _frames(5)
 	var gm := _gm()
 	_check(gm != null and gm.match_manager.is_running(), "進了對戰")
+	# 一條命：電腦開著的話，選單測到一半玩家可能就被打倒、這場結束。這組測的是選單流程，電腦先關掉、圈外不判死。
+	if gm != null:
+		gm.safe_zone.lethal = false
+		for character in gm.characters:
+			for child in character.get_children():
+				if child is AIController:
+					child.process_mode = Node.PROCESS_MODE_DISABLED
 	return gm
 
 

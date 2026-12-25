@@ -1,5 +1,6 @@
 extends Node
-## 突然死亡與介面的測試（正常遊玩不會載入）：預告時誰都不會受傷、兩條橫幅不疊、十個隊伍色分得開、名牌不跟提示疊在一起。
+## 突然死亡與介面的測試（正常遊玩不會載入）：時間到活著的人全部進突然死亡、打到剩最後一個人才結束、預告時誰都不會受傷、
+## 兩條橫幅不疊、十個隊伍色分得開、名牌不跟提示疊在一起。
 ## 用法：godot --headless --fixed-fps 60 --path . res://scenes/debug/SuddenTest.tscn -- --autotest-sudden
 ## 加 --autotest-shots（不要 headless）：截圖到 .autotest/sudden/。
 ## 加 --rounds=20：改成讓電腦真的打到突然死亡 20 次，印出解鎖後幾秒分出勝負。
@@ -42,8 +43,10 @@ func _run() -> void:
 	for threat in THREATS:
 		await _test_threat(threat, false)
 		await _test_threat(threat, true)
-	for tied: int in [2, 4, 10]:
-		await _test_line_up(tied)
+	for count: int in [2, 4, 10]:
+		await _test_line_up(count)
+	await _test_last_one()
+	await _test_player_down()
 	await _test_outside()
 	await _test_banners()
 	_test_colors()
@@ -56,9 +59,10 @@ func _run() -> void:
 # ---------- 預告時誰都不會受傷 ----------
 
 ## 開一場、關掉電腦、所有人站進最後一圈，血只剩 1（隨便一下就死），時間剩 30 秒。
-func _open(fighters: int, elites: Array[String], keep_ai := false) -> void:
+## lives 是 1 就照正式規則（一條命、沒有殺數目標）；預設是測試用的多命（_gather 會把人叫回來重擺）。
+func _open(fighters: int, elites: Array[String], keep_ai := false, lives := 9) -> void:
 	LeagueProgress.playing = false
-	MatchRules.next = MatchRules.create(fighters, 99, 28.0, 9)
+	MatchRules.next = MatchRules.create(fighters, 0 if lives == 1 else 99, 28.0, lives)
 	MatchRules.next.elites.assign(elites)
 	get_tree().change_scene_to_file("res://scenes/main/Main.tscn")
 	await get_tree().process_frame
@@ -94,11 +98,15 @@ func _put(index: int, offset: Vector3) -> void:
 	_gm.characters[index].global_position = _spot(offset)
 
 
+## 時間到。每個人的擊殺數故意都不一樣：進不進突然死亡跟擊殺數無關。
 func _time_up() -> void:
-	for character in _gm.characters:
-		if character.is_alive():
-			character.kills = 3
+	for i in _gm.characters.size():
+		_gm.characters[i].kills = i
 	_gm.match_manager.time_left = 0.0001
+
+
+func _left_text() -> String:
+	return (_gm.hud.find_child("LeftLabel", true, false) as Label).text
 
 
 func _alive() -> int:
@@ -160,16 +168,21 @@ func _test_threat(threat: String, truce: bool) -> void:
 	await _shot("2_解鎖")
 
 
-## tied 個人同分：預告一開始就在圈內平均站成一圈、面向圈中央。時間到那一刻有人在跳、有人被打飛、有人在圈外、
+## 時間到時還活著 tied 個人（正式規則：一條命；兩個人那場是四人場先倒下兩個）：全部進突然死亡，跟擊殺數無關。
+## 預告一開始就在圈內平均站成一圈、面向圈中央。時間到那一刻有人在跳、有人被打飛、有人在圈外、
 ## 有人被網住、有人暈眩（人夠才排得出來）；兩個人那場在玩家本來會站的位置擺一個木箱。
 func _test_line_up(tied: int) -> void:
 	var elites: Array[String] = ["bull"]
-	await _open(maxi(tied, 4), elites if tied == 10 else ([] as Array[String]))
+	await _open(maxi(tied, 4), elites if tied == 10 else ([] as Array[String]), false, 1)
 	await _gather(30.0)
 	var cast := _gm.characters
 	var zone := _gm.safe_zone
 	var player := _gm.player
+	var mm := _gm.match_manager
 	if tied == 2:
+		for i: int in [2, 3]:
+			cast[i].receive_hit(cast[1], cast[i].health.max_hp, Vector3.RIGHT)
+		_check(mm.survivors().size() == 2 and mm.is_running(), "2 人：四人場先倒下兩個，剩兩個人還沒分出勝負")
 		_put(0, Vector3.RIGHT * 2.0)
 	else:
 		cast[2].receive_hit(cast[3], 1, Vector3.RIGHT)
@@ -182,19 +195,24 @@ func _test_line_up(tied: int) -> void:
 	await _until(func() -> bool: return player.state == SlimeCharacter.State.AIRBORNE and player.visual_height > 0.3, 2.0)
 	var flying := tied == 2 or cast[2].state == SlimeCharacter.State.KNOCKBACK
 	var bound := tied < 10 or (cast[4].limits.has(StatusLimits.Kind.NETTED) and cast[5].state == SlimeCharacter.State.STUNNED and cast[1].state == SlimeCharacter.State.SKILL)
-	_check(player.state == SlimeCharacter.State.AIRBORNE and flying and bound, "%d 人同分：時間到前有人在空中、被打飛、出招、被網住、暈眩（照人數排）" % tied)
+	_check(player.state == SlimeCharacter.State.AIRBORNE and flying and bound, "%d 人：時間到前有人在空中、被打飛、出招、被網住、暈眩（照人數排）" % tied)
 	if tied == 2:
 		var crate := Crate.new()
 		_gm.arena.add_child(crate)
 		var ahead := player.global_position - zone.center
 		crate.global_position = _spot(Vector3(ahead.x, 0.0, ahead.z).normalized() * (zone.radius - player.solid_radius() - SuddenDeath.STAND_EDGE_GAP))
 	_time_up()
-	for i in range(tied, cast.size()):
-		cast[i].kills = 1
 	var outside := cast[1] if tied == 2 else cast[3]
 	outside.global_position = _outside_spot()
 	await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE, 1.0)
 	var fighters := _gm.sudden_death.fighters
+	var all_in := fighters.size() == tied and mm.is_sudden_death() and mm.survivors().size() == tied
+	var kill_counts: Array[int] = []
+	for character in mm.survivors():
+		all_in = all_in and fighters.has(character)
+		if not character.kills in kill_counts:
+			kill_counts.append(character.kills)
+	_check(all_in and kill_counts.size() == tied, "%d 人：時間到，還活著的全部進突然死亡，不比擊殺數（%d 種擊殺數）" % [tied, kill_counts.size()])
 	var clean := fighters.size() == tied
 	var edge := INF
 	var gap := INF
@@ -210,11 +228,11 @@ func _test_line_up(tied: int) -> void:
 		for b in fighters:
 			if a != b:
 				gap = minf(gap, a.flat_distance_to(b.global_position))
-	_check(clean, "%d 人同分：預告一開始大家都收乾淨、站在地上，沒卡進牆或木箱" % tied)
+	_check(clean, "%d 人：預告一開始大家都收乾淨、站在地上，沒卡進牆或木箱" % tied)
 	var body: float = fighters.map(func(c: SlimeCharacter) -> float: return c.solid_radius()).max()
 	var even := 2.0 * (zone.radius - body - SuddenDeath.STAND_EDGE_GAP) * sin(PI / tied)
-	_check(edge > SuddenDeath.STAND_EDGE_GAP - 0.05 and gap > even - 0.05, "%d 人同分：平均站一圈（最近的兩人隔 %.2f 公尺，平均分是 %.2f；離圈邊 %.2f）" % [tied, gap, even, edge])
-	_check(facing > 0.99, "%d 人同分：都面向圈中央" % tied)
+	_check(edge > SuddenDeath.STAND_EDGE_GAP - 0.05 and gap > even - 0.05, "%d 人：平均站一圈（最近的兩人隔 %.2f 公尺，平均分是 %.2f；離圈邊 %.2f）" % [tied, gap, even, edge])
+	_check(facing > 0.99, "%d 人：都面向圈中央" % tied)
 	var spots := fighters.map(func(c: SlimeCharacter) -> Vector3: return c.global_position)
 	var fastest := 0.0
 	var turned := false
@@ -239,13 +257,63 @@ func _test_line_up(tied: int) -> void:
 			await _shot("8_站位_%d人" % tied)
 		clock += get_process_delta_time()
 		await get_tree().process_frame
-	_check(fastest <= _gm.camera_rig.max_follow_speed() + 0.5 and not turned, "%d 人同分：鏡頭順順滑過去，沒有甩（最快每秒 %.1f 公尺）" % [tied, fastest])
-	_check(stacked.is_empty(), "%d 人同分：預告時敵人的名字不跟提示、大橫幅疊在一起（疊到的：%s）" % [tied, "、".join(stacked)])
+	_check(fastest <= _gm.camera_rig.max_follow_speed() + 0.5 and not turned, "%d 人：鏡頭順順滑過去，沒有甩（最快每秒 %.1f 公尺）" % [tied, fastest])
+	_check(stacked.is_empty(), "%d 人：預告時敵人的名字不跟提示、大橫幅疊在一起（疊到的：%s）" % [tied, "、".join(stacked)])
 	var kept := true
 	for i in fighters.size():
 		kept = kept and fighters[i].flat_distance_to(spots[i]) < 0.05
 	await _frames(3)
-	_check(kept and _alive() == tied and not outside.controls_locked, "%d 人同分：預告時站著不動，解鎖後一個都沒少（圈外那個也在）" % tied)
+	_check(kept and _alive() == tied and not outside.controls_locked, "%d 人：預告時站著不動，解鎖後一個都沒少（圈外那個也在）" % tied)
+
+
+## 正式規則（一條命）的突然死亡：打倒人不會直接贏，被炸死、被打死都只是少一個人，剩最後一個人才結束。
+## 右上角「還剩 N 人」跟著變。
+func _test_last_one() -> void:
+	await _open(4, [], false, 1)
+	await _gather(30.0)
+	var cast := _gm.characters
+	var mm := _gm.match_manager
+	var ended := [0]
+	mm.match_ended.connect(func(_winner: SlimeCharacter) -> void: ended[0] += 1)
+	_time_up()
+	await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.BOMBS, 4.0)
+	await _frames(2)
+	# 炸彈先停掉：這段要自己決定誰倒下。
+	_gm.sudden_death.process_mode = Node.PROCESS_MODE_DISABLED
+	_check(_gm.sudden_death.fighters.size() == 4 and _left_text() == GameHUD.LEFT_TEXT % 4, "剩最後一人才結束：四個人都進突然死亡，右上角寫「%s」" % _left_text())
+	cast[2].receive_hit(cast[1], 9999, Vector3.RIGHT)
+	await _frames(2)
+	_check(not cast[2].is_alive() and mm.is_sudden_death() and ended[0] == 0, "剩最後一人才結束：突然死亡裡有人被打死，打死他的人不會直接贏")
+	_check(_left_text() == GameHUD.LEFT_TEXT % 3, "剩最後一人才結束：右上角變成「%s」" % _left_text())
+	cast[3].die_in_zone()
+	await _frames(2)
+	_check(mm.is_sudden_death() and ended[0] == 0 and mm.survivors().size() == 2 and _left_text() == GameHUD.LEFT_TEXT % 2, "剩最後一人才結束：還剩兩個人，繼續打（%s）" % _left_text())
+	cast[1].receive_hit(_gm.player, 9999, Vector3.RIGHT)
+	_check(not mm.is_running() and mm.winner == _gm.player and mm.ended_by_finale and not mm.ended_by_player_down, "剩最後一人才結束：只剩玩家，他贏，放決勝特寫")
+	# 決勝特寫照真實時間播，固定幀率下一幀不到六十分之一秒：用真的時鐘等。
+	var give_up := Time.get_ticks_msec() + 15000
+	while not _gm.hud._result.visible and Time.get_ticks_msec() < give_up:
+		await get_tree().process_frame
+	_check(ended[0] == 1 and _gm.hud._result._title.text == "你贏了！", "剩最後一人才結束：整場只結束一次，結算寫「%s」" % _gm.hud._result._title.text)
+
+
+## 突然死亡裡玩家自己倒下：這場當下結束，沒有贏家，名次是還活著的人數加一。
+func _test_player_down() -> void:
+	await _open(4, [], false, 1)
+	await _gather(30.0)
+	var cast := _gm.characters
+	var mm := _gm.match_manager
+	_time_up()
+	await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.BOMBS, 4.0)
+	await _frames(2)
+	# 炸彈先停掉：這段要自己決定誰倒下。
+	_gm.sudden_death.process_mode = Node.PROCESS_MODE_DISABLED
+	cast[3].die_in_zone()
+	_gm.player.receive_hit(cast[1], 9999, Vector3.RIGHT)
+	_check(not mm.is_running() and mm.winner == null and mm.ended_by_player_down and not mm.ended_by_finale, "突然死亡裡玩家倒下：當下結束，沒有贏家，不放特寫")
+	_check(mm.survivors().size() == 2 and mm.get_ranking().find(_gm.player) == 2, "突然死亡裡玩家倒下：還剩 2 人，玩家是第 3 名")
+	await _until(func() -> bool: return _gm.hud._result.visible, 4.0)
+	_check(_gm.hud._result.visible and _gm.hud._result._title.text == "第 3 名", "突然死亡裡玩家倒下：結算寫「%s」" % _gm.hud._result._title.text)
 
 
 ## 名字還看得到、卻跟時間下面的提示或中間的大橫幅疊在一起的敵人。
@@ -290,9 +358,9 @@ func _outside_spot() -> Vector3:
 
 # ---------- 兩條橫幅 ----------
 
-## 「突然死亡！」還在畫面上的時候分出勝負：馬上收掉，「決勝！」出來時只有一條。
+## 「突然死亡！」還在畫面上的時候分出勝負（打倒最後一個對手）：馬上收掉，「決勝！」出來時只有一條。
 func _test_banners() -> void:
-	await _open(4, [])
+	await _open(4, [], false, 1)
 	await _gather(30.0)
 	_time_up()
 	await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.BOMBS, 4.0)
@@ -301,6 +369,9 @@ func _test_banners() -> void:
 	banner._on_announced(_gm.sudden_death.fighters)
 	await _wait(0.4)
 	_check(banner.is_showing(), "（把「突然死亡！」叫回畫面上）")
+	for i: int in [2, 3]:
+		_gm.characters[i].die_in_zone()
+	_check(_gm.match_manager.is_running() and banner.visible, "還剩兩個人：還沒分出勝負，「突然死亡！」還在")
 	_gm.characters[1].receive_hit(_gm.player, 9999, Vector3.RIGHT)
 	_check(_gm.finale.is_playing() and not banner.visible, "分出勝負的那一刻「突然死亡！」就收掉")
 	var alone := true
@@ -382,7 +453,7 @@ func _test_plate() -> void:
 		_gm.characters[i].global_position = Vector3(-6.0 + 3.0 * i, 0.0, 9.0)
 	var player := _gm.player
 	var notice := _gm.hud._notice
-	_gm.hud._show_notice(GameHUD.GOAL_TEXT % 12, UiStyle.chip_text(), 30.0)
+	_gm.hud._show_notice(GameHUD.GOAL_TEXT, UiStyle.chip_text(), 30.0)
 	player.global_position = Vector3(0.0, 0.0, -ArenaBounds.reach(5.0))
 	player.invuln_left = 0.0
 	_gm.camera_rig.snap_to_target()
@@ -413,7 +484,7 @@ func _test_plate() -> void:
 
 # ---------- 量數字 ----------
 
-## 電腦在最後一圈打 4 秒，時間到時活著的隨機 2～4 個人同分。印預告時死幾個人、解鎖後幾秒分出勝負。
+## 電腦在最後一圈打 4 秒，時間到時活著的全部進突然死亡。印預告時死幾個人、解鎖後幾秒分出勝負。
 func _measure(rounds: int) -> void:
 	var times: Array[float] = []
 	var died := 0
@@ -426,8 +497,6 @@ func _measure(rounds: int) -> void:
 		if alive.size() < 2 or not mm.is_running():
 			print("[suddentest] 第 %d 場時間到前就剩不到兩個人，不算" % (i + 1))
 			continue
-		for j in alive.size():
-			alive[j].kills = 50 if j < 2 + i % 3 else 1
 		await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE, 1.0)
 		var start := _alive()
 		await _until(func() -> bool: return _gm.sudden_death.phase != SuddenDeath.Phase.ANNOUNCE, 4.0)

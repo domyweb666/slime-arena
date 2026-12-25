@@ -1,6 +1,8 @@
 extends Node
 ## 聯賽測試（正常遊玩不會載入）：從第一場一路贏到破關、輸了重打、選卡進到屬性、卡片上限、壞存檔、選到一半關掉再開、
-## 死掉後招式卡還在、單場練習不吃聯賽的卡片與裝備、設定檔不被改到、打倒菁英的勾、練習要不要菁英。勝負用 MatchManager._finish 直接判。
+## 死掉後招式卡還在、單場練習不吃聯賽的卡片與裝備、設定檔不被改到、打倒菁英的勾、練習要不要菁英。
+## 勝負照正式規則真的打出來（一條命）：贏＝把別人都打倒只剩自己，輸＝自己倒下。
+## 血量、卡片、裝備、縮圈的數字都從 LeagueData 與 GameConfig 讀來比，不寫死（平衡會再調）。
 ## 用法：godot --headless --path . res://scenes/debug/LeagueTest.tscn -- --menutest-league
 ## 參數用 --menutest 開頭，成就與聯賽才會寫到測試用的存檔。
 
@@ -61,36 +63,82 @@ func _run() -> void:
 # ---------- 不用開場景的 ----------
 
 func _test_table() -> void:
-	var wanted: Array[Array] = [
-		["鄉下沙坑", 4, 6, 16.0, 2, 100], ["木造鬥場", 6, 8, 20.0, 2, 120], ["石造競技場", 8, 10, 24.0, 3, 140], ["羅馬大競技場", 10, 12, 28.0, 1, 160],
-	]
+	# 名字、人數、場地直徑、贏幾場升級。
+	var wanted: Array[Array] = [["鄉下沙坑", 4, 16.0, 2], ["木造鬥場", 6, 20.0, 2], ["石造競技場", 8, 24.0, 3], ["羅馬大競技場", 10, 28.0, 1]]
+	_check(LeagueData.VENUES.size() == wanted.size(), "場地表：四個場地")
 	for i in wanted.size():
 		var venue := LeagueData.VENUES[i]
-		var got := [venue["name"], venue["fighters"], venue["kills"], venue["diameter"], venue["win_goal"], venue["opponent_hp"]]
+		var got := [venue["name"], venue["fighters"], venue["diameter"], venue["win_goal"]]
 		_check(got == wanted[i], "場地表：%s" % [got])
+		_check(venue["kills"] == 0 and venue["lives"] == 1, "場地表：%s每人一條命、沒有殺數目標" % venue["name"])
+		_check(int(venue["opponent_hp"]) >= 1 and float(venue["zone_pace"]) > 0.0, "場地表：%s的對手血量（%s）與縮圈倍率（%s）是正的" % [venue["name"], venue["opponent_hp"], venue["zone_pace"]])
+		var rules := LeagueData.match_rules(venue)
+		_check(
+			rules.kill_target == 0 and rules.lives == 1 and is_equal_approx(rules.zone_time_scale, venue["zone_pace"]) and LeagueData.opponent_stats(venue).max_hp == venue["opponent_hp"],
+			"場地表：%s開出來的比賽照表（一條命、0 殺、縮圈倍率、對手血量）" % venue["name"],
+		)
 
 
-## 每張卡、每件裝備各自改到該改的數字，其他的不動。
+## 這張卡或這件裝備寫的效果套在基本屬性上，每一項應該是多少。
+func _wanted_stats(entries: Array[Dictionary]) -> Dictionary[StringName, float]:
+	var plain := LeagueData.base_stats()
+	var wanted: Dictionary[StringName, float] = {}
+	for stat in plain.stat_names():
+		var added := 0.0
+		var percent := 0.0
+		for entry in entries:
+			added += entry.get("add", {}).get(stat, 0.0)
+			percent += entry.get("percent", {}).get(stat, 0.0)
+		var value: float = float(plain.get(stat)) * (1.0 + percent) + added
+		wanted[stat] = roundf(value) if plain.get(stat) is int else value
+	return wanted
+
+
+## 卡片、裝備上寫給玩家看的數字（「血量 +140」「跑速 -3%」）跟實際效果是不是同一個。
+func _words_match(entry: Dictionary) -> bool:
+	var words := str(entry["name"]) + "".join(PackedStringArray(entry.get("lines", [])))
+	var right := true
+	for stat: StringName in entry.get("add", {}):
+		var value := absf(entry["add"][stat])
+		right = right and words.contains(str(roundi(value)) if is_equal_approx(value, roundf(value)) else str(value))
+	for stat: StringName in entry.get("percent", {}):
+		right = right and words.contains("%d%%" % roundi(absf(entry["percent"][stat]) * 100.0))
+	return right
+
+
+## 每張卡、每件裝備各自改到該改的數字（照 LeagueData 表上寫的），其他的不動。
 func _test_cards() -> void:
-	var wanted: Dictionary[String, Dictionary] = {
-		"hp": {&"max_hp": 120}, "slash_damage": {&"slash_damage": 60}, "attack_damage": {&"attack_damage": 24}, "slash_range": {&"slash_range": 7.7},
-		"slash_radius": {&"slash_radius": 1.98}, "slash_wait": {&"slash_charge_time": 2.25}, "speed": {&"move_speed": 7.875}, "heal": {&"kill_heal": 15},
-		"shock": {}, "double": {}, "chain": {},
-		"sword_heavy": {&"slash_damage": 60, &"attack_interval": 0.55}, "sword_swift": {&"attack_damage": 24, &"move_speed": 7.725},
-		"helmet_wall": {&"max_hp": 130}, "helmet_wing": {&"slash_charge_time": 2.25},
-		"armor_plate": {&"max_hp": 140, &"move_speed": 7.275}, "armor_light": {&"move_speed": 7.95, &"slash_range": 7.7},
-	}
-	var plain := FighterStats.from_config(Cfg.data)
-	for id in wanted:
-		var stats := LeagueData.player_stats(_ids([id]), _ids([])) if not LeagueData.card(id).is_empty() else LeagueData.player_stats(_ids([]), _ids([id]))
+	var plain := LeagueData.base_stats()
+	var config := FighterStats.from_config(Cfg.data)
+	var only_hp := plain.max_hp == Cfg.data.one_life_max_hp
+	for stat in plain.stat_names():
+		only_hp = only_hp and (stat == &"max_hp" or plain.get(stat) == config.get(stat))
+	_check(only_hp, "一條命的基本屬性：血量照 GameConfig.one_life_max_hp（%d），其他跟設定檔一樣" % plain.max_hp)
+	var entries: Array[Dictionary] = []
+	entries.append_array(LeagueData.CARDS)
+	entries.append_array(LeagueData.GEAR)
+	for entry in entries:
+		var id: String = entry["id"]
+		var is_card := not LeagueData.card(id).is_empty()
+		var stats := LeagueData.player_stats(_ids([id]), _ids([])) if is_card else LeagueData.player_stats(_ids([]), _ids([id]))
+		var wanted := _wanted_stats([entry])
 		var right := true
+		var moved := PackedStringArray()
 		for stat in plain.stat_names():
-			var value: float = wanted[id].get(stat, plain.get(stat))
-			right = right and absf(float(stats.get(stat)) - value) < 0.001
-		_check(right, "%s：只改到 %s" % [id, wanted[id]])
-	_check(wanted.size() == LeagueData.CARDS.size() + LeagueData.GEAR.size(), "每張卡、每件裝備都驗過")
+			right = right and absf(float(stats.get(stat)) - wanted[stat]) < 0.001
+			if not is_equal_approx(float(stats.get(stat)), float(plain.get(stat))):
+				moved.append(stat)
+		var listed: Array = entry.get("add", {}).keys() + entry.get("percent", {}).keys()
+		_check(right and moved.size() == listed.size(), "%s：只改到表上寫的 %s（實際變了 %s）" % [id, listed, moved])
+		_check(_words_match(entry), "%s：寫給玩家看的數字跟實際效果一樣（%s）" % [id, entry["name"]])
+	_check(LeagueData.card("hp")["add"][&"max_hp"] > 0.0 and LeagueData.card("heal")["add"][&"kill_heal"] > 0.0, "血量卡真的加血、回血卡真的回血")
+	var picked: Array[Dictionary] = [LeagueData.card("hp"), LeagueData.card("hp"), LeagueData.card("speed"), LeagueData.card("speed"), LeagueData.card("speed"), LeagueData.gear("sword_swift")]
 	var stacked := LeagueData.player_stats(_ids(["hp", "hp", "speed", "speed", "speed"]), _ids(["sword_swift"]))
-	_check(stacked.max_hp == 140 and absf(stacked.move_speed - 7.5 * 1.18) < 0.001, "同一張拿好幾次會疊加（血 %d、跑速 %.3f）" % [stacked.max_hp, stacked.move_speed])
+	var stacked_wanted := _wanted_stats(picked)
+	_check(
+		stacked.max_hp == roundi(stacked_wanted[&"max_hp"]) and stacked.max_hp > LeagueData.player_stats(_ids(["hp"]), _ids([])).max_hp and absf(stacked.move_speed - stacked_wanted[&"move_speed"]) < 0.001,
+		"同一張拿好幾次會疊加（血 %d、跑速 %.3f）" % [stacked.max_hp, stacked.move_speed],
+	)
 
 
 func _test_offers() -> void:
@@ -279,6 +327,7 @@ func _check_badges(map: LeagueMap, tag: String) -> void:
 
 func _check_match(gm: GameManager, venue: Dictionary, progress: LeagueProgress, tag: String) -> void:
 	_check(gm.characters.size() == venue["fighters"] and gm.match_manager.rules.kill_target == venue["kills"] and is_equal_approx(ArenaBounds.radius * 2.0, venue["diameter"]), "%s：人數、殺數、場地大小對" % tag)
+	_check(gm.match_manager.max_lives() == 1 and gm.match_manager.rules.kill_target == 0 and is_equal_approx(gm.match_manager.rules.zone_time_scale, venue["zone_pace"]), "%s：每人一條命、沒有殺數目標，縮圈時間照場地表" % tag)
 	var foes_right := true
 	for foe in gm.characters.slice(1):
 		foes_right = foes_right and foe.health.max_hp == roundi(venue["opponent_hp"] * float(EliteData.entry(foe.elite_id).get("hp", 1.0))) and foe.stats.slash_damage == Cfg.data.slash_damage and foe.inventory.list().is_empty()
@@ -288,6 +337,7 @@ func _check_match(gm: GameManager, venue: Dictionary, progress: LeagueProgress, 
 	for stat in wanted.stat_names():
 		same = same and gm.player.stats.get(stat) == wanted.get(stat)
 	_check(same, "%s：%d 張卡、%d 件裝備都進到玩家的屬性（血 %d、跳斬 %d）" % [tag, progress.cards.size(), progress.gear.size(), wanted.max_hp, wanted.slash_damage])
+	_check(gm.player.health.hp == gm.player.health.max_hp and (not progress.cards.is_empty() or not progress.gear.is_empty() or gm.player.health.max_hp == Cfg.data.one_life_max_hp), "%s：玩家開場滿血，沒卡沒裝備時就是一條命的基本血量" % tag)
 	_check(gm.player.inventory.list() == progress.skill_books(), "%s：招式卡開場就在身上" % tag)
 	_check(gm._difficulty() == venue["difficulty"], "%s：電腦強度照場地" % tag)
 	var helmet := gm.player.visual._skeleton.find_child("Helmet", true, false) as MeshInstance3D
@@ -300,7 +350,7 @@ func _check_match(gm: GameManager, venue: Dictionary, progress: LeagueProgress, 
 func _leave_midway(gm: GameManager) -> GameManager:
 	var before := FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH)
 	_take_down(gm, "bull", gm.player)
-	_check(gm.player.kills == 2 and gm.match_manager.is_running(), "打到一半離開：先打倒了瘋牛")
+	_check(gm.player.kills == EliteData.entry("bull")["worth"] and gm.match_manager.shown_kills(gm.player) == 1 and gm.match_manager.is_running(), "打到一半離開：先打倒了瘋牛（給玩家看的打倒數是 1），比賽還在打")
 	gm.pause_match()
 	gm.pause_menu.home_requested.emit()
 	await _until(func() -> bool: return get_tree().current_scene is StartScreen)
@@ -312,48 +362,111 @@ func _leave_midway(gm: GameManager) -> GameManager:
 	return await _match()
 
 
+## 輸：玩家自己倒下。這場當下結束、沒有贏家，1.5 秒後跳結算，名次是當時還活著的人數加一，聯賽什麼都不記。
 func _lose(gm: GameManager, tag: String) -> GameManager:
 	var progress := LeagueProgress.current()
+	var venue := progress.venue_data()
 	var cards := progress.cards.duplicate()
 	var wins := progress.wins
 	var old_id := gm.get_instance_id()
+	var mm := gm.match_manager
+	var took := 0
 	if progress.venue == 0:
 		_take_down(gm, "bull", gm.characters[2])
 	elif progress.venue == 1:
 		_take_down(gm, "spin", gm.player)
+		took = 1
 		_check(not "spin" in LeagueProgress.load_saved().beaten, "%s：打倒陀螺，還沒分出勝負先不存" % tag)
-	gm.characters[1].kills = 2
+	var left := mm.survivors().size() - 1
+	await get_tree().process_frame
+	_check_left(gm, left + 1, tag)
 	_watch_plays(gm)
-	gm.match_manager._finish(gm.characters[1])
+	var hitter := mm.survivors()[1]
+	gm.player.invuln_left = 0.0
+	var down_at := Time.get_ticks_msec()
+	gm.player.receive_hit(hitter, gm.player.health.max_hp, Vector3.RIGHT)
+	_check(not gm.player.is_alive() and not mm.is_running() and mm.ended_by_player_down, "%s輸了：玩家一倒下這場就結束，不等別人打完" % tag)
+	_check(mm.winner == null and not mm.ended_by_finale and mm.survivors().size() == left, "%s輸了：場上還剩 %d 人，沒有贏家、不放決勝特寫" % [tag, left])
 	if progress.venue == 0:
 		_check(progress.beaten.is_empty() and LeagueProgress.load_saved().beaten.is_empty(), "%s輸了：瘋牛是別人打倒的，不打勾" % tag)
 	elif progress.venue == 1:
 		_check(LeagueProgress.load_saved().beaten == _ids(["bull", "spin"]), "%s輸了：自己打倒的陀螺照樣打勾，存好了" % tag)
+	_check(LeagueProgress.load_saved().wins == wins, "%s輸了：存檔的勝場沒變" % tag)
+	await get_tree().process_frame
+	_check(not gm.hud._result.visible and gm.camera_rig.target == gm.player, "%s輸了：先看自己倒地，還沒跳結算，鏡頭留在自己身上" % tag)
 	await _until(func() -> bool: return gm.hud._result.visible)
+	var waited := (Time.get_ticks_msec() - down_at) / 1000.0
+	_check(waited > GameHUD.PLAYER_DOWN_RESULT_DELAY - 0.2 and waited < GameHUD.PLAYER_DOWN_RESULT_DELAY + 2.0, "%s輸了：倒下約 %.1f 秒後跳結算（等了 %.2f 秒）" % [tag, GameHUD.PLAYER_DOWN_RESULT_DELAY, waited])
 	var result := gm.hud._result
 	result.skip()
+	_check(result._title.text == "第 %d 名" % (left + 1) and result._reason.text == "你倒下時，場上還剩 %d 人" % left, "%s輸了：結算寫「%s」「%s」" % [tag, result._title.text, result._reason.text])
+	_check_places(gm, took, tag + "輸了")
 	_check(progress.wins == wins and progress.cards == cards and progress.offered.is_empty(), "%s輸了：勝場、卡片都沒變，也沒有卡可以選" % tag)
 	_check(result.again_button.text == "再打一次" and result.home_button.text == "回聯賽", "%s輸了：可以再打一次或回聯賽" % tag)
 	await _press(result.again_button, "「再打一次」")
 	var next := await _match(old_id)
-	_check(next.league != null and next.match_manager.rules.kill_target == gm_kills(progress), "%s輸了：重打的是同一場" % tag)
+	_check(
+		next.league != null and LeagueProgress.current().venue_data() == venue and LeagueProgress.current().wins == wins and next.characters.size() == venue["fighters"] and next.player.is_alive(),
+		"%s輸了：重打的是同一場" % tag,
+	)
 	return next
 
 
-func gm_kills(progress: LeagueProgress) -> int:
-	return progress.venue_data()["kills"]
+## 右上角「還剩 N 人」，舊的擊殺、命數兩顆與左上的排名板不顯示。
+func _check_left(gm: GameManager, count: int, tag: String) -> void:
+	var left := gm.hud.find_child("LeftLabel", true, false) as Label
+	var hidden := true
+	for old: String in ["KillsLabel", "LivesLabel", "Ranking"]:
+		hidden = hidden and not (gm.hud.find_child(old, true, false) as Control).is_visible_in_tree()
+	_check(left != null and left.text == GameHUD.LEFT_TEXT % count and gm.match_manager.survivors().size() == count, "%s：右上角寫「%s」" % [tag, left.text])
+	_check(hidden, "%s：擊殺、命數、排名板都不顯示" % tag)
 
 
+## 結算的名次表：一條命時沒有「倒下」欄；自己那一行的「打倒」是親手打倒幾個人（打倒菁英也只算 1）。
+func _check_places(gm: GameManager, took: int, tag: String) -> void:
+	var table := gm.hud._result._column.find_child("Places", true, false)
+	var head := PackedStringArray()
+	for cell in table.get_child(0).get_children():
+		if cell is Label:
+			head.append((cell as Label).text)
+	_check(head == PackedStringArray(["這場名次", "打倒"]), "%s：名次表只有「打倒」，沒有「倒下」欄 %s" % [tag, head])
+	var cells := PackedStringArray()
+	var row := table.find_child("Place_%s" % gm.player.name, true, false)
+	if row != null:
+		for cell in row.get_children():
+			if cell is Label:
+				cells.append((cell as Label).text)
+	var place := gm.hud._result._ranking.find(gm.player) + 1
+	_check(
+		cells.size() == 3 and cells[0] == str(place) and cells[2] == str(took) and gm.player.takedowns == took and gm.match_manager.shown_kills(gm.player) == took,
+		"%s：自己那一行寫第 %d 名、打倒 %d 個（算殺數的話是 %d）%s" % [tag, place, took, gm.player.kills, cells],
+	)
+
+
+## 把場上的人打倒到只剩玩家與 keep（都算 keep 打倒的，不算玩家的）。
+func _clear_field(gm: GameManager, keep: SlimeCharacter) -> void:
+	for character in gm.characters:
+		if character == gm.player or character == keep or not character.is_alive():
+			continue
+		character.invuln_left = 0.0
+		character.receive_hit(keep, character.health.max_hp, Vector3.RIGHT)
+
+
+## 贏：別人都倒下、只剩玩家。最後一個是玩家親手打倒的，放決勝特寫，聯賽記一勝。
 func _win(gm: GameManager, venue_index: int, win: int, tag: String) -> void:
 	var progress := LeagueProgress.current()
 	var mm := gm.match_manager
 	gm.safe_zone.lethal = false
-	# 真的打倒最後一個人來分勝負：決勝特寫一開始就要記好。
-	gm.player.kills = mm.rules.kill_target - 1
 	var victim := gm.characters[1]
+	_clear_field(gm, victim)
+	await get_tree().process_frame
+	_check(mm.is_running() and mm.survivors().size() == 2 and mm.survivors().has(victim) and LeagueProgress.load_saved().wins == win, "%s：打到剩兩個人，還沒分出勝負、還沒記勝場" % tag)
+	_check_left(gm, 2, tag)
+	# 真的打倒最後一個人來分勝負：決勝特寫一開始就要記好。
 	victim.invuln_left = 0.0
 	_watch_plays(gm)
 	victim.receive_hit(gm.player, victim.health.max_hp, Vector3.RIGHT)
+	_check(not mm.is_running() and mm.winner == gm.player and mm.ended_by_finale and not mm.ended_by_player_down, "%s贏了：只剩玩家一個人，他贏，放決勝特寫" % tag)
 	_check(victim.elite_id in LeagueProgress.load_saved().beaten, "%s贏了：最後一擊打倒的%s也打勾，特寫沒播完就存好" % [tag, EliteData.entry(victim.elite_id)["name"]])
 	var is_final := venue_index == LeagueData.VENUES.size() - 1
 	var saved := LeagueProgress.load_saved()
@@ -363,6 +476,9 @@ func _win(gm: GameManager, venue_index: int, win: int, tag: String) -> void:
 	var result := gm.hud._result
 	result.skip()
 	_check(progress.wins == win + 1, "%s贏了：只算一場" % tag)
+	_check(result._title.text == "你贏了！" and result._reason.text == "最後只剩你還站著", "%s贏了：結算寫「%s」「%s」" % [tag, result._title.text, result._reason.text])
+	_check(gm.player.kills == victim.kill_worth and victim.kill_worth > 1, "%s贏了：打倒的是菁英（照殺數算是 %d）" % [tag, gm.player.kills])
+	_check_places(gm, 1, tag + "贏了")
 	_check(result.again_button.text == ("看結局" if is_final else "去選一張卡"), "%s贏了：大按鈕是「%s」" % [tag, result.again_button.text])
 	if not is_final and win == 0 and venue_index < 2:
 		# 還沒選就關掉遊戲：從開始畫面再進來要補選，同樣三張。
@@ -433,12 +549,15 @@ func _story(id: String) -> void:
 
 # ---------- 招式卡 ----------
 
+## 這一段用測試專用的多條命（正式的聯賽一條命，倒下就結束，沒有復活）：招式卡死掉、復活都不會掉。
 func _test_books() -> void:
 	var progress := LeagueProgress.current()
 	progress.cards = _ids(["shock", "chain"])
 	progress.save()
 	LeagueProgress.playing = true
-	MatchRules.next = progress.match_rules()
+	var rules := progress.match_rules()
+	rules.lives = 3
+	MatchRules.next = rules
 	await _open(MAIN_SCENE_PATH)
 	var gm := await _match()
 	var bag := gm.player.inventory
@@ -448,6 +567,7 @@ func _test_books() -> void:
 	gm.player.invuln_left = 0.0
 	gm.player.receive_hit(gm.characters[1], gm.player.health.max_hp, Vector3.RIGHT)
 	_check(not gm.player.is_alive() and bag.list() == progress.skill_books(), "死掉：撿來的書沒了，招式卡還在")
+	_check(gm.match_manager.max_lives() == 3 and gm.match_manager.is_running(), "多條命（測試用）：玩家還有命，倒下一次比賽不結束")
 	await _until(func() -> bool: return gm.player.is_alive())
 	_check(gm.player.is_alive() and bag.has_book(SkillBook.Type.SHOCK) and bag.has_book(SkillBook.Type.CHAIN), "復活後招式卡照樣有")
 	# 招式卡真的有作用：跳斬打中的人被加了長暈眩，打倒人之後有一次免等的跳斬。
@@ -477,7 +597,7 @@ func _test_practice() -> void:
 		await _press(start.start_button, "練習的「開始」")
 		var gm := await _match()
 		var tag := "單場練習 %d 人" % venue["fighters"]
-		var plain := FighterStats.from_config(Cfg.data)
+		var plain := LeagueData.base_stats()
 		var clean := gm.league == null and gm.player.inventory.list().is_empty()
 		for character in gm.characters:
 			# 菁英的血、體型本來就不一樣（EliteTest 在查）。
@@ -487,12 +607,23 @@ func _test_practice() -> void:
 				clean = clean and character.stats.get(stat) == plain.get(stat)
 		_check(clean, "%s：沒吃聯賽的卡片與裝備，一般人都是基本數字" % tag)
 		_check(gm.characters.size() == venue["fighters"] and gm.match_manager.rules.kill_target == venue["kills"], "%s：人數與殺數對" % tag)
+		_check(
+			gm.match_manager.max_lives() == 1 and gm.player.health.max_hp == Cfg.data.one_life_max_hp and gm.characters[-1].health.max_hp == Cfg.data.one_life_max_hp,
+			"%s：也是一條命，玩家與一般對手都是一條命的基本血量（%d）" % [tag, gm.player.health.max_hp],
+		)
 		_check(_elite_ids(gm) == _ids(venue["elites"]), "%s：預設有菁英 %s" % [tag, _elite_ids(gm)])
 		_take_down(gm, venue["elites"][0], gm.player)
+		_check(gm.match_manager.is_running(), "%s：打倒菁英不會直接贏" % tag)
 		_watch_plays(gm)
 		var counted := _counted
-		gm.match_manager._finish(gm.player)
+		var last := gm.characters[-1]
+		_clear_field(gm, last)
+		last.invuln_left = 0.0
+		last.receive_hit(gm.player, last.health.max_hp, Vector3.RIGHT)
+		_check(gm.match_manager.winner == gm.player, "%s：只剩自己就贏" % tag)
 		await _until(func() -> bool: return gm.hud._result.visible)
+		gm.hud._result.skip()
+		_check_places(gm, 2, tag)
 		_check(gm.hud._result.again_button.text == "再來一局" and not gm.hud._result._league_line.visible, "%s：結算是一般的" % tag)
 		_check(FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH) == before, "%s：贏了不算聯賽的場次，打倒的菁英也不打勾" % tag)
 		_check(_counted == counted + 1, "%s：成就照樣累計" % tag)

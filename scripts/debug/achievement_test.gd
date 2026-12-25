@@ -47,6 +47,7 @@ func _run() -> void:
 	_test_nearest()
 	_test_save()
 	await _test_match()
+	await _test_one_life()
 	_remove(FILE)
 	_remove(FILE + AchievementProgress.BROKEN_SUFFIX)
 	_remove(AchievementProgress.TEST_PATH)
@@ -140,16 +141,26 @@ func _test_save() -> void:
 
 # ---------- 真的一場 ----------
 
-func _test_match() -> void:
-	_remove(AchievementProgress.TEST_PATH)
+## 照 rules 開一場，電腦關掉。
+func _open(rules: MatchRules) -> GameManager:
+	var old_id := get_tree().current_scene.get_instance_id() if get_tree().current_scene != null else 0
+	MatchRules.next = rules
 	get_tree().change_scene_to_file(MATCH_SCENE_PATH)
-	await _until(func() -> bool: return get_tree().current_scene is GameManager)
+	await _until(func() -> bool: return get_tree().current_scene is GameManager and get_tree().current_scene.get_instance_id() != old_id)
 	await _frames(5)
 	var gm := get_tree().current_scene as GameManager
+	gm.safe_zone.lethal = false
 	for character in gm.characters:
 		for child in character.get_children():
 			if child is AIController:
 				child.process_mode = Node.PROCESS_MODE_DISABLED
+	return gm
+
+
+## 這一場用測試專用的設定（5 條命、先拿 6 殺贏）：同一個人要反覆打倒、復活來數連殺。
+func _test_match() -> void:
+	_remove(AchievementProgress.TEST_PATH)
+	var gm := await _open(MatchRules.create(4, 6, Cfg.data.arena_diameter, 5))
 	var me := gm.player
 	var a := gm.characters[1]
 	var b := gm.characters[2]
@@ -190,7 +201,7 @@ func _test_match() -> void:
 	var run := stats.run_of(me)
 	_check(run["best_hit"] == 2 and run["crashes"] == 1 and run["hits"] == 1, "自己的一石二鳥、撞成一團有記到")
 
-	# 分出勝負：馬上存檔，而且只發一次。
+	# 分出勝負（測試用的殺數目標：差一殺時再打倒一個）：馬上存檔，而且只發一次。
 	_ready_all(gm)
 	me.kills = gm.match_manager.rules.kill_target - 1
 	b.receive_hit(me, Cfg.data.max_hp, Vector3.RIGHT)
@@ -200,6 +211,33 @@ func _test_match() -> void:
 	_check("hold" in fresh and "two" in fresh and "crash" in fresh, "打完一場發出成就（%s）" % "、".join(fresh))
 	var saved := AchievementProgress.load_saved()
 	_check(saved.plays == 1 and saved.has("hold") and saved.is_unseen("hold"), "還沒看結算就已經存好了")
+
+
+## 正式規則（一條命）：自己倒下算打完一場、沒贏（連贏中斷）；別人都倒下只剩自己算贏。
+func _test_one_life() -> void:
+	var gm := await _open(MatchRules.create(4, 0, Cfg.data.arena_diameter, 1))
+	var before := gm.achievements.progress.plays
+	_check(before == 1 and gm.achievements.progress.win_streak == 1, "一條命：上一場贏的有接著算（%d 場、連贏 %d）" % [before, gm.achievements.progress.win_streak])
+	gm.player.invuln_left = 0.0
+	gm.player.receive_hit(gm.characters[1], gm.player.health.max_hp, Vector3.RIGHT)
+	var progress := gm.achievements.progress
+	_check(not gm.match_manager.is_running() and progress.plays == before + 1 and progress.win_streak == 0, "一條命：自己倒下的那一刻就算打完一場，沒贏、連贏中斷")
+	_check(not "hold" in _ids(gm.achievements.fresh) and not "alive" in _ids(gm.achievements.fresh), "一條命：輸了不發要贏才有的成就")
+	var saved := AchievementProgress.load_saved()
+	_check(saved.plays == before + 1 and saved.win_streak == 0, "一條命：輸的那一場馬上存好")
+
+	gm = await _open(MatchRules.create(4, 0, Cfg.data.arena_diameter, 1))
+	var last := gm.characters[1]
+	for character in gm.characters.slice(2):
+		character.invuln_left = 0.0
+		character.receive_hit(last, character.health.max_hp, Vector3.RIGHT)
+	_check(gm.match_manager.is_running() and gm.achievements.progress.plays == before + 1, "一條命：還剩兩個人，還沒算一場")
+	last.invuln_left = 0.0
+	last.receive_hit(gm.player, last.health.max_hp, Vector3.RIGHT)
+	_check(gm.match_manager.winner == gm.player and gm.achievements.fresh.is_empty(), "一條命：只剩自己就贏，決勝特寫播完才算一場")
+	await _until(func() -> bool: return gm.achievements.progress.plays > before + 1)
+	saved = AchievementProgress.load_saved()
+	_check(saved.plays == before + 2 and saved.win_streak == 1 and saved.has("hold") and saved.has("alive"), "一條命：贏了算一場、連贏 1，「撐住了」「一次都沒死」都有")
 
 
 ## 全部站好、滿血、不無敵，可以馬上再打。
