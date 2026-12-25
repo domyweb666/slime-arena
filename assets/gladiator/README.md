@@ -125,7 +125,7 @@ export GLAD_WORK=$GLAD_WORK/hero
 blender --background --python tools/art/gladiator/4_anim.py      # 匯出 gladiator.glb
 blender --background --python tools/art/gladiator/10_gear_export.py
 blender --background --python tools/art/gladiator/11_icons.py
-blender --background --python tools/art/gladiator/12_story.py
+sh .uiux/故事圖-2026-12-25/來源/run.sh                           # 三張故事圖，算完要自己蓋到 assets/gladiator/story/
 blender --background --python tools/art/style2/hero_check.py -- assets/gladiator/gladiator.glb   # 量腳有沒有陷地
 ```
 

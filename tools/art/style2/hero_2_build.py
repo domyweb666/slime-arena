@@ -2,7 +2,7 @@
 
 用法：GLAD_WORK=... blender --background --python hero_2_build.py
 輸入 GLAD_WORK/model.blend；輸出 GLAD_WORK/hero/ 的 model.blend、gear.blend、tris_hero.npz、tris_gear.npz、ao_hero.png、ao_gear.png。
-後面的 4_anim.py、10_gear_export.py、11_icons.py、12_story.py 只要把 GLAD_WORK 指到 GLAD_WORK/hero 就能直接用。
+後面的 4_anim.py、10_gear_export.py、11_icons.py 只要把 GLAD_WORK 指到 GLAD_WORK/hero 就能直接用。
 """
 import os
 import sys
