@@ -21,6 +21,9 @@ static var next: MatchRules
 ## 每人幾條命。聯賽與單場練習是 1；測試會給很多條做單項檢查。
 @export var lives := DEFAULT_LIVES
 
+## 縮圈時刻表的時間乘幾倍（1 = 照 GameConfig，小於 1 圈比較早來）。小場地人少、一場短，圈要早一點來才用得到；聯賽四個場地各寫在 LeagueData.VENUES 的 zone_pace。
+@export var zone_time_scale := 1.0
+
 ## 這一場的菁英（EliteData 的 id），排在對手的最前面幾個。空的就是沒有。
 @export var elites: Array[String] = []
 
@@ -46,6 +49,7 @@ static func for_match() -> MatchRules:
 	if next != null:
 		var rules := create(next.fighter_count, next.kill_target, next.arena_diameter, next.lives)
 		rules.elites = next.elites.duplicate()
+		rules.zone_time_scale = next.zone_time_scale
 		assert(rules.elites.size() < rules.fighter_count, "菁英比對手還多：%s" % [rules.elites])
 		return rules
 	return create(Cfg.data.fighter_count, Cfg.data.kill_target, Cfg.data.arena_diameter)

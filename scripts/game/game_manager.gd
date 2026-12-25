@@ -58,6 +58,8 @@ var elite_intro: EliteIntro
 ## 這一場是聯賽就是聯賽進度（卡片、裝備、對手血量、記勝場都看它）；單場練習、測試是 null。
 var league: LeagueProgress
 var _league_recorded := false
+## 這一場是不是每人一條命（單場練習也是）：是的話血量照 GameConfig.one_life_max_hp。
+var _one_life := false
 
 
 func _ready() -> void:
@@ -67,6 +69,7 @@ func _ready() -> void:
 	if LeagueProgress.playing and sim == null:
 		league = LeagueProgress.current()
 	var rules := MatchRules.for_match()
+	_one_life = rules.lives == 1
 	# 場地多大要最先定：場地、鏡頭、縮圈、角色都照 ArenaBounds 算。
 	ArenaBounds.set_diameter(rules.arena_diameter)
 	arena = ARENA_SCENE.instantiate() as Arena
@@ -282,6 +285,8 @@ func _spawn_character(
 	character.facing = (-spawn_point).normalized()
 	if league != null:
 		character.stats = league.player_stats() if is_local else LeagueData.opponent_stats(league.venue_data())
+	elif _one_life:
+		character.stats = LeagueData.base_stats()
 	if not elite.is_empty():
 		var entry := EliteData.entry(elite)
 		if character.stats == null:

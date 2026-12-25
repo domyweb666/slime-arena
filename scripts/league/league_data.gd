@@ -4,22 +4,23 @@ extends RefCounted
 ## 規格在 docs/羅馬競技場改造計畫-2026-12-24.md。
 
 ## 四個場地，由下往上打。win_goal 是贏幾場升級（最後一個場地是贏幾場破關）。每人一條命（lives 1）、沒有殺數目標（kills 0），活到最後一個才贏。
+## zone_pace 是縮圈時刻表的時間乘幾倍（GameConfig 的時刻表第一圈 45 秒才縮；小場地人少、一場短，圈要早一點來，所以小於 1）。
 ## difficulty 是這個場地的電腦多強（AIProfile.DIFFICULTY_TUNING 的哪一格），調 AI 的人改這一欄。
 const VENUES: Array[Dictionary] = [
 	{
-		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 0, "diameter": 16.0, "lives": 1, "win_goal": 2, "opponent_hp": 100, "elites": ["bull"],
+		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 0, "diameter": 16.0, "lives": 1, "win_goal": 2, "opponent_hp": 490, "zone_pace": 0.57, "elites": ["bull"],
 		"difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
-		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 0, "diameter": 20.0, "lives": 1, "win_goal": 2, "opponent_hp": 120, "elites": ["net", "spin"],
+		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 0, "diameter": 20.0, "lives": 1, "win_goal": 2, "opponent_hp": 440, "zone_pace": 0.72, "elites": ["net", "spin"],
 		"difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
-		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 0, "diameter": 24.0, "lives": 1, "win_goal": 3, "opponent_hp": 140, "elites": ["wall", "triple"],
+		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 0, "diameter": 24.0, "lives": 1, "win_goal": 3, "opponent_hp": 570, "zone_pace": 1.05, "elites": ["wall", "triple"],
 		"difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
-		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 0, "diameter": 28.0, "lives": 1, "win_goal": 1, "opponent_hp": 160, "elites": ["crack", "spear", "champion"],
+		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 0, "diameter": 28.0, "lives": 1, "win_goal": 1, "opponent_hp": 610, "zone_pace": 1.15, "elites": ["crack", "spear", "champion"],
 		"difficulty": MatchSetup.Difficulty.FINAL,
 	},
 ]
@@ -27,14 +28,14 @@ const VENUES: Array[Dictionary] = [
 ## 效果的寫法（卡片與裝備共用）："add" 直接加減，"percent" 是原本數值的幾成；同一項的幾成先加在一起再乘。
 ## stat 是卡片上「現在幾、選了變幾」看哪一項屬性。weight 越大越常抽到；most 是最多拿幾張（0 = 不限）。
 const CARDS: Array[Dictionary] = [
-	{"id": "hp", "name": "血量 +20", "desc": "多挨幾下才會倒", "stat": &"max_hp", "add": {&"max_hp": 20.0}, "weight": 3, "most": 0},
+	{"id": "hp", "name": "血量 +140", "desc": "多挨幾下才會倒", "stat": &"max_hp", "add": {&"max_hp": 140.0}, "weight": 3, "most": 0},
 	{"id": "slash_damage", "name": "跳斬傷害 +10", "desc": "跳過去砸得更痛", "stat": &"slash_damage", "add": {&"slash_damage": 10.0}, "weight": 3, "most": 0},
 	{"id": "attack_damage", "name": "普攻傷害 +4", "desc": "每揮一劍都更痛", "stat": &"attack_damage", "add": {&"attack_damage": 4.0}, "weight": 3, "most": 0},
 	{"id": "slash_range", "name": "跳斬距離 +10%", "desc": "可以跳得更遠", "stat": &"slash_range", "percent": {&"slash_range": 0.1}, "weight": 3, "most": 0},
 	{"id": "slash_radius", "name": "跳斬範圍 +10%", "desc": "落地打到的圈更大", "stat": &"slash_radius", "percent": {&"slash_radius": 0.1}, "weight": 3, "most": 0},
 	{"id": "slash_wait", "name": "跳斬少等 0.25 秒", "desc": "更快可以再跳一次", "stat": &"slash_charge_time", "add": {&"slash_charge_time": -0.25}, "weight": 3, "most": 0},
 	{"id": "speed", "name": "跑速 +5%", "desc": "追得上，也躲得開", "stat": &"move_speed", "percent": {&"move_speed": 0.05}, "weight": 3, "most": 3},
-	{"id": "heal", "name": "打倒對手回 15 血", "desc": "每打倒一個人就補血", "stat": &"kill_heal", "add": {&"kill_heal": 15.0}, "weight": 3, "most": 0},
+	{"id": "heal", "name": "打倒對手回 100 血", "desc": "每打倒一個人就補血", "stat": &"kill_heal", "add": {&"kill_heal": 100.0}, "weight": 3, "most": 0},
 	{"id": "shock", "name": "落地震盪", "desc": "被你跳斬打中的人會暈住", "book": SkillBook.Type.SHOCK, "weight": 1, "most": 1},
 	{"id": "double", "name": "第二段斬", "desc": "跳斬落地後，可以馬上再跳一次", "book": SkillBook.Type.DOUBLE, "weight": 1, "most": 1},
 	{"id": "chain", "name": "連鎖", "desc": "用跳斬打倒人，跳斬次數全部補滿", "book": SkillBook.Type.CHAIN, "weight": 1, "most": 1},
@@ -57,9 +58,9 @@ const SLOT_NAMES: Dictionary[String, String] = {SLOT_SWORD: "大劍", SLOT_HELME
 const GEAR: Array[Dictionary] = [
 	{"id": "sword_heavy", "slot": SLOT_SWORD, "name": "重劍", "lines": ["跳斬傷害 +10", "普攻每下慢 10%"], "add": {&"slash_damage": 10.0}, "percent": {&"attack_interval": 0.1}},
 	{"id": "sword_swift", "slot": SLOT_SWORD, "name": "輕劍", "lines": ["普攻傷害 +4", "跑速 +3%"], "add": {&"attack_damage": 4.0}, "percent": {&"move_speed": 0.03}},
-	{"id": "helmet_wall", "slot": SLOT_HELMET, "name": "鐵面頭盔", "lines": ["血量 +30"], "add": {&"max_hp": 30.0}},
+	{"id": "helmet_wall", "slot": SLOT_HELMET, "name": "鐵面頭盔", "lines": ["血量 +210"], "add": {&"max_hp": 210.0}},
 	{"id": "helmet_wing", "slot": SLOT_HELMET, "name": "飛翼頭盔", "lines": ["跳斬少等 0.25 秒"], "add": {&"slash_charge_time": -0.25}},
-	{"id": "armor_plate", "slot": SLOT_ARMOR, "name": "鐵甲", "lines": ["血量 +40", "跑速 -3%"], "add": {&"max_hp": 40.0}, "percent": {&"move_speed": -0.03}},
+	{"id": "armor_plate", "slot": SLOT_ARMOR, "name": "鐵甲", "lines": ["血量 +280", "跑速 -3%"], "add": {&"max_hp": 280.0}, "percent": {&"move_speed": -0.03}},
 	{"id": "armor_light", "slot": SLOT_ARMOR, "name": "皮甲", "lines": ["跑速 +6%", "跳斬距離 +10%"], "percent": {&"move_speed": 0.06, &"slash_range": 0.1}},
 ]
 
@@ -86,7 +87,7 @@ static func gear_choices(slot: String) -> Array[Dictionary]:
 
 ## 玩家帶著這些卡片與裝備上場的屬性。每次都從 GameConfig 重新算一份，不會改到 Cfg.data。
 static func player_stats(cards: Array[String], gear_ids: Array[String]) -> FighterStats:
-	var stats := FighterStats.from_config(Cfg.data)
+	var stats := base_stats()
 	var added: Dictionary[StringName, float] = {}
 	var percents: Dictionary[StringName, float] = {}
 	var effects: Array[Dictionary] = []
@@ -100,7 +101,7 @@ static func player_stats(cards: Array[String], gear_ids: Array[String]) -> Fight
 			added[stat] = added.get(stat, 0.0) + effect["add"][stat]
 		for stat: StringName in effect.get("percent", {}):
 			percents[stat] = percents.get(stat, 0.0) + effect["percent"][stat]
-	for stat: StringName in FighterStats.from_config(Cfg.data).stat_names():
+	for stat: StringName in stats.stat_names():
 		var base: float = stats.get(stat)
 		var value: float = base * (1.0 + percents.get(stat, 0.0)) + added.get(stat, 0.0)
 		stats.set(stat, roundi(value) if stats.get(stat) is int else value)
@@ -113,11 +114,19 @@ static func match_rules(venue: Dictionary, with_elites := true) -> MatchRules:
 	var rules := MatchRules.create(venue["fighters"], venue["kills"], venue["diameter"], venue["lives"])
 	if with_elites:
 		rules.elites.assign(venue["elites"])
+	rules.zone_time_scale = venue["zone_pace"]
 	return rules
 
 
-static func opponent_stats(venue: Dictionary) -> FighterStats:
+## 一條命的對戰每個人的基本屬性：跟 GameConfig 一樣，只有血量換成一條命用的那個數字。
+static func base_stats() -> FighterStats:
 	var stats := FighterStats.from_config(Cfg.data)
+	stats.max_hp = Cfg.data.one_life_max_hp
+	return stats
+
+
+static func opponent_stats(venue: Dictionary) -> FighterStats:
+	var stats := base_stats()
 	stats.max_hp = venue["opponent_hp"]
 	return stats
 

@@ -14,6 +14,8 @@ extends Node
 ## 帶這一級合理的卡片與裝備（VENUE_KIT，每場照遊戲裡的抽卡規則隨機抽三選一再隨機選）。--sim-proxy=rookie 換成像新手的代打玩家。
 ## --sim-kit=hp,hp,sword_heavy 代打玩家固定帶這幾張卡、這幾件裝備（比哪張卡強；none = 都不帶）。
 ## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}, "elite": {"bull": {"damage": 35, "wait": [8, 12]}}}）。
+## --sim-play-on=1 只給量測用：代打玩家倒下後不結束，其他人繼續打到剩一個（量「打到剩一人」的全長）。這時 ended_by 一律不是 player_down，
+## 代打玩家活幾秒看 player_down_at（沒倒下是 -1），名次與 player_won 照樣算。
 ## --sim-out=名字 結果改寫到 .autotest/sim_<名字>.json（平行跑才不會互相蓋掉）。任何參數不合法都報錯結束。
 ## 加 --sim-cooldown=秒數 可以只在這次模擬改跳斬冷卻（比較不同冷卻用，不動設定檔）。跑完把每場明細與彙總寫到
 ## .autotest/sim_<模式>.json 後結束程式。
@@ -35,7 +37,8 @@ const VENUE_FLAG := "--sim-venue"
 const PROXY_FLAG := "--sim-proxy"
 const KIT_FLAG := "--sim-kit"
 const OVERRIDE_FLAG := "--sim-override"
-const VALUE_FLAGS: Array[String] = [MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG]
+const PLAY_ON_FLAG := "--sim-play-on"
+const VALUE_FLAGS: Array[String] = [MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG]
 const AUTOTEST_FLAG := "--autotest"
 ## 代打玩家：固定的打法，四個場地都一樣，拿來比難度。middle 是中等玩家，rookie 是第一次玩的人。只是近似，沒有拿真人比過。
 const PROXY := {
@@ -115,6 +118,8 @@ static var _fixed_kit: PackedStringArray = []
 static var _tuning := {}
 ## --sim-override 改過的菁英招式參數：id → {參數: 數字}。
 static var _elite_changes := {}
+## --sim-play-on：代打玩家倒下後繼續打完。
+static var _play_on := false
 
 var _gm: GameManager
 var _cfg: GameConfig
@@ -294,7 +299,11 @@ func _apply_overrides(path: String) -> String:
 				"tuning" when _tuning.has(key) and value is float:
 					_tuning[key] = value
 				"config" when key in Cfg.data:
-					Cfg.data.set(key, value)
+					# 陣列（縮圈時刻表那種）要照原本的型別放進去，直接 set 會被型別擋掉。
+					if Cfg.data.get(key) is Array and value is Array:
+						Cfg.data.get(key).assign(value)
+					else:
+						Cfg.data.set(key, value)
 				"elite" when not EliteData.entry(key).is_empty() and value is Dictionary:
 					var problem := _read_elite_changes(key, value)
 					if problem != "":
@@ -394,6 +403,10 @@ func _parse_arguments() -> bool:
 		var override_problem := _apply_overrides(values[OVERRIDE_FLAG])
 		if override_problem != "":
 			return _reject("--sim-override：" + override_problem)
+	if values.has(PLAY_ON_FLAG):
+		if values[PLAY_ON_FLAG] != "1":
+			return _reject("--sim-play-on 只能寫 =1，收到：%s" % values[PLAY_ON_FLAG])
+		_play_on = true
 	if values.has(PROFILES_FLAG):
 		var problem := _load_lineups(values[PROFILES_FLAG])
 		if problem != "":
@@ -485,6 +498,9 @@ func _ready() -> void:
 	_cfg = Cfg.data
 	_match = _gm.match_manager
 	_chars = _gm.characters
+	if _play_on:
+		# 沒有「玩家」，MatchManager 就照一般規則打到剩一個。
+		_match.player = null
 	assert(MODE_NAMES.has(_cfg.pickup_mode), "不認得的撿取模式：%d" % _cfg.pickup_mode)
 	_windowed = DisplayServer.get_name() != "headless"
 	# 比所有人都早跑：每幀先推時鐘、記下大家這一幀開始時的狀態。
@@ -1153,6 +1169,10 @@ func _build_record() -> Dictionary:
 		"ended_by": _ended_by(),
 		"player_place": per_character[0]["place"],
 		"player_won": winner_index == 0,
+		"play_on": _play_on,
+		"player_down_at": _alive_time[0] if _deaths[0] > 0 else -1.0,
+		"zone_shrink_end_at": _gm.safe_zone._shrink_end_at.duplicate(),
+		"zone_radius_at_end": _gm.safe_zone.radius,
 		"kills_total": _slash_kills,
 		"melee_kills": _melee_kills,
 		"moves": _moves,

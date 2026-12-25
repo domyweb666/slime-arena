@@ -23,6 +23,10 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 
 @export_group("角色")
 @export var max_hp := 100
+## 一條命的對戰（聯賽、單場練習）每個人的基礎血量。2026-12-25：一條命之後兩下就倒、一場只有十幾秒，
+## 把血加厚讓一場回到 40～80 秒。傷害數字沒動，所以跳出來的傷害跟卡片寫的一樣。
+## 多條命的對戰只剩測試在用，還是照上面的 max_hp。聯賽對手的血量寫在 LeagueData.VENUES。
+@export var one_life_max_hp := 700
 ## 打倒一個人回多少血（0 = 不回）。
 @export var kill_heal := 0
 ## 地面移動速度（公尺／秒）。2026-12-19 多米：要能靠走位躲開別人的攻擊，6.0 提高到 7.5。

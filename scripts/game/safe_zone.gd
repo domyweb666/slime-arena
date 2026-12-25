@@ -4,7 +4,7 @@ extends Node3D
 ## 時間到了，圈就從現在的位置與大小一路移動並縮成下一圈。下一圈的圓心每場隨機，
 ## 整圈落在上一圈裡、也整圈落在場地地板上。
 ## 圈外即死：落地時人在圈外（包含被縮進來的圈邊掃到）就立刻死一次，圈不認復活無敵；人在空中不判。
-## 每一圈多大是場地半徑的比例（GameConfig.zone_round_ratio），場地越大圈越大，時間不變。
+## 每一圈多大是場地半徑的比例（GameConfig.zone_round_ratio），場地越大圈越大；時間照這一場的 MatchRules.zone_time_scale 乘（聯賽的小場地圈比較早來）。
 ## 開場的圈蓋住整個場地，第一圈開始縮之前場上不可能有人在圈外。
 ## 技能書、問號箱與復活點都只出在圈內。
 ## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（沒人撿得到，去撿就死）。
@@ -57,6 +57,10 @@ var _round_centers: Array[Vector3] = []
 ## 已經預告過、已經開始縮的圈數（只在跨過那一刻發訊號用）。
 var _announced_rounds := 0
 var _started_rounds := 0
+## 這一場的縮圈時刻表（秒）：GameConfig 的三欄乘上這一場的 MatchRules.zone_time_scale。
+var _announce_at: Array[float] = []
+var _shrink_at: Array[float] = []
+var _shrink_end_at: Array[float] = []
 
 
 func setup(match_manager: MatchManager) -> void:
@@ -66,12 +70,19 @@ func setup(match_manager: MatchManager) -> void:
 func _ready() -> void:
 	assert(_match != null, "SafeZone 要先呼叫 setup() 再加進場景")
 	_cfg = Cfg.data
+	assert(_match.rules.zone_time_scale > 0.0, "zone_time_scale 要大於 0")
+	for time in _cfg.zone_round_announce_at:
+		_announce_at.append(time * _match.rules.zone_time_scale)
+	for time in _cfg.zone_round_shrink_at:
+		_shrink_at.append(time * _match.rules.zone_time_scale)
+	for time in _cfg.zone_round_shrink_end_at:
+		_shrink_end_at.append(time * _match.rules.zone_time_scale)
 	_validate_schedule()
 	plan_rounds()
 	_build_plane()
 	var elapsed := _elapsed()
-	_announced_rounds = _rounds_reached(_cfg.zone_round_announce_at, elapsed)
-	_started_rounds = _rounds_reached(_cfg.zone_round_shrink_at, elapsed)
+	_announced_rounds = _rounds_reached(_announce_at, elapsed)
+	_started_rounds = _rounds_reached(_shrink_at, elapsed)
 	_update_circle(elapsed)
 
 
@@ -114,7 +125,7 @@ func round_center(k: int) -> Vector3:
 
 ## 對戰過了 elapsed 秒時，安全區半徑應該是多少。
 func radius_at(elapsed: float) -> float:
-	var started := _rounds_reached(_cfg.zone_round_shrink_at, elapsed)
+	var started := _rounds_reached(_shrink_at, elapsed)
 	if started == 0:
 		return _full_radius()
 	var k := started - 1
@@ -123,7 +134,7 @@ func radius_at(elapsed: float) -> float:
 
 ## 對戰過了 elapsed 秒時，安全區圓心在哪（世界座標）。
 func center_at(elapsed: float) -> Vector3:
-	var started := _rounds_reached(_cfg.zone_round_shrink_at, elapsed)
+	var started := _rounds_reached(_shrink_at, elapsed)
 	if started == 0:
 		return global_position
 	var k := started - 1
@@ -141,7 +152,7 @@ func seconds_until_shrink() -> float:
 	var pending := _pending_round(now)
 	if pending < 0:
 		return INF
-	return _cfg.zone_round_shrink_at[pending] - now
+	return _shrink_at[pending] - now
 
 
 func is_inside(point: Vector3) -> bool:
@@ -198,8 +209,8 @@ func _round_local_center(k: int) -> Vector3:
 
 ## 第 k 圈縮了幾成（0 到 1）。
 func _shrink_progress(k: int, elapsed: float) -> float:
-	var start := _cfg.zone_round_shrink_at[k]
-	var duration := _cfg.zone_round_shrink_end_at[k] - start
+	var start := _shrink_at[k]
+	var duration := _shrink_end_at[k] - start
 	return clampf((elapsed - start) / duration, 0.0, 1.0)
 
 
@@ -235,7 +246,7 @@ func _update_circle(elapsed: float) -> void:
 		next_radius = radius_of_round(pending)
 		next_center = round_center(pending)
 	# 第一次預告之前整個場地都安全，圈不用畫出來。
-	_plane.visible = _rounds_reached(_cfg.zone_round_announce_at, elapsed) > 0
+	_plane.visible = _rounds_reached(_announce_at, elapsed) > 0
 	var local_center := center - global_position
 	var local_next := next_center - global_position
 	_material.set_shader_parameter(&"zone_center", Vector2(local_center.x, local_center.z))
@@ -251,17 +262,17 @@ func _update_circle(elapsed: float) -> void:
 ## 已經預告、還沒縮完的那一圈；沒有就回傳 -1。
 func _pending_round(elapsed: float) -> int:
 	for k in round_count():
-		if elapsed >= _cfg.zone_round_announce_at[k] and elapsed < _cfg.zone_round_shrink_end_at[k]:
+		if elapsed >= _announce_at[k] and elapsed < _shrink_end_at[k]:
 			return k
 	return -1
 
 
 func _emit_round_signals(elapsed: float) -> void:
-	var announced := _rounds_reached(_cfg.zone_round_announce_at, elapsed)
-	var started := _rounds_reached(_cfg.zone_round_shrink_at, elapsed)
+	var announced := _rounds_reached(_announce_at, elapsed)
+	var started := _rounds_reached(_shrink_at, elapsed)
 	# 時間往回調（只有測試會這樣做）就直接對齊，不發訊號。
 	if announced > _announced_rounds:
-		next_zone_announced.emit(_cfg.zone_round_shrink_at[announced - 1] - elapsed)
+		next_zone_announced.emit(_shrink_at[announced - 1] - elapsed)
 	if started > _started_rounds:
 		shrink_started.emit()
 	_announced_rounds = announced
@@ -273,9 +284,9 @@ func _validate_schedule() -> void:
 	var count := round_count()
 	assert(count > 0, "縮圈時刻表至少要有一圈")
 	assert(
-		_cfg.zone_round_announce_at.size() == count
-		and _cfg.zone_round_shrink_at.size() == count
-		and _cfg.zone_round_shrink_end_at.size() == count,
+		_announce_at.size() == count
+		and _shrink_at.size() == count
+		and _shrink_end_at.size() == count,
 		"縮圈時刻表每一欄的圈數要一樣",
 	)
 	assert(_cfg.zone_kill_credit_window >= 0.0, "zone_kill_credit_window 不能是負的")
@@ -284,9 +295,9 @@ func _validate_schedule() -> void:
 	var previous_end := 0.0
 	var previous_radius := _full_radius()
 	for k in count:
-		var announce := _cfg.zone_round_announce_at[k]
-		var shrink_at := _cfg.zone_round_shrink_at[k]
-		var shrink_end := _cfg.zone_round_shrink_end_at[k]
+		var announce := _announce_at[k]
+		var shrink_at := _shrink_at[k]
+		var shrink_end := _shrink_end_at[k]
 		assert(
 			announce >= previous_end and announce <= shrink_at and shrink_at < shrink_end,
 			"縮圈時刻表第 %d 圈：要照「預告 ≤ 開始縮 < 縮完 ≤ 下一圈預告」排" % (k + 1),

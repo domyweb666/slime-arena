@@ -327,7 +327,8 @@ func _add_places(most: int, at: float) -> void:
 		row.add_child(_place_words(str(_ranking.find(character) + 1), HEAD_SIZE, color, 26.0))
 		row.add_child(LeagueStyle.picture(avatar_of(character), Vector2.ONE * 28.0))
 		row.add_child(_place_words(character.display_name, HEAD_SIZE, color, 0.0))
-		for count: int in [character.kills, character.deaths] if with_deaths else [character.kills]:
+		var shown_kills := _game.match_manager.shown_kills(character)
+		for count: int in [shown_kills, character.deaths] if with_deaths else [shown_kills]:
 			row.add_child(_place_words(str(count), HEAD_SIZE, color, PLACE_COUNT_WIDTH))
 		table.add_child(row)
 
@@ -447,7 +448,7 @@ func _make_tag(character: SlimeCharacter) -> PanelContainer:
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.custom_minimum_size = Vector2.ONE * 24.0
 	row.add_child(icon)
-	row.add_child(_make_plain(str(character.kills), color))
+	row.add_child(_make_plain(str(_game.match_manager.shown_kills(character)), color))
 	return tag
 
 

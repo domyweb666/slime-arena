@@ -131,6 +131,12 @@ func get_ranking() -> Array[SlimeCharacter]:
 	return ranking
 
 
+## 給玩家看的「打倒」數（排行、結算）。沒有殺數目標（聯賽與單場練習的一條命）時是親手打倒幾個人；
+## 有殺數目標時勝負看殺數（打倒菁英一次算好幾殺），就照殺數顯示，才跟目標對得上。
+func shown_kills(character: SlimeCharacter) -> int:
+	return character.kills if rules.kill_target > 0 else character.takedowns
+
+
 func _ranks_higher(left: SlimeCharacter, right: SlimeCharacter) -> bool:
 	if left.kills != right.kills:
 		return left.kills > right.kills

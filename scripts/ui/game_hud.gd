@@ -281,11 +281,12 @@ func _update_ranking() -> void:
 		var character := ranking[i]
 		var lives := _lives_shown(character)
 		var place := places.find(character) + 1
-		var stamp := "%d|%s|%d|%d" % [place, character.display_name, character.kills, lives]
+		var shown_kills := _match.shown_kills(character)
+		var stamp := "%d|%s|%d|%d" % [place, character.display_name, shown_kills, lives]
 		if _shown_ranks[i] == stamp:
 			continue
 		_shown_ranks[i] = stamp
-		row.show_character(character, lives, place)
+		row.show_character(character, lives, place, shown_kills)
 
 
 ## 有人走到排名板底下：變淡，看得到他的名字與血條。
@@ -851,7 +852,7 @@ class RankRow extends Control:
 		lives_label = _add_label(hud, "Lives", 288.0, 22.0, HORIZONTAL_ALIGNMENT_LEFT)
 		lives_label.hide()
 
-	func show_character(character: SlimeCharacter, lives: int, place: int) -> void:
+	func show_character(character: SlimeCharacter, lives: int, place: int, shown_kills: int) -> void:
 		place_label.text = str(place)
 		var out := lives == 0
 		_own_back.visible = character.is_local_player
@@ -862,7 +863,7 @@ class RankRow extends Control:
 		while font_size > RANK_NAME_MIN_FONT_SIZE and font.get_string_size(name_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x > RANK_NAME_WIDTH:
 			font_size -= 1
 		name_label.add_theme_font_size_override(&"font_size", font_size)
-		kills_label.text = str(character.kills)
+		kills_label.text = str(shown_kills)
 		var color := UiStyle.row_text() if character.is_local_player else UiStyle.text()
 		for label: Label in [place_label, name_label, kills_label, lives_label]:
 			label.add_theme_color_override(&"font_color", color)
