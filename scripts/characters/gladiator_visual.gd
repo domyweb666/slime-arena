@@ -75,6 +75,8 @@ const SHADOW_SCALE := 1.0
 const SHADOW_REACH_RATIO := 1.1
 const SHADOW_FADE_HEIGHT := 4.0
 ## 腳下的圈：只有自己有（奶油白的半透明圓盤、粗外環、深色描邊），對手的節點還在但不顯示。跳起來時留在地上。
+## 多米 2026-12-25 說自己腳下那一圈很醜、要拿掉。改回 true 就會再出現。
+const SHOW_OWN_FOOT_RING := false
 const FOOT_RING_HEIGHT := 0.035
 const FOOT_RING_RATIO := 1.3
 const OWN_MARK_RATIO := 1.85
@@ -656,7 +658,7 @@ func play_respawn() -> void:
 	_height_pivot.transform = Transform3D.IDENTITY
 	_height_pivot.visible = true
 	_shadow.visible = true
-	_foot_ring.visible = _character.is_local_player or not _character.elite_id.is_empty()
+	_foot_ring.visible = (_character.is_local_player and SHOW_OWN_FOOT_RING) or not _character.elite_id.is_empty()
 	_flash = 0.0
 	_appear = 0.0
 	_legs = 0.0
@@ -888,6 +890,7 @@ func _build_foot_ring() -> void:
 	if not _character.is_local_player:
 		_foot_ring.visible = false
 		return
+	_foot_ring.visible = SHOW_OWN_FOOT_RING
 	_foot_ring.set_ring_width(OWN_MARK_RING_WIDTH)
 	_foot_ring.material.shader = preload("res://shaders/style2/glow_ring.gdshader")
 	_foot_ring.set_colors(_character.body_color.lightened(0.15), Color(FlatPalette.CREAM, OWN_MARK_FILL_ALPHA))
