@@ -10,7 +10,7 @@ const ART_DIR := "res://assets/gladiator/elite/"
 ## warn 警示幾秒、rest 破綻幾秒、wait 兩次出招隔幾秒（從出招那一刻算）。
 const ELITES: Array[Dictionary] = [
 	{
-		"id": "bull", "name": "瘋牛", "line": "他衝過來就停不住，引他去撞牆。", "hp": 1.25, "size": 1.22, "worth": 2,
+		"id": "bull", "name": "瘋牛", "line": "他衝過來就停不住，引他去撞牆。", "hp": 1.3, "size": 1.22, "worth": 2,
 		"move": {
 			"script": preload("res://scripts/elite/moves/charge_move.gd"), "damage": 35, "warn": 0.8, "rest": 0.6, "wall_rest": 1.5,
 			"length": 9.0, "width": 1.9, "speed": 17.0, "push": 6.0, "near": 2.5, "far": 8.5, "wait": Vector2(8.0, 12.0),
@@ -59,7 +59,7 @@ const ELITES: Array[Dictionary] = [
 		},
 	},
 	{
-		"id": "champion", "name": "不敗冠軍", "line": "沒人打贏過他。震波來了就跳起來。", "hp": 1.7, "size": 1.30, "worth": 3,
+		"id": "champion", "name": "不敗冠軍", "line": "沒人打贏過他。震波來了就跳起來。", "hp": 1.65, "size": 1.30, "worth": 3,
 		"move": {
 			"script": preload("res://scripts/elite/moves/champion_move.gd"), "damage": 28, "warn": 0.5, "rest": 1.5, "jumps": 3, "next_warn": 0.35,
 			"wave_damage": 22, "wave_warn": 0.5, "wave_radius": 7.0, "wave_speed": 8.5, "hurt_wait": 0.7,
