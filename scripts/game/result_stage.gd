@@ -9,7 +9,8 @@ extends Node3D
 const VIEW_HEIGHT := 8.4
 const LOOK_AT := Vector3(-0.2, 0.0, -0.4)
 const FOCUS_FROM_COLUMN := 440.0
-const FOCUS_Y := 400.0
+## 設計稿是 400；往下 16，舉起來的大劍才不會頂到左上「再贏幾場」那行字。
+const FOCUS_Y := 416.0
 ## 16:9 這種窄螢幕，王冠會碰到左上的大字，整組往下放一點。
 const FOCUS_Y_NARROW := 424.0
 ## 四隻站開來一共要幾像素寬；放不下就把鏡頭拉遠一點。

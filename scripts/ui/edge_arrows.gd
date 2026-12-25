@@ -13,6 +13,10 @@ const ARROW_SIZE := 17.0
 const OUTLINE := 3.5
 ## 一個箭頭占的方塊邊長：跟別的東西至少隔開這麼多。
 const ARROW_BOX := 44.0
+## 離按鈕、搖桿和牌子再多留的空：鐵框會往外長 4，其餘是看得出來的間隔（像素）。
+const HUD_GAP := 12.0
+## 兩個箭頭之間再多留的空（像素）。
+const ARROW_GAP := 8.0
 ## 被擋住時沿著邊緣一次挪多少（像素）。
 const SLIDE_STEP := 16.0
 ## 縮圈箭頭：離自己多遠（像素）、多大；安全地點在圈內多深（公尺）；最近的安全地點離畫面邊多近就算看不到。
@@ -101,7 +105,7 @@ func _place_arrows() -> void:
 	var taken: Array[Rect2] = []
 	for control in _blockers:
 		if control.is_visible_in_tree():
-			taken.append(control.get_global_rect())
+			taken.append(control.get_global_rect().grow(HUD_GAP))
 	for character in _characters:
 		if not character.is_alive():
 			continue
@@ -118,7 +122,7 @@ func _place_arrows() -> void:
 		var at := free_edge_point(frame, target, taken)
 		if at == Vector2.INF:
 			continue
-		taken.append(_box_at(at))
+		taken.append(_box_at(at).grow(ARROW_GAP))
 		arrows.append({"character": character, "at": at, "angle": (target - at).angle()})
 
 

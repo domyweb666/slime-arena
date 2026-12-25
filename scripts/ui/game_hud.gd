@@ -83,6 +83,8 @@ const SCORE_GAP := 12.0
 ## 左上排名板：一行多寬多高、板子四邊留多少、字與頭像多大、名字最多佔多寬（太長就縮小字）。
 const RANK_ROW_SIZE := Vector2(196.0, 28.0)
 const RANK_PADDING := 4.0
+## 鐵框上下比左右厚：上下再多留這麼多，最後一行的字才不會壓到框。
+const RANK_FRAME_ROOM := Vector2(3.0, 6.0)
 const RANK_FONT_SIZE := 20
 const RANK_NAME_MIN_FONT_SIZE := 15
 const RANK_AVATAR_SIZE := 24.0
@@ -491,6 +493,8 @@ func _build_ranking() -> void:
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := UiStyle.slab()
 	style.set_content_margin_all(RANK_PADDING + UiStyle.skin().panel_border)
+	style.content_margin_top += RANK_FRAME_ROOM.x
+	style.content_margin_bottom += RANK_FRAME_ROOM.y
 	panel.add_theme_stylebox_override(&"panel", style)
 	_safe.add_child(panel)
 	var column := VBoxContainer.new()
