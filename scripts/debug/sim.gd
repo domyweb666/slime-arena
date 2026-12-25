@@ -1171,6 +1171,7 @@ func _build_record() -> Dictionary:
 		"player_won": winner_index == 0,
 		"play_on": _play_on,
 		"player_down_at": _alive_time[0] if _deaths[0] > 0 else -1.0,
+		"zone_shrink_at": _gm.safe_zone._shrink_at.duplicate(),
 		"zone_shrink_end_at": _gm.safe_zone._shrink_end_at.duplicate(),
 		"zone_radius_at_end": _gm.safe_zone.radius,
 		"kills_total": _slash_kills,

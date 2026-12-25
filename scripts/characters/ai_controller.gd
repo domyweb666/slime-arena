@@ -580,7 +580,6 @@ func _target_score(other: SlimeCharacter, previous: SlimeCharacter) -> float:
 	if other == previous:
 		score += FOCUS_PENALTY if _same_target_time > FOCUS_SAME_TIME else -STICKY_BONUS
 	score += CROWD_PENALTY * _neighbors_of(other)
-	score -= WORTH_PULL * (other.kill_worth - 1)
 	if _is_exposed(other):
 		score -= EXPOSED_PULL
 	if other.blocks_from(_character.global_position):

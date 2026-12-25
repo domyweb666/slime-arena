@@ -57,26 +57,28 @@ const LIMITS := {
 ## melee_rest_add 普攻揮完一組多休息幾秒；escape_scale 被圍時跳開的機率打幾折；
 ## max_on_target 同一個人最多被幾隻同時盯上；daze_interval、daze_time 平均每隔幾秒發呆幾秒（0 = 不發呆）。
 ## 穩健守在中間最常被打，照一樣的幅度調弱會一直死：閃避折扣開根號，反應與愣住只加 STEADY_EASE 倍。
-## 數字是照「像新手的假玩家」的勝率調的（docs/電腦對手訓練報告-2026-12-20.md）。
+## 數字原本是照「像新手的假玩家」的勝率調的（docs/電腦對手訓練報告-2026-12-20.md）；
+## 2026-12-25 改成一條命、三下就倒之後，照聯賽四個場地的代打玩家勝率重調過（docs/聯賽平衡-一條命-2026-12-25.md）：
+## 普通、困難、決賽出手更慢更偏，困難與決賽更會閃；簡單跟著再慢再偏一點，才維持一級比一級準。單場練習的難度也是讀這張表，一起變。
 const DIFFICULTY_TUNING := {
 	MatchSetup.Difficulty.EASY: {
-		"aim_time_scale": 1.7, "aim_time_add": 0.3, "aim_error_add": 1.1, "lead_scale": 0.35,
+		"aim_time_scale": 1.7, "aim_time_add": 0.5, "aim_error_add": 1.45, "lead_scale": 0.35,
 		"dodge_scale": 0.25, "reaction_add": 0.3, "hesitation_add": 1.6, "patience_scale": 0.4,
 		"melee_rest_add": 1.4, "escape_scale": 0.0, "max_on_target": 2.0, "daze_interval": 9.0, "daze_time": 1.2,
 	},
 	MatchSetup.Difficulty.NORMAL: {
-		"aim_time_scale": 1.6, "aim_time_add": 0.2, "aim_error_add": 0.98, "lead_scale": 0.42,
-		"dodge_scale": 0.35, "reaction_add": 0.2, "hesitation_add": 1.42, "patience_scale": 0.5,
-		"melee_rest_add": 0.9, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
+		"aim_time_scale": 1.6, "aim_time_add": 0.5, "aim_error_add": 1.35, "lead_scale": 0.42,
+		"dodge_scale": 0.35, "reaction_add": 0.2, "hesitation_add": 2.1, "patience_scale": 0.5,
+		"melee_rest_add": 1.9, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.HARD: {
-		"aim_time_scale": 1.5, "aim_time_add": 0.17, "aim_error_add": 0.9, "lead_scale": 0.46,
-		"dodge_scale": 0.44, "reaction_add": 0.15, "hesitation_add": 1.15, "patience_scale": 0.6,
-		"melee_rest_add": 0.6, "escape_scale": 0.7, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
+		"aim_time_scale": 1.5, "aim_time_add": 0.47, "aim_error_add": 1.2, "lead_scale": 0.46,
+		"dodge_scale": 0.9, "reaction_add": 0.15, "hesitation_add": 1.7, "patience_scale": 0.6,
+		"melee_rest_add": 1.6, "escape_scale": 0.7, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.FINAL: {
-		"aim_time_scale": 1.35, "aim_time_add": 0.13, "aim_error_add": 0.7, "lead_scale": 0.58,
-		"dodge_scale": 0.58, "reaction_add": 0.1, "hesitation_add": 0.8, "patience_scale": 0.7,
+		"aim_time_scale": 1.35, "aim_time_add": 0.13, "aim_error_add": 0.85, "lead_scale": 0.58,
+		"dodge_scale": 0.93, "reaction_add": 0.1, "hesitation_add": 1.6, "patience_scale": 0.7,
 		"melee_rest_add": 0.4, "escape_scale": 1.0, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 }
