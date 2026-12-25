@@ -74,11 +74,11 @@ const SWORD_TRAIL_ALPHA := 0.75
 ## 按住超過這麼久才開始算蓄力（短短按一下就是普通跳斬）；之後再按這麼久蓄滿。
 const CHARGE_DELAY := 0.2
 const CHARGE_FULL := 0.8
-## 蓄滿時：跳得遠幾成、攻擊圈大幾成、打飛遠幾成、跳得高幾成。傷害不加。
+## 蓄滿時：跳得遠幾成、攻擊圈大幾成、打飛遠幾成、跳得高幾成（再高，跳最遠時人會飛出畫面上緣）。傷害不加。
 const CHARGE_RANGE := 0.3
 const CHARGE_RADIUS := 0.5
 const CHARGE_KNOCK := 0.5
-const CHARGE_HEIGHT := 0.3
+const CHARGE_HEIGHT := 0.1
 ## 蓄滿時跑速剩幾成；蓄滿時蹲下準備縮短到幾秒（人已經蹲好了）。
 const CHARGE_MOVE := 0.45
 const CHARGE_WINDUP := 0.1

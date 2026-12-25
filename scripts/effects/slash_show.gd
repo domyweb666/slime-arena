@@ -118,7 +118,7 @@ func _full_charge_landing(center: Vector3, radius: float, amount: float) -> void
 	ring.fill_alpha = 0.3
 	ring.fill_color = FlatPalette.CREAM
 	ImpactRing.spawn(self, center, ring)
-	_spawn_rocks(center, radius * 0.7, amount, 2.6)
+	_spawn_rocks(center, radius, amount, 2.0)
 	_spawn_column(center, amount)
 	_camera_rig.add_shake(Cfg.data.shake_hit)
 	await get_tree().create_timer(0.12, false).timeout
@@ -200,7 +200,7 @@ func _spawn_rocks(center: Vector3, radius: float, amount: float, power: float) -
 	material.vertex_color_use_as_albedo = true
 	material.vertex_color_is_srgb = true
 	var box := BoxMesh.new()
-	box.size = Vector3(0.2, 0.15, 0.17) * minf(power, 1.8)
+	box.size = Vector3(0.2, 0.15, 0.17) * minf(power, 1.25)
 	box.material = material
 	var particles := CPUParticles3D.new()
 	particles.mesh = box
@@ -208,8 +208,12 @@ func _spawn_rocks(center: Vector3, radius: float, amount: float, power: float) -
 	particles.lifetime = 0.75
 	particles.one_shot = true
 	particles.explosiveness = 1.0
-	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	particles.emission_sphere_radius = radius * 0.45
+	# 從落點外圈那一環彈起來，不要蓋住砸下來的人。
+	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+	particles.emission_ring_axis = Vector3.UP
+	particles.emission_ring_height = 0.0
+	particles.emission_ring_radius = radius * 0.85
+	particles.emission_ring_inner_radius = radius * 0.5
 	particles.direction = Vector3.UP
 	particles.spread = 38.0
 	particles.gravity = Vector3(0.0, -22.0, 0.0)

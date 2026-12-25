@@ -11,6 +11,9 @@ const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const PLAY_FLAG := "--slash-lab"
 const SHOTS_FLAG := "--slash-lab-shots"
 const FPS_FLAG := "--slash-lab-fps"
+## 自己檢查試跳場：送真的按鍵與滑鼠事件，每一步截圖存到 CHECK_DIR，查三個聲音有沒有播。
+const CHECK_FLAG := "--slash-lab-check"
+const CHECK_DIR := "res://.uiux/羅馬競技場-2026-12-24/跳斬樣張/"
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
 const SHOT_DIR := "res://.autotest/slashlab/"
 const DEFAULT_FIGHTERS := 6
@@ -30,13 +33,17 @@ var _gm: GameManager
 var _me: SlimeCharacter
 var _still := false
 var _free_cooldown := false
+var _tags_shown := true
+## 自己檢查用：正在檢查、聽到播過哪些音效檔。
+var _checking := false
+var _heard: Dictionary = {}
 var _label: Label
 var _help: Label
 
 
 func _ready() -> void:
 	var arguments := OS.get_cmdline_user_args()
-	if not (PLAY_FLAG in arguments or SHOTS_FLAG in arguments or FPS_FLAG in arguments):
+	if not (PLAY_FLAG in arguments or SHOTS_FLAG in arguments or FPS_FLAG in arguments or CHECK_FLAG in arguments):
 		push_error("跳斬試跳場要加 %s（玩）、%s（拍連續格）或 %s（量格數）" % [PLAY_FLAG, SHOTS_FLAG, FPS_FLAG])
 		get_tree().quit(Cfg.BAD_ARGUMENT_EXIT_CODE)
 		return
@@ -46,6 +53,8 @@ func _ready() -> void:
 		_run_shots.call_deferred()
 	elif FPS_FLAG in arguments:
 		_run_fps.call_deferred()
+	elif CHECK_FLAG in arguments:
+		_run_check.call_deferred()
 	else:
 		_run_play.call_deferred()
 
@@ -61,6 +70,8 @@ func _run_play() -> void:
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with(Cfg.FIGHTERS_FLAG + "="):
 			fighters = Cfg.data.fighter_count
+	# 裂痕圖先畫好，第一次切到「裂地」才不會卡一下。
+	GroundCrack.warm_up()
 	await _open(fighters, ARENA_DIAMETER, false)
 	_build_overlay()
 	_refresh_overlay()
@@ -78,6 +89,10 @@ func _process(_delta: float) -> void:
 	_gm.match_manager.time_left = Cfg.data.match_duration
 	if _free_cooldown and is_instance_valid(_me):
 		_me.slash.cooldown_left = 0.0
+	if _checking:
+		for voice: AudioStreamPlayer in Sfx._voices:
+			if voice.playing and voice.stream != null:
+				_heard[voice.stream.resource_path.get_file()] = true
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -98,6 +113,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_M:
 			var bus := AudioServer.get_bus_index(&"Master")
 			AudioServer.set_bus_mute(bus, not AudioServer.is_bus_mute(bus))
+		KEY_N:
+			_tags_shown = not _tags_shown
+			(_gm.hud.find_child("WorldOverlay", true, false) as Control).visible = _tags_shown
 		_:
 			return
 	_refresh_overlay()
@@ -113,15 +131,15 @@ func _build_overlay() -> void:
 	font.font_names = PackedStringArray(["Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", "Noto Sans TC"])
 	font.font_weight = 700
 	var box := VBoxContainer.new()
-	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
-	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	box.position.y = 84.0
+	# 放左上角：正中間上面是跳起來的人會飛過的地方，字擺那裡會擋到。
+	box.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	box.position = Vector2(18.0, 10.0)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	layer.add_child(box)
-	_label = _make_label(font, 46, Color("fef3c0"))
+	_label = _make_label(font, 38, Color("fef3c0"))
 	box.add_child(_label)
-	_help = _make_label(font, 20, Color.WHITE)
+	_help = _make_label(font, 18, Color.WHITE)
 	box.add_child(_help)
 
 
@@ -132,7 +150,7 @@ func _make_label(font: Font, size: int, color: Color) -> Label:
 	label.add_theme_color_override(&"font_color", color)
 	label.add_theme_color_override(&"font_outline_color", Color("221c1a"))
 	label.add_theme_constant_override(&"outline_size", maxi(size / 4, 6))
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
@@ -142,10 +160,13 @@ func _refresh_overlay() -> void:
 		return
 	_label.text = "跳斬樣式：%s" % SlashStyle.NAMES[SlashStyle.current]
 	var muted := AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Master"))
-	var lines := "按 0／1／2／3 切樣式　　C 冷卻：%s　　M 聲音：%s" % ["不用等" if _free_cooldown else "照常", "關" if muted else "開"]
-	lines += "\n滑鼠右鍵按住瞄準、放開跳斬；左鍵普攻；WASD 移動"
+	var lines := "0／1／2／3　切樣式"
+	lines += "\nC　冷卻：%s" % ("不用等" if _free_cooldown else "照常")
+	lines += "\nM　聲音：%s" % ("關" if muted else "開")
+	lines += "\nN　頭上的名字與血條：%s" % ("顯示" if _tags_shown else "關掉")
+	lines += "\n滑鼠右鍵按住瞄準、放開跳斬\n左鍵普攻，WASD 移動"
 	if SlashStyle.charging():
-		lines += "\n蓄力：右鍵按住不放，腳下的圈填滿再放開"
+		lines += "\n蓄力：右鍵按住不放，\n腳下的圈填滿再放開"
 	_help.text = lines
 
 
@@ -400,3 +421,84 @@ func _run_fps() -> void:
 	file.store_string("\n".join(results) + "\n")
 	file.close()
 	get_tree().quit()
+
+
+# ---------- 自己檢查試跳場 ----------
+
+func _run_check() -> void:
+	await _run_play()
+	_checking = true
+	for character in _gm.characters:
+		for child in character.get_children():
+			if child is AIController:
+				child.process_mode = Node.PROCESS_MODE_DISABLED
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CHECK_DIR))
+	await _wait(1.0)
+	var keys := {"0": KEY_0, "1": KEY_1, "2": KEY_2, "3": KEY_3, "C": KEY_C, "M": KEY_M, "N": KEY_N}
+	for key_name: String in keys:
+		_press(keys[key_name])
+		await _wait(0.3)
+		await _save_check("試跳場_按%s" % key_name)
+		print("[slashlab-check] 按 %s：%s｜%s" % [key_name, _label.text, _help.text.replace("\n", "｜")])
+	_press(KEY_N)
+	_press(KEY_C)
+	# 滑鼠右鍵按住放開：樣式 0、樣式 2 各跳一次，樣式 3 按住 1.2 秒；最後一跳把人打倒（聽倒地的聲音）。
+	for jump: Array in [[KEY_0, 0.15, 100], [KEY_2, 0.15, 100], [KEY_3, 1.2, 50]]:
+		_press(jump[0])
+		for i in range(1, _gm.characters.size()):
+			_put(i, Vector3(-6.0 + i * 1.5, 0.0, -8.0))
+		var from := Vector3(-4.0, 0.0, 0.5)
+		_put(0, from)
+		_me.state = SlimeCharacter.State.FREE
+		_put(1, from + Vector3(4.6, 0.0, 0.4), jump[2])
+		_gm.camera_rig.snap_to_target()
+		await _wait(0.5)
+		var at := _gm.camera_rig.camera.unproject_position(from + Vector3(4.0, 0.0, 0.0))
+		_mouse(at, true)
+		await _wait(jump[1])
+		var charge := _me.slash.charge_ratio()
+		_mouse(at, false)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var started := _me.state == SlimeCharacter.State.WINDUP or _me.state == SlimeCharacter.State.AIRBORNE
+		await _until(func() -> bool: return _me.state == SlimeCharacter.State.AIRBORNE, 2.0)
+		await _until(func() -> bool: return _me.state != SlimeCharacter.State.AIRBORNE, 2.0)
+		await _wait(0.12)
+		await _save_check("試跳場_樣式%d_滑鼠跳_落地" % SlashStyle.current)
+		print("[slashlab-check] 樣式 %d 滑鼠右鍵按 %.2f 秒：跳出去 %s，放開前蓄了 %.2f，這一下蓄 %.2f，落點離起點 %.2f 公尺，半徑 %.2f，裂痕 %d 塊，對手剩血 %d" % [
+			SlashStyle.current, jump[1], started, charge, _me.slash.cast_charge(), _me.global_position.distance_to(from), _me.slash.cast_radius(),
+			_gm.feedback.slash_show.crack_count(), _gm.characters[1].health.hp,
+		])
+		await _wait(1.5)
+	var heard: Array = _heard.keys()
+	heard.sort()
+	print("[slashlab-check] 聲音：總開關靜音 %s；播過的音效檔 %s" % [AudioServer.is_bus_mute(AudioServer.get_bus_index(&"Master")), heard])
+	_press(KEY_M)
+	get_tree().quit()
+
+
+## 送一次真的按鍵（按下再放開）。
+func _press(key: Key) -> void:
+	for pressed: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.physical_keycode = key
+		event.pressed = pressed
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
+## 送一次真的滑鼠右鍵（按下或放開）。
+func _mouse(at: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_RIGHT
+	event.pressed = pressed
+	event.position = at
+	event.global_position = at
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _save_check(shot: String) -> void:
+	await DrawnFrame.wait(get_tree())
+	get_viewport().get_texture().get_image().save_jpg(ProjectSettings.globalize_path(CHECK_DIR) + shot + ".jpg", 0.85)
