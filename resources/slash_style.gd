@@ -8,8 +8,8 @@ extends RefCounted
 
 enum Kind { CURRENT, HEAVY, CRACK, CHARGE }
 
-## 沒有試跳場的時候用哪一種。選定了改這一個數字就好。
-const DEFAULT := Kind.CURRENT
+## 正式遊戲用哪一種。多米 2026-12-26 試跳後選 1 重摔。
+const DEFAULT := Kind.HEAVY
 const NAMES: Array[String] = ["0 現在的", "1 重摔", "2 裂地", "3 蓄力"]
 
 ## ── 1 重摔：節奏（秒）──
