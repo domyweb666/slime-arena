@@ -1401,7 +1401,7 @@ func _run_record(victory: bool) -> Dictionary:
 		return {}
 	return {
 		"station": _run_station["id"], "cards": _run_cards, "won": victory, "hp_left": _chars[0].health.hp,
-		"takedowns": _chars[0].takedowns, "loot": _run_loot + (_run_station["helmets"] as int if victory else 0),
+		"takedowns": _chars[0].takedowns, "triggers": _chars[0].perks.triggers.duplicate(), "loot": _run_loot + (_run_station["helmets"] as int if victory else 0),
 	}
 
 
@@ -1502,10 +1502,20 @@ func _summarize() -> Dictionary:
 			"hp_left_when_won": _mean(wins.map(func(row: Dictionary) -> int: return row["hp_left"])),
 			"takedowns": _mean(rows.map(func(row: Dictionary) -> int: return row["takedowns"])),
 			"loot": _mean(rows.map(func(row: Dictionary) -> int: return row["loot"])),
+			"triggers_per_match": _run_triggers(rows),
 			"seconds": summary["duration"]["mean"],
 		}
 		print("[sim] 打進羅馬 %s" % summary["run"])
 	return summary
+
+
+## 牌平均一場觸發幾次（Perks.triggers）。
+func _run_triggers(rows: Array) -> Dictionary:
+	var total := {}
+	for row: Dictionary in rows:
+		for what: StringName in row["triggers"]:
+			total[what] = total.get(what, 0.0) + float(row["triggers"][what]) / rows.size()
+	return total
 
 
 # ---------- 小工具 ----------

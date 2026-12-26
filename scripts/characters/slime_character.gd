@@ -344,15 +344,17 @@ func receive_crash(attacker: SlimeCharacter, flyer: SlimeCharacter, push_directi
 
 
 ## 被推開（震地、跳斬撞到別人的果凍護盾被彈回來）：不扣血，走跟擊飛同一套，只是距離自己給。
-## 落地後照樣有一般的短暫硬直。
-func push_away(direction: Vector3, distance: float) -> void:
+## 落地後照樣有一般的短暫硬直。by 是誰推的：給了，這一飛出圈、掉進機關就算他打倒的；不給就不算任何人的。
+func push_away(direction: Vector3, distance: float, by: SlimeCharacter = null) -> void:
 	if not is_alive() or is_armored():
 		return
 	_interrupt()
 	state = State.KNOCKBACK
 	knockback.start(direction, visual_height, distance)
-	# 不是被人用跳斬打飛的：這一飛出圈不算任何人的擊殺。
 	_clear_ring_out_credit()
+	if by != null:
+		_ring_out_attacker = by
+		_ring_out_credit_left = _cfg.zone_kill_credit_window
 
 
 ## 身體現在是平常的幾倍大（「變大」道具）。

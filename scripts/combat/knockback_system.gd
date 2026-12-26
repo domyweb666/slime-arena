@@ -93,6 +93,16 @@ func fly_further(meters: float) -> void:
 	_distance += meters / maxf(1.0 - _travelled(progress()), 0.25)
 
 
+## 飛到一半轉向（牌用）：往 direction 繼續飛，距離不變。
+func steer(direction: Vector3) -> void:
+	_direction = Vector3(direction.x, 0.0, direction.z).normalized()
+
+
+## 現在往哪飛（水平、長度 1）。
+func heading() -> Vector3:
+	return _direction
+
+
 ## 受傷倍率：1 + 加成 ×（1 − 剩血比例）。滿血 1 倍；加成 1.0 時半血 1.5 倍、沒血 2 倍。
 static func hurt_multiplier(hp_ratio: float) -> float:
 	var bonus := Cfg.data.knockback_hurt_bonus
@@ -190,6 +200,8 @@ func _bounce_off_walls(speed: float) -> void:
 		return
 	var attacker := launcher()
 	_direction = ArenaBounds.reflect(_direction, normal)
+	if attacker != null:
+		_direction = attacker.perks.wall_bounce_direction(_character, _direction, normal)
 	_distance *= attacker.perks.wall_bounce_keep(_cfg.exp_wall_bounce_keep) if attacker != null else _cfg.exp_wall_bounce_keep
 	_character.visual.hit_wobble(_direction, false)
 	GameEvents.wall_bounced.emit(_character)
@@ -239,8 +251,10 @@ func _crash_into_others(at: Vector3) -> void:
 		var push := _direction
 		if offset.length() > 0.05:
 			push = (_direction + offset.normalized() * CRASH_SIDE_SHARE).normalized()
+		push = attacker.perks.crash_push(_character, other, push)
 		other.receive_crash(attacker, _character, push, _crash_depth + 1)
 		_distance *= attacker.perks.crash_keep(_cfg.exp_crash_keep)
+		_direction = attacker.perks.crash_direction(_character, _direction, _crash_skip)
 		attacker.perks.on_crash(_character, other, _crash_depth + 1)
 		if not _still_flying(this_flight):
 			return

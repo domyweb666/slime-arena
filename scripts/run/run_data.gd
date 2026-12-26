@@ -60,25 +60,25 @@ const HAZARDS: Array[Dictionary] = [
 
 const SCHOOLS: Dictionary[StringName, String] = {&"wall": "撞牆", &"crash": "撞人"}
 const PERKS: Array[Dictionary] = [
-	{"id": &"wall_hurt", "name": "撞牆更痛", "line": "撞牆的人多扣 25 血", "school": &"wall", "rarity": Rarity.COMMON},
+	{"id": &"wall_hurt", "name": "撞牆更痛", "line": "撞牆的人多扣 30 血", "school": &"wall", "rarity": Rarity.COMMON},
 	{"id": &"wall_daze", "name": "撞牆會暈", "line": "撞牆的人暈 1 秒", "school": &"wall", "rarity": Rarity.COMMON},
 	{"id": &"wall_blast", "name": "撞牆爆炸", "line": "撞牆的人會炸開，波及旁邊的人", "school": &"wall", "rarity": Rarity.RARE},
-	{"id": &"wall_triple", "name": "連彈三次", "line": "被砸飛的人在牆上彈三次，每次都算撞牆", "school": &"wall", "rarity": Rarity.LEGEND},
-	{"id": &"crash_hurt", "name": "撞人更痛", "line": "被撞到的人多扣 20 血", "school": &"crash", "rarity": Rarity.COMMON},
-	{"id": &"crash_far", "name": "撞了還飛", "line": "撞到人不會變慢，再多飛 3 公尺", "school": &"crash", "rarity": Rarity.COMMON},
-	{"id": &"crash_chain", "name": "撞倒一串", "line": "被撞飛的人還能再撞下一個", "school": &"crash", "rarity": Rarity.RARE},
-	{"id": &"crash_quake", "name": "全場震飛", "line": "一次跳斬撞到 3 個人，全場對手都震飛", "school": &"crash", "rarity": Rarity.LEGEND},
+	{"id": &"wall_triple", "name": "連彈三次", "line": "彈三次，每次都往最近的對手彈", "school": &"wall", "rarity": Rarity.LEGEND},
+	{"id": &"crash_hurt", "name": "撞人更痛", "line": "被撞到的人多扣 30 血", "school": &"crash", "rarity": Rarity.COMMON},
+	{"id": &"crash_far", "name": "撞了還飛", "line": "撞到人不會變慢，再往下一個人飛", "school": &"crash", "rarity": Rarity.COMMON},
+	{"id": &"crash_chain", "name": "撞倒一串", "line": "被撞飛的人會再去撞下一個", "school": &"crash", "rarity": Rarity.RARE},
+	{"id": &"crash_quake", "name": "全場震飛", "line": "砸飛的人撞到別人，全場對手都震飛", "school": &"crash", "rarity": Rarity.LEGEND},
 ]
 
 ## 對手：hp 是 0 就用那一站的 opponent_hp。行為腳本在 EnemyKind.BEHAVIORS。
 const KINDS: Array[Dictionary] = [
 	{"id": &"recruit", "name": "新兵", "line": "只會普通跳斬", "hp": 0},
 	{"id": &"shield", "name": "盾兵", "line": "正面砸不動，砸他背後", "hp": 90},
-	{"id": &"bomber", "name": "炸彈兵", "line": "抱著炸彈追你，倒下也會炸", "hp": 50},
-	{"id": &"bull", "name": "瘋牛", "line": "引他去撞牆，他會暈", "hp": 420},
+	{"id": &"bomber", "name": "炸彈兵", "line": "抱著炸彈追你，倒下也會炸", "hp": 55},
 	{"id": &"big", "name": "大塊頭", "line": "跳得慢，砸的圈很大", "hp": 200},
 	{"id": &"monkey", "name": "瘦猴", "line": "會連跳兩下，一砸就飛", "hp": 85},
 	{"id": &"lancer", "name": "矛兵", "line": "落地往前刺，從旁邊打他", "hp": 100},
+	{"id": &"bull", "name": "瘋牛", "line": "引他去撞牆，他會暈", "hp": 420},
 ]
 
 ## 觀眾丟的東西。
