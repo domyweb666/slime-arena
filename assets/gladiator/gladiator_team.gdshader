@@ -15,7 +15,7 @@ void fragment() {
 	// Sculta 做的零件沒有貼圖（UV 是負的）：顏色在頂點色裡，透明度 0＝隊伍色、0.5＝金屬、1＝一般。
 	bool painted = UV.x < -0.5;
 	if (painted) {
-		base = COLOR.rgb;
+		base = plain_part(COLOR.rgb, NORMAL, INV_VIEW_MATRIX);
 		mask = vec3(COLOR.a < 0.25 ? 1.0 : 0.0, COLOR.a > 0.25 && COLOR.a < 0.75 ? 1.0 : 0.0, 0.0);
 	}
 	vec3 albedo = base * mix(vec3(1.0), team_color, mask.r);

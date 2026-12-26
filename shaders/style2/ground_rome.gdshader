@@ -8,10 +8,12 @@ uniform sampler2D stone_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D medal_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D light_tex : filter_linear_mipmap, repeat_disable;
 // 每公尺重複幾次。
-uniform float sand_scale = 0.17;
+uniform float sand_scale = 0.13;
 uniform float stone_scale = 0.33;
 // 馬賽克的半徑（公尺）。
 uniform float medal_radius = 3.5;
+// 厚塗畫風：沙的深淺留幾成。
+uniform float sand_contrast = 0.55;
 
 varying vec2 at;
 
@@ -22,6 +24,7 @@ void vertex() {
 void fragment() {
 	vec4 light = texture(light_tex, UV);
 	vec4 sand = texture(sand_tex, at * sand_scale);
+	sand.rgb = mix(textureLod(sand_tex, at * sand_scale, 10.0).rgb, sand.rgb, sand_contrast);
 	vec4 stone = texture(stone_tex, at * stone_scale);
 	vec4 medal = texture(medal_tex, at / (medal_radius * 2.0) + 0.5);
 	stone = mix(medal, stone, step(medal_radius, length(at)));

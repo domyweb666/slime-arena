@@ -25,6 +25,7 @@ const SHADERS: Array[Shader] = [
 	preload("res://shaders/style2/elite_glow.gdshader"),
 	preload("res://shaders/style2/bubble.gdshader"),
 	preload("res://shaders/style2/hero_prop.gdshader"),
+	preload("res://shaders/style2/ink_outline.gdshader"),
 ]
 ## 縮到這麼小（看不見），畫幾幀就收掉。
 const TINY := 0.001

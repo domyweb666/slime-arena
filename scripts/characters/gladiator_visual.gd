@@ -8,6 +8,7 @@ extends Node3D
 
 const MODEL := preload("res://assets/gladiator/gladiator.glb")
 const TEAM_SHADER := preload("res://assets/gladiator/gladiator_team.gdshader")
+const OUTLINE_SHADER := preload("res://shaders/style2/ink_outline.gdshader")
 const GHOST_SHADER := preload("res://shaders/gladiator_ghost.gdshader")
 const BASE_TEXTURE := preload("res://assets/gladiator/gladiator_base.png")
 const MASK_TEXTURE := preload("res://assets/gladiator/gladiator_mask.png")
@@ -110,6 +111,8 @@ var _radius := 0.6
 var _height := 2.0
 
 var _shadow: MeshInstance3D
+## 描邊的材質，全部角色共用一個。
+static var _outline: ShaderMaterial
 var _shadow_material: ShaderMaterial
 var _foot_ring: GroundRing
 var _height_pivot: Node3D
@@ -922,6 +925,7 @@ func _build_model() -> void:
 		_material = elite_material(_character.body_color)
 	_ghost_material = _material.duplicate() as ShaderMaterial
 	_ghost_material.shader = GHOST_SHADER
+	_ghost_material.next_pass = null
 	_overlay = StandardMaterial3D.new()
 	_overlay.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1064,6 +1068,10 @@ static func team_material(color: Color) -> ShaderMaterial:
 	material.set_shader_parameter(&"base_tex", BASE_TEXTURE)
 	material.set_shader_parameter(&"mask_tex", MASK_TEXTURE)
 	material.set_shader_parameter(&"team_color", color)
+	if _outline == null:
+		_outline = ShaderMaterial.new()
+		_outline.shader = OUTLINE_SHADER
+	material.next_pass = _outline
 	return material
 
 

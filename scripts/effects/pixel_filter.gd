@@ -1,9 +1,10 @@
 class_name PixelFilter
 extends CanvasLayer
 ## 像素風濾鏡（多米 2026-12-26：上層疊一層）。蓋在對戰的 3D 畫面上、閃光與介面底下，名字、血條、按鈕保持清楚。
-## 關掉：ENABLED 改 false，或命令列加 --no-pixel 比較。粗細用 ROWS 調，數字越小格子越大。
+## 2026-12-26 多米說效果不好，改成厚塗畫風（shaders/style2），先關著。要看就把 ENABLED 改 true。
+## 開著時命令列加 --no-pixel 比較。粗細用 ROWS 調，數字越小格子越大。
 
-const ENABLED := true
+const ENABLED := false
 const OFF_FLAG := "--no-pixel"
 const SHADER := preload("res://shaders/pixel_filter.gdshader")
 ## ScreenFlash 是 0、HUD 是 1；這層在它們底下。
