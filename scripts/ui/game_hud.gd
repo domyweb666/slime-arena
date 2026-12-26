@@ -114,6 +114,8 @@ var aim_stick: TouchStick
 var item_button: ItemButton
 ## 身上有招式才出現。
 var skill_button: SkillButton
+## 這場有沒有帶招式：決定右下角怎麼擺。
+var _has_skill := false
 ## 被網住、暈眩時蓋在按鈕上（變灰加小圖示）。
 var aim_blocked: BlockedMark
 var skill_blocked: BlockedMark
@@ -322,6 +324,9 @@ func _update_blocked() -> void:
 ## 招式鈕：身上沒有招式或對戰結束就不出現。
 func _update_skill_button() -> void:
 	var skill := _player.skill
+	if (skill != null) != _has_skill:
+		_has_skill = skill != null
+		_apply_safe_area()
 	skill_button.visible = skill != null and _match.is_running()
 	if not skill_button.visible:
 		skill_button.release_touch()
@@ -698,13 +703,19 @@ func _apply_safe_area() -> void:
 	_top_center.offset_top = SafeArea.margin_top(TOP_MARGIN)
 	_place_centered(move_stick, MOVE_STICK_CENTER, move_stick.base_radius)
 	# 跳斬搖桿被推開多少，道具鈕就跟著挪多少，兩顆的相對位置不變、不會疊在一起。
-	var aim_push := _place_centered(aim_stick, AIM_STICK_CENTER, aim_stick.base_radius)
+	# 沒帶招式就沒有招式鈕：兩顆往下放到跟左邊搖桿一樣高，下面才不會空一塊。
+	var aim_push := _place_centered(aim_stick, AIM_STICK_CENTER, aim_stick.base_radius, Vector2.DOWN * _aim_drop())
 	_place_centered(item_button, ITEM_BUTTON_CENTER, item_button.radius, aim_push)
 	var below := Vector2.from_angle(deg_to_rad(SKILL_BUTTON_ANGLE_DEG)) * (aim_stick.base_radius + SKILL_BUTTON_GAP + skill_button.radius)
 	_place_centered(skill_button, AIM_STICK_CENTER, skill_button.radius, aim_push + below)
 	_place_books()
 	if _finisher_label != null:
 		_place_finisher_label()
+
+
+## 跳斬搖桿比 AIM_STICK_CENTER 往下多少。
+func _aim_drop() -> float:
+	return 0.0 if _has_skill else (MOVE_STICK_CENTER.y - AIM_STICK_CENTER.y) * SafeArea.canvas_size.y
 
 
 ## 把已經在樹裡的圓形控制項放到畫面的 center_ratio（寬、高的幾成）：錨點釘在那一點，四邊各往外 radius。
@@ -782,7 +793,7 @@ func _place_finisher_label() -> void:
 	_finisher_label.anchor_right = 1.0
 	_finisher_label.anchor_top = AIM_STICK_CENTER.y
 	_finisher_label.anchor_bottom = AIM_STICK_CENTER.y
-	var stick_top := -aim_stick.custom_minimum_size.y * 0.5
+	var stick_top := _aim_drop() - aim_stick.custom_minimum_size.y * 0.5
 	var side := SafeArea.margin_right(SIDE_MARGIN)
 	_finisher_label.offset_right = -side
 	_finisher_label.offset_left = -side - aim_stick.custom_minimum_size.x * 2.0

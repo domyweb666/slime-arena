@@ -354,6 +354,7 @@ func _test_special(id: String, move: SignatureMove) -> void:
 				if not case[2]:
 					_check(_victim.state == SlimeCharacter.State.KNOCKBACK and _victim.health.hp == _victim.health.max_hp and move.is_casting(), "wall：%s，人被彈飛、不扣血、盾還舉著" % case[3])
 					await _until(func() -> bool: wobbly[0] = maxf(wobbly[0], _victim.stun_left()); return wobbly[0] > 0.0, 2.0)
+					_check(_victim.global_position.x > _elite.global_position.x + 4.0, "wall：%s，彈回正面那邊、不會跑到他背後" % case[3])
 					_check(wobbly[0] > 0.6 and _elite.flat_distance_to(_victim.global_position) > 4.5, "wall：%s，彈開 %.1f 公尺再站不穩 %.2f 秒" % [case[3], _elite.flat_distance_to(_victim.global_position), wobbly[0]])
 				await _until(func() -> bool: return not move.is_casting(), 6.0)
 			move.data = EliteData.entry("wall")["move"]

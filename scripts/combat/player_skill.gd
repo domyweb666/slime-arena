@@ -21,7 +21,7 @@ const SKILLS: Array[Dictionary] = [
 		"length": 12.0, "width": 0.8, "speed": 28.0, "push": 3.5, "move": 0.35,
 	},
 	{
-		"id": "shield", "name": "盾擋", "desc": "舉盾擋住前面砸來的跳斬，再把人撞開",
+		"id": "shield", "name": "盾擋", "desc": "舉盾擋住正面的跳斬，再撞開人",
 		"cooldown": 8.0, "damage": 25, "windup": 1.0, "active": 0.14, "hit_at": 0.0, "rest": 0.16,
 		"radius": 2.6, "angle": 150.0, "push": 5.0, "move": 0.4, "turn_deg": 240.0, "stagger": 0.7,
 	},

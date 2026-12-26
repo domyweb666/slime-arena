@@ -83,6 +83,11 @@ static func _bounce_off_shield(attacker: SlimeCharacter, blocked_by: SlimeCharac
 		return
 	var bounce := attacker.global_position - blocked_by.global_position
 	bounce.y = 0.0
+	# 正好砸在頭上、稍微過頭：照跳過來的方向彈回去，不能反而彈到他背後。
+	var came := attacker.slash.came_from() - blocked_by.global_position
+	came.y = 0.0
+	if came.dot(bounce) <= 0.0:
+		bounce = came
 	if bounce.length() < 0.05:
 		bounce = -attacker.facing
 	attacker.push_away(bounce.normalized(), blocked_by.bounce_distance())

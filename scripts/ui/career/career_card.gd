@@ -59,7 +59,7 @@ func _init(item_id: String, progress: CareerProgress, icon_side: float) -> void:
 			_add_ability(column, entry, progress)
 		CareerData.Kind.GEAR:
 			for line: String in entry["lines"]:
-				column.add_child(_words(line, 20, LeagueStyle.RED if "慢" in line or "-3%" in line else LeagueStyle.INK_SUB))
+				column.add_child(_words(line, 20, LeagueStyle.RED if "多等" in line or "-3%" in line else LeagueStyle.INK_SUB))
 		_:
 			var desc := _words(entry["desc"], 20, LeagueStyle.INK_SUB)
 			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

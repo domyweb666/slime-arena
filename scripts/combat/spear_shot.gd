@@ -6,7 +6,9 @@ extends Node3D
 const MODEL := preload("res://assets/gladiator/elite/spear_flying.glb")
 const HEIGHT := 1.05
 const STUCK_TIME := 0.7
-const STUCK_TILT := 0.75
+const STUCK_TILT := 1.05
+## 握把到地面那一點的長度（尖端離握把 2.08，插進土裡一點）。
+const STUCK_LENGTH := 1.85
 
 var origin := Vector3.ZERO
 var direction := Vector3.BACK
@@ -80,7 +82,8 @@ static func make_model(thrower: SlimeCharacter) -> Node3D:
 static func place_model(spear: Node3D, at: Vector3, toward: Vector3, stuck: bool) -> void:
 	# 模型的尖端朝 +Z、原點在握把，插地時往下壓低。
 	spear.basis = Basis(Vector3.UP, atan2(toward.x, toward.z)) * Basis(Vector3.RIGHT, STUCK_TILT if stuck else 0.0)
-	spear.position = at + Vector3.UP * (HEIGHT - 0.15 if stuck else HEIGHT)
+	# 插地的時候尖端就插在 at，矛身斜斜立著，遠遠也看得到。
+	spear.position = at - spear.basis.z * STUCK_LENGTH if stuck else at + Vector3.UP * HEIGHT
 
 
 func _first_hit(from: float) -> SlimeCharacter:
