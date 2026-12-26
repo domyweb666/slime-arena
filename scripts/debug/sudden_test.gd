@@ -241,6 +241,9 @@ func _test_line_up(tied: int) -> void:
 		# 橢圓：人少時最近的是隔著短邊的兩個人；人多時沿著那一圈平分，直線距離比弧長短一點。
 		var ring := ArenaBounds.axes_of(zone.radius) - Vector2.ONE * (body + SuddenDeath.STAND_EDGE_GAP)
 		even = 2.0 * ring.y * sin(PI / tied) if tied < 6 else float(ArenaBounds.walk_rim(ring, Vector3.RIGHT)["length"]) / tied * 0.92
+		# 圈裡有石頭時，被擋到的人會往圈中央挪，跟隔壁近一點，但不能疊在一起。
+		if not ArenaObstacles.near(zone.center, ring.x + body).is_empty():
+			even = minf(even, body * 2.0 + 0.3)
 	_check(edge > SuddenDeath.STAND_EDGE_GAP - 0.05 and gap > even - 0.05, "%d 人：平均站一圈（最近的兩人隔 %.2f 公尺，平均分是 %.2f；離圈邊 %.2f）" % [tied, gap, even, edge])
 	_check(facing > 0.99, "%d 人：都面向圈中央" % tied)
 	var spots := fighters.map(func(c: SlimeCharacter) -> Vector3: return c.global_position)
