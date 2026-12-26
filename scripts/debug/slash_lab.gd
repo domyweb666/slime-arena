@@ -2,7 +2,7 @@ extends Node
 ## 跳斬試跳場（開發用，正常遊玩不會載入）：一塊沙地、自己加幾個電腦對手，當場切四種跳斬樣式比手感（SlashStyle）。
 ## 大家倒下會自己再站起來、時間不走、不縮圈、不出書與道具，可以一直試。
 ## 玩：godot --path . res://scenes/debug/SlashLab.tscn -- --slash-lab        （加 --fighters=4～10 改人數，預設 6）
-##   鍵盤 0／1／2／3 切樣式，C 切「冷卻照常／不用等」（只有自己），M 開關聲音（預設關），V 換一套聲音（順便打開聲音）。其他操作跟平常一樣。
+##   鍵盤 0／1／2／3 切樣式，C 切「冷卻照常／不用等」（只有自己），M 開關聲音（預設關）。其他操作跟平常一樣。
 ## 拍連續格：godot --path . --fixed-fps 60 res://scenes/debug/SlashLab.tscn -- --slash-lab-shots
 ##   每一格存到 .autotest/slashlab/<組名>/，再用 tools/slash_strip.py 拼成橫條圖。加 --only=組名,組名 只拍那幾組。
 ## 量格數：godot --path . res://scenes/debug/SlashLab.tscn -- --slash-lab-fps      （十個人一起砸，四種樣式各量一段）
@@ -92,7 +92,7 @@ func _process(_delta: float) -> void:
 	if _checking:
 		for voice: AudioStreamPlayer in Sfx._voices:
 			if voice.playing and voice.stream != null:
-				_heard[voice.stream.resource_path.trim_prefix("res://assets/audio/")] = true
+				_heard[voice.stream.resource_path.get_file()] = true
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -113,9 +113,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_M:
 			var bus := AudioServer.get_bus_index(&"Master")
 			AudioServer.set_bus_mute(bus, not AudioServer.is_bus_mute(bus))
-		KEY_V:
-			Sfx.use_slash_set((Sfx.slash_set + 1) % Sfx.SLASH_SET_NAMES.size())
-			AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Master"), false)
 		KEY_N:
 			_tags_shown = not _tags_shown
 			(_gm.hud.find_child("WorldOverlay", true, false) as Control).visible = _tags_shown
@@ -166,7 +163,6 @@ func _refresh_overlay() -> void:
 	var lines := "0／1／2／3　切樣式"
 	lines += "\nC　冷卻：%s" % ("不用等" if _free_cooldown else "照常")
 	lines += "\nM　聲音：%s" % ("關" if muted else "開")
-	lines += "\nV　換聲音：%s" % Sfx.SLASH_SET_NAMES[Sfx.slash_set]
 	lines += "\nN　頭上的名字與血條：%s" % ("顯示" if _tags_shown else "關掉")
 	lines += "\n滑鼠右鍵按住瞄準、放開跳斬\n左鍵普攻，WASD 移動"
 	if SlashStyle.charging():
@@ -438,7 +434,7 @@ func _run_check() -> void:
 				child.process_mode = Node.PROCESS_MODE_DISABLED
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(CHECK_DIR))
 	await _wait(1.0)
-	var keys := {"0": KEY_0, "1": KEY_1, "2": KEY_2, "3": KEY_3, "C": KEY_C, "M": KEY_M, "V": KEY_V, "N": KEY_N}
+	var keys := {"0": KEY_0, "1": KEY_1, "2": KEY_2, "3": KEY_3, "C": KEY_C, "M": KEY_M, "N": KEY_N}
 	for key_name: String in keys:
 		_press(keys[key_name])
 		await _wait(0.3)

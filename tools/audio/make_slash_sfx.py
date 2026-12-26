@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """做跳斬的三套音效樣張 assets/audio/slash_sets/<1 厚重｜2 刀劍｜3 震撼>/，每套六個檔，檔名跟 assets/audio/ 的一樣。
+多米選了 1 厚重，已搬去 assets/audio/；重跑會再產出三套樣張，要用再自己搬。
 
 python tools/audio/make_slash_sfx.py <Pixel Combat 單檔資料夾>      要有 numpy、scipy 與 ffmpeg。
 素材取自 Helton Yan's Pixel Combat（CC BY 4.0，授權頁已標作者）：放慢降音、濾掉尖的、疊起來；
