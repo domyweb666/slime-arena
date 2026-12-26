@@ -12,17 +12,17 @@ enum Phase { NONE, WINDUP, ACTIVE, REST }
 const SKILLS: Array[Dictionary] = [
 	{
 		"id": "whirl", "name": "旋風斬", "desc": "轉一圈，把身邊的人全部打飛",
-		"cooldown": 8.0, "damage": 30, "windup": 0.16, "active": 0.34, "hit_at": 0.1, "rest": 0.16,
+		"cooldown": 6.0, "damage": 50, "windup": 0.16, "active": 0.34, "hit_at": 0.1, "rest": 0.16,
 		"radius": 2.7, "push": 6.0, "move": 0.5,
 	},
 	{
 		"id": "spear", "name": "擲矛", "desc": "丟出一支矛，打中第一個碰到的人",
-		"cooldown": 7.0, "damage": 35, "windup": 0.26, "active": 0.05, "hit_at": 0.0, "rest": 0.16,
+		"cooldown": 5.0, "damage": 50, "windup": 0.26, "active": 0.05, "hit_at": 0.0, "rest": 0.16,
 		"length": 12.0, "width": 0.8, "speed": 28.0, "push": 3.5, "move": 0.35,
 	},
 	{
 		"id": "shield", "name": "盾擋", "desc": "舉盾擋住正面的跳斬，再撞開人",
-		"cooldown": 8.0, "damage": 25, "windup": 1.0, "active": 0.14, "hit_at": 0.0, "rest": 0.16,
+		"cooldown": 7.0, "damage": 40, "windup": 1.0, "active": 0.14, "hit_at": 0.0, "rest": 0.16,
 		"radius": 2.6, "angle": 150.0, "push": 5.0, "move": 0.4, "turn_deg": 240.0, "stagger": 0.7,
 	},
 ]

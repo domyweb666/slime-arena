@@ -66,7 +66,7 @@ func _test_without_skill() -> void:
 	_key(KEY_E, false)
 	_check(_me.state == FREE, "沒裝招式：按 E 沒反應")
 	for entry in PlayerSkill.SKILLS:
-		_check(entry["name"] != "" and entry["desc"] != "" and entry["cooldown"] >= 6.0 and entry["cooldown"] <= 10.0 and entry["damage"] >= 25 and entry["damage"] <= 40, "%s：名字、說明、冷卻、傷害都在範圍裡" % entry["name"])
+		_check(entry["name"] != "" and entry["desc"] != "" and entry["cooldown"] >= 5.0 and entry["cooldown"] <= 10.0 and entry["damage"] >= 25 and entry["damage"] <= 50, "%s：名字、說明、冷卻、傷害都在範圍裡" % entry["name"])
 
 
 func _test_whirl() -> void:
@@ -77,7 +77,7 @@ func _test_whirl() -> void:
 	third.global_position = Vector3(0.0, 0.0, 4.0)
 	_check(_me.skill.request() and _me.state == CASTING, "旋風斬：放得出來")
 	await _until_free()
-	_check(_lost(_foe) == 30 and _lost(_other) == 30, "旋風斬：左右兩邊的人都打到，各 30（%d、%d）" % [_lost(_foe), _lost(_other)])
+	_check(_lost(_foe) == 50 and _lost(_other) == 50, "旋風斬：左右兩邊的人都打到，各 50（%d、%d）" % [_lost(_foe), _lost(_other)])
 	_check(_lost(third) == 0, "旋風斬：4 公尺外的人打不到")
 	await _wait(0.8)
 	_check(_foe.global_position.x > 5.0 and _other.global_position.x < -5.0, "旋風斬：往外打飛（%.1f、%.1f）" % [_foe.global_position.x, _other.global_position.x])
@@ -109,7 +109,7 @@ func _test_spear() -> void:
 	_me.skill.request()
 	await _until(func() -> bool: return _lost(_foe) > 0, 4.0)
 	await _wait(0.5)
-	_check(_lost(_foe) == 35 and _lost(_other) == 0, "擲矛：沒瞄準就丟最近的人，只打第一個（%d、%d）" % [_lost(_foe), _lost(_other)])
+	_check(_lost(_foe) == 50 and _lost(_other) == 0, "擲矛：沒瞄準就丟最近的人，只打第一個（%d、%d）" % [_lost(_foe), _lost(_other)])
 	Cfg.data.exp_crash = true
 	_check(_me.can_act() and _shots_in_air() == 0, "擲矛：丟完能動，矛收掉了")
 	_reset("spear")
@@ -119,7 +119,7 @@ func _test_spear() -> void:
 	_me.slash.update_aim(Vector3(0.0, 0.0, 4.0))
 	_me.skill.request()
 	await _wait(1.0)
-	_check(_lost(_foe) == 0 and _lost(_other) == 35, "擲矛：正在瞄準就照瞄準的方向丟")
+	_check(_lost(_foe) == 0 and _lost(_other) == 50, "擲矛：正在瞄準就照瞄準的方向丟")
 	_reset("spear")
 	_foe.global_position = Vector3(6.0, 0.0, 0.0)
 	_foe.visual_height = 2.5
@@ -135,7 +135,7 @@ func _test_spear() -> void:
 	await _wait(0.25)
 	_me.skill.request()
 	await _wait(0.8)
-	_check(_lost(_foe) == 35, "擲矛：橫著跑的人也丟得中")
+	_check(_lost(_foe) == 50, "擲矛：橫著跑的人也丟得中")
 	_reset("spear")
 	for character in _gm.characters:
 		if character != _me:
@@ -153,7 +153,7 @@ func _test_spear() -> void:
 	await _until(func() -> bool: return _shots_in_air() == 1, 4.0)
 	_me.receive_hit(_other, 10, Vector3.LEFT)
 	await _until(func() -> bool: return _lost(_foe) > 0, 4.0)
-	_check(_lost(_foe) == 35, "擲矛：離手之後自己被打飛，矛照樣打到人")
+	_check(_lost(_foe) == 50, "擲矛：離手之後自己被打飛，矛照樣打到人")
 
 
 func _test_shield() -> void:
@@ -187,7 +187,7 @@ func _test_shield() -> void:
 	_other.global_position = Vector3(-2.0, 0.0, 0.0)
 	_me.skill.request()
 	await _until(func() -> bool: return _me.skill.phase == PlayerSkill.Phase.REST, 2.0)
-	_check(_lost(_foe) == 25 and _foe.state == SlimeCharacter.State.KNOCKBACK, "盾擋：最後把前面的人撞開")
+	_check(_lost(_foe) == 40 and _foe.state == SlimeCharacter.State.KNOCKBACK, "盾擋：最後把前面的人撞開")
 	_check(_lost(_other) == 0, "盾擋：後面的人撞不到")
 	_check(not _me.blocks_from(Vector3(2.0, 0.0, 0.0), _foe), "盾擋：撞出去之後就不擋了")
 	await _until_free()
@@ -274,7 +274,7 @@ func _test_button() -> void:
 		_touch(4, center, true)
 		await _frames(3)
 		_check(_me.skill.is_casting() and not hud.aim_stick.is_pressed, "%s：點招式鈕放招，不會碰到跳斬" % entry["name"])
-		_check(button.cooldown_ratio > 0.9 and button.cooldown_seconds > 5.0, "%s：按鈕顯示冷卻" % entry["name"])
+		_check(button.cooldown_ratio > 0.9 and button.cooldown_seconds > float(entry["cooldown"]) - 1.5, "%s：按鈕顯示冷卻" % entry["name"])
 		_me.skill.cooldown_left = 0.0
 		await _until_free()
 		await _wait(0.3)

@@ -65,17 +65,17 @@ const DIFFICULTY_TUNING := {
 	},
 	MatchSetup.Difficulty.NORMAL: {
 		"aim_time_scale": 1.6, "aim_time_add": 0.5, "aim_error_add": 1.35, "lead_scale": 0.42,
-		"dodge_scale": 0.35, "reaction_add": 0.2, "hesitation_add": 2.1, "patience_scale": 0.5,
+		"dodge_scale": 0.15, "reaction_add": 0.2, "hesitation_add": 1.8, "patience_scale": 0.5,
 		"punish_chance": 0.3, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.HARD: {
 		"aim_time_scale": 1.5, "aim_time_add": 0.47, "aim_error_add": 1.2, "lead_scale": 0.46,
-		"dodge_scale": 0.9, "reaction_add": 0.15, "hesitation_add": 1.7, "patience_scale": 0.6,
+		"dodge_scale": 0.5, "reaction_add": 0.15, "hesitation_add": 1.5, "patience_scale": 0.6,
 		"punish_chance": 0.45, "escape_scale": 0.7, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.FINAL: {
 		"aim_time_scale": 1.35, "aim_time_add": 0.13, "aim_error_add": 0.85, "lead_scale": 0.58,
-		"dodge_scale": 0.93, "reaction_add": 0.1, "hesitation_add": 1.6, "patience_scale": 0.7,
+		"dodge_scale": 0.6, "reaction_add": 0.1, "hesitation_add": 1.4, "patience_scale": 0.7,
 		"punish_chance": 0.6, "escape_scale": 1.0, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 }

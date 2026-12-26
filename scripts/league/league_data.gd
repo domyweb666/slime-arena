@@ -9,19 +9,19 @@ extends RefCounted
 ## difficulty 是這個場地的電腦多強（AIProfile.DIFFICULTY_TUNING 的哪一格），調 AI 的人改這一欄。
 const VENUES: Array[Dictionary] = [
 	{
-		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 0, "diameter": 16.0, "lives": 1, "win_goal": 2, "opponent_hp": 135, "zone_pace": 0.22, "elites": ["bull"],
+		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 0, "diameter": 16.0, "lives": 1, "win_goal": 2, "opponent_hp": 125, "zone_pace": 0.18, "elites": ["bull"],
 		"difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
-		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 0, "diameter": 20.0, "lives": 1, "win_goal": 2, "opponent_hp": 140, "zone_pace": 0.3, "elites": ["net", "spin"],
+		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 0, "diameter": 20.0, "lives": 1, "win_goal": 2, "opponent_hp": 125, "zone_pace": 0.24, "elites": ["net", "spin"],
 		"difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
-		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 0, "diameter": 24.0, "lives": 1, "win_goal": 3, "opponent_hp": 150, "zone_pace": 0.42, "elites": ["wall", "triple"],
+		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 0, "diameter": 24.0, "lives": 1, "win_goal": 3, "opponent_hp": 130, "zone_pace": 0.34, "elites": ["wall", "triple"],
 		"difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
-		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 0, "diameter": 28.0, "lives": 1, "win_goal": 1, "opponent_hp": 150, "zone_pace": 0.5, "elites": ["crack", "spear", "champion"],
+		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 0, "diameter": 28.0, "lives": 1, "win_goal": 1, "opponent_hp": 130, "zone_pace": 0.42, "elites": ["crack", "spear", "champion"],
 		"difficulty": MatchSetup.Difficulty.FINAL,
 	},
 ]
