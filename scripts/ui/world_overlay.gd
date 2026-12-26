@@ -97,6 +97,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	GameEvents.character_hit.connect(_on_character_hit)
+	GameEvents.zone_burned.connect(_on_zone_burned)
 
 
 func _process(delta: float) -> void:
@@ -187,6 +188,13 @@ func _draw() -> void:
 	if _camera == null:
 		return
 	var font := get_theme_default_font()
+	for node in get_tree().get_nodes_in_group(BookPickup.GROUP):
+		var book := node as BookPickup
+		if book.visible and not book.is_queued_for_deletion():
+			_draw_outlined_text(
+				font, _camera.unproject_position(book.label_point()), SkillBook.display_name(book.book_type),
+				NAME_FONT_SIZE, book.label_color()
+			)
 	# 遠的先畫、近的蓋在上面，自己的留到最後，擠在一起時才不會被別人的蓋住。
 	var shown := _shown_others()
 	shown.reverse()
@@ -350,6 +358,10 @@ func _on_character_hit(
 ) -> void:
 	var own := victim == _player or attacker == _player
 	_add_damage_text(victim, damage, UiStyle.skin().pop_text if Art.is_flat() else DAMAGE_COLOR, own)
+
+
+func _on_zone_burned(victim: SlimeCharacter, damage: int) -> void:
+	_add_damage_text(victim, damage, FlatPalette.ZONE_EDGE.lightened(0.3), victim == _player)
 
 
 func _add_damage_text(victim: SlimeCharacter, damage: int, color: Color, own: bool) -> void:

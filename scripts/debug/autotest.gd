@@ -86,7 +86,7 @@ func _run() -> void:
 		await _test_ai_styles()
 	elif TIMEUP_FLAG in OS.get_cmdline_user_args():
 		_use_plain_ai()
-		# 這組靠「休戰＝全員無敵」撐到時間到，圈外即死不認無敵，所以整組關掉圈外判死（圈外即死在主組測）。
+		# 這組靠「休戰＝全員無敵」撐到時間到，圈外扣血不認無敵，所以整組關掉圈外判死（圈外扣血在主組測）。
 		_gm.safe_zone.lethal = false
 		await _test_time_up()
 		# 按「再來一局」：場景重載，新的一局由新的 Autotest 接手檢查。
@@ -1496,7 +1496,7 @@ func _test_book_pickup() -> void:
 
 
 ## 縮圈（像 Apex）：每圈圓心隨機但整圈落在上一圈裡與地板上、先預告再縮、半徑與圓心照時間表移動、
-## 圈外即死（落地才判、圈不認無敵、被打出圈算擊殺、超過時窗不算、溶解演出、看不到的人不出演出）、
+## 圈外扣血（落地才判、圈不認無敵、被打出圈算擊殺、超過時窗不算、溶解演出、看不到的人不出演出）、
 ## 復活在圈內（縮圈途中挑在白線裡）、HUD 提示。
 func _test_safe_zone() -> void:
 	await _settle()
@@ -1654,7 +1654,7 @@ func _test_safe_zone() -> void:
 		],
 	)
 
-	# ---- 圈外即死 ----（回到第一圈縮完、第二圈預告之前）
+	# ---- 圈外扣血 ----（回到第一圈縮完、第二圈預告之前）
 	zone.lethal = true
 	var hold_middle: float = (
 		(_cfg.zone_round_shrink_end_at[0] + _cfg.zone_round_announce_at[1]) * 0.5 if rounds > 1
@@ -1671,12 +1671,29 @@ func _test_safe_zone() -> void:
 		zone_kills.append([victim, killer])
 	GameEvents.zone_killed.connect(on_zone_killed)
 
-	# 1. 站在圈外（落地）：立刻死一次，不是慢慢扣血；自己走出去不算任何人的擊殺；有專屬的溶解演出。
+	# 0. 開始縮圈後，血再少被打飛也是平常的距離。
+	_check(is_equal_approx(Knockback.hurt_multiplier(0.1), 1.0), "開始縮圈後：剩一點血被打飛也不會飛更遠")
+
+	# 0. 站在圈外不會馬上死，每隔一段時間扣一次；回圈內就停。
+	_ready_fighter(_dummy, outside)
+	await _frames(2)
+	_check(_dummy.is_alive() and _dummy.health.hp == _dummy.health.max_hp, "剛站到圈外：還沒扣血、沒有馬上死")
+	await _wait(_cfg.zone_damage_interval * 2.5)
+	var burnt := _dummy.health.hp
+	_check(
+		_dummy.is_alive() and burnt == _dummy.health.max_hp - 2 * roundi(_dummy.health.max_hp * _cfg.zone_damage_ratio),
+		"圈外 %.2f 秒：扣了兩次血（剩 %d／%d）" % [_cfg.zone_damage_interval * 2.5, burnt, _dummy.health.max_hp],
+	)
+	_place(_dummy, zone.center)
+	await _wait(_cfg.zone_damage_interval * 2.0)
+	_check(_dummy.health.hp == burnt, "回到圈內就不再扣血")
+
+	# 1. 站在圈外把血扣光（落地）就倒；自己走出去不算任何人的擊殺；有專屬的溶解演出。
 	await _until(func() -> bool: return _count_feedback_fx() == 0, 3.0)
 	var fx_before := _count_feedback_fx()
 	_ready_fighter(_dummy, outside)
-	await _frames(2)
-	_check(not _dummy.is_alive() and _dummy.zone_death, "站在圈外：落地的人立刻死一次（不是慢慢扣血）")
+	await _burn_out(_dummy)
+	_check(not _dummy.is_alive() and _dummy.zone_death, "站在圈外把血扣光：倒下")
 	_check(
 		zone_kills.size() == 1 and zone_kills[0][0] == _dummy and zone_kills[0][1] == null and _total_kills() == kills_before,
 		"自己站到圈外死掉不算任何人的擊殺",
@@ -1698,10 +1715,10 @@ func _test_safe_zone() -> void:
 	# 2. 圈不認無敵：復活無敵中站到圈外一樣死。
 	_ready_fighter(_dummy, outside)
 	_dummy.invuln_left = 5.0
-	await _frames(2)
-	_check(not _dummy.is_alive(), "復活無敵中站到圈外一樣死（圈不認無敵）")
+	await _burn_out(_dummy)
+	_check(not _dummy.is_alive(), "復活無敵中站到圈外一樣扣血（圈不認無敵）")
 
-	# 3. 人在空中出圈不判、落地才死：玩家從圈邊被推出去（推開沒有攻擊者，不算擊殺）。
+	# 3. 人在空中出圈不扣、落地才扣：玩家從圈邊被推出去（推開沒有攻擊者，不算擊殺）。
 	_ready_fighter(_player, rim)
 	await _frames(2)
 	_player.push_away(out_dir, 2.2)
@@ -1712,9 +1729,9 @@ func _test_safe_zone() -> void:
 			break
 		if not zone.is_inside(_player.global_position):
 			alive_out_in_air = _player.is_alive()
-	await _frames(2)
+	await _burn_out(_player)
 	_check(alive_out_in_air, "被推出圈、人還在空中的那段：不判死")
-	_check(not _player.is_alive() and _player.zone_death, "落地還在圈外：立刻死")
+	_check(not _player.is_alive() and _player.zone_death, "落地還在圈外：開始扣血，扣光就倒")
 	_check(
 		respawn_label.visible and respawn_label.text.begins_with(GameHUD.ZONE_DEATH_TEXT),
 		"玩家死在圈外，等復活的小字寫「%s」" % respawn_label.text,
@@ -1726,7 +1743,7 @@ func _test_safe_zone() -> void:
 	await _settle()
 
 	# 4. 被打飛出圈：落地死在圈外，算打飛他的人的擊殺（擊殺數 +1、HUD 寫打出圈）。
-	# 旁觀的兩隻擺到圈的另一頭（圈內、離出手點最遠）：圈外即死開著時他們會隨機復活在圈裡，
+	# 旁觀的兩隻擺到圈的另一頭（圈內、離出手點最遠）：圈外扣血開著時他們會隨機復活在圈裡，
 	# 剛好復活在出手點旁邊就會被同一下跳斬一起打出圈，擊殺數多算一個。
 	var across := Vector3(-out_dir.z, 0.0, out_dir.x)
 	var bystander_index := 0
@@ -1746,7 +1763,8 @@ func _test_safe_zone() -> void:
 	var saved_crash := _cfg.exp_crash
 	_cfg.exp_crash = false
 	_cast(_player, rim - out_dir * 0.6)
-	await _until(func() -> bool: return not _dummy.is_alive(), 4.0)
+	# 剩下的血慢慢扣到倒，遠遠超過時窗：人一直沒回圈內，還是算打飛他的人的。
+	await _until(func() -> bool: return not _dummy.is_alive(), 4.0 + _cfg.zone_damage_interval / _cfg.zone_damage_ratio)
 	_cfg.exp_crash = saved_crash
 	await _frames(2)
 	_check(
@@ -1785,7 +1803,7 @@ func _test_safe_zone() -> void:
 			_check(landed_inside and _dummy.ring_out_killer() == _player, "被打飛、剛落地：還記得是誰打飛的")
 		_place(_dummy, outside)
 		zone.lethal = true
-		await _frames(2)
+		await _burn_out(_dummy)
 		var credited: bool = zone_kills.size() == 1 and zone_kills[0][1] == _player
 		if late:
 			_check(
@@ -2482,7 +2500,7 @@ func _test_item_box_pickup() -> void:
 	await _clear_pickups()
 
 
-## 果凍護盾：擋下一次跳斬（不扣血、不被擊飛），攻擊者被彈開；下一下照常被打；時間到消失；擋不住圈外即死。
+## 果凍護盾：擋下一次跳斬（不扣血、不被擊飛），攻擊者被彈開；下一下照常被打；時間到消失；擋不住圈外扣血。
 func _test_item_shield() -> void:
 	_park_enemies()
 	await _settle()
@@ -2525,7 +2543,7 @@ func _test_item_shield() -> void:
 	_player.items.give(PowerItem.Type.SHIELD)
 	_player.items.use()
 	_player.die_in_zone()
-	_check(not _player.is_alive() and _player.zone_death, "果凍護盾：擋不住圈外即死")
+	_check(not _player.is_alive() and _player.zone_death, "果凍護盾：擋不住圈外扣血")
 	await _until(func() -> bool: return _player.is_alive(), _cfg.respawn_delay + 2.0)
 	_player.health.reset()
 	await _settle()
@@ -3528,7 +3546,7 @@ func _test_full_match() -> void:
 	for character in _gm.characters:
 		character.kills = 0
 		character.deaths = 0
-	# 整場照正式規則打：圈外即死打開（單項測試期間關著）。
+	# 整場照正式規則打：圈外扣血打開（單項測試期間關著）。
 	_gm.safe_zone.lethal = true
 	var mm := _gm.match_manager
 	var cutoff: float = _cfg.zone_round_shrink_at[_cfg.no_respawn_from_round - 1]
@@ -4007,6 +4025,13 @@ func _until(condition: Callable, timeout: float) -> void:
 	var deadline := FrameClock.usec() + int(timeout * 1000000.0)
 	while not condition.call() and FrameClock.usec() < deadline:
 		await get_tree().process_frame
+
+
+## 站在圈外等到倒下：血先調到剩 1，等下一次扣血。
+func _burn_out(character: SlimeCharacter) -> void:
+	character.health.hp = 1
+	await _until(func() -> bool: return not character.is_alive(), _cfg.zone_damage_interval + 0.3)
+	await _frames(1)
 
 
 ## 等畫面畫完一格再截。等太久就大聲失敗，不要整組卡住（2026-12-20 有一次全組停在截圖附近不動，原因沒查到）。

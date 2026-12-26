@@ -16,6 +16,7 @@ func _ready() -> void:
 	_cfg = Cfg.data
 	GameEvents.slash_started.connect(_on_slash_started)
 	GameEvents.character_hit.connect(_on_character_hit)
+	GameEvents.zone_burned.connect(_on_zone_burned)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.skill_blocked.connect(_on_skill_blocked)
 
@@ -32,6 +33,11 @@ func _on_character_hit(victim: SlimeCharacter, attacker: SlimeCharacter, _damage
 	if attacker != null and attacker.is_local_player:
 		_buzz(_cfg.haptic_hit_ms, _cfg.haptic_hit_amplitude)
 	elif victim.is_local_player:
+		_buzz(_cfg.haptic_hurt_ms, _cfg.haptic_hurt_amplitude)
+
+
+func _on_zone_burned(victim: SlimeCharacter, _burn: int) -> void:
+	if victim.is_local_player:
 		_buzz(_cfg.haptic_hurt_ms, _cfg.haptic_hurt_amplitude)
 
 

@@ -29,10 +29,10 @@ const FX_RED := Color("df3e23")
 const WARN_RED := Color("ff2214")
 const GOLD := Color("ffbe32")
 const ARCANE := Color("38b8ff")
-## 縮圈：圈外整片（純色、不透明）、圈邊亮線與死在圈外的溶解色。多米 2026-12-19 定深紅。
-## 要改成深紫只動這兩行：Color("231346")、Color("9b66ff")。
-const ZONE_OUTSIDE := Color("73172d")
-const ZONE_EDGE := Color("df3e23")
+## 縮圈：圈外的毒霧、圈邊的霧浪與死在圈外的溶解色。
+## 多米 2026-12-26 說純色深紅跟畫風不合：改成暗紫紅的霧，紅色留給「要躲」的警示。
+const ZONE_OUTSIDE := Color("54264f")
+const ZONE_EDGE := Color("b45c9c")
 ## 琥珀的亮面（AMBER[2]）：頭上跳的傷害數字、「暈」字。
 const AMBER_LIGHT := Color("ffd541")
 ## 腳下的圈（GladiatorVisual 畫）：只用角色色既有的色階，不另加新色。

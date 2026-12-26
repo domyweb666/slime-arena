@@ -111,7 +111,7 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 擊飛方向偏向場地邊緣的程度：0 = 從落點往外（舊做法），1 = 一律從場地中心往外、直直彈向邊緣。
 @export_range(0.0, 1.0) var knockback_edge_bias := 0.0
 ## 受傷越重飛越遠：擊飛距離 ×（1 + 這個值 ×（1 − 被打之後剩下的血／血量上限））。
-## 1.0 = 滿血 1 倍、半血 1.5 倍、沒血 2 倍；0 = 關掉。所有擊飛都套（跳斬、震地、護盾彈開、空中互撞）。
+## 1.0 = 滿血 1 倍、半血 1.5 倍、沒血 2 倍；0 = 關掉。所有擊飛都套（跳斬、震地、護盾彈開、空中互撞），開始縮圈後一律 1 倍。
 @export var knockback_hurt_bonus := 1.0
 ## 飛得比較遠時，擊飛時間跟著拉長多少：時間 × 倍率^這個值。
 ## 0 = 時間不變（全靠飛更快）；1 = 跟距離同比例拉長（速度不變，看起來慢）；0.5 = 一半一半。
@@ -318,8 +318,11 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 @export var zone_round_shrink_end_at: Array[float] = [60.0, 105.0, 145.0]
 ## 每一圈縮完的半徑，占場地半徑的比例（16 公尺的場地是 6、4.3、3 公尺；場地越大圈越大）。
 @export var zone_round_ratio: Array[float] = [0.75, 0.5375, 0.375]
-## 圈外即死：站在圈外（包含被縮進來的圈邊掃到）立刻死一次、扣一條命。人在空中（跳斬、被擊飛）不判，落地還在圈外才死。
-## 圈不認復活無敵。被人打飛後，擊飛中或落地後這麼多秒內死在圈外，算打飛他的人的擊殺；超過就不算任何人的。
+## 圈外持續扣血（多米 2026-12-26，以前是即死）：站在圈外每隔 zone_damage_interval 秒扣一次血量上限的 zone_damage_ratio，
+## 滿血大約撐 5 秒。人在空中（跳斬、被擊飛）不扣也不重算，走回圈內就重算。
+@export var zone_damage_interval := 0.5
+@export_range(0.0, 1.0) var zone_damage_ratio := 0.1
+## 圈不認復活無敵。被人打飛後，擊飛中或落地後這麼多秒內掉到圈外、一直沒回來就倒下，算打飛他的人的擊殺；超過就不算任何人的。
 @export var zone_kill_credit_window := 1.0
 
 @export_group("木箱")

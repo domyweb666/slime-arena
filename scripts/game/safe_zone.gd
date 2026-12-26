@@ -1,14 +1,14 @@
 class_name SafeZone
 extends Node3D
-## 安全區（縮圈，像 Apex）：照 GameConfig 的縮圈時刻表一圈一圈縮。圈外是一片不透明的深紅（毒圈），圈邊一條亮紅線。每一圈先預告（地上畫出下一圈的白線），
+## 安全區（縮圈，像 Apex）：照 GameConfig 的縮圈時刻表一圈一圈縮。圈外是一層半透明的毒霧，圈邊一道霧浪。每一圈先預告（地上畫出下一圈的白線），
 ## 時間到了，圈就從現在的位置與大小一路移動並縮成下一圈。下一圈的圓心每場隨機，
 ## 整圈落在上一圈裡、也整圈落在場地地板上。
-## 圈外即死：落地時人在圈外（包含被縮進來的圈邊掃到）就立刻死一次，圈不認復活無敵；人在空中不判。
+## 圈外持續扣血：落地的人在圈外（包含被縮進來的圈邊掃到）每隔一段時間扣一次血，圈不認復活無敵；人在空中不扣。
 ## 每一圈多大是場地半徑的比例（GameConfig.zone_round_ratio），場地越大圈越大；場地是橢圓，圈就是同一個比例的橢圓，
 ## 這裡的半徑都是「換算成圓的半徑」，判定與畫圈走 ArenaBounds.oval_*。時間照這一場的 MatchRules.zone_time_scale 乘（聯賽的小場地圈比較早來）。
 ## 開場的圈蓋住整個場地，第一圈開始縮之前場上不可能有人在圈外。
 ## 技能書、問號箱與復活點都只出在圈內。
-## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（沒人撿得到，去撿就死）。
+## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（去撿會一直扣血）。
 
 ## 每一圈開始縮的那一刻發出（HUD 用來跳提示）。
 signal shrink_started
@@ -17,12 +17,11 @@ signal next_zone_announced(seconds: float)
 
 const ZONE_SHADER := preload("res://shaders/zone.gdshader")
 const LINES_SHADER := preload("res://shaders/zone_lines.gdshader")
-## 毒圈（圈外那片不透明深紅）平面的高度：架在所有地面標記之上（腳下圈、落點圈、地雷、震波圈最高 0.08），
-## 圈外地上的東西全部蓋住；只高這麼一點，斜著看圈邊跟地面的圈線差不到 0.1 公尺，被圈邊的亮線蓋掉。
+## 毒霧平面的高度。畫的順序排在影子與地面標記前面，圈外的落點圈、招式警示都看得到。
 const PLANE_HEIGHT := 0.1
-## 圈邊亮線與下一圈白線的平面，比毒圈再高一點點。
+## 圈邊霧浪與下一圈白線的平面，比毒霧再高一點點。
 const LINES_LIFT := 0.005
-## 毒圈的顏色（深紅、純色、不透明）與圈邊亮線的顏色，要換到 FlatPalette 改。
+## 毒霧與圈邊霧浪的顏色，要換到 FlatPalette 改。
 const OUTSIDE_COLOR := FlatPalette.ZONE_OUTSIDE
 const EDGE_COLOR := FlatPalette.ZONE_EDGE
 ## 全域 shader 參數（project.godot 的 shader_globals）：立著的木箱照它裁掉圈外的部分（shaders/zone_clip.gdshaderinc）。
@@ -53,7 +52,7 @@ var _match: MatchManager
 var _plane: MeshInstance3D
 var _material: ShaderMaterial
 var _lines_material: ShaderMaterial
-## 測試用：false 時圈外不判死。自動試玩的單項測試會把時間往後調、把人隨手擺在圈外，那段關掉；正式遊戲一直是 true。
+## 測試用：false 時圈外不扣血。自動試玩的單項測試會把時間往後調、把人隨手擺在圈外，那段關掉；正式遊戲一直是 true。
 var lethal := true
 ## 每一圈縮完的圓心（相對於本節點，y = 0）。第 k 圈從第 k-1 圈縮過來；第 -1 圈是開場蓋住全場的圈。
 var _round_centers: Array[Vector3] = []
@@ -89,7 +88,7 @@ func _ready() -> void:
 	_update_circle(elapsed)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var elapsed := _elapsed()
 	_update_circle(elapsed)
 	_emit_round_signals(elapsed)
@@ -100,7 +99,7 @@ func _process(_delta: float) -> void:
 		_clear_pickups_outside()
 	# 突然死亡預告時大家停手，走不回圈裡：預告結束才開始算。
 	if lethal and not SuddenDeath.is_truce(get_tree()):
-		kill_outsiders()
+		burn_outsiders(delta)
 
 
 ## 重新抽每一圈的圓心。開場呼叫一次；測試也會呼叫，多抽幾次檢查每次都合規矩。
@@ -246,6 +245,7 @@ func _pick_round_center(previous_center: Vector3, reach: float, round_radius: fl
 func _update_circle(elapsed: float) -> void:
 	radius = radius_at(elapsed)
 	center = center_at(elapsed)
+	Knockback.zone_shrinking = _rounds_reached(_shrink_at, elapsed) > 0
 	var pending := _pending_round(elapsed)
 	has_next = pending >= 0
 	if has_next:
@@ -330,21 +330,23 @@ func _clear_pickups_outside() -> void:
 			pickup.queue_free()
 
 
-## 每幀檢查：落地的人在圈外就立刻死一次（圈不認復活無敵）。
-## 人在空中（跳斬、被擊飛）飛過圈外不判，落地還在圈外才死。
-func kill_outsiders() -> void:
+## 每幀檢查：落地的人在圈外就累積時間扣血（圈不認復活無敵）。
+## 人在空中（跳斬、被擊飛）飛過圈外不扣，也不重算。
+func burn_outsiders(delta: float) -> void:
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var character := node as SlimeCharacter
 		if not character.is_alive() or not character.is_grounded():
 			continue
 		if is_inside(character.global_position):
+			character.leave_zone_burn()
 			continue
-		character.die_in_zone()
+		character.burn_in_zone(delta)
 
 
-## 離開場景（重開一局、換場景）：把裁切關掉，不留到下一個場景。
+## 離開場景（重開一局、換場景）：把裁切與「縮圈中」關掉，不留到下一個場景。
 func _exit_tree() -> void:
 	RenderingServer.global_shader_parameter_set(CLIP_GLOBAL, Vector4.ZERO)
+	Knockback.zone_shrinking = false
 
 
 func _build_plane() -> void:
@@ -358,11 +360,13 @@ func _build_plane() -> void:
 	_plane.name = "ZonePlane"
 	_plane.mesh = mesh
 	_plane.material_override = _material
+	# 先畫霧、再畫圈邊的線（-1），影子與地上的標記最後畫。
+	_material.render_priority = -2
 	_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_plane.position.y = PLANE_HEIGHT
 	_plane.visible = false
 	add_child(_plane)
-	# 圈邊亮線、下一圈白線：掛在毒圈平面底下（一起顯示、一起藏），半透明。
+	# 圈邊霧浪、下一圈白線：掛在毒圈平面底下（一起顯示、一起藏），半透明。
 	_lines_material = ShaderMaterial.new()
 	_lines_material.shader = LINES_SHADER
 	_lines_material.set_shader_parameter(&"edge_color", EDGE_COLOR)

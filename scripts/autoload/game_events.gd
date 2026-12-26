@@ -27,7 +27,9 @@ signal skill_blocked(defender: SlimeCharacter, attacker: SlimeCharacter)
 signal character_respawned(character: SlimeCharacter)
 ## 撿到技能書。book_type 是 SkillBook.Type。
 signal book_acquired(character: SlimeCharacter, book_type: int)
-## 落地時人在安全區外，立刻死一次（緊接著就發 character_died）。
+## 站在安全區外被扣了一次血，還沒倒。
+signal zone_burned(victim: SlimeCharacter, damage: int)
+## 在安全區外把血扣光倒下（緊接著就發 character_died）。
 ## killer 是剛把他打飛出圈的人（擊飛中或落地後 zone_kill_credit_window 秒內）；自己走出去就是 null。
 signal zone_killed(victim: SlimeCharacter, killer: SlimeCharacter)
 ## 撿到問號箱、抽到道具。item_type 是 PowerItem.Type。

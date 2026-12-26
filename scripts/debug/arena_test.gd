@@ -385,24 +385,31 @@ func _test_stones() -> void:
 	_check(clear and moved_most < 2.2, "石頭：落點都推到旁邊的空地，本來就空的不動（最多推 %.2f 公尺）" % moved_most)
 
 
-## 畫出來的圈（截圖看紅色）跟判定要一樣：在圈邊裡外各取點。
+## 畫出來的圈（霧暫時換成不透明的純藍，截圖看哪裡是藍的）跟判定要一樣：在圈邊裡外各取點。
 func _test_oval_zone() -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var zone := _gm.safe_zone
 	zone.process_mode = Node.PROCESS_MODE_DISABLED
 	_gm.hud.visible = false
+	# 兩張圖逐點比，像素濾鏡會把一點點晃動放大成一整階，先收掉。
+	for filter in _gm.find_children("*", "PixelFilter", true, false):
+		(filter as PixelFilter).visible = false
 	# 牆墩上的火會擋到後面的地板。
 	var fires := _gm.arena.find_children("Fire_*", "MeshInstance3D", true, false)
 	for fire: MeshInstance3D in fires:
 		fire.visible = false
 	for character in _gm.characters:
 		character.visible = false
+	zone._material.set_shader_parameter(&"outside_color", Color.BLUE)
+	zone._material.set_shader_parameter(&"thickness", 1.0)
 	var checked := 0
 	var matched := 0
 	for elapsed: float in [70.0, 82.0, 100.0]:
 		_gm.match_manager.time_left = _cfg.match_duration - elapsed
 		zone._update_circle(elapsed)
+		# 下一圈的白線位置隨機，會剛好畫過要看的點：這裡只比毒霧。
+		zone._lines_material.set_shader_parameter(&"next_radius", -1.0)
 		var axes := ArenaBounds.axes_of(zone.radius)
 		for i in 32:
 			var edge := zone.center + Vector3(cos(TAU * i / 32.0) * axes.x, 0.0, sin(TAU * i / 32.0) * axes.y)
@@ -423,13 +430,17 @@ func _test_oval_zone() -> void:
 					continue
 				var scale_up := Vector2(image.get_size()) / get_viewport().get_visible_rect().size
 				var color := image.get_pixelv(Vector2i(pixel * scale_up))
-				var is_red := Vector3(color.r, color.g, color.b).distance_to(Vector3(SafeZone.OUTSIDE_COLOR.r, SafeZone.OUTSIDE_COLOR.g, SafeZone.OUTSIDE_COLOR.b)) < 0.12
+				var is_fog := color.b > 0.3 and color.r < 0.1 and color.g < 0.1
 				checked += 1
-				if is_red != zone.is_inside(at):
+				if is_fog != zone.is_inside(at):
 					matched += 1
 				else:
-					print("[arenatest] 圈不一致：%s 差 %.1f 紅=%s 顏色 %s" % [at, step, is_red, color])
+					print("[arenatest] 圈不一致：%s 差 %.1f 霧=%s 顏色 %s" % [at, step, is_fog, color])
+	zone._material.set_shader_parameter(&"outside_color", SafeZone.OUTSIDE_COLOR)
+	zone._material.set_shader_parameter(&"thickness", null)
 	_gm.hud.visible = true
+	for filter in _gm.find_children("*", "PixelFilter", true, false):
+		(filter as PixelFilter).visible = true
 	for fire: MeshInstance3D in fires:
 		fire.visible = true
 	for character in _gm.characters:

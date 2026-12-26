@@ -6,7 +6,7 @@ extends Node
 ## 穩健守在圈心附近，等對手跳斬完、冷卻中才反擊。參數都在 AIProfile。
 ## 只用玩家也看得到的東西：落點圈、血條、人在哪、對手還有沒有跳斬可以放。
 ## 別人正在瞄哪裡不看。
-## 另外會：快出安全區就往圓心走（圈外即死：縮圈中照幾秒後的圈算、快開始縮就先進白線、跳斬不跳到圈外）、
+## 另外會：快出安全區就往圓心走（圈外會扣血：縮圈中照幾秒後的圈算、快開始縮就先進白線、跳斬不跳到圈外）、
 ## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
 ## 前面有木箱或場內的石頭就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
 ## 身上有道具就照簡單規則用掉。
@@ -25,18 +25,18 @@ const DODGE_MARGIN := 0.8
 ## 存兩格（實驗規則）：有格子時跳走閃避，往圈外跳幾公尺。
 const ESCAPE_JUMP_DISTANCE := 4.0
 const WANDER_REACH_DISTANCE := 1.0
-## 離安全區邊緣不到這麼遠（或已經在圈外）就往圓心走。圈外即死，留寬一點；圈很小時最多留半徑的 ZONE_RETURN_MAX_RATIO。
+## 離安全區邊緣不到這麼遠（或已經在圈外）就往圓心走。圈外會扣血，留寬一點；圈很小時最多留半徑的 ZONE_RETURN_MAX_RATIO。
 const ZONE_RETURN_MARGIN := 2.0
 const ZONE_RETURN_MAX_RATIO := 0.3
 ## 快到圈邊時，移動方向往圓心帶多少（原本想走的方向是 1）。
 const ZONE_INWARD_SHARE := 0.6
-## 離圈邊不到這麼遠就是危險：回圈內比閃落點圈還優先（被砍一下也比掉出圈死掉好）。
+## 離圈邊不到這麼遠就是危險：回圈內比閃落點圈還優先（在圈外會一直扣血）。
 const ZONE_URGENT_MARGIN := 0.9
 ## 縮圈中照幾秒後的圈算（圈邊在移動，照現在的圈算會被掃到）。
 const ZONE_LOOKAHEAD := 1.5
 ## 下一圈（白線）再幾秒就開始縮（或正在縮），就改成待在白線裡。
 const ZONE_PREMOVE_TIME := 6.0
-## 跳斬的落點離要待的圈邊至少留多遠（落地還在圈外就死）。
+## 跳斬的落點離要待的圈邊至少留多遠（落地還在圈外會扣血）。
 const ZONE_LANDING_MARGIN := 1.0
 ## 分散目標（每種打法、每個難度都一樣，不拿去訓練）：最近 FOCUS_WINDOW 秒內每有一個別人朝他出手，
 ## 挑目標時他就當作遠了這麼多公尺；自己連續追同一個人超過 FOCUS_SAME_TIME 秒也一樣。玩家才不會一直被三隻圍著打。
@@ -719,7 +719,7 @@ func _covers_floor(circle_center: Vector3, circle_radius: float) -> bool:
 	return Vector2(center.x, center.z).length() + floor_radius <= circle_radius
 
 
-## 跳斬的落點拉回要待的圈裡（離圈邊至少 ZONE_LANDING_MARGIN）：落地還在圈外就死。
+## 跳斬的落點拉回要待的圈裡（離圈邊至少 ZONE_LANDING_MARGIN）：落地還在圈外會扣血。
 ## 只改落點不改目標，靠圈邊的人照樣打（攻擊圈夠大，落點往內拉一點還是砍得到）。
 func _landing_inside_zone(point: Vector3) -> Vector3:
 	if ArenaBounds.oval_contains(_safe_center, _safe_radius, point, ZONE_LANDING_MARGIN):

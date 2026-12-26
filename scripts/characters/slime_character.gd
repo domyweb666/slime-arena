@@ -39,7 +39,7 @@ var elite_id := ""
 var deaths := 0
 ## 對戰結束後鎖住操作。
 var controls_locked := false
-## 復活後的無敵還剩幾秒。這段時間打不到他，他也放不出跳斬（圈外照樣會死，圈不認無敵）。
+## 復活後的無敵還剩幾秒。這段時間打不到他，他也放不出跳斬（圈外照樣扣血，圈不認無敵）。
 var invuln_left := 0.0
 ## 這條命是不是死在安全區外（HUD 與特效用來分辨死因）。復活時清掉。
 var zone_death := false
@@ -70,6 +70,8 @@ var _death_shown := true
 ## 最近一次用跳斬把我打飛的人，與「死在圈外還算他的擊殺」的時窗還剩幾秒（擊飛中不倒數，落地才開始倒數）。
 var _ring_out_attacker: SlimeCharacter
 var _ring_out_credit_left := 0.0
+## 站在圈外累積了幾秒（每滿 zone_damage_interval 扣一次血）。
+var _zone_burn := 0.0
 
 
 func _ready() -> void:
@@ -356,7 +358,32 @@ func slash_radius() -> float:
 	return radius
 
 
-## 站在安全區外（SafeZone 只在人落地時呼叫）：立刻死一次，圈不認復活無敵。
+## 站在安全區外（SafeZone 每幀呼叫，只在人落地時）：時間到就扣一次血，不打斷他正在做的事，圈不認復活無敵。
+func burn_in_zone(delta: float) -> void:
+	if not is_alive():
+		return
+	# 被打飛出來、還沒走回去：一直記得是誰打的，倒下時算他的。
+	if ring_out_killer() != null:
+		_ring_out_credit_left = _cfg.zone_kill_credit_window
+	_zone_burn += delta
+	if _zone_burn < _cfg.zone_damage_interval:
+		return
+	_zone_burn -= _cfg.zone_damage_interval
+	var damage := maxi(roundi(health.max_hp * _cfg.zone_damage_ratio), 1)
+	if damage >= health.hp:
+		die_in_zone()
+		return
+	health.take_damage(damage)
+	visual.flash()
+	GameEvents.zone_burned.emit(self, damage)
+
+
+## 回到安全區裡：重新算。
+func leave_zone_burn() -> void:
+	_zone_burn = 0.0
+
+
+## 在安全區外倒下。
 ## 剛被人打飛出來的（擊飛中或落地後 zone_kill_credit_window 秒內）算打飛他的人的擊殺，否則不算任何人的。
 func die_in_zone() -> void:
 	if not is_alive():
@@ -367,7 +394,7 @@ func die_in_zone() -> void:
 	_enter_dead(killer, Vector3.ZERO)
 
 
-## 圈外即死的前半段：打斷跳斬、血歸零，回傳這次算誰的擊殺（時窗內打飛我的人，沒有就是 null）。
+## 死在圈外的前半段：打斷跳斬、血歸零，回傳這次算誰的擊殺（時窗內打飛我的人，沒有就是 null）。
 func _begin_field_death() -> SlimeCharacter:
 	var killer := ring_out_killer()
 	slash.interrupt()
@@ -417,6 +444,7 @@ func respawn(spawn_position: Vector3) -> void:
 	_knockback_stun = 0.0
 	invuln_left = _cfg.respawn_invuln_time
 	zone_death = false
+	_zone_burn = 0.0
 	_clear_ring_out_credit()
 	health.reset()
 	slash.reset()

@@ -256,6 +256,9 @@ func _test_zone(id: String) -> void:
 		if flying:
 			move.area.origin = outside
 		zone.lethal = true
+		# 圈外是慢慢扣血：這裡只看被扣光那一刻招式收不收得乾淨，血先調到剩 1、下一幀就扣。
+		_elite.health.hp = 1
+		_elite._zone_burn = Cfg.data.zone_damage_interval
 		_gm.match_manager.time_left = Cfg.data.match_duration - Cfg.data.zone_round_shrink_end_at[0] - 0.5
 		await get_tree().process_frame
 		await get_tree().process_frame

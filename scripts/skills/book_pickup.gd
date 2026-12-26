@@ -11,7 +11,6 @@ const OUTLINE_SHADER := preload("res://shaders/outline.gdshader")
 const FLAT_OUTLINE_SHADER := preload("res://shaders/outline_flat.gdshader")
 ## 平塗模式外框幾個螢幕像素（720p）：封面貼圖最外緣已經畫了 1 像素描邊色，合起來是規格的 3 像素。
 const FLAT_OUTLINE_PIXELS := 2.0
-const LABEL_FONT := preload("res://default_font.tres")
 
 ## 寬高照封面圖 2:3，封面圖才不會被拉扁。
 const BOOK_SIZE := Vector3(0.72, 1.08, 0.26)
@@ -61,7 +60,6 @@ func _ready() -> void:
 	# 風格二：撿得到的東西腳下都是金圈，紅色只留給警示（致命那本書的紅只在封面上）。
 	_build_ring(FlatPalette.GOLD if Art.is_flat() else color)
 	_build_book(color)
-	_build_label(color)
 	# 出現時從小長到大，才不會憑空冒出來。
 	_turn.scale = Vector3.ONE * 0.01
 	create_tween().tween_property(_turn, ^"scale", Vector3.ONE, APPEAR_TIME).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -171,17 +169,12 @@ func _build_book(color: Color) -> void:
 		tilt.add_child(art)
 
 
-func _build_label(color: Color) -> void:
-	var label := Label3D.new()
-	label.name = "NameLabel"
-	label.text = SkillBook.display_name(book_type)
-	label.font = LABEL_FONT
-	label.font_size = 56
-	label.pixel_size = 0.008
-	label.outline_size = 14
-	label.modulate = color.lerp(Color.WHITE, 0.45)
-	label.outline_modulate = Color(0.05, 0.05, 0.08)
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	label.position.y = LABEL_HEIGHT
-	add_child(label)
+## 書名寫在畫面上的哪一點（WorldOverlay 畫，才不會被像素濾鏡弄糊）。
+func label_point() -> Vector3:
+	return global_position + Vector3.UP * LABEL_HEIGHT
+
+
+## 書名的顏色。
+func label_color() -> Color:
+	var color := SkillBook.color(book_type)
+	return color.lerp(Color.WHITE, 0.45)

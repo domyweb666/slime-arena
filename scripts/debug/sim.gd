@@ -158,7 +158,7 @@ var _victims_total := 0
 var _hit_times: Array[float] = []
 var _slash_kills := 0
 var _zone_deaths := 0
-## 死在圈外（圈外即死）幾次、其中幾次是被打出圈（算打飛他的人的擊殺，也算在 slash_kills 裡）。
+## 死在圈外（圈外扣血）幾次、其中幾次是被打出圈（算打飛他的人的擊殺，也算在 slash_kills 裡）。
 var _zone_outs := 0
 var _ring_out_kills := 0
 ## 每筆 [時間, 擊殺者編號]

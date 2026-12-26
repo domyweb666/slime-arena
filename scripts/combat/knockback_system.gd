@@ -3,7 +3,7 @@ extends Node
 ## 擊飛：沿著指定方向滑出去（先快後慢），同時彈起一個拋物線高度。
 ## 時間、高度在 GameConfig 的「擊飛與眩暈」；距離由呼叫的人給（跳斬用 knockback_distance，
 ## 震地、撞到果凍護盾彈回來用「道具」那組的距離）。
-## 受傷越重飛越遠：每一種擊飛都在這裡乘上受傷倍率（照被打之後剩下的血算），呼叫的人不用自己乘。
+## 受傷越重飛越遠（開始縮圈後就不加了，見 zone_shrinking）：每一種擊飛都在這裡乘上受傷倍率（照被打之後剩下的血算），呼叫的人不用自己乘。
 
 ## 撞牆反彈：離牆不到這麼近算貼到牆；往牆那個方向的分量要超過這個值才彈（幾乎平行擦過去的不彈）。
 const WALL_TOUCH_MARGIN := 0.02
@@ -12,6 +12,9 @@ const WALL_MIN_HEADING := 0.15
 const CRASH_SIDE_SHARE := 0.6
 ## 距離以每秒 60 格飛出來的為準，手機慢、格數少也飛一樣遠（_travelled）。
 const REFERENCE_STEP := 1.0 / 60.0
+
+## 開始縮圈後是 true（SafeZone 每幀寫）：不再照受傷程度加遠，一律飛平常的距離（多米 2026-12-26）。
+static var zone_shrinking := false
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -75,6 +78,8 @@ func arm_crash(attacker: SlimeCharacter, from: SlimeCharacter, depth: int) -> vo
 static func hurt_multiplier(hp_ratio: float) -> float:
 	var bonus := Cfg.data.knockback_hurt_bonus
 	assert(bonus >= 0.0, "knockback_hurt_bonus 不能是負的：%.2f" % bonus)
+	if zone_shrinking:
+		return 1.0
 	return 1.0 + bonus * (1.0 - clampf(hp_ratio, 0.0, 1.0))
 
 

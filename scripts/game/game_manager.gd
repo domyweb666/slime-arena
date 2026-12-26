@@ -112,6 +112,8 @@ func _ready() -> void:
 	add_child(feedback)
 
 	add_child(EffectWarmup.new())
+	if PixelFilter.wanted() and sim == null:
+		add_child(PixelFilter.new())
 	_limit_render_size()
 
 	haptics = Haptics.new()

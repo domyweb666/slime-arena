@@ -352,7 +352,7 @@ func _test_outside() -> void:
 	_check(_gm.sudden_death.phase == SuddenDeath.Phase.ANNOUNCE and not _gm.safe_zone.is_inside(outside.global_position) and outside.is_alive(), "預告中在圈外的人，預告時沒事")
 	await _until(func() -> bool: return _gm.sudden_death.phase == SuddenDeath.Phase.BOMBS, 1.0)
 	_check(_gm.characters[2].invuln_left > 0.5 and _gm.characters[2].invuln_left < 1.5, "本來的復活無敵照樣走（剩 %.2f 秒）" % _gm.characters[2].invuln_left)
-	await _frames(3)
+	await _until(func() -> bool: return not outside.is_alive(), Cfg.data.zone_damage_interval + 0.3)
 	_check(not outside.is_alive() and _alive() == 3, "預告結束還在圈外才出局")
 
 
