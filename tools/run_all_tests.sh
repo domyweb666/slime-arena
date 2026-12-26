@@ -19,6 +19,7 @@ one league 300 --headless res://scenes/debug/LeagueTest.tscn -- --menutest-leagu
 one career 300 --headless res://scenes/debug/CareerTest.tscn -- --autotest-career
 one run 300 --headless res://scenes/debug/RunTest.tscn -- --autotest-run
 one skill 300 --headless --fixed-fps 60 res://scenes/debug/SkillTest.tscn -- --autotest-skill
+one foekind 300 --headless --fixed-fps 60 res://scenes/debug/FoeKindTest.tscn -- --autotest-foe-kind
 one ragdoll 400 --headless --fixed-fps 60 res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll
 one elite 500 --headless --fixed-fps 60 res://scenes/debug/EliteTest.tscn -- --autotest-elite
 one elitelook 300 --headless --fixed-fps 60 res://scenes/debug/EliteLookTest.tscn -- --autotest-elitelook

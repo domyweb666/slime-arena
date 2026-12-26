@@ -263,6 +263,15 @@ func go(direction: Vector3) -> void:
 	_set_move(_by_priority(direction, _zone_return_direction(), Vector3.ZERO))
 
 
+## 給 EnemyKind.think 用：不瞄了，現在就往 at 跳（照樣有準頭、會預判，不跳到圈外與洞裡）。回傳有沒有跳出去。
+func leap_at(at: SlimeCharacter) -> bool:
+	_character.slash.cancel_aim()
+	_target = at
+	_aim_error = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * _profile.aim_error
+	var landing := _character.slash.clamp_target(_attack_point(_character.flat_distance_to(at.global_position)))
+	return not _landing_is_deadly(landing) and _character.slash.release_toward(landing - _character.global_position)
+
+
 ## 現在盯著誰；沒有就是 null。
 func current_target() -> SlimeCharacter:
 	return _target
@@ -459,6 +468,8 @@ func _without_outward(move: Vector3, inward: Vector3) -> Vector3:
 ## 冷卻好了要不要現在就打：先愣一下（hesitation，難度用）；目標有破綻（剛跳完還在冷卻、暈著、殘血）馬上打，
 ## 不然等到 engage_patience 秒過了才主動出手。身上有三連斬、正要罰打空的人就不等。
 func _should_engage() -> bool:
+	if _character.kind != null and not _character.kind.ready_to_attack():
+		return false
 	if _character.slash.is_aiming or _character.slash.finisher.is_active() or _punish_left > 0.0:
 		return true
 	if _ready_time < _profile.hesitation:
@@ -517,12 +528,18 @@ func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Ve
 		_aim_left = randf_range(_profile.aim_time_min, _profile.aim_time_max) * _aim_time_scale()
 		_aim_error = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * _profile.aim_error
 
-	slash.update_aim(_landing_inside_zone(_predicted_position(distance) + _aim_error))
+	slash.update_aim(_attack_point(distance))
 	_aim_left -= delta
 	# 落點是炸彈預告圈：先不放，繼續瞄到目標離開那裡。
 	if _aim_left <= 0.0 and not _landing_is_deadly(slash.aim_target):
 		slash.release()
 	return (toward * 0.5 + sideways * 0.5).normalized()
+
+
+## 要打目標該跳到哪：預判的位置加上準頭，矛兵那種再自己挪一下，最後拉回圈內。
+func _attack_point(distance: float) -> Vector3:
+	var point := _predicted_position(distance) + _aim_error
+	return _landing_inside_zone(_character.kind.aim_point(point) if _character.kind != null else point)
 
 
 func _landing_is_deadly(point: Vector3) -> bool:
@@ -606,7 +623,10 @@ func _on_slash_started(attacker: SlimeCharacter, at: Vector3) -> void:
 	var reach := attacker.slash.cast_radius() + FOCUS_AIM_MARGIN
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == attacker or not other.is_alive() or other.flat_distance_to(at) > reach:
+		if other == attacker or not other.is_alive():
+			continue
+		var area := attacker.slash.cast_area()
+		if other.flat_distance_to(at) > reach if area == null else not area.contains(other.global_position, FOCUS_AIM_MARGIN):
 			continue
 		if not _attacked_by.has(other):
 			_attacked_by[other] = {}
@@ -669,6 +689,8 @@ func _dodge_direction(delta: float) -> Vector3:
 	_dodge_delay -= delta
 	if not _will_dodge or _dodge_delay > 0.0:
 		return Vector3.ZERO
+	if threat.slash.cast_area() != null:
+		return threat.slash.cast_area().way_out(_character.global_position)
 	var away := _character.global_position - threat.slash.cast_target
 	away.y = 0.0
 	if away.length() < 0.05:
@@ -695,6 +717,10 @@ func _find_threat() -> SlimeCharacter:
 			_casters.remove_at(i)
 			continue
 		if not other.is_foe(_character):
+			continue
+		if other.slash.cast_area() != null:
+			if other.slash.cast_area().contains(_character.global_position, _cfg.slash_hit_leniency + DODGE_MARGIN):
+				return other
 			continue
 		# 對方吃了「變大」，這一下的攻擊圈比較大，要閃遠一點。
 		var danger_radius := other.slash.cast_radius() + _cfg.slash_hit_leniency + DODGE_MARGIN

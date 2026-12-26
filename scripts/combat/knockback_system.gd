@@ -55,6 +55,9 @@ func start(direction: Vector3, start_height: float, distance: float, duration :=
 	var multiplier := hurt_multiplier(_character.health.ratio())
 	_direction = Vector3(direction.x, 0.0, direction.z).normalized()
 	_distance = distance * multiplier
+	# 有的對手很重、有的很輕。自己給高度的（被拉過去）要剛好拉到那一點，不乘。
+	if _character.kind != null and height < 0.0:
+		_distance *= _character.kind.knock_taken()
 	# 樣張「裂地」：一開始衝得更猛、後面更慢，彈得高一點；距離與時間不變，所以落點一樣。自己給高度的（被拉過去）不套。
 	_power = SlashStyle.KNOCK_POWER if SlashStyle.cracking() and height < 0.0 else 2.0
 	_height = (SlashStyle.KNOCK_HEIGHT if _power > 2.0 else _cfg.knockback_height) if height < 0.0 else height

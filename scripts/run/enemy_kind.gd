@@ -9,6 +9,9 @@ const BEHAVIORS: Dictionary[StringName, String] = {
 	&"shield": "res://scripts/run/kinds/shield_kind.gd",
 	&"bomber": "res://scripts/run/kinds/bomber_kind.gd",
 	&"bull": "res://scripts/run/kinds/bull_kind.gd",
+	&"big": "res://scripts/run/kinds/big_kind.gd",
+	&"monkey": "res://scripts/run/kinds/monkey_kind.gd",
+	&"lancer": "res://scripts/run/kinds/lancer_kind.gd",
 }
 
 var id := &""
@@ -50,6 +53,40 @@ func begin() -> void:
 ## 電腦每幀動腦之前問一次（只在能動的時候）。要自己走就呼叫 ai.go(方向) 再回傳 true，這一幀就不跑一般的打法。
 func think(_ai: AIController, _delta: float) -> bool:
 	return false
+
+
+## 跳斬可以放了，現在要不要打；false 就照冷卻中那樣繞圈、閃躲（瘦猴等兩次都存滿）。
+func ready_to_attack() -> bool:
+	return true
+
+
+## 電腦想砸中 point，該往哪裡跳。
+func aim_point(point: Vector3) -> Vector3:
+	return point
+
+
+## 起跳準備、滯空、落地硬直乘幾倍；落地硬直要另外算的覆寫 recovery_scale。
+func cast_pace() -> float:
+	return 1.0
+
+
+func recovery_scale() -> float:
+	return cast_pace()
+
+
+## 被打飛、撞飛、推開、彈開的距離乘幾倍（被拉過去的不算）。
+func knock_taken() -> float:
+	return 1.0
+
+
+## 往 target 跳的這一下，落地會打到哪塊地；null 是照原本的圓圈。起跳那一刻算一次，警示、判定、電腦閃避都用它。
+func landing_area(_target: Vector3) -> MoveArea:
+	return null
+
+
+## 落地打人。null 是照原本打一圈；knock 是打飛幾公尺，負的用設定的 knockback_distance。
+func land_attack(_center: Vector3, _radius: float, _damage: int, _knock: float) -> DamageSystem.AttackResult:
+	return null
 
 
 ## 正面擋得下 attacker 從 point 打過來的跳斬與招式：不扣血，跳過來的人被彈開 bounce_distance 公尺。被人撞到不問這個。

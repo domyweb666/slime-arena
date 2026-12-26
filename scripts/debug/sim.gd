@@ -18,6 +18,7 @@ extends Node
 ## 每場多 career 一欄：第幾關、買了什麼、玩家親手打倒幾個（takedowns）、拿到幾個頭盔（loot）。--sim-override 可以改 "stage"（fighters、opponent_hp、zone_pace）與 "tuning"。
 ## --sim-run=站的 id（RunData.STATIONS，不含休息）改打「打進羅馬」的那一站，第一格是代打玩家（--sim-proxy 照樣能換）。
 ## --sim-run-cards=wall_hurt,crash_far 他手上的牌；--sim-run-hp=數字 他進場時剩幾滴血（不寫就是滿的）。
+## --sim-run-kinds=big,recruit,recruit 換掉那一站的對手（RunData.KINDS 的 id），寫幾個就幾個對手，其他照那一站。
 ## 每場多 run 一欄：哪一站、有沒有贏、剩幾滴血、打倒幾個、拿到幾個頭盔；彙總的 run 有贏的比例、贏的場平均剩血、一場幾秒。
 ## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}, "elite": {"bull": {"damage": 35, "wait": [8, 12]}}}）。
 ## --sim-play-on=1 只給量測用：代打玩家倒下後不結束，其他人繼續打到剩一個（量「打到剩一人」的全長）。這時 ended_by 一律不是 player_down，
@@ -49,7 +50,8 @@ const CAREER_OWNED_FLAG := "--sim-career-owned"
 const RUN_FLAG := "--sim-run"
 const RUN_CARDS_FLAG := "--sim-run-cards"
 const RUN_HP_FLAG := "--sim-run-hp"
-const VALUE_FLAGS: Array[String] = [RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
+const RUN_KINDS_FLAG := "--sim-run-kinds"
+const VALUE_FLAGS: Array[String] = [RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, RUN_KINDS_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
 const AUTOTEST_FLAG := "--autotest"
 ## 代打玩家：固定的打法，四個場地都一樣，拿來比難度。middle 是中等玩家，rookie 是第一次玩的人。只是近似，沒有拿真人比過。
 const PROXY := {
@@ -353,6 +355,21 @@ func _read_run(station_text: String, cards_text: String, hp_text: String) -> Str
 	return ""
 
 
+## 讀 --sim-run-kinds，換掉這一站的對手。沒問題回傳空字串，有問題回傳說明。
+func _read_run_kinds(text: String) -> String:
+	var kinds: Array[StringName] = []
+	for id in text.split(","):
+		if RunData.kind(id).is_empty():
+			return "--sim-run-kinds 沒有這種對手：%s" % id
+		kinds.append(StringName(id))
+	if kinds.size() + 1 < MatchRules.MIN_FIGHTERS or kinds.size() + 1 > MatchRules.MAX_FIGHTERS:
+		return "--sim-run-kinds 對手要 %d～%d 個，收到 %d 個" % [MatchRules.MIN_FIGHTERS - 1, MatchRules.MAX_FIGHTERS - 1, kinds.size()]
+	_run_station = _run_station.duplicate()
+	_run_station["kinds"] = kinds
+	_run_station["fighters"] = kinds.size() + 1
+	return ""
+
+
 ## 讀 --sim-override，改這次模擬用的數字。沒問題回傳空字串，有問題回傳說明。
 func _apply_overrides(path: String) -> String:
 	var root: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
@@ -476,13 +493,15 @@ func _parse_arguments() -> bool:
 		var career_problem := _read_career(values[CAREER_FLAG], values.get(CAREER_OWNED_FLAG, ""))
 		if career_problem != "":
 			return _reject(career_problem)
-	if not values.has(RUN_FLAG) and (values.has(RUN_CARDS_FLAG) or values.has(RUN_HP_FLAG)):
-		return _reject("--sim-run-cards、--sim-run-hp 要跟 --sim-run 一起用")
+	if not values.has(RUN_FLAG) and (values.has(RUN_CARDS_FLAG) or values.has(RUN_HP_FLAG) or values.has(RUN_KINDS_FLAG)):
+		return _reject("--sim-run-cards、--sim-run-hp、--sim-run-kinds 要跟 --sim-run 一起用")
 	if values.has(RUN_FLAG):
 		for other: String in [VENUE_FLAG, PROFILES_FLAG, DIFFICULTY_FLAG, KIT_FLAG, CAREER_FLAG]:
 			if values.has(other):
 				return _reject("--sim-run 不能跟 %s 一起用" % other)
 		var run_problem := _read_run(values[RUN_FLAG], values.get(RUN_CARDS_FLAG, ""), values.get(RUN_HP_FLAG, ""))
+		if run_problem == "" and values.has(RUN_KINDS_FLAG):
+			run_problem = _read_run_kinds(values[RUN_KINDS_FLAG])
 		if run_problem != "":
 			return _reject(run_problem)
 	if values.has(OVERRIDE_FLAG):

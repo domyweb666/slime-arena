@@ -76,6 +76,9 @@ const KINDS: Array[Dictionary] = [
 	{"id": &"shield", "name": "盾兵", "line": "正面砸不動，砸他背後", "hp": 90},
 	{"id": &"bomber", "name": "炸彈兵", "line": "抱著炸彈追你，倒下也會炸", "hp": 50},
 	{"id": &"bull", "name": "瘋牛", "line": "引他去撞牆，他會暈", "hp": 420},
+	{"id": &"big", "name": "大塊頭", "line": "跳得慢，砸的圈很大", "hp": 200},
+	{"id": &"monkey", "name": "瘦猴", "line": "會連跳兩下，一砸就飛", "hp": 85},
+	{"id": &"lancer", "name": "矛兵", "line": "落地往前刺，從旁邊打他", "hp": 100},
 ]
 
 ## 觀眾丟的東西。

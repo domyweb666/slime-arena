@@ -39,6 +39,8 @@ var _air_time := 0.0
 var _jump_height := 0.0
 ## 這一下的攻擊圈半徑（出手當下決定；「變大」中途結束也不會縮）。
 var _cast_radius := 0.0
+## 這一下不打圓圈的話打哪塊地（矛兵的長條，出手當下決定）；圓圈是 null。
+var _cast_area: MoveArea
 ## 這一下是不是瞬發跳斬（出手當下有那本書）。
 var _cast_instant := false
 ## 接下來幾下跳斬不用等（戰鼓）：不花格子，也不用掉額外出手。
@@ -121,6 +123,11 @@ func has_followup() -> bool:
 ## 目前這一下的攻擊圈半徑（落點圈、落地震波、AI 閃避用）。
 func cast_radius() -> float:
 	return _cast_radius
+
+
+## 目前這一下落地會打到的那塊地；null 就是照 cast_radius 的圓圈。
+func cast_area() -> MoveArea:
+	return _cast_area
 
 
 ## 下一下出手時的攻擊圈半徑：「變大」放大、三連斬再放大（瞄準圈、出手時都用這個）。
@@ -424,6 +431,8 @@ func _start_cast(target: Vector3) -> void:
 	_hang_end_ratio = shape.y
 	_cast_heavy = shape.z > 0.5
 	_recovery_time = SlashStyle.RECOVERY if _cast_heavy else _cfg.slash_recovery_time
+	if _character.kind != null:
+		_recovery_time *= _character.kind.recovery_scale()
 	_cast_time = 0.0
 	# 三連斬：先記下冷卻與額外出手，下面照常算完再還原（這一下不進冷卻、不用掉額外出手），用掉一斬。
 	_cast_is_finisher = finisher.is_active()
@@ -448,6 +457,7 @@ func _start_cast(target: Vector3) -> void:
 	_character.velocity = Vector3.ZERO
 	if distance > FACE_MIN_DISTANCE:
 		_character.facing = offset / distance
+	_cast_area = _character.kind.landing_area(cast_target) if _character.kind != null else null
 	_character.state = SlimeCharacter.State.WINDUP
 	GameEvents.slash_started.emit(_character, cast_target)
 
@@ -465,9 +475,13 @@ func _land() -> void:
 func _resolve_landing() -> void:
 	# 蓄力：打飛比較遠（傷害不加）；沒蓄力就照原本的距離（-1）。
 	var knock := _cfg.knockback_distance * (1.0 + SlashStyle.CHARGE_KNOCK * _cast_charge) if _cast_charge > 0.0 else -1.0
-	var result := DamageSystem.circle_attack(
-		_character, cast_target, _cast_radius, _character.stats.slash_damage, knock
-	)
+	var result: DamageSystem.AttackResult = null
+	if _character.kind != null:
+		result = _character.kind.land_attack(cast_target, _cast_radius, _character.stats.slash_damage, knock)
+	if result == null:
+		result = DamageSystem.circle_attack(
+			_character, cast_target, _cast_radius, _character.stats.slash_damage, knock
+		)
 	var books := _character.inventory
 	# 二段跳斬：冷卻好的那一下落地後，送一次額外出手（額外那一下、三連斬那幾下都不再送）。
 	if books.has_book(SkillBook.Type.DOUBLE) and not _cast_is_followup and not _cast_is_finisher:
@@ -532,18 +546,23 @@ func next_windup_time() -> float:
 	return _windup_time_for(_has_instant_book())
 
 
+## 有的對手跳得比較慢或比較快（EnemyKind.cast_pace）；一般人是 1。
+func _pace() -> float:
+	return _character.kind.cast_pace() if _character.kind != null else 1.0
+
+
 func _windup_time_for(instant: bool) -> float:
 	if instant:
-		return _cfg.instant_windup_time
-	return SlashStyle.WINDUP if SlashStyle.heavy() else _cfg.slash_windup_time
+		return _cfg.instant_windup_time * _pace()
+	return (SlashStyle.WINDUP if SlashStyle.heavy() else _cfg.slash_windup_time) * _pace()
 
 
 func _air_time_for(distance: float, instant: bool) -> float:
 	if instant:
-		return _cfg.instant_air_time_base + distance * _cfg.instant_air_time_per_unit
+		return (_cfg.instant_air_time_base + distance * _cfg.instant_air_time_per_unit) * _pace()
 	if SlashStyle.heavy():
-		return SlashStyle.air_time(distance)
-	return _cfg.slash_air_time_base + distance * _cfg.slash_air_time_per_unit
+		return SlashStyle.air_time(distance) * _pace()
+	return (_cfg.slash_air_time_base + distance * _cfg.slash_air_time_per_unit) * _pace()
 
 
 ## 跳 distance 公尺這一下的曲線：x 上升到滯空的幾成、y 頂端停頓到幾成結束、z 是 1 就用樣張「重摔」那組曲線。
