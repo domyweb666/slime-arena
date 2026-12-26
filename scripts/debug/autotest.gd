@@ -3114,10 +3114,8 @@ func _roomiest_outward() -> Vector3:
 	for i in 16:
 		var angle := TAU * i / 16.0
 		var direction := Vector3(cos(angle), 0.0, sin(angle))
-		# 從圓心往這個方向走多遠會碰到（內縮 0.8 公尺的）圓牆。
-		var along := zone.center.dot(direction)
-		var limit := ArenaBounds.reach(0.8)
-		var reach := -along + sqrt(maxf(along * along + limit * limit - zone.center.length_squared(), 0.0))
+		# 從圓心往這個方向走多遠會碰到（內縮 0.8 公尺的）牆。
+		var reach := ArenaBounds.distance_to_wall(zone.center, direction, 0.8)
 		if reach - zone.radius > best_room:
 			best_room = reach - zone.radius
 			best = direction
@@ -4218,7 +4216,7 @@ func _place(character: SlimeCharacter, point: Vector3) -> void:
 
 ## 場地邊、離牆 inset 公尺的一點，direction 是從圓心往哪邊。
 func _edge_spot(direction: Vector3, inset: float) -> Vector3:
-	return direction.normalized() * ArenaBounds.reach(inset)
+	return ArenaBounds.rim(direction.normalized(), inset)
 
 
 ## 把所有 AI 移到遠處角落，不干擾單項測試。

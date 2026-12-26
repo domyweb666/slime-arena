@@ -99,7 +99,7 @@ func update(delta: float) -> bool:
 	_character.velocity = _direction * (_distance * maxf(_travelled(ratio) - before, 0.0) / maxf(delta, 0.0001))
 	# 現在飛多快（連鎖碰撞用）：一開始最快，線性降到 0。
 	var speed := _speed_at(ratio)
-	# 撞到方塊圍牆或木箱只會被擋住（沿著滑），不扣血。
+	# 撞到圍牆、木箱、石頭只會被擋住（沿著滑），不扣血。
 	_character.move_and_slide()
 	_character.keep_in_arena()
 	var arc := 4.0 * ratio * (1.0 - ratio)
@@ -138,14 +138,18 @@ func _speed_at(ratio: float) -> float:
 	return _distance * _power * pow(1.0 - ratio, _power - 1.0) / _duration
 
 
-## 撞牆反彈：貼到圓牆、而且還在往外飛，就照那一點的法線彈開，剩下的距離打折。
+## 撞牆反彈：貼到牆或場內的石頭、而且還在往裡面撞，就照那一面的法線彈開，剩下的距離打折。
 func _bounce_off_walls() -> void:
 	var at := _character.global_position
-	if ArenaBounds.contains(at, _character.solid_radius() + WALL_TOUCH_MARGIN):
+	var touch := _character.solid_radius() + WALL_TOUCH_MARGIN
+	var normal := ArenaObstacles.normal_at(at, touch)
+	if normal == Vector3.ZERO or _direction.dot(normal) > -WALL_MIN_HEADING:
+		if ArenaBounds.contains(at, touch):
+			return
+		normal = ArenaBounds.inward(at)
+	if _direction.dot(normal) > -WALL_MIN_HEADING:
 		return
-	if _direction.dot(ArenaBounds.inward(at)) > -WALL_MIN_HEADING:
-		return
-	_direction = ArenaBounds.bounce(_direction, at)
+	_direction = ArenaBounds.reflect(_direction, normal)
 	_distance *= _cfg.exp_wall_bounce_keep
 	_character.visual.hit_wobble(_direction, false)
 	GameEvents.wall_bounced.emit(_character)

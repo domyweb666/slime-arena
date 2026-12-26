@@ -83,7 +83,7 @@ func _gather(seconds_left: float) -> void:
 	_gm.match_manager.time_left = seconds_left
 	await _frames(2)
 	for i in _gm.characters.size():
-		_gm.characters[i].respawn(_spot(Vector3.RIGHT.rotated(Vector3.UP, TAU * i / _gm.characters.size()) * 4.2))
+		_gm.characters[i].respawn(_spot(ArenaBounds.from_round(Vector3.RIGHT.rotated(Vector3.UP, TAU * i / _gm.characters.size()) * 4.2)))
 		_gm.characters[i].invuln_left = 0.0
 	await _frames(2)
 	_gm.safe_zone.lethal = true
@@ -199,8 +199,9 @@ func _test_line_up(tied: int) -> void:
 	if tied == 2:
 		var crate := Crate.new()
 		_gm.arena.add_child(crate)
-		var ahead := player.global_position - zone.center
-		crate.global_position = _spot(Vector3(ahead.x, 0.0, ahead.z).normalized() * (zone.radius - player.solid_radius() - SuddenDeath.STAND_EDGE_GAP))
+		var start := _gm.sudden_death._bearing(player)
+		var axes := ArenaBounds.axes_of(zone.radius) - Vector2.ONE * (player.solid_radius() + SuddenDeath.STAND_EDGE_GAP)
+		crate.global_position = _spot(Vector3(cos(start) * axes.x, 0.0, sin(start) * axes.y))
 	_time_up()
 	var outside := cast[1] if tied == 2 else cast[3]
 	outside.global_position = _outside_spot()
@@ -223,7 +224,12 @@ func _test_line_up(tied: int) -> void:
 		clean = clean and ArenaBounds.contains(a.global_position, a.solid_radius()) and not Crate.blocks(get_tree(), a.global_position, a.solid_radius())
 		var to_center := zone.center - a.global_position
 		to_center.y = 0.0
-		edge = minf(edge, zone.radius - to_center.length() - a.solid_radius())
+		var rim_gap := zone.radius - to_center.length()
+		if not ArenaBounds.is_round():
+			var axes := ArenaBounds.axes_of(zone.radius)
+			var at := Vector2(-to_center.x, -to_center.z)
+			rim_gap = ArenaBounds._nearest_rim(axes, at).distance_to(at) * (1.0 if zone.is_inside(a.global_position) else -1.0)
+		edge = minf(edge, rim_gap - a.solid_radius())
 		facing = minf(facing, a.facing.dot(to_center.normalized()))
 		for b in fighters:
 			if a != b:
@@ -231,6 +237,10 @@ func _test_line_up(tied: int) -> void:
 	_check(clean, "%d 人：預告一開始大家都收乾淨、站在地上，沒卡進牆或木箱" % tied)
 	var body: float = fighters.map(func(c: SlimeCharacter) -> float: return c.solid_radius()).max()
 	var even := 2.0 * (zone.radius - body - SuddenDeath.STAND_EDGE_GAP) * sin(PI / tied)
+	if not ArenaBounds.is_round():
+		# 橢圓：人少時最近的是隔著短邊的兩個人；人多時沿著那一圈平分，直線距離比弧長短一點。
+		var ring := ArenaBounds.axes_of(zone.radius) - Vector2.ONE * (body + SuddenDeath.STAND_EDGE_GAP)
+		even = 2.0 * ring.y * sin(PI / tied) if tied < 6 else float(ArenaBounds.walk_rim(ring, Vector3.RIGHT)["length"]) / tied * 0.92
 	_check(edge > SuddenDeath.STAND_EDGE_GAP - 0.05 and gap > even - 0.05, "%d 人：平均站一圈（最近的兩人隔 %.2f 公尺，平均分是 %.2f；離圈邊 %.2f）" % [tied, gap, even, edge])
 	_check(facing > 0.99, "%d 人：都面向圈中央" % tied)
 	var spots := fighters.map(func(c: SlimeCharacter) -> Vector3: return c.global_position)
@@ -349,11 +359,11 @@ func _test_outside() -> void:
 
 ## 圈外、場地裡的一點：從圈的中心往場地中心那邊走。
 func _outside_spot() -> Vector3:
-	var inward := -_gm.safe_zone.center
+	var inward := -ArenaBounds.to_round(_gm.safe_zone.center)
 	inward.y = 0.0
 	if inward.length() < 0.1:
 		inward = Vector3.RIGHT
-	return _spot(inward.normalized() * (_gm.safe_zone.radius + 1.5))
+	return _spot(ArenaBounds.from_round(inward.normalized() * (_gm.safe_zone.radius + 1.5)))
 
 
 # ---------- 兩條橫幅 ----------
@@ -454,7 +464,7 @@ func _test_plate() -> void:
 	var player := _gm.player
 	var notice := _gm.hud._notice
 	_gm.hud._show_notice(GameHUD.GOAL_TEXT, UiStyle.chip_text(), 30.0)
-	player.global_position = Vector3(0.0, 0.0, -ArenaBounds.reach(5.0))
+	player.global_position = ArenaBounds.rim(Vector3.FORWARD, 5.0)
 	player.invuln_left = 0.0
 	_gm.camera_rig.snap_to_target()
 	await _wait(0.5)

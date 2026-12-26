@@ -187,10 +187,9 @@ func _aim_at_zone() -> void:
 	if _zone.has_next:
 		center = _zone.next_center
 		radius = _zone.next_radius
-	var offset := Vector3(here.x - center.x, 0.0, here.z - center.z)
-	if offset.length() <= radius:
+	if ArenaBounds.oval_contains(center, radius, here):
 		return
-	var safe_point := center + offset.limit_length(maxf(radius - ZONE_INSET, 0.0))
+	var safe_point := ArenaBounds.oval_clamp(center, radius, here, ZONE_INSET)
 	var on_screen := _camera.unproject_position(safe_point)
 	if get_viewport_rect().grow(-ZONE_VIEW_MARGIN).has_point(on_screen):
 		return

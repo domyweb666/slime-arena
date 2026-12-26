@@ -108,11 +108,17 @@ func step(delta: float) -> void:
 			facing = _flatten(facing, delta)
 			tall = _tallness(facing)
 		at.y = tall if _on_ground else maxf(at.y, tall)
-	var reach := ArenaBounds.radius - minf(_half.x, minf(_half.y, _half.z))
-	if Vector2(at.x, at.z).length() > reach:
+	var thin := minf(_half.x, minf(_half.y, _half.z))
+	if not ArenaBounds.contains(at, thin):
 		_velocity = ArenaBounds.bounce(_velocity, at) * 0.5
-		var inside := ArenaBounds.clamp_point(at, ArenaBounds.radius - reach)
+		var inside := ArenaBounds.clamp_point(at, thin)
 		at = Vector3(inside.x, at.y, inside.z)
+	for stone in ArenaObstacles.near(at, thin):
+		if at.y > stone.height:
+			continue
+		var out := stone.push_out(at, thin)
+		_velocity = ArenaBounds.reflect(_velocity, (out - at).normalized()) * 0.5
+		at = out
 	global_transform = Transform3D(facing.scaled_local(size), at)
 
 

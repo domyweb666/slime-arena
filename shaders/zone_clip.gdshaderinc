@@ -6,9 +6,11 @@
 // 用法（fragment 裡）：if (zone_clipped((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz)) { discard; }
 
 global uniform vec4 zone_clip;
+// 圈的橫、直半徑是 zone_clip.z 的幾倍（圓形場地是 1、1）。
+global uniform vec2 zone_clip_stretch;
 uniform bool zone_clip_on = false;
 
 // world_position 這一點（世界座標）在不在毒圈裡（該裁掉）。
 bool zone_clipped(vec3 world_position) {
-	return zone_clip_on && zone_clip.w > 0.5 && length(world_position.xz - zone_clip.xy) > zone_clip.z;
+	return zone_clip_on && zone_clip.w > 0.5 && length((world_position.xz - zone_clip.xy) / zone_clip_stretch) > zone_clip.z;
 }

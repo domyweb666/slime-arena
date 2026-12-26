@@ -4,7 +4,8 @@ extends Node3D
 ## 時間到了，圈就從現在的位置與大小一路移動並縮成下一圈。下一圈的圓心每場隨機，
 ## 整圈落在上一圈裡、也整圈落在場地地板上。
 ## 圈外即死：落地時人在圈外（包含被縮進來的圈邊掃到）就立刻死一次，圈不認復活無敵；人在空中不判。
-## 每一圈多大是場地半徑的比例（GameConfig.zone_round_ratio），場地越大圈越大；時間照這一場的 MatchRules.zone_time_scale 乘（聯賽的小場地圈比較早來）。
+## 每一圈多大是場地半徑的比例（GameConfig.zone_round_ratio），場地越大圈越大；場地是橢圓，圈就是同一個比例的橢圓，
+## 這裡的半徑都是「換算成圓的半徑」，判定與畫圈走 ArenaBounds.oval_*。時間照這一場的 MatchRules.zone_time_scale 乘（聯賽的小場地圈比較早來）。
 ## 開場的圈蓋住整個場地，第一圈開始縮之前場上不可能有人在圈外。
 ## 技能書、問號箱與復活點都只出在圈內。
 ## 縮圈時被留在圈外的技能書與問號箱會冒一團煙收掉（沒人撿得到，去撿就死）。
@@ -26,6 +27,8 @@ const OUTSIDE_COLOR := FlatPalette.ZONE_OUTSIDE
 const EDGE_COLOR := FlatPalette.ZONE_EDGE
 ## 全域 shader 參數（project.godot 的 shader_globals）：立著的木箱照它裁掉圈外的部分（shaders/zone_clip.gdshaderinc）。
 const CLIP_GLOBAL := &"zone_clip"
+## 圈的橫、直半徑是換算半徑的幾倍（圓形場地是 1、1）。
+const CLIP_STRETCH_GLOBAL := &"zone_clip_stretch"
 ## 開場的圈比場地大一截（場地半徑 × 1.42 再多 0.5 公尺）：第一圈開始縮之後要過一會兒，圈邊才會進到場內。
 const FULL_RADIUS_RATIO := 1.42
 const FULL_RADIUS_EXTRA := 0.5
@@ -37,7 +40,7 @@ const CRATE_CLEARANCE := 1.0
 const CLEAR_VFX := "dust-puff"
 const CLEAR_VFX_WIDTH := 2.0
 
-## 目前的安全區半徑（公尺）與圓心（世界座標）。
+## 目前的安全區半徑（公尺，換算成圓的）與圓心（世界座標）。
 var radius := 0.0
 var center := Vector3.ZERO
 ## 已經預告、還沒縮完的那一圈（地上的白線）。沒有的時候 has_next 是 false。
@@ -156,9 +159,7 @@ func seconds_until_shrink() -> float:
 
 
 func is_inside(point: Vector3) -> bool:
-	var offset := point - center
-	offset.y = 0.0
-	return offset.length() <= radius
+	return ArenaBounds.oval_contains(center, radius, point)
 
 
 ## 在「安全區 ∩ 場地」裡隨機挑一點，離圈的邊緣與牆都至少 margin 公尺，也不落在木箱上（CRATE_CLEARANCE）。
@@ -175,17 +176,19 @@ func random_point_safe(margin: float) -> Vector3:
 
 
 func _random_point_in(circle_center: Vector3, circle_radius: float, margin: float) -> Vector3:
-	var reach := maxf(circle_radius - margin, 0.0)
+	var stretch := ArenaBounds.axes_of(1.0)
+	var reach_x := maxf(circle_radius * stretch.x - margin, 0.0)
+	var reach_z := maxf(circle_radius * stretch.y - margin, 0.0)
 	var local_center := circle_center - global_position
 	var point := local_center
 	for i in RANDOM_POINT_TRIES:
 		var angle := randf() * TAU
-		var distance := sqrt(randf()) * reach
-		point = local_center + Vector3(cos(angle) * distance, 0.0, sin(angle) * distance)
+		var share := sqrt(randf())
+		point = local_center + Vector3(cos(angle) * (share * reach_x), 0.0, sin(angle) * (share * reach_z))
 		if ArenaBounds.contains(point, margin) and not Crate.blocks(get_tree(), global_position + point, CRATE_CLEARANCE):
 			return global_position + point
-	# 試了這麼多次都落在場地外：退回圓心（圓心一定在地板上，也一定在圈內）。
-	return circle_center
+	# 試了這麼多次都落在場地外：退回圓心（圓心一定在地板上，也一定在圈內；剛好是石頭就挪到旁邊）。
+	return ArenaObstacles.settle(circle_center, CRATE_CLEARANCE)
 
 
 ## 對戰已經過了幾秒。加時賽 time_left 停在 0，所以圈會停在當時的位置與大小。
@@ -226,13 +229,16 @@ func _rounds_reached(times: Array[float], elapsed: float) -> int:
 ## 下一圈的圓心：離上一圈圓心不超過 reach（整圈落在上一圈裡），
 ## 而且離場地中心不超過「場地半徑 − 這一圈的半徑」（整圈落在地板上）。在兩者交集裡均勻亂抽。
 func _pick_round_center(previous_center: Vector3, reach: float, round_radius: float) -> Vector3:
+	# 壓成圓的比例來抽，抽完再拉回橢圓：大圈小圈同一個比例，在圓裡放得下，在橢圓裡就放得下。
+	var room := maxf(ArenaBounds.radius - round_radius, 0.0)
+	var from := ArenaBounds.to_round(previous_center)
 	# 比這更遠的點一定出場地，不用抽。
-	var spread := minf(reach, previous_center.length() + ArenaBounds.reach(round_radius))
+	var spread := minf(reach, from.length() + room)
 	for i in RANDOM_POINT_TRIES:
 		var angle := randf() * TAU
-		var candidate := previous_center + Vector3(cos(angle), 0.0, sin(angle)) * sqrt(randf()) * spread
-		if ArenaBounds.contains(candidate, round_radius):
-			return candidate
+		var candidate := from + Vector3(cos(angle), 0.0, sin(angle)) * sqrt(randf()) * spread
+		if Vector2(candidate.x, candidate.z).length() <= room:
+			return ArenaBounds.from_round(candidate)
 	# 抽不到（交集很窄）就沿用上一圈的圓心：它本來就在地板範圍內，也一定在上一圈裡。
 	return previous_center
 
@@ -256,6 +262,7 @@ func _update_circle(elapsed: float) -> void:
 	_lines_material.set_shader_parameter(&"next_center", Vector2(local_next.x, local_next.z))
 	_lines_material.set_shader_parameter(&"next_radius", next_radius if has_next else -1.0)
 	# 立著的木箱：有在畫毒圈時，圈外的部分不畫。
+	RenderingServer.global_shader_parameter_set(CLIP_STRETCH_GLOBAL, ArenaBounds.axes_of(1.0))
 	RenderingServer.global_shader_parameter_set(CLIP_GLOBAL, Vector4(center.x, center.z, radius, 1.0 if _plane.visible else 0.0))
 
 
@@ -344,8 +351,9 @@ func _build_plane() -> void:
 	_material = ShaderMaterial.new()
 	_material.shader = ZONE_SHADER
 	_material.set_shader_parameter(&"outside_color", OUTSIDE_COLOR)
+	_material.set_shader_parameter(&"stretch", ArenaBounds.axes_of(1.0))
 	# 圓盤只蓋場地的地板：牆外的場外區域不蓋，維持原本的樣子。
-	var mesh := ArenaBounds.disc_mesh(ArenaBounds.radius)
+	var mesh := ArenaBounds.disc_mesh(ArenaBounds.half)
 	_plane = MeshInstance3D.new()
 	_plane.name = "ZonePlane"
 	_plane.mesh = mesh
@@ -358,6 +366,7 @@ func _build_plane() -> void:
 	_lines_material = ShaderMaterial.new()
 	_lines_material.shader = LINES_SHADER
 	_lines_material.set_shader_parameter(&"edge_color", EDGE_COLOR)
+	_lines_material.set_shader_parameter(&"stretch", ArenaBounds.axes_of(1.0))
 	# 比影子、瞄準圈、落點圈都先畫，圈內的那些標記才會蓋在線上面。
 	_lines_material.render_priority = -1
 	var lines := MeshInstance3D.new()

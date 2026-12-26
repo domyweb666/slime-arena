@@ -67,11 +67,11 @@ func _shoot_size(diameter: int, fighters: int) -> void:
 	_gm.player.visual_height = 0.0
 	await _measure_height(diameter)
 	for side: String in SIDES:
-		_place(SIDES[side] * ArenaBounds.reach(Cfg.data.body_radius))
+		_place(ArenaBounds.rim(SIDES[side], Cfg.data.body_radius))
 		await _shot("%d_3_%s" % [diameter, side])
 
 	# 自己在左上邊，圈縮到第二圈預告：場外要看得出往哪走。
-	_place(Vector3(-0.9, 0, -0.4).normalized() * ArenaBounds.reach(Cfg.data.body_radius))
+	_place(ArenaBounds.rim(Vector3(-0.9, 0, -0.4).normalized(), Cfg.data.body_radius))
 	_gm.match_manager.time_left = Cfg.data.match_duration - Cfg.data.zone_round_announce_at[1] - 1.0
 	await _shot("%d_4_zone" % diameter)
 

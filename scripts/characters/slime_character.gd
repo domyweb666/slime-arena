@@ -13,6 +13,8 @@ const SLIME_LAYER := 2
 const TURN_MIN_SPEED := 0.5
 ## 落點離自己超過這個距離才轉向落點。
 const AIM_FACE_MIN_DISTANCE := 0.3
+## 掉在場內的石頭裡，一格最多往外推幾公尺。
+const STONE_PUSH_STEP := 0.25
 ## 在空中被打死：身體往下掉多快（公尺／秒）。
 const CORPSE_FALL_SPEED := 14.0
 
@@ -435,6 +437,10 @@ func respawn(spawn_position: Vector3) -> void:
 
 func keep_in_arena() -> void:
 	global_position = ArenaBounds.clamp_point(global_position, solid_radius())
+	# 在空中被打下來，剛好掉在石頭裡：一格一格往外推，不要一瞬間跳出去。
+	var stone_push := ArenaObstacles.push_out(global_position, solid_radius()) - global_position
+	if stone_push != Vector3.ZERO:
+		global_position += stone_push.limit_length(STONE_PUSH_STEP)
 
 
 func _update_free(delta: float) -> void:

@@ -4,10 +4,9 @@ extends Node
 ## 存到 .autotest/arena2/。加 --v2 拍羅馬第二版（橢圓，只有直徑 28，檔名 28v2_*）；--cam=12 改鏡頭涵蓋的高度（公尺）；--nohud 不要介面；--nopeople 不要角色。
 
 const DIR := "res://.autotest/arena2/"
+## --dir=資料夾名 改存到 .autotest/ 底下別的資料夾；--shots 可以多加 stones（站在每塊石頭旁邊）、zone（縮圈中）。
 const SLASH_FROM := Vector3(3.6, 0, 1.6)
 const SLASH_AT := Vector3(0.9, 0, -0.4)
-## 羅馬第二版的橢圓：橫、直的半徑（tools/art/style2/rome_shape.py）。
-const V2_HALF := Vector2(18.0, 10.9)
 var gm: GameManager
 var v2 := "--v2" in OS.get_cmdline_user_args()
 
@@ -26,18 +25,15 @@ func _option(key: String, fallback: String) -> PackedStringArray:
 
 
 func _run() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_dir()))
 	ArenaDressing.rome_v2 = v2
 	Cfg.data.camera_size = _option("cam", str(Cfg.data.camera_size))[0].to_float()
+	Cfg.data.camera_size_rome = _option("cam", str(Cfg.data.camera_size_rome))[0].to_float()
 	var shots := _option("shots", "center,top,right,bottom,melee,whole")
 	for venue in _option("venues", "16,20,24,28"):
 		var diameter := venue.to_int()
 		await _open(diameter)
-		var reach := Vector2.ONE * (ArenaBounds.radius - 1.0)
-		if v2:
-			reach = V2_HALF - Vector2.ONE
-			ArenaBounds.set_diameter(V2_HALF.x * 2.0)
-			gm.find_child("Wall", true, false).process_mode = Node.PROCESS_MODE_DISABLED
+		var reach := ArenaBounds.reach_axes(1.0)
 		if "center" in shots:
 			_line_up(Vector3.ZERO)
 			await _shot("%d_center" % diameter)
@@ -51,6 +47,10 @@ func _run() -> void:
 		if "bottom" in shots:
 			_line_up(Vector3(-0.6, 0, reach.y))
 			await _shot("%d_bottom" % diameter)
+		if "stones" in shots:
+			await _stones(diameter)
+		if "zone" in shots:
+			await _zone_shots(diameter)
 		if "props" in shots:
 			await _props(diameter)
 		if "melee" in shots:
@@ -91,23 +91,7 @@ func _line_up(at: Vector3) -> void:
 		gm.characters[i].visible = false
 		gm.characters[i].set_process(false)
 		_put(i, Vector3(0, -30, 0), Vector3.BACK)
-	_aim()
-
-
-## 第二版的鏡頭上限照橢圓算（遊戲裡現在是照圓的半徑），算法跟 CameraRig._follow_limit 一樣。
-func _aim() -> void:
 	gm.camera_rig.snap_to_target()
-	if not v2:
-		return
-	var rig := gm.camera_rig
-	rig.set_process(false)
-	var cfg := Cfg.data
-	var view := get_viewport().get_visible_rect().size
-	var wall := V2_HALF - Vector2.ONE * cfg.body_radius
-	var side := maxf(wall.x - cfg.camera_size * 0.5 * view.x / view.y * cfg.camera_wall_side_ratio, 0.0)
-	var at := gm.characters[0].global_position
-	rig.position = Vector3(clampf(at.x, -side, side), 0.0, clampf(at.z + cfg.camera_look_ahead_z, cfg.camera_wall_up - wall.y, wall.y - cfg.camera_wall_down))
-	rig.camera.position = Vector3(0.0, 0.0, rig._base_distance)
 
 
 func _measure(diameter: int) -> void:
@@ -151,7 +135,7 @@ func _melee(diameter: int) -> void:
 		gm.characters[i].set_process(true)
 		_put(i, Vector3.ZERO if i == 0 else at, -at.normalized() if i else Vector3.RIGHT)
 	_put(9, SLASH_FROM, Vector3.LEFT)
-	_aim()
+	gm.camera_rig.snap_to_target()
 	await _wait(0.3)
 	var hopper := gm.characters[9]
 	hopper.facing = (SLASH_AT - SLASH_FROM).normalized()
@@ -161,6 +145,40 @@ func _melee(diameter: int) -> void:
 	await _wait(maxf(hopper.slash.windup_time() * 0.6, 0.05))
 	await _shot("%d_melee" % diameter, 0.0)
 	await _wait(1.2)
+
+
+func _dir() -> String:
+	return "res://.autotest/%s/" % _option("dir", DIR.get_base_dir().get_file())[0]
+
+
+## 四個人貼著每塊石頭的左、右、前、後站。
+func _stones(diameter: int) -> void:
+	for i in ArenaObstacles.blocks.size():
+		var block := ArenaObstacles.blocks[i]
+		_line_up(Vector3.ZERO)
+		var middle := Vector3(block.center.x, 0.0, block.center.y)
+		if block.is_doorway:
+			_put(0, middle, Vector3.BACK)
+		else:
+			var ways: Array[Vector3] = [Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD]
+			for k in 4:
+				_put(k, ArenaObstacles.push_out(middle + ways[k] * (0.9 if k else 1.0), Cfg.data.body_radius), -ways[k])
+		await _wait(0.3)
+		gm.camera_rig.snap_to_target()
+		await _shot("%d_stone%d" % [diameter, i])
+
+
+## 縮到一半與縮完的圈，站在圈的左、右、上、下邊。
+func _zone_shots(diameter: int) -> void:
+	for elapsed: float in [52.0, 100.0, 144.0]:
+		gm.match_manager.time_left = Cfg.data.match_duration - elapsed
+		await _wait(0.1)
+		var zone := gm.safe_zone
+		var axes := ArenaBounds.axes_of(zone.radius)
+		for way: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+			var edge := zone.center + Vector3(way.x * (axes.x - 0.6), 0.0, way.z * (axes.y - 0.6))
+			_line_up(ArenaObstacles.settle(ArenaBounds.clamp_point(edge, 0.6), 0.6))
+			await _shot("%d_zone%d_%s" % [diameter, int(elapsed), {Vector3.LEFT: "left", Vector3.RIGHT: "right", Vector3.FORWARD: "top", Vector3.BACK: "bottom"}[way]])
 
 
 ## 木箱、問號箱、技能書、地雷擺一排。
@@ -228,4 +246,4 @@ func _shot(n: String, settle := 0.45) -> void:
 			c.visible = false
 		await _wait(0.1)
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(DIR + (n.replace("_", "v2_") if v2 else n) + _option("tag", "")[0] + ".png"))
+	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(_dir() + (n.replace("_", "v2_") if v2 else n) + _option("tag", "")[0] + ".png"))

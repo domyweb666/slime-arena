@@ -8,6 +8,8 @@ render_mode unshaded, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform vec2 zone_center = vec2(0.0);
 uniform float zone_radius = 10.0;
+// 橢圓場地：圈的橫、直半徑是 zone_radius 的幾倍（ArenaBounds.axes_of(1.0)，圓形是 1、1）。
+uniform vec2 stretch = vec2(1.0);
 uniform vec3 outside_color : source_color = vec3(0.451, 0.09, 0.176);
 
 varying vec2 flat_position;
@@ -17,7 +19,7 @@ void vertex() {
 }
 
 void fragment() {
-	if (length(flat_position - zone_center) < zone_radius) {
+	if (length((flat_position - zone_center) / stretch) < zone_radius) {
 		discard;
 	}
 	ALBEDO = outside_color;

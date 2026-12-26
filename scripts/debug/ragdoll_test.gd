@@ -622,7 +622,7 @@ func _note_armor(armor: Dictionary) -> void:
 		assert(at.is_finite(), "盔甲飛走了")
 		armor["count"] += 1
 		armor["sink"] = maxf(armor["sink"], piece._tallness(piece.global_basis.orthonormalized()) - at.y)
-		armor["out"] = maxf(armor["out"], Vector2(at.x, at.z).length() - ArenaBounds.radius)
+		armor["out"] = maxf(armor["out"], -ArenaBounds.wall_gap(at))
 		armor["high"] = maxf(armor["high"], at.y)
 
 
@@ -672,7 +672,7 @@ func _note_worst(worst: Dictionary, character: SlimeCharacter) -> void:
 			worst["sink"] = -point.y
 			worst["bone"] = bone_name
 		worst["high"] = maxf(worst["high"], point.y)
-		worst["out"] = maxf(worst["out"], Vector2(point.x, point.z).length() - ArenaBounds.radius)
+		worst["out"] = maxf(worst["out"], -ArenaBounds.wall_gap(point))
 	for side: String in ["l", "r"]:
 		# 膝蓋反折：小腿相對大腿往前彎了幾度（骨頭自己的座標：X 軸轉正的是往後彎）。
 		var bend := skeleton.get_bone_pose_rotation(skeleton.find_bone("lowerleg." + side))

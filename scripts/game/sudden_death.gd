@@ -222,15 +222,17 @@ func _line_up() -> void:
 		SpriteVfx.spawn(self, FIZZLE_VFX, spots[i] + Vector3.UP * 0.3, FIZZLE_VFX_WIDTH)
 
 
-## 從圈中央看，這個人在哪個方向（弧度）。
+## 從圈中央看，這個人在哪個方向（弧度；橢圓的圈先壓成圓再看）。
 func _bearing(character: SlimeCharacter) -> float:
-	var offset := character.global_position - _zone.center
+	var offset := ArenaBounds.to_round(character.global_position - _zone.center)
 	return atan2(offset.z, offset.x)
 
 
 ## 圈內平均分開的 count 個位置，第一個在 start 方向。有位置被擋住就整圈轉一點再試；都不行才把被擋的往圈中央挪。
 func _stand_spots(count: int, start: float, body: float) -> Array[Vector3]:
-	var reach := maxf(_zone.radius - body - STAND_EDGE_GAP, 0.0)
+	var axes := ArenaBounds.axes_of(_zone.radius)
+	var gap := body + STAND_EDGE_GAP
+	var reach := Vector2(maxf(axes.x - gap, 0.0), maxf(axes.y - gap, 0.0))
 	var spots: Array[Vector3] = []
 	for turn in STAND_TURNS:
 		spots = _ring_of(count, start + TAU / count * turn / STAND_TURNS, reach)
@@ -243,15 +245,21 @@ func _stand_spots(count: int, start: float, body: float) -> Array[Vector3]:
 	return spots
 
 
-func _ring_of(count: int, start: float, reach: float) -> Array[Vector3]:
+func _ring_of(count: int, start: float, reach: Vector2) -> Array[Vector3]:
 	var spots: Array[Vector3] = []
+	if not ArenaBounds.is_round():
+		# 橢圓照走一圈的長度平分，尖的兩端才不會擠在一起。walk_rim 走的方向跟角度變大的方向相反。
+		var ring := ArenaBounds.walk_rim(reach, Vector3(cos(start), 0.0, sin(start)))
+		for i in count:
+			spots.append(_zone.center + ArenaBounds.point_on_rim(ring, -float(ring["length"]) * i / count))
+		return spots
 	for i in count:
 		var angle := start + TAU * i / count
-		spots.append(_zone.center + Vector3(cos(angle), 0.0, sin(angle)) * reach)
+		spots.append(_zone.center + Vector3(cos(angle) * reach.x, 0.0, sin(angle) * reach.y))
 	return spots
 
 
-## 這裡站得下：在牆內、不在木箱上、不在地雷圈裡。
+## 這裡站得下：在牆內、不在木箱或石頭上、不在地雷圈裡。
 func _can_stand(point: Vector3, body: float) -> bool:
 	if not ArenaBounds.contains(point, body) or Crate.blocks(get_tree(), point, body + STAND_CLEARANCE):
 		return false
@@ -297,9 +305,5 @@ func _pick_drop_point() -> Vector3:
 	var spread := sqrt(randf()) * _cfg.bomb_target_spread
 	var point := target.global_position + Vector3(cos(angle), 0.0, sin(angle)) * spread
 	point.y = 0.0
-	var from_center := point - _zone.center
-	from_center.y = 0.0
-	var reach := maxf(_zone.radius - DROP_MARGIN, 0.0)
-	if from_center.length() > reach:
-		point = _zone.center + from_center.normalized() * reach
+	point = ArenaBounds.oval_clamp(_zone.center, _zone.radius, point, DROP_MARGIN)
 	return ArenaBounds.clamp_point(point, DROP_MARGIN)

@@ -370,13 +370,13 @@ func reset() -> void:
 	finisher.clear(Finisher.EndReason.DEATH)
 
 
-## 把落點限制在最遠射程與場地範圍內。
+## 把落點限制在最遠射程與場地範圍內；落在石頭裡就推到旁邊（飛過去可以，不能停在裡面）。
 func clamp_target(world_point: Vector3) -> Vector3:
 	var origin := _character.global_position
 	var offset := world_point - origin
 	offset.y = 0.0
 	offset = offset.limit_length(aim_range())
-	return ArenaBounds.clamp_point(origin + offset, _character.solid_radius())
+	return ArenaObstacles.settle(ArenaBounds.clamp_point(origin + offset, _character.solid_radius()), _character.solid_radius())
 
 
 ## 蓄勢、飛行、硬直三段的推進，由角色每幀呼叫。

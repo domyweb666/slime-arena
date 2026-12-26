@@ -238,10 +238,10 @@ func _test_zone(id: String) -> void:
 	var move := _elite.signature
 	var zone := _gm.safe_zone
 	var full := _gm.match_manager.time_left
-	# 第一圈縮完的樣子：圈心往反方向走到圈外 1.5 公尺。
-	var center := zone.round_center(0)
+	# 第一圈縮完的樣子：圈心往反方向走到圈外 1.5 公尺（橢圓場地先壓成圓來算）。
+	var center := ArenaBounds.to_round(zone.round_center(0))
 	var away := -center.normalized() if center.length() > 0.1 else Vector3.RIGHT
-	var outside := center + away * (zone.radius_of_round(0) + 1.5)
+	var outside := ArenaBounds.from_round(center + away * (zone.radius_of_round(0) + 1.5))
 	for phase: SignatureMove.Phase in CAST_PHASES:
 		await _place(_range_of(id))
 		_elite.global_position = outside

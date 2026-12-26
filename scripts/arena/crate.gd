@@ -67,9 +67,11 @@ var _respawn_left := 0.0
 static var _debris_flat_shader: Shader
 
 
-## 這個點（只看 XZ）附近 margin 公尺內有沒有立著的木箱（在箱子裡面也算）。
-## 隨機挑點的地方（安全區挑點、AI 閒晃、出書、出問號箱、復活點）用它避開木箱。
+## 這個點（只看 XZ）附近 margin 公尺內有沒有立著的木箱或場內的石頭（在裡面也算）。
+## 隨機挑點的地方（安全區挑點、AI 閒晃、出書、出問號箱、復活點）用它避開。
 static func blocks(tree: SceneTree, point: Vector3, margin: float) -> bool:
+	if ArenaObstacles.blocks_point(point, margin):
+		return true
 	for node in tree.get_nodes_in_group(GROUP):
 		var crate := node as Crate
 		if crate.is_standing() and crate.distance_to_point(point) < margin:
@@ -111,6 +113,11 @@ func is_standing() -> bool:
 ## 半邊寬（公尺，箱子是正方形）。
 func half_extent() -> float:
 	return SIZE.x * 0.5
+
+
+## 電腦繞路用：跟場內的石頭同一種算法。
+func as_block() -> ArenaObstacles.Block:
+	return ArenaObstacles.Block.new(Vector2(global_position.x, global_position.z), Vector2(SIZE.x, SIZE.z), 0.0, SIZE.y)
 
 
 ## 這個點（只看 XZ）離箱子的方塊多遠；在箱子裡面是 0。

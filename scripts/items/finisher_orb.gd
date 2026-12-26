@@ -176,7 +176,7 @@ func _drift(delta: float) -> void:
 	from_center.y = 0.0
 	var direction := Vector3.ZERO
 	var speed := _cfg.finisher_orb_drift_speed
-	if from_center.length() > maxf(_zone.radius - DRIFT_MARGIN, 0.0):
+	if not ArenaBounds.oval_contains(_zone.center, _zone.radius, here, DRIFT_MARGIN):
 		direction = -from_center
 		speed = _cfg.finisher_orb_return_speed
 		_wander_point = here

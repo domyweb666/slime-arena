@@ -1,12 +1,14 @@
 class_name SpearShot
 extends Node3D
-## 丟出去的矛：直線往前飛，打到第一個人就停；飛到最遠或碰到牆就插在地上，過一下消失。
+## 丟出去的矛：直線往前飛，打到第一個人就停；飛到最遠、碰到牆或高的石頭就插在地上，過一下消失。
 ## 自己走自己的時間，丟的人之後被打飛、定格都不影響它。跳得夠高的人從上面過去。
 
 const MODEL := preload("res://assets/gladiator/elite/spear_flying.glb")
 const HEIGHT := 1.05
 const STUCK_TIME := 0.7
 const STUCK_TILT := 0.75
+## 矛尖離石頭這麼近就算插到了。
+const STONE_GAP := 0.15
 
 var origin := Vector3.ZERO
 var direction := Vector3.BACK
@@ -18,6 +20,8 @@ var _thrower: SlimeCharacter
 var _data: Dictionary
 var _stuck_left := STUCK_TIME
 var _spear: Node3D
+## 飛幾公尺會插到高的石頭；路上沒有就是 INF。
+var _stone_at := INF
 
 
 static func create(thrower: SlimeCharacter, data: Dictionary, toward: Vector3) -> SpearShot:
@@ -31,6 +35,7 @@ static func create(thrower: SlimeCharacter, data: Dictionary, toward: Vector3) -
 
 
 func _ready() -> void:
+	_stone_at = ArenaObstacles.distance_along(origin, direction, STONE_GAP, _data["length"], ArenaObstacles.HIGH)
 	_spear = MODEL.instantiate() as Node3D
 	var look := GladiatorVisual.elite_material(_thrower.body_color)
 	for mesh in _spear.find_children("*", "MeshInstance3D", true, false):
@@ -52,12 +57,12 @@ func _process(delta: float) -> void:
 			queue_free()
 		return
 	var from := front
-	front = minf(front + float(_data["speed"]) * delta, _data["length"])
+	front = minf(front + float(_data["speed"]) * delta, minf(_data["length"], _stone_at))
 	var victim := _first_hit(from)
 	if victim != null:
 		_hit(victim)
 		return
-	if front >= float(_data["length"]) or not ArenaBounds.contains(tip()):
+	if front >= minf(_data["length"], _stone_at) or not ArenaBounds.contains(tip()):
 		is_stuck = true
 	_place()
 

@@ -1,8 +1,9 @@
 class_name CameraRig
 extends Node3D
 ## 從斜前方 42 度往下看的透視鏡頭（多米 2026-12-26 看過比較圖選的），會跟著戰況拉近拉遠：角度固定，跟著目標走，並負責畫面震動。
+## 角色在畫面上多大只看一開始的 camera_size（羅馬第二版拉遠一點，camera_size_rome）。
 ## 目標一直在畫面中央，往上下左右跳滿射程的落點都在畫面裡；快到牆邊時鏡頭停在上限（_follow_limit），所以靠牆時不會露出大片場外。
-## 角色在畫面上多大只看 GameConfig.camera_size，跟場地大小無關。往前跑時往前方多偏一點（camera_lead_*），一樣不超過上限。
+## 往前跑時往前方多偏一點（camera_lead_*），一樣不超過上限。
 ## 目標倒地、等復活時鏡頭停在原地，復活後才滑過去。
 ## 透視讓跳起來的角色靠近鏡頭變大，跳斬看得出高度。
 ## 玩家不能旋轉鏡頭。畫面往上 = 世界 -Z，畫面往右 = 世界 +X。
@@ -15,6 +16,8 @@ var camera: Camera3D
 var target: Node3D
 
 var _cfg: GameConfig
+## 看著的那一點，畫面高度涵蓋幾公尺（不含拉遠拉近）。
+var _view_size := 0.0
 var _trauma := 0.0
 var _noise := FastNoiseLite.new()
 var _noise_clock := 0.0
@@ -54,14 +57,15 @@ var _kick := 0.0
 
 func _ready() -> void:
 	_cfg = Cfg.data
+	_view_size = _cfg.camera_size_rome if ArenaDressing.uses_rome_v2(ArenaBounds.radius * 2.0) else _cfg.camera_size
 	rotation_degrees.x = -_cfg.camera_pitch_deg
 	camera = Camera3D.new()
 	camera.name = "Camera"
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.fov = _cfg.camera_fov_deg
-	# 距離算成「看著的那一點，畫面高度剛好涵蓋 camera_size 公尺」。
-	var distance := _cfg.camera_size * 0.5 / tan(deg_to_rad(_cfg.camera_fov_deg) * 0.5)
+	# 距離算成「看著的那一點，畫面高度剛好涵蓋 _view_size 公尺」。
+	var distance := _view_size * 0.5 / tan(deg_to_rad(_cfg.camera_fov_deg) * 0.5)
 	camera.near = 0.1
 	# 開場要從看得到整座競技場的地方推近，遠處也要畫得到。
 	camera.far = distance * 6.0
@@ -182,7 +186,7 @@ func snap_to_target() -> void:
 
 ## 鏡頭每秒最多移幾公尺：場地越大越快。
 func max_follow_speed() -> float:
-	return _cfg.camera_follow_max_speed * maxf(ArenaBounds.radius / BASE_RADIUS, 1.0)
+	return _cfg.camera_follow_max_speed * maxf(maxf(ArenaBounds.half.x, ArenaBounds.half.y) / BASE_RADIUS, 1.0)
 
 
 ## 目標倒地、還沒復活。
@@ -213,7 +217,7 @@ func _opening_weight() -> float:
 ## 鏡頭現在該離多遠：平常的距離除以跟著戰況的倍數，開場時從整座競技場的距離推過來。
 func _framed_distance() -> float:
 	var distance := _base_distance / _framing
-	var whole := _base_distance * ArenaBounds.radius * 2.0 / _cfg.camera_size
+	var whole := _base_distance * ArenaBounds.radius * 2.0 / _view_size
 	return lerpf(distance, maxf(whole, distance), _opening_weight())
 
 
@@ -260,12 +264,12 @@ func _focus_for(point: Vector3) -> Vector3:
 
 ## 鏡頭看著的那一點可以走的範圍（XZ）：目標貼在牆邊時，離畫面中心不超過 camera_wall_* 那幾個數。
 func _follow_limit() -> Rect2:
-	var wall := ArenaBounds.reach(_cfg.body_radius)
+	var wall := ArenaBounds.reach_axes(_cfg.body_radius)
 	var view := get_viewport().get_visible_rect().size
-	var half_width := _cfg.camera_size * 0.5 * view.x / view.y
-	var side := maxf(wall - half_width * _cfg.camera_wall_side_ratio, 0.0)
-	var top := minf(_cfg.camera_wall_up - wall, _rest_z)
-	var bottom := maxf(wall - _cfg.camera_wall_down, _rest_z)
+	var half_width := _view_size * 0.5 * view.x / view.y
+	var side := maxf(wall.x - half_width * _cfg.camera_wall_side_ratio, 0.0)
+	var top := minf(_cfg.camera_wall_up - wall.y, _rest_z)
+	var bottom := maxf(wall.y - _cfg.camera_wall_down, _rest_z)
 	return Rect2(-side, top, side * 2.0, bottom - top)
 
 

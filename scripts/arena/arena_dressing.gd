@@ -36,16 +36,22 @@ const MARK_HEIGHT := 0.004
 const MARK_SEGMENTS := 10
 const SEED := 20261224
 
-## 直徑 28 用羅馬第二版的外觀（橢圓、金沙、柱子）。等多米點頭的樣張，預設關；打開只換外觀，碰撞還是圓的。
-static var rome_v2 := false
+## 直徑 28 用羅馬第二版（橢圓、金沙、柱子會擋人、鏡頭拉遠）。要退回舊的圓形場地，把這個改成 false 就好，其他都照它走。
+## 命令列 -- --old-rome 也是退回舊的（比較新舊用）。要在 ArenaBounds.set_diameter() 之前決定。
+static var rome_v2 := not "--old-rome" in OS.get_cmdline_user_args()
 
 var _points := PackedVector3Array()
 var _colors := PackedColorArray()
 
 
+## 這個直徑的場地是不是用羅馬第二版。
+static func uses_rome_v2(diameter: float) -> bool:
+	return rome_v2 and roundi(diameter) == 28
+
+
 static func build(arena_radius: float) -> Node3D:
 	var diameter := roundi(arena_radius * 2.0)
-	if rome_v2 and diameter == 28:
+	if uses_rome_v2(diameter):
 		var rome := ArenaLoader.load_rome_v2()
 		rome.name = "ArenaDressing"
 		return rome

@@ -115,6 +115,9 @@ const LAY_LEG := Vector2(10.0, 34.0)
 const LAY_HEAD := 24.0
 ## 往前探木箱的距離（公尺）。
 const OBSTACLE_REACH := 0.45
+## 腰離場內的石頭這麼近，手腳才需要逐點去擋；陷進石頭裡的點一次最多往外推幾公尺（慢慢推，不會一格彈出去一大段）。
+const STONE_NEAR := 2.2
+const STONE_PUSH := 0.1
 
 ## 布娃娃寫的骨頭，照父子順序。
 const BONES: Array[StringName] = [
@@ -176,6 +179,8 @@ var _blade_spin := 0.0
 ## 前面有木箱：這一幀不能越過的平面。
 var _obstacle_normal := Vector3.ZERO
 var _obstacle_at := 0.0
+## 這一步旁邊的石頭（羅馬第二版的柱子、石像），大部分時候是空的。
+var _stones: Array[ArenaObstacles.Block] = []
 
 ## 骨架的靜止姿勢算出來的常數。
 var _rest_points := PackedVector3Array()
@@ -568,6 +573,7 @@ func _turn_blade(delta: float) -> void:
 
 
 func _step(hop: Vector3) -> void:
+	_stones = ArenaObstacles.near(_points[HIP_L], STONE_NEAR * _scale)
 	var pull := Vector3.DOWN * (config.fly_gravity if _is_led() else config.gravity) * STEP
 	var laying := _lay_shifts() if _lay_time >= 0.0 else PackedVector3Array()
 	var keep := exp(-(AIR_DRAG + (LAY_DAMP if _lay_time >= 0.0 else 0.0)) * STEP)
@@ -755,7 +761,11 @@ func _collide() -> void:
 
 func _keep_clear(index: int, point: Vector3) -> Vector3:
 	var radius := POINT_RADIUS[index] * _scale
-	return _keep_inside(point, radius)
+	var inside := _keep_inside(point, radius)
+	if _stones.is_empty():
+		return inside
+	var push := Vector3(inside.x - point.x, 0.0, inside.z - point.z).limit_length(STONE_PUSH)
+	return Vector3(point.x + push.x, inside.y, point.z + push.z)
 
 
 # ---------- 攤平 ----------
@@ -852,13 +862,21 @@ func _lay_shifts() -> PackedVector3Array:
 	return goals
 
 
-## 離地面、圓牆至少 radius 公尺。
-static func _keep_inside(point: Vector3, radius: float) -> Vector3:
-	var reach := ArenaBounds.radius - radius
-	var out := Vector2(point.x, point.z)
-	if out.length_squared() > reach * reach:
-		out = out.normalized() * reach
-	return Vector3(out.x, maxf(point.y, radius), out.y)
+## 離地面、牆、旁邊的石頭至少 radius 公尺。
+func _keep_inside(point: Vector3, radius: float) -> Vector3:
+	var out := point
+	if ArenaBounds.is_round():
+		var reach := ArenaBounds.radius - radius
+		var flat := Vector2(point.x, point.z)
+		if flat.length_squared() > reach * reach:
+			flat = flat.normalized() * reach
+			out = Vector3(flat.x, point.y, flat.y)
+	elif not ArenaBounds.contains(point, radius):
+		out = ArenaBounds.clamp_point(point, radius)
+	for stone in _stones:
+		if point.y < stone.height:
+			out = stone.push_out(out, radius)
+	return Vector3(out.x, maxf(point.y, radius), out.z)
 
 
 ## 腰往前進的方向探一下有沒有木箱、方塊牆。
@@ -1123,10 +1141,9 @@ func _keep_pose_clear() -> void:
 		var is_toe := i >= BODY_POINTS
 		var point := at * _skeleton.get_bone_global_pose(_toes[i - BODY_POINTS] if is_toe else _point_bones[i]).origin
 		sunk = minf(sunk, point.y + (0.04 if is_toe else -0.06) * _scale)
-		var out := Vector3(point.x, 0.0, point.z)
-		var over := out.length() - ArenaBounds.radius - POSE_WALL_SLACK
+		var over := -ArenaBounds.wall_gap(point) - POSE_WALL_SLACK
 		if over > fix.length():
-			fix = out.normalized() * -over
+			fix = ArenaBounds.inward(point) * over
 	fix.y = -sunk
 	if fix != Vector3.ZERO:
 		_put_hips(_shown_hips + _root_inverse.basis * (at.basis.inverse() * fix))

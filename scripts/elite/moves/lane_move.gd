@@ -1,6 +1,6 @@
 class_name LaneMove
 extends SignatureMove
-## 直線招式的共同部分：長條紅區對準人、最後半秒鎖住、碰到牆就只到牆邊；東西從自己往前飛，掃過去的人挨打。
+## 直線招式的共同部分：長條紅區對準人、最後半秒鎖住、碰到牆或石頭就只到那裡；東西從自己往前飛，掃過去的人挨打。
 ## 跳得夠高的人從上面過去。
 
 ## 往前飛到哪了（公尺）。
@@ -57,10 +57,7 @@ func _good_time(enemy: SlimeCharacter) -> bool:
 	return enemy.is_grounded() and _sideways_speed(enemy) < 3.0
 
 
-## 從 from 往 direction 走，幾公尺會碰到牆（身體貼到牆）。
+## 從 from 往 direction 走，幾公尺會碰到牆（身體貼到牆）或石頭。
 func _distance_to_wall(from: Vector3) -> float:
-	var at := Vector2(from.x, from.z)
-	var toward := Vector2(direction.x, direction.z)
-	var reach := ArenaBounds.reach(_character.solid_radius())
-	var ahead := at.dot(toward)
-	return maxf(-ahead + sqrt(maxf(ahead * ahead - at.length_squared() + reach * reach, 0.0)), 0.0)
+	var body := _character.solid_radius()
+	return minf(ArenaBounds.distance_to_wall(from, direction, body), ArenaObstacles.distance_along(from, direction, body, data["length"]))

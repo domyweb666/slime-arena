@@ -8,7 +8,7 @@ extends Node
 ## 別人正在瞄哪裡不看。
 ## 另外會：快出安全區就往圓心走（圈外即死：縮圈中照幾秒後的圈算、快開始縮就先進白線、跳斬不跳到圈外）、
 ## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
-## 前面有木箱就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
+## 前面有木箱或場內的石頭就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
 ## 身上有道具就照簡單規則用掉。
 ## 普攻：跳斬是主要打法，普攻用在貼身、跳斬還沒回來、對手露出破綻或剩幾下就倒的時候；揮完一組就退開，不站著互砍。
 ## 人多時：同一個人最多被 max_on_target 隻同時盯上，其他的去找別人打；被圍住會先跳開。
@@ -60,10 +60,15 @@ const MINE_CHASE_DISTANCE := 4.5
 const MINE_CHASE_SPEED_RATIO := 0.4
 ## 震地：震地半徑 × 這個比例以內有敵人才用（太邊緣的推不太動）。
 const QUAKE_RANGE_RATIO := 0.8
-## 繞木箱：要走的方向前面這麼遠（從身體邊緣算，公尺）有立著的木箱擋著，就往側邊繞。
-const CRATE_LOOKAHEAD := 1.0
-## 繞的時候還保留幾成原本的方向（其餘往側邊）。
-const CRATE_STEER_FORWARD := 0.35
+## 繞木箱與石頭：要走的方向前面這麼遠（從身體邊緣算，公尺）有東西擋著，就轉一個小角度再看，轉到走得過去為止。
+const STEER_LOOKAHEAD := 1.0
+## 身體跟石頭之間多留多少（公尺）。
+const STEER_GAP := 0.08
+## 一次多轉幾度、最多轉幾次（左右兩邊都試）。
+const STEER_TURN_DEG := 15.0
+const STEER_TURNS := 9
+## 挑了一邊就繞這一邊，至少這麼久才會換邊，不會在柱子前面左右抖。
+const STEER_COMMIT_TIME := 0.7
 ## 卡住偵測：想往同一邊走（加總超過一半）卻每 STUCK_CHECK_TIME 秒移動不到 STUCK_MIN_MOVE 公尺，就往隨機側邊走 UNSTICK_TIME 秒。
 const STUCK_CHECK_TIME := 0.5
 const STUCK_MIN_MOVE := 0.15
@@ -109,6 +114,9 @@ var _stuck_timer := 0.0
 var _stuck_intent := Vector3.ZERO
 var _unstick_direction := Vector3.ZERO
 var _unstick_left := 0.0
+## 繞東西時走哪一邊（1 或 -1）、還要守著這一邊幾秒。
+var _steer_side := 1.0
+var _steer_commit := 0.0
 ## 上一幀 AI 想走的方向（繞木箱、脫困之前），卡住偵測用。
 var _last_move := Vector3.ZERO
 ## 對戰時鐘（這隻電腦自己數的秒數）與觀察到的事：誰最後一次出手在第幾秒、
@@ -505,8 +513,11 @@ func _stay_home(move: Vector3) -> Vector3:
 
 ## 穩健守的地方：平常是圈心；人多時每隻偏一點（home_offset），才不會全部擠在正中間。
 func _home_center() -> Vector3:
-	var room := maxf(minf(_safe_radius, ArenaBounds.radius) - ZONE_RETURN_MARGIN - _profile.home_radius, 0.0)
-	return _safe_center + Vector3(_profile.home_offset.x, 0.0, _profile.home_offset.y) * room
+	var circle := minf(_safe_radius, ArenaBounds.radius)
+	var stretch := ArenaBounds.axes_of(1.0)
+	var room_x := maxf(circle * stretch.x - ZONE_RETURN_MARGIN - _profile.home_radius, 0.0)
+	var room_z := maxf(circle * stretch.y - ZONE_RETURN_MARGIN - _profile.home_radius, 0.0)
+	return _safe_center + Vector3(_profile.home_offset.x, 0.0, _profile.home_offset.y) * Vector3(room_x, 0.0, room_z)
 
 
 ## 冷卻好了：不在射程就衝過去；在射程內就瞄準一小段時間後出手。回傳這一幀要往哪走。
@@ -529,6 +540,9 @@ func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Ve
 
 
 func _landing_is_deadly(point: Vector3) -> bool:
+	# 落點被石頭推到旁邊時，可能剛好推出圈：那一下不跳。
+	if not ArenaObstacles.blocks.is_empty() and not _zone.is_inside(point):
+		return true
 	return SuddenDeathBomb.danger_at(get_tree(), point, _cfg.body_radius) != null
 
 
@@ -703,39 +717,39 @@ func _update_safe_circle() -> void:
 	var later_radius := minf(_zone.radius_at(_zone.match_elapsed() + ZONE_LOOKAHEAD), _zone.radius)
 	var later_center := _zone.center_at(_zone.match_elapsed() + ZONE_LOOKAHEAD)
 	_zone_urgent = not _covers_floor(_zone.center, _zone.radius) and (
-		_character.flat_distance_to(later_center) > later_radius - ZONE_URGENT_MARGIN
-		or _character.flat_distance_to(_zone.center) > _zone.radius - ZONE_URGENT_MARGIN
+		not ArenaBounds.oval_contains(later_center, later_radius, _character.global_position, ZONE_URGENT_MARGIN)
+		or not ArenaBounds.oval_contains(_zone.center, _zone.radius, _character.global_position, ZONE_URGENT_MARGIN)
 	)
 
 
-## 快出要待的圈（或已經在圈外）：回傳往圓心的方向。還在安全範圍內就回傳零向量。
+## 快出要待的圈（或已經在圈外）：回傳離開圈邊的方向（圓的就是往圓心）。還在安全範圍內就回傳零向量。
 func _zone_return_direction() -> Vector3:
 	# 圈還蓋住整個地板（第一次縮之前）：站哪裡都安全，不用往圓心走。
 	if _covers_floor(_safe_center, _safe_radius):
 		return Vector3.ZERO
-	var from_center := _character.global_position - _safe_center
-	from_center.y = 0.0
-	var distance := from_center.length()
-	var margin := minf(ZONE_RETURN_MARGIN, _safe_radius * ZONE_RETURN_MAX_RATIO)
-	if distance < 0.001 or distance <= _safe_radius - margin:
+	var here := _character.global_position
+	var stretch := ArenaBounds.axes_of(1.0)
+	var margin := minf(ZONE_RETURN_MARGIN, _safe_radius * minf(stretch.x, stretch.y) * ZONE_RETURN_MAX_RATIO)
+	if ArenaBounds.oval_contains(_safe_center, _safe_radius, here, margin):
 		return Vector3.ZERO
-	return -from_center / distance
+	return ArenaBounds.oval_inward(_safe_center, _safe_radius, here)
 
 
 ## 這個圈是不是把整個地板（角色走得到的範圍）都蓋住了。
 func _covers_floor(circle_center: Vector3, circle_radius: float) -> bool:
-	return Vector2(circle_center.x, circle_center.z).length() + ArenaBounds.reach(_cfg.body_radius) <= circle_radius
+	# 橢圓壓成圓的比例來比；走得到的範圍在長的那一邊佔的比例最大，照那一邊算才不會漏。
+	var center := ArenaBounds.to_round(circle_center)
+	var long := maxf(ArenaBounds.half.x, ArenaBounds.half.y)
+	var floor_radius := ArenaBounds.radius - _cfg.body_radius * (ArenaBounds.radius / long)
+	return Vector2(center.x, center.z).length() + floor_radius <= circle_radius
 
 
 ## 跳斬的落點拉回要待的圈裡（離圈邊至少 ZONE_LANDING_MARGIN）：落地還在圈外就死。
 ## 只改落點不改目標，靠圈邊的人照樣打（攻擊圈夠大，落點往內拉一點還是砍得到）。
 func _landing_inside_zone(point: Vector3) -> Vector3:
-	var offset := point - _safe_center
-	offset.y = 0.0
-	var limit := maxf(_safe_radius - ZONE_LANDING_MARGIN, 0.0)
-	if offset.length() <= limit:
+	if ArenaBounds.oval_contains(_safe_center, _safe_radius, point, ZONE_LANDING_MARGIN):
 		return point
-	return _safe_center + offset.limit_length(limit)
+	return ArenaBounds.oval_clamp(_safe_center, _safe_radius, point, ZONE_LANDING_MARGIN)
 
 
 ## 搶寶：場上有想要的東西就先去拿，敵人近到 loot_fight_range 以內而且放得出跳斬才停下來打。
@@ -871,7 +885,7 @@ func _pick_wander_point() -> void:
 	if _zone != null:
 		_wander_point = _zone.random_point_safe(ZONE_RETURN_MARGIN + 1.0)
 		return
-	_wander_point = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * ArenaBounds.radius * 0.7 * sqrt(randf())
+	_wander_point = ArenaBounds.from_round(Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * ArenaBounds.radius * 0.7 * sqrt(randf()))
 
 
 ## 沒人可打時要去打的木箱：有出問號箱的模式、身上沒道具、放得出跳斬，射程內最近一個立著、在安全區裡的木箱。
@@ -922,41 +936,55 @@ func _update_stuck(delta: float) -> void:
 	_stuck_intent = Vector3.ZERO
 
 
-## 前面有立著的木箱擋著就往側邊繞（往離箱子中心遠的那一側）；沒擋著就照原方向。
-func _steer_around_crates(direction: Vector3) -> Vector3:
+## 前面有立著的木箱或場內的石頭擋著，就找離原方向最近、走得過去的方向；沒擋著就照原方向。
+## 幾塊石頭靠在一起（柱子旁邊倒著一截）也一起看，不會鑽進中間的死角。
+func _steer_around_blocks(direction: Vector3) -> Vector3:
+	_steer_commit = maxf(_steer_commit - get_process_delta_time(), 0.0)
 	var length := direction.length()
 	if length < 0.001:
 		return direction
-	var forward := direction / length
-	var nearest: Crate = null
-	var nearest_ahead := INF
+	var margin := _character.solid_radius() + STEER_GAP
+	var here := _character.global_position
+	var near := ArenaObstacles.near(here, margin + STEER_LOOKAHEAD)
 	for node in get_tree().get_nodes_in_group(Crate.GROUP):
 		var crate := node as Crate
-		if not crate.is_standing():
-			continue
-		var to_crate := crate.global_position - _character.global_position
-		to_crate.y = 0.0
-		var ahead := to_crate.dot(forward)
-		if ahead <= 0.0 or ahead > crate.half_extent() + _cfg.body_radius + CRATE_LOOKAHEAD:
-			continue
-		# 箱子的對角半徑＋身體半徑：側向距離比這個遠就擦身而過，不用繞。
-		var lateral := (to_crate - forward * ahead).length()
-		if lateral > crate.half_extent() * sqrt(2.0) + _cfg.body_radius:
-			continue
-		if ahead < nearest_ahead:
-			nearest_ahead = ahead
-			nearest = crate
-	if nearest == null:
+		if crate.is_standing() and crate.distance_to_point(here) < margin + STEER_LOOKAHEAD:
+			near.append(crate.as_block())
+	if near.is_empty():
 		return direction
-	var to_nearest := nearest.global_position - _character.global_position
-	var side := Vector3(-forward.z, 0.0, forward.x)
-	var side_dot := side.dot(to_nearest)
-	# 正對著箱子中心時兩邊一樣，照現在繞圈的方向挑一邊，才不會每幀左右換。
-	if absf(side_dot) < 0.05:
-		side *= _strafe_sign
-	elif side_dot > 0.0:
-		side = -side
-	return (side + forward * CRATE_STEER_FORWARD).normalized() * length
+	var forward := direction / length
+	if _way_is_clear(near, forward, margin):
+		return direction
+	if _steer_commit <= 0.0:
+		_steer_side = _strafe_sign
+	# 還守著原本那一邊：那一邊全部試完才換邊；不然哪一邊轉得少走哪一邊。
+	var sides := [_steer_side, -_steer_side]
+	if _steer_commit > 0.0:
+		for side: float in sides:
+			for turn in range(1, STEER_TURNS + 1):
+				var way := forward.rotated(Vector3.UP, deg_to_rad(STEER_TURN_DEG * turn) * side)
+				if _way_is_clear(near, way, margin):
+					return _take_side(side, way) * length
+	else:
+		for turn in range(1, STEER_TURNS + 1):
+			for side: float in sides:
+				var way := forward.rotated(Vector3.UP, deg_to_rad(STEER_TURN_DEG * turn) * side)
+				if _way_is_clear(near, way, margin):
+					return _take_side(side, way) * length
+	return direction
+
+
+func _way_is_clear(near: Array[ArenaObstacles.Block], way: Vector3, margin: float) -> bool:
+	for block in near:
+		if block.travel(_character.global_position, way, margin, STEER_LOOKAHEAD) < INF:
+			return false
+	return true
+
+
+func _take_side(side: float, way: Vector3) -> Vector3:
+	_steer_side = side
+	_steer_commit = STEER_COMMIT_TIME
+	return way
 
 
 func _set_move(direction: Vector3) -> void:
@@ -965,7 +993,7 @@ func _set_move(direction: Vector3) -> void:
 	if _unstick_left > 0.0 and not _zone_urgent:
 		direction = _unstick_direction
 	else:
-		direction = _steer_around_crates(direction)
+		direction = _steer_around_blocks(direction)
 	# 突然死亡：躲炸彈預告圈。
 	direction = _avoid_bombs(direction)
 	_character.move_input = Vector2(direction.x, direction.z).limit_length(1.0)
@@ -1104,7 +1132,7 @@ func _bomb_exit_direction(here: Vector3, bomb: SuddenDeathBomb, margin: float) -
 			var angle := TAU * k / BOMB_EXIT_DIRECTIONS
 			var exit_direction := Vector3(cos(angle), 0.0, sin(angle))
 			var point := here + exit_direction * BOMB_EXIT_STEP * i
-			if not ArenaBounds.contains(point, _cfg.body_radius) or not _zone.is_inside(point):
+			if not ArenaBounds.contains(point, _cfg.body_radius) or not _zone.is_inside(point) or ArenaObstacles.blocks_point(point, _cfg.body_radius):
 				continue
 			if SuddenDeathBomb.danger_at(get_tree(), point, margin) != null:
 				continue
