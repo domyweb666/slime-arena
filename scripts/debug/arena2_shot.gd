@@ -1,12 +1,15 @@
 extends Node
 ## 四個場地的新畫風截圖與用量（開發用）：中央、靠上牆、靠右牆、靠下牆、10 人混戰、整個場地，順便印面數、貼圖、繪製次數。
 ## godot --path . --resolution 2532x1170 res://scenes/debug/Arena2Shot.tscn -- --autotest-arena2 --venues=16,20,24,28 --shots=center,top,right,bottom,melee,whole,props
-## 存到 .autotest/arena2/。
+## 存到 .autotest/arena2/。加 --v2 拍羅馬第二版（橢圓，只有直徑 28，檔名 28v2_*）；--cam=12 改鏡頭涵蓋的高度（公尺）；--nohud 不要介面；--nopeople 不要角色。
 
 const DIR := "res://.autotest/arena2/"
 const SLASH_FROM := Vector3(3.6, 0, 1.6)
 const SLASH_AT := Vector3(0.9, 0, -0.4)
+## 羅馬第二版的橢圓：橫、直的半徑（tools/art/style2/rome_shape.py）。
+const V2_HALF := Vector2(18.0, 10.9)
 var gm: GameManager
+var v2 := "--v2" in OS.get_cmdline_user_args()
 
 
 func _ready() -> void:
@@ -24,23 +27,29 @@ func _option(key: String, fallback: String) -> PackedStringArray:
 
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
+	ArenaDressing.rome_v2 = v2
+	Cfg.data.camera_size = _option("cam", str(Cfg.data.camera_size))[0].to_float()
 	var shots := _option("shots", "center,top,right,bottom,melee,whole")
 	for venue in _option("venues", "16,20,24,28"):
 		var diameter := venue.to_int()
 		await _open(diameter)
-		var reach := ArenaBounds.radius - 1.0
+		var reach := Vector2.ONE * (ArenaBounds.radius - 1.0)
+		if v2:
+			reach = V2_HALF - Vector2.ONE
+			ArenaBounds.set_diameter(V2_HALF.x * 2.0)
+			gm.find_child("Wall", true, false).process_mode = Node.PROCESS_MODE_DISABLED
 		if "center" in shots:
 			_line_up(Vector3.ZERO)
 			await _shot("%d_center" % diameter)
 			await _measure(diameter)
 		if "top" in shots:
-			_line_up(Vector3(0.4, 0, -reach))
+			_line_up(Vector3(0.4, 0, -reach.y))
 			await _shot("%d_top" % diameter)
 		if "right" in shots:
-			_line_up(Vector3(reach, 0, 0.4))
+			_line_up(Vector3(reach.x, 0, 0.4))
 			await _shot("%d_right" % diameter)
 		if "bottom" in shots:
-			_line_up(Vector3(-0.6, 0, reach))
+			_line_up(Vector3(-0.6, 0, reach.y))
 			await _shot("%d_bottom" % diameter)
 		if "props" in shots:
 			await _props(diameter)
@@ -82,7 +91,23 @@ func _line_up(at: Vector3) -> void:
 		gm.characters[i].visible = false
 		gm.characters[i].set_process(false)
 		_put(i, Vector3(0, -30, 0), Vector3.BACK)
+	_aim()
+
+
+## 第二版的鏡頭上限照橢圓算（遊戲裡現在是照圓的半徑），算法跟 CameraRig._follow_limit 一樣。
+func _aim() -> void:
 	gm.camera_rig.snap_to_target()
+	if not v2:
+		return
+	var rig := gm.camera_rig
+	rig.set_process(false)
+	var cfg := Cfg.data
+	var view := get_viewport().get_visible_rect().size
+	var wall := V2_HALF - Vector2.ONE * cfg.body_radius
+	var side := maxf(wall.x - cfg.camera_size * 0.5 * view.x / view.y * cfg.camera_wall_side_ratio, 0.0)
+	var at := gm.characters[0].global_position
+	rig.position = Vector3(clampf(at.x, -side, side), 0.0, clampf(at.z + cfg.camera_look_ahead_z, cfg.camera_wall_up - wall.y, wall.y - cfg.camera_wall_down))
+	rig.camera.position = Vector3(0.0, 0.0, rig._base_distance)
 
 
 func _measure(diameter: int) -> void:
@@ -111,8 +136,9 @@ func _measure(diameter: int) -> void:
 	await _wait(0.2)
 	await RenderingServer.frame_post_draw
 	var without := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var bare := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 	dressing.visible = true
-	print("[arena2] %d 公尺：面數 %d，貼圖 %d 張共 %.1f 百萬像素，場地繪製 %d 次（整個畫面 %d 次、%d 面）" % [diameter, tris, textures.size(), texels / 1048576.0, with - without, with, shown])
+	print("[arena2] %d 公尺：面數 %d，貼圖 %d 張共 %.1f 百萬像素，場地繪製 %d 次（整個畫面 %d 次、%d 面，其中場地 %d 面）" % [diameter, tris, textures.size(), texels / 1048576.0, with - without, with, shown, shown - bare])
 	await _wait(0.2)
 
 
@@ -125,7 +151,7 @@ func _melee(diameter: int) -> void:
 		gm.characters[i].set_process(true)
 		_put(i, Vector3.ZERO if i == 0 else at, -at.normalized() if i else Vector3.RIGHT)
 	_put(9, SLASH_FROM, Vector3.LEFT)
-	gm.camera_rig.snap_to_target()
+	_aim()
 	await _wait(0.3)
 	var hopper := gm.characters[9]
 	hopper.facing = (SLASH_AT - SLASH_FROM).normalized()
@@ -169,7 +195,7 @@ func _whole(diameter: int) -> void:
 	gm.add_child(eye)
 	eye.fov = gm.camera_rig.camera.fov
 	eye.rotation = gm.camera_rig.rotation
-	eye.position = eye.basis.z * (diameter * 1.32) / tan(deg_to_rad(eye.fov) * 0.5) * 0.5 + Vector3(0, 0, 0.3)
+	eye.position = eye.basis.z * (diameter * (1.18 if v2 else 1.32)) / tan(deg_to_rad(eye.fov) * 0.5) * 0.5 + Vector3(0, 0, 0.3)
 	eye.far = 400.0
 	eye.current = true
 	await _shot("%d_whole" % diameter)
@@ -195,5 +221,11 @@ func _wait(t: float) -> void:
 func _shot(n: String, settle := 0.45) -> void:
 	if settle > 0.0:
 		await _wait(settle)
+	if "--nohud" in OS.get_cmdline_user_args():
+		gm.hud.visible = false
+	if "--nopeople" in OS.get_cmdline_user_args():
+		for c in gm.characters:
+			c.visible = false
+		await _wait(0.1)
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(DIR + n + ".png"))
+	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path(DIR + (n.replace("_", "v2_") if v2 else n) + _option("tag", "")[0] + ".png"))

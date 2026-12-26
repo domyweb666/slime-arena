@@ -123,3 +123,13 @@ blender --background --python 5_shots.py -- 16 20 24 28
 - 會讓人看出重複的東西（裂紋、刮痕、大塊色差）只能畫在 `ground_XX.png`，不要放回 `dirt.png`
 - `props/` 是木箱、問號箱、技能書封面
 - 重做：`tools/art/style2/a2_run.sh 16 20 24 28`
+
+## 羅馬第二版（rome/，樣張，預設沒開）
+
+橢圓（半徑橫 18.0、直 10.9 公尺，面積跟直徑 28 的圓一樣）、淺金沙地、中央馬賽克、場內有斷柱與石像。只有外觀，碰撞還是圓的。
+
+- 打開：`ArenaDressing.rome_v2 = true`（在場地建立之前），直徑 28 才有作用
+- 看圖：`Arena2Shot.tscn` 加 `--v2`，用法在 `scripts/debug/arena2_shot.gd` 開頭
+- 重做：`bash tools/art/style2/rome_run.sh`（加 `notex` 不重畫貼圖）；外形的數字在 `rome_shape.py`
+- 節點：`Stone_*`（牆、看台、雜物照方位併塊）、`Crowd_*`、`Awning_*`（遮陽布和旗）、`Pit`（場內立體物）、`Fire_*`、`Ground`
+- 全部程式產生；石像是遊戲裡的大劍客擺姿勢後減面
