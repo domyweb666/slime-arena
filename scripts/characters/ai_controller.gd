@@ -198,6 +198,8 @@ func _process(delta: float) -> void:
 	if _jump_out_of_danger(dodge_move) or _jump_out_of_crowd():
 		return
 	_use_item_if_useful()
+	if _character.skill != null and _character.skill.should_auto_use() and _character.skill.request():
+		return
 	if dodge_move == Vector3.ZERO and _use_signature():
 		return
 	var zone_move := _zone_return_direction()

@@ -24,6 +24,10 @@ signal death_burst(victim: SlimeCharacter, direction: Vector3)
 signal move_started(character: SlimeCharacter)
 signal move_ended(character: SlimeCharacter)
 signal move_hit(attacker: SlimeCharacter, victim: SlimeCharacter, damage: int, lethal: bool)
+## 玩家的招式（PlayerSkill）：開始放；打出去（victims 是打中的人，可以是空的）；舉盾擋下一下。
+signal skill_started(character: SlimeCharacter)
+signal skill_landed(attacker: SlimeCharacter, skill_id: String, center: Vector3, victims: Array, kills: int)
+signal skill_blocked(defender: SlimeCharacter, attacker: SlimeCharacter)
 signal character_respawned(character: SlimeCharacter)
 ## 撿到技能書。book_type 是 SkillBook.Type。
 signal book_acquired(character: SlimeCharacter, book_type: int)

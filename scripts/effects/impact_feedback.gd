@@ -128,6 +128,8 @@ func _ready() -> void:
 	GameEvents.air_clashed.connect(_on_air_clashed)
 	GameEvents.crash_hit.connect(_on_crash_hit)
 	GameEvents.wall_bounced.connect(_on_wall_bounced)
+	GameEvents.skill_landed.connect(_on_skill_landed)
+	GameEvents.skill_blocked.connect(_on_skill_blocked)
 	screen_flash = ScreenFlash.new()
 	screen_flash.name = "ScreenFlash"
 	add_child(screen_flash)
@@ -204,8 +206,15 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 		return
 
 	# 命中：攻擊者與被打的人一起定格。
+	attacker.hit_stop.apply(_cfg.hitstop_kill if kills > 0 else _cfg.hitstop_hit)
+	_show_heavy_hit(attacker, center, attacker.slash.cast_radius(), victims, kills, involved)
+
+
+## 重的一下打中人（跳斬、玩家的招式）：被打的人定格、鏡頭震、命中聲；打倒人再加慢動作、閃畫面。
+func _show_heavy_hit(attacker: SlimeCharacter, center: Vector3, radius: float, victims: Array, kills: int, involved: bool) -> void:
+	var shake_scale := 1.0 if involved else _cfg.bystander_shake_scale
+	var volume := _volume_for(involved)
 	var stop_time := _cfg.hitstop_kill if kills > 0 else _cfg.hitstop_hit
-	attacker.hit_stop.apply(stop_time)
 	for victim: SlimeCharacter in victims:
 		victim.hit_stop.apply(stop_time)
 
@@ -220,13 +229,42 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 			_start_slowmo()
 			_camera_rig.punch_at(_kill_point(victims, center))
 			screen_flash.play()
-		_spawn_kill_show(victims, attacker, involved)
+		_spawn_kill_show(victims, attacker, involved, radius)
 	else:
 		_camera_rig.add_shake(_cfg.shake_hit * shake_scale)
 		if attacker.is_local_player:
 			_camera_rig.punch_at(center, _cfg.camera_hit_punch)
 		Sfx.play(&"hit", volume, _cfg.hit_pitch)
 		Sfx.play(&"land", volume + _cfg.hit_bass_db, _cfg.hit_bass_pitch)
+
+
+## 玩家的招式打出去：旋風斬、盾撞腳下一圈塵土；打中人的手感跟重摔同一套。丟矛的人離得遠，不跟著定格。
+func _on_skill_landed(attacker: SlimeCharacter, skill_id: String, center: Vector3, victims: Array, kills: int) -> void:
+	if skill_id != "spear":
+		_spawn_dust(center, LAND_DUST_WIDTH, attacker.is_local_player)
+		Sfx.play(&"whoosh", _volume_for(attacker.is_local_player), 0.8)
+		if victims.is_empty():
+			_camera_rig.add_shake(_cfg.attack_shake)
+			return
+		attacker.hit_stop.apply(_cfg.hitstop_kill if kills > 0 else _cfg.hitstop_hit)
+	var involved := attacker.is_local_player
+	for victim: SlimeCharacter in victims:
+		involved = involved or victim.is_local_player
+	_show_heavy_hit(attacker, center, attacker.slash_radius(), victims, kills, involved)
+	if involved:
+		slash_show.punch(center, victims, kills)
+
+
+## 舉盾擋下一下：兩個人都定格、鏡頭頓一下，盾前面爆一圈（火花由 _on_shield_blocked 出）。
+func _on_skill_blocked(defender: SlimeCharacter, attacker: SlimeCharacter) -> void:
+	defender.hit_stop.apply(_cfg.hitstop_hit)
+	attacker.hit_stop.apply(_cfg.hitstop_hit)
+	if not defender.is_local_player:
+		return
+	_camera_rig.add_shake(_cfg.shake_land)
+	_camera_rig.kick(SlashStyle.KICK_HIT * 0.6)
+	freeze_frame(SlashStyle.FREEZE_HIT)
+	_spawn_hit_halo(defender.global_position + defender.facing * 0.9 + Vector3.UP * defender.chest_height(), false, Vector2.ONE)
 
 
 ## 連鎖碰撞（實驗規則）：飛過來的人撞到別人。兩個人短定格、震一下、命中聲音高拉高一點（聽得出是「撞」）。
@@ -585,8 +623,7 @@ func _spawn_hit_halo(origin: Vector3, lethal: bool, clear: Vector2) -> void:
 
 
 ## 擊殺演出：每個被打死的人腳下一圈紅往外擴、身上爆一圈放射線；玩家沒參與的全部縮小（不閃畫面、不另加碎屑）。
-func _spawn_kill_show(victims: Array, attacker: SlimeCharacter, involved: bool) -> void:
-	var radius := attacker.slash.cast_radius()
+func _spawn_kill_show(victims: Array, attacker: SlimeCharacter, involved: bool, radius: float) -> void:
 	var size_scale := 1.0 if involved else _cfg.bystander_kill_scale
 	for victim: SlimeCharacter in victims:
 		if victim.is_alive():

@@ -38,6 +38,9 @@ const ITEM_BUTTON_RADIUS_RATIO := 0.065
 const ATTACK_BUTTON_RADIUS_RATIO := 0.066
 const ATTACK_BUTTON_ANGLE_DEG := 98.0
 const ATTACK_BUTTON_GAP := 14.0
+## 招式鈕貼在跳斬搖桿的左上外側：從搖桿中心往哪個角度（180 是正左，再大往上）。
+const SKILL_BUTTON_RADIUS_RATIO := 0.066
+const SKILL_BUTTON_ANGLE_DEG := 195.0
 ## 手指推多遠算推到底（畫面高的幾成）：移動小、換方向快；瞄準大、落點抓得準（原本兩支都是 0.13）。
 const MOVE_TRAVEL_RATIO := 0.085
 const AIM_TRAVEL_RATIO := 0.18
@@ -113,9 +116,12 @@ var move_stick: TouchStick
 var aim_stick: TouchStick
 var item_button: ItemButton
 var attack_button: AttackButton
+## 身上有招式才出現。
+var skill_button: SkillButton
 ## 被網住、暈眩時蓋在兩顆按鈕上（變灰加小圖示）。
 var aim_blocked: BlockedMark
 var attack_blocked: BlockedMark
+var skill_blocked: BlockedMark
 var pause_button: TouchButton
 
 var _cfg: GameConfig
@@ -221,6 +227,7 @@ func _process(delta: float) -> void:
 	_fade_ranking(delta)
 	_update_cooldown()
 	_update_blocked()
+	_update_skill_button()
 	_update_item_button()
 	_update_respawn()
 	_update_notice(delta)
@@ -314,6 +321,21 @@ func _update_blocked() -> void:
 	var netted := _player.is_alive() and _player.limits.has(StatusLimits.Kind.NETTED)
 	attack_blocked.set_reason(BlockedMark.Reason.STUN if _stunned else BlockedMark.Reason.NONE)
 	aim_blocked.set_reason(BlockedMark.Reason.NET if netted and not _stunned else attack_blocked.reason)
+
+
+## 招式鈕：身上沒有招式或對戰結束就不出現。
+func _update_skill_button() -> void:
+	var skill := _player.skill
+	skill_button.visible = skill != null and _match.is_running()
+	if not skill_button.visible:
+		skill_button.release_touch()
+		return
+	if skill_button.cooldown_seconds > 0.0 and skill.cooldown_left <= 0.0:
+		skill_button.pop()
+	skill_button.skill_id = skill.id
+	skill_button.cooldown_seconds = skill.cooldown_left
+	skill_button.cooldown_ratio = skill.cooldown_left / float(skill.data["cooldown"])
+	skill_blocked.set_reason(attack_blocked.reason)
 
 
 ## 道具鈕：模式沒有道具或對戰結束就收起來；有道具時顯示是哪一個。
@@ -422,6 +444,7 @@ func release_touches() -> void:
 	aim_stick.release_touch()
 	item_button.release_touch()
 	attack_button.release_touch()
+	skill_button.release_touch()
 
 
 func _on_match_ended(winner: SlimeCharacter) -> void:
@@ -429,6 +452,7 @@ func _on_match_ended(winner: SlimeCharacter) -> void:
 	move_stick.hide()
 	aim_stick.hide()
 	attack_button.hide()
+	skill_button.hide()
 	# 用真實時間等一下再跳結算，讓最後一擊的演出播完。決勝特寫已經播完了，就直接跳。
 	# 用掛在自己身上的 tween 等，不用 await：這段時間場景被換掉的話它跟著消失，不會醒來報錯。
 	if _match.ended_by_finale:
@@ -645,9 +669,15 @@ func _build_sticks() -> void:
 	attack_button.name = "AttackButton"
 	attack_button.radius = screen_height * ATTACK_BUTTON_RADIUS_RATIO
 	_root.add_child(attack_button)
-	aim_stick.excluded = [item_button, attack_button]
+	skill_button = SkillButton.new()
+	skill_button.name = "SkillButton"
+	skill_button.radius = screen_height * SKILL_BUTTON_RADIUS_RATIO
+	skill_button.visible = false
+	_root.add_child(skill_button)
+	aim_stick.excluded = [item_button, attack_button, skill_button]
 	aim_blocked = BlockedMark.attach(aim_stick, aim_stick.knob_radius)
 	attack_blocked = BlockedMark.attach(attack_button, attack_button.radius)
+	skill_blocked = BlockedMark.attach(skill_button, skill_button.radius)
 
 
 ## 右上角的暫停鈕：石板色的圓形按鈕（深色描邊、底下一彎厚度）、兩條深色直線。
@@ -685,6 +715,8 @@ func _apply_safe_area() -> void:
 	var reach := aim_stick.base_radius + ATTACK_BUTTON_GAP + attack_button.radius
 	var below := Vector2.from_angle(deg_to_rad(ATTACK_BUTTON_ANGLE_DEG)) * reach
 	_place_centered(attack_button, AIM_STICK_CENTER, attack_button.radius, aim_push + below)
+	var beside := Vector2.from_angle(deg_to_rad(SKILL_BUTTON_ANGLE_DEG)) * (aim_stick.base_radius + ATTACK_BUTTON_GAP + skill_button.radius)
+	_place_centered(skill_button, AIM_STICK_CENTER, skill_button.radius, aim_push + beside)
 	_place_books()
 	if _finisher_label != null:
 		_place_finisher_label()

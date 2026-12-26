@@ -17,6 +17,7 @@ func _ready() -> void:
 	GameEvents.slash_started.connect(_on_slash_started)
 	GameEvents.character_hit.connect(_on_character_hit)
 	GameEvents.character_died.connect(_on_character_died)
+	GameEvents.skill_blocked.connect(_on_skill_blocked)
 
 
 func _on_slash_started(character: SlimeCharacter, _target: Vector3) -> void:
@@ -32,6 +33,12 @@ func _on_character_hit(victim: SlimeCharacter, attacker: SlimeCharacter, _damage
 		_buzz(_cfg.haptic_hit_ms, _cfg.haptic_hit_amplitude)
 	elif victim.is_local_player:
 		_buzz(_cfg.haptic_hurt_ms, _cfg.haptic_hurt_amplitude)
+
+
+## 舉盾擋下一下。
+func _on_skill_blocked(defender: SlimeCharacter, _attacker: SlimeCharacter) -> void:
+	if defender.is_local_player:
+		_buzz(_cfg.haptic_hit_ms, _cfg.haptic_hit_amplitude)
 
 
 func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:

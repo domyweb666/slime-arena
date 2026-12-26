@@ -208,7 +208,7 @@ func _ready() -> void:
 
 	if sim == null:
 		var controller := _find_player_controller(player)
-		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button, hud.attack_button)
+		controller.setup(camera_rig.camera, hud.move_stick, hud.aim_stick, hud.item_button, hud.attack_button, hud.skill_button)
 		controller.setup_tap(safe_zone)
 	var profiles := AIProfile.pick_for_match(characters.size(), _difficulty())
 	for i in characters.size():

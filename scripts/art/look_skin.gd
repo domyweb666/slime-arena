@@ -60,6 +60,11 @@ var item := Color("6a4a7c")
 var item_shade := Color("38264a")
 var item_edge := BRONZE
 var item_text := FlatPalette.CREAM
+## 招式鈕。
+var skill := Color("2f6b78")
+var skill_shade := Color("153540")
+var skill_edge := BRONZE
+var skill_text := CREAM
 ## 排名板自己那一列的底、字、圓角。
 var row_fill := Color("8a6a2c")
 var row_text := Color("fff6dc")

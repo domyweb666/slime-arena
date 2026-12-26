@@ -4,7 +4,7 @@ extends CharacterBody3D
 ## 玩家與 AI 用同一份，差別只在底下掛哪個控制器（PlayerController / AIController）。
 ## 角色真正的位置只在 XZ 平面；跳起來的高度是 visual_height，只給畫面用。
 
-enum State { FREE, WINDUP, AIRBORNE, RECOVERY, KNOCKBACK, STUNNED, DEAD, SKILL }
+enum State { FREE, WINDUP, AIRBORNE, RECOVERY, KNOCKBACK, STUNNED, DEAD, SKILL, PLAYER_SKILL }
 
 const GROUP := &"slimes"
 const WALL_LAYER := 1
@@ -52,6 +52,8 @@ var hit_stop: HitStop
 var limits: StatusLimits
 ## 成名技；沒有就是 null。
 var signature: SignatureMove
+## 玩家的招式（PlayerSkill.equip 裝的）；沒有就是 null。
+var skill: PlayerSkill
 var visual: GladiatorVisual
 
 var _cfg: GameConfig
@@ -144,6 +146,8 @@ func _process(delta: float) -> void:
 	limits.tick(delta)
 	if signature != null:
 		signature.tick(delta)
+	if skill != null:
+		skill.tick(delta)
 	invuln_left = maxf(invuln_left - delta, 0.0)
 	if state != State.KNOCKBACK:
 		_ring_out_credit_left = maxf(_ring_out_credit_left - delta, 0.0)
@@ -161,6 +165,8 @@ func _process(delta: float) -> void:
 			_update_dead(delta)
 		State.SKILL:
 			signature.update_cast(delta)
+		State.PLAYER_SKILL:
+			skill.update_cast(delta)
 	visual.update_visual(delta)
 
 
@@ -185,16 +191,20 @@ func is_invulnerable() -> bool:
 func is_grounded() -> bool:
 	if state == State.SKILL:
 		return not signature.is_airborne()
-	return state in [State.FREE, State.WINDUP, State.RECOVERY, State.STUNNED]
+	return state in [State.FREE, State.WINDUP, State.RECOVERY, State.STUNNED, State.PLAYER_SKILL]
 
 
-## 正在用成名技、挨打不會被打斷。
+## 正在用成名技或招式、挨打不會被打斷。
 func is_armored() -> bool:
+	if state == State.PLAYER_SKILL:
+		return skill.is_armored()
 	return state == State.SKILL and signature.is_armored()
 
 
-## 正面擋得下從 point 打過來的攻擊。
-func blocks_from(point: Vector3) -> bool:
+## 正面擋得下 attacker 從 point 打過來的攻擊。
+func blocks_from(point: Vector3, attacker: SlimeCharacter = null) -> bool:
+	if state == State.PLAYER_SKILL:
+		return skill.blocks_from(point, attacker)
 	return state == State.SKILL and signature.blocks_from(point)
 
 
@@ -211,6 +221,8 @@ func _interrupt() -> void:
 	slash.interrupt()
 	if signature != null:
 		signature.interrupt()
+	if skill != null:
+		skill.interrupt()
 
 
 ## 被網住：不能跳斬、跑得慢。
@@ -414,6 +426,8 @@ func respawn(spawn_position: Vector3) -> void:
 	limits.clear()
 	if signature != null:
 		signature.reset()
+	if skill != null:
+		skill.reset()
 	state = State.FREE
 	visual.play_respawn()
 	GameEvents.character_respawned.emit(self)

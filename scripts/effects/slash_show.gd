@@ -80,11 +80,7 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 	_camera_rig.kick(kick * reach * (1.0 + charge))
 
 	if has_hit:
-		for victim: SlimeCharacter in victims:
-			victim.visual.flash_harder(SlashStyle.FLASH_ALPHA)
-			var away := victim.global_position - center
-			away.y = 0.0
-			victim.visual.hit_wobble(away, false)
+		_shove(center, victims)
 		# 整個畫面頓一小格：只有玩家有參與的那一下。
 		if involved:
 			var freeze := SlashStyle.FREEZE_HIT
@@ -104,6 +100,22 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 	Sfx.play(&"land", (0.0 if involved else ImpactFeedback.BYSTANDER_VOLUME_DB) - 2.0, 0.55)
 	if full:
 		_full_charge_landing(center, radius, amount)
+
+
+## 被打的人閃白更濃、多歪一下。
+func _shove(center: Vector3, victims: Array) -> void:
+	for victim: SlimeCharacter in victims:
+		victim.visual.flash_harder(SlashStyle.FLASH_ALPHA)
+		var away := victim.global_position - center
+		away.y = 0.0
+		victim.visual.hit_wobble(away, false)
+
+
+## 玩家的招式打中人：跟重摔同一套（鏡頭往下頓、整個畫面頓一小格、被打的人閃白）。
+func punch(center: Vector3, victims: Array, kills: int) -> void:
+	_camera_rig.kick(SlashStyle.KICK_KILL if kills > 0 else SlashStyle.KICK_HIT)
+	_shove(center, victims)
+	_feedback.freeze_frame(SlashStyle.FREEZE_KILL if kills > 0 else SlashStyle.FREEZE_HIT)
 
 
 ## 蓄滿的落地：晚一拍再一圈塵土、多一輪大碎石、一圈琥珀色往外擴到攻擊半徑、鏡頭多震一下。

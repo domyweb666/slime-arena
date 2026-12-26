@@ -43,6 +43,10 @@ const MOVE_CLIPS: Dictionary[String, Dictionary] = {
 	"spear": {"warn": &"spear_ready", "strike": &"spear_throw", "hit": 0.12, "rest": &"spear_pull"},
 	"champion": {"strike": &"champion_wave", "hit": 0.31, "rest": &"champion_rest"},
 }
+## 玩家招式：spear_throw 播到第幾秒矛離手、wall_bash 播到第幾秒撞到；擺姿勢時離結尾至少留幾秒，才不會播完重來。
+const SPEAR_LET_GO := 0.133
+const BASH_CONTACT := 0.25
+const POSE_TAIL := 0.05
 ## wall_hold 的腳步對應每秒走幾公尺（一般體型）。
 const WALL_WALK_SPEED := 0.6
 ## 倒下時留在身上的：身體、手上的武器、布做的與掛在腰上的。其他的都會噴飛（盾、頭盔、肩甲、胸甲、護腿）。
@@ -129,6 +133,9 @@ var _shield: MeshInstance3D
 var _is_elite_model := false
 var _has_move_clips := false
 var _baked_scale := 1.0
+## 玩家招式借來的東西（SkillLook）：手上的矛或盾；放招時收起來的武器。
+var _skill_prop: Node3D
+var _put_away: Array[MeshInstance3D] = []
 ## 這次出招已經開始播的那一段，與它屬於哪一次、第幾跳：播完停在最後一格，不重播。
 var _once_clip := &""
 var _once_mark := -1
@@ -191,6 +198,7 @@ func update_visual(delta: float) -> void:
 	_player.advance(delta)
 	_step_legs(delta)
 	_show_thrown_weapon()
+	_show_skill_prop()
 
 	_appear = move_toward(_appear, 1.0, delta * 4.0)
 	_grow = move_toward(_grow, stage_scale if stage_scale > 0.0 else _character.body_scale(), delta * GROW_SPEED)
@@ -264,6 +272,8 @@ func _pick_clip() -> void:
 			_pick_free_clip()
 		SlimeCharacter.State.SKILL:
 			_pick_move_clip()
+		SlimeCharacter.State.PLAYER_SKILL:
+			_pick_skill_clip()
 
 
 ## 樣張「重摔」的滯空：上升照原本；到最高點舉劍定住（leap_slam 的第一格）；往下砸那段剛好在落地那一刻砸到地。
@@ -320,6 +330,70 @@ func sword_line() -> Array[Vector3]:
 		return []
 	var grip := _skeleton.global_transform * _skeleton.get_bone_global_pose(bone)
 	return [grip.origin, grip.origin + grip.basis.y.normalized() * SWORD_REACH * _grow]
+
+
+## 裝上玩家的招式（空字串就是拿掉）：動作與手上的東西先準備好。
+func learn_skill(id: String) -> void:
+	_show_weapon(true)
+	if _skill_prop != null:
+		_skill_prop.queue_free()
+		_skill_prop = null
+	if _player.has_animation_library(SkillLook.LIBRARY):
+		_restart(&"idle", 0.0, 1.0)
+		_player.remove_animation_library(SkillLook.LIBRARY)
+	_skill_prop = SkillLook.borrow(id, _player, _skeleton, _character.body_color)
+
+
+## 玩家招式的動作：照招式現在的時間擺，出手的那一格剛好對上出招那一刻。
+func _pick_skill_clip() -> void:
+	var skill := _character.skill
+	var at := skill.since_release()
+	match skill.id:
+		"whirl":
+			# 揮第一劍的姿勢，整個人轉一圈。
+			_pose(&"attack_1", clampf(at + 0.16, 0.04, 0.2) if skill.phase != PlayerSkill.Phase.REST else 0.2 + skill.phase_time)
+			_yaw.rotation.y = _facing_yaw() + skill.spin_angle()
+		"spear":
+			var windup: float = skill.data["windup"]
+			if at < -SPEAR_LET_GO:
+				_pose(&"skill/spear_ready", (at + windup) / (windup - SPEAR_LET_GO) * _clip_length(&"skill/spear_ready"))
+			else:
+				_pose(&"skill/spear_throw", at + SPEAR_LET_GO)
+		"shield":
+			if at < -BASH_CONTACT:
+				# 播放速度是 0 的話過場也會停住，盾舉不起來：剛舉的那一下照常播。
+				_play(&"skill/wall_hold", FAST_BLEND, 1.0 if skill.phase_time < FAST_BLEND * 2.0 else _ground_speed() / WALL_WALK_SPEED)
+			else:
+				_pose(&"skill/wall_bash", at + BASH_CONTACT)
+
+
+## 停在 clip 的第 at 秒（從別的動作接過來照樣有過場）。
+func _pose(clip: StringName, at: float) -> void:
+	_play(clip, FAST_BLEND)
+	_player.seek(clampf(at, 0.0, _clip_length(clip) - POSE_TAIL), true)
+
+
+## 矛從手上飛出去之前、舉盾與撞出去的時候，手上才有東西；拿矛時大劍先收起來。
+func _show_skill_prop() -> void:
+	if _skill_prop == null:
+		return
+	var skill := _character.skill
+	var casting := skill != null and skill.is_casting()
+	_skill_prop.visible = casting and (skill.id == "shield" or skill.phase == PlayerSkill.Phase.WINDUP)
+	_show_weapon(not casting or skill.id != "spear")
+
+
+func _show_weapon(shown: bool) -> void:
+	if shown:
+		for mesh in _put_away:
+			mesh.visible = true
+		_put_away.clear()
+	elif _put_away.is_empty():
+		for mesh in _meshes:
+			var hook := mesh.get_parent() as BoneAttachment3D
+			if mesh.visible and (mesh.name == &"Sword" or (hook != null and hook.bone_name in ["handslot.r", "handslot_r"])):
+				mesh.visible = false
+				_put_away.append(mesh)
 
 
 func _pick_move_clip() -> void:
@@ -629,6 +703,7 @@ func _update_overlay() -> void:
 ## 倒地：播完、躺一下、淡掉才退場。腳下的圈馬上收掉（人已經不能打了）。
 ## direction 是最後一擊的方向，distance 是這一下原本會打飛幾公尺；布娃娃照這兩個飛出去。
 func play_death(direction: Vector3, distance: float) -> void:
+	_show_skill_prop()
 	_foot_ring.visible = false
 	_corpse = 0.0
 	_fade_from = -1.0
@@ -840,9 +915,7 @@ func _build_model() -> void:
 
 	_material = team_material(_character.body_color)
 	if _is_elite_model:
-		_material.shader = load(ELITE_SHADER)
-		for key in ELITE_TEXTURES:
-			_material.set_shader_parameter(key, load(ELITE_TEXTURES[key]))
+		_material = elite_material(_character.body_color)
 	_ghost_material = _material.duplicate() as ShaderMaterial
 	_ghost_material.shader = GHOST_SHADER
 	_overlay = StandardMaterial3D.new()
@@ -954,6 +1027,15 @@ static func team_material(color: Color) -> ShaderMaterial:
 	material.set_shader_parameter(&"base_tex", BASE_TEXTURE)
 	material.set_shader_parameter(&"mask_tex", MASK_TEXTURE)
 	material.set_shader_parameter(&"team_color", color)
+	return material
+
+
+## 菁英那組貼圖的材質（菁英本人、玩家招式的矛與盾）。
+static func elite_material(color: Color) -> ShaderMaterial:
+	var material := team_material(color)
+	material.shader = load(ELITE_SHADER)
+	for key in ELITE_TEXTURES:
+		material.set_shader_parameter(key, load(ELITE_TEXTURES[key]))
 	return material
 
 

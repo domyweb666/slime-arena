@@ -157,6 +157,11 @@ func air_phase() -> int:
 	return 1 if ratio < _hang_end_ratio else 2
 
 
+## 他是從哪裡打過來的：這一跳的起跳點；沒在跳就是現在站的地方。
+func came_from() -> Vector3:
+	return _cast_start if _in_own_jump() else _character.global_position
+
+
 ## 落地後過了幾秒（不在落地硬直裡就是 0）。
 func recovery_elapsed() -> float:
 	return _cast_time if _character.state == SlimeCharacter.State.RECOVERY else 0.0
@@ -302,7 +307,7 @@ func _can_buffer() -> bool:
 	var window := _cfg.slash_input_buffer
 	if not _character.is_local_player or window <= 0.0 or _character.controls_locked:
 		return false
-	if not _character.state in [SlimeCharacter.State.FREE, SlimeCharacter.State.STUNNED] and not _in_own_jump():
+	if not _character.state in [SlimeCharacter.State.FREE, SlimeCharacter.State.STUNNED, SlimeCharacter.State.PLAYER_SKILL] and not _in_own_jump():
 		return false
 	if _character.state != SlimeCharacter.State.RECOVERY and _in_own_jump() and _double_after_landing():
 		return true

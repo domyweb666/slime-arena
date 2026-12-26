@@ -17,6 +17,7 @@ one menu16 400 --resolution 1280x720 -- --menutest --art=flat
 one menunotch 400 --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
 one league 300 --headless res://scenes/debug/LeagueTest.tscn -- --menutest-league
 one melee 300 --headless --fixed-fps 60 res://scenes/debug/MeleeTest.tscn -- --autotest-melee
+one skill 300 --headless --fixed-fps 60 res://scenes/debug/SkillTest.tscn -- --autotest-skill
 one ragdoll 400 --headless --fixed-fps 60 res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll
 one elite 500 --headless --fixed-fps 60 res://scenes/debug/EliteTest.tscn -- --autotest-elite
 one elitelook 300 --headless --fixed-fps 60 res://scenes/debug/EliteLookTest.tscn -- --autotest-elitelook

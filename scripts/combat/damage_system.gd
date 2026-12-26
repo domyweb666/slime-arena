@@ -105,7 +105,7 @@ static func move_attack(attacker: SlimeCharacter, victim: SlimeCharacter, damage
 
 ## 這一下被擋掉：正面舉著盾（盾不會破），或身上有護盾（用掉）。from 是從哪裡打過來的。
 static func _blocked(attacker: SlimeCharacter, victim: SlimeCharacter, from: Vector3) -> bool:
-	if victim.blocks_from(from):
+	if victim.blocks_from(from, attacker):
 		GameEvents.shield_blocked.emit(victim, attacker)
 		return true
 	if not victim.items.absorb_hit():
