@@ -158,6 +158,8 @@ func _test_move(elite: Dictionary) -> void:
 	_check(not _elite.is_alive() and move.phase == SignatureMove.Phase.NONE and move.area == null, "%s：倒下就收乾淨" % id)
 	_elite.respawn(Vector3.ZERO)
 	_check(move.cooldown_left > 5.0, "%s：復活冷卻重算" % id)
+	# 剛才是測試自己先叫他復活的，遊戲排好的那次復活還會再來一次、把招式和身上的限制都清掉：等它過去。
+	await _wait(Cfg.data.respawn_delay + 0.3)
 	await _test_special(id, move)
 
 
@@ -320,8 +322,8 @@ func _test_special(id: String, move: SignatureMove) -> void:
 			await _until(func() -> bool: return _victim.limits.has(StatusLimits.Kind.NETTED), 3.0)
 			_check(not _victim.can_slash() and _victim.can_act() and is_equal_approx(_victim.current_move_speed(), _victim.stats.move_speed * 0.75), "net：被網住不能跳斬，還跑得動")
 			var caught := [0.0]
-			await _until(func() -> bool: caught[0] += get_process_delta_time(); return not _victim.limits.has(StatusLimits.Kind.NETTED), 3.0)
-			_check(caught[0] < 1.1, "net：只網住 1 秒左右（%.2f）" % caught[0])
+			await _until(func() -> bool: caught[0] += 0.0 if _victim.hit_stop.time_left > 0.0 else get_process_delta_time(); return not _victim.limits.has(StatusLimits.Kind.NETTED), 3.0)
+			_check(caught[0] < 1.1, "net：打擊停頓不算的話，只網住 1 秒左右（%.2f）" % caught[0])
 			_check(not _victim.limits.accepts(StatusLimits.Kind.NETTED), "net：剛解開不會馬上又被網住")
 			await _wait(1.1)
 			_check(_victim.limits.accepts(StatusLimits.Kind.NETTED), "net：過 1 秒才會再吃到")
@@ -355,8 +357,8 @@ func _test_special(id: String, move: SignatureMove) -> void:
 					_check(wobbly[0] > 0.6 and _elite.flat_distance_to(_victim.global_position) > 4.5, "wall：%s，彈開 %.1f 公尺再站不穩 %.2f 秒" % [case[3], _elite.flat_distance_to(_victim.global_position), wobbly[0]])
 				await _until(func() -> bool: return not move.is_casting(), 6.0)
 			move.data = EliteData.entry("wall")["move"]
-			# 前面打倒過他，遊戲自己的復活還會再來一次，會把招式清掉：等它過去。
-			await _wait(Cfg.data.respawn_delay + 0.3)
+			# 最後一下從背後砸中他就收招了：打擊停頓過了再量秒數。
+			await _wait(0.5)
 			var waits: Array[float] = []
 			for distance: float in [2.0, 9.0]:
 				await _place(distance)
