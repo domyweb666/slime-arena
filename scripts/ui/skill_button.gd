@@ -52,12 +52,12 @@ func _draw() -> void:
 		"shield":
 			_draw_shield(look.skill_text, look.skill)
 	draw_set_transform(Vector2.ZERO)
-	# 扇形細到快沒了就不畫：太細的多邊形引擎畫不出來，會報錯。
+	# 扇形太細、或剛好繞滿一圈頭尾疊在一起，引擎都畫不出來會報錯：太細不畫，滿的留一條縫。
 	if cooldown_ratio <= 0.005:
 		return
 	var points := PackedVector2Array([center])
 	for i in 33:
-		points.append(center + Vector2.from_angle(-PI * 0.5 + TAU * cooldown_ratio * i / 32.0) * (r - look.round_border))
+		points.append(center + Vector2.from_angle(-PI * 0.5 + TAU * minf(cooldown_ratio, 0.995) * i / 32.0) * (r - look.round_border))
 	draw_colored_polygon(points, Color(look.chip_fill, SHADE_ALPHA))
 	UiStyle.draw_centered_text(self, get_theme_default_font(), center, "%.1f" % cooldown_seconds, 26, Color.WHITE, 8)
 
