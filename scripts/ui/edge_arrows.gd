@@ -25,7 +25,7 @@ const ZONE_ARROW_SIZE := 24.0
 const ZONE_INSET := 1.0
 const ZONE_VIEW_MARGIN := 40.0
 ## HUD 上沒有按鈕、但一樣不能蓋到的東西（節點名稱）：排名板、右上成績、技能書、時間下面的兩行字。
-const BLOCKER_NAMES: Array[StringName] = [&"Ranking", &"Score", &"BookList", &"Notice", &"RespawnLabel"]
+const BLOCKER_NAMES: Array[StringName] = [&"Ranking", &"Score", &"BookList", &"Notice", &"RespawnLabel", &"CareerHud"]
 
 ## 這一幀的對手箭頭：{ "character", "at": Vector2, "angle": float }。由近到遠。
 var arrows: Array[Dictionary] = []

@@ -9,6 +9,7 @@ const AI_SCENE := preload("res://scenes/characters/AIPlayer.tscn")
 const HUD_SCENE := preload("res://scenes/ui/GameHUD.tscn")
 const START_SCENE_PATH := "res://scenes/main/Start.tscn"
 const LEAGUE_SCENE_PATH := "res://scenes/main/League.tscn"
+const CAREER_SCENE_PATH := "res://scenes/main/Career.tscn"
 const AUTOTEST_SCRIPT := "res://scripts/debug/autotest.gd"
 const AUTOTEST_FLAG := "--autotest"
 const SIM_SCRIPT := "res://scripts/debug/sim.gd"
@@ -58,6 +59,9 @@ var elite_intro: EliteIntro
 ## 這一場是聯賽就是聯賽進度（卡片、裝備、對手血量、記勝場都看它）；單場練習、測試是 null。
 var league: LeagueProgress
 var _league_recorded := false
+## 這一場是試玩版「打上去」就是它的進度，career_match 數這一場拿到幾個頭盔；其他是 null。
+var career: CareerProgress
+var career_match: CareerMatch
 ## 這一場是不是每人一條命（單場練習也是）：是的話血量照 GameConfig.one_life_max_hp。
 var _one_life := false
 
@@ -66,7 +70,9 @@ func _ready() -> void:
 	randomize()
 	# 模擬模式：先驗參數、固定這一場的亂數種子，才開始建場景。
 	var sim := _prepare_sim()
-	if LeagueProgress.playing and sim == null:
+	if CareerProgress.playing and sim == null:
+		career = CareerProgress.current()
+	elif LeagueProgress.playing and sim == null:
 		league = LeagueProgress.current()
 	var rules := MatchRules.for_match()
 	_one_life = rules.lives == 1
@@ -128,6 +134,11 @@ func _ready() -> void:
 		# 勝負一定就記，不等決勝特寫播完：這時關掉遊戲也算贏。
 		match_manager.decisive_kill.connect(func(_victim, _killer, winner: SlimeCharacter) -> void: _record_league(winner))
 		match_manager.match_ended.connect(_record_league)
+	if career != null:
+		career_match = CareerMatch.new()
+		career_match.name = "CareerMatch"
+		career_match.setup(match_manager, player, career)
+		add_child(career_match)
 
 	if sim == null:
 		finale = DecisiveFinale.new()
@@ -196,6 +207,8 @@ func _ready() -> void:
 	pause_menu.restart_requested.connect(_restart)
 	pause_menu.home_requested.connect(_go_home)
 	add_child(pause_menu)
+	if career != null:
+		hud.add_child(CareerHud.new(self))
 	# 畫面外的對手、縮圈往哪走的箭頭掛在 HUD 底下。
 	var edge_arrows := EdgeArrows.new()
 	edge_arrows.setup(self)
@@ -230,6 +243,8 @@ func _play_elite_intro(rules: MatchRules) -> void:
 	var match_key := "%s %d %.0f" % [rules.elites, rules.fighter_count, rules.arena_diameter]
 	if league != null:
 		match_key += " 聯賽 %d-%d" % [league.venue, league.wins]
+	elif career != null:
+		match_key += " 打上去 %d" % career.stage
 	elite_intro = EliteIntro.new()
 	elite_intro.setup(characters, camera_rig.camera, match_key)
 	elite_intro.finished.connect(func() -> void:
@@ -252,8 +267,10 @@ func _on_death_resolved(victim: SlimeCharacter, _killer: SlimeCharacter, elimina
 		camera_rig.target = match_manager.get_ranking()[0]
 
 
-## 聯賽的電腦多強看場地，單場練習看開始畫面選的。
+## 聯賽的電腦多強看場地，試玩版看第幾關，單場練習看開始畫面選的。
 func _difficulty() -> MatchSetup.Difficulty:
+	if career != null:
+		return career.stage_data()["difficulty"]
 	return league.venue_data()["difficulty"] if league != null else MatchSetup.load_difficulty()
 
 
@@ -285,7 +302,9 @@ func _spawn_character(
 	character.position = spawn_point
 	# 開場面向場地中心。
 	character.facing = (-spawn_point).normalized()
-	if league != null:
+	if career != null:
+		character.stats = career.player_stats() if is_local else LeagueData.opponent_stats(career.stage_data())
+	elif league != null:
 		character.stats = league.player_stats() if is_local else LeagueData.opponent_stats(league.venue_data())
 	elif _one_life:
 		character.stats = LeagueData.base_stats()
@@ -301,6 +320,10 @@ func _spawn_character(
 	if league != null and is_local:
 		character.inventory.keep_for_match(league.skill_books())
 		character.visual.wear(league.gear)
+	elif career != null and is_local:
+		character.inventory.keep_for_match(CareerData.books(career.owned))
+		character.visual.wear(career.worn_gear())
+		PlayerSkill.equip(character, career.skill)
 	characters.append(character)
 	return character
 
@@ -371,7 +394,7 @@ func _go_home() -> void:
 
 
 func _go_league() -> void:
-	_leave(get_tree().change_scene_to_file.bind(LEAGUE_SCENE_PATH))
+	_leave(get_tree().change_scene_to_file.bind(CAREER_SCENE_PATH if career != null else LEAGUE_SCENE_PATH))
 
 
 func _leave(change_scene: Callable) -> void:

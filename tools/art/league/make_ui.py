@@ -3,6 +3,7 @@
 # 輸出到 assets/league/，尺寸是畫布的兩倍（LeagueStyle 會縮回來，手機上才清楚）。
 import math
 import pathlib
+import sys
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -420,6 +421,48 @@ def icons():
     icon("armor", (92, 74, 54), armor)
 
 
+# 「打上去」試玩版：戰利品頭盔（沒有圓牌，跟裝備格的圖分得開）與三招的圖。單獨重畫：make_ui.py career
+def career_icons():
+    pen = Pen(192, 192)
+    # 紅色馬鬃從頭頂往後彎。
+    pen.poly([(40, 70), (48, 34), (84, 12), (128, 12), (164, 40), (176, 86), (168, 118), (150, 112), (152, 80), (134, 52), (100, 42), (70, 52), (60, 76)], RED, bevel=10)
+    # 盔體、護頰、臉的開口、眉邊與帽簷。
+    pen.poly([(44, 104), (50, 68), (74, 46), (104, 42), (134, 56), (150, 90), (152, 132), (166, 152), (144, 160), (120, 148), (112, 176), (84, 182), (62, 170), (52, 140)], STEEL, bevel=12, gloss=0.25)
+    pen.poly([(48, 112), (98, 112), (98, 126), (82, 136), (80, 172), (64, 168), (54, 140)], (44, 30, 24), bevel=2, outline=2, mottle=0.02)
+    pen.poly([(70, 112), (80, 112), (80, 142), (72, 146)], STEEL, bevel=4, outline=2)
+    pen.box(36, 96, 150, 112, GOLD, 6, bevel=6, gloss=0.2)
+    pen.ell(118, 122, 134, 138, GOLD, bevel=5)
+    save(pen.result(), "helmet_loot")
+
+    def whirl(p):
+        for start in (200, 20):
+            p.arc(96, 96, 54, start, start + 118, 12, PARCH, bevel=5)
+            a = math.radians(start + 126)
+            x, y = 96 + 54 * math.cos(a), 96 + 54 * math.sin(a)
+            tx, ty = -math.sin(a), math.cos(a)
+            nx, ny = math.cos(a), math.sin(a)
+            p.poly([(x + tx * 20, y + ty * 20), (x + nx * 17, y + ny * 17), (x - nx * 17, y - ny * 17)], PARCH, bevel=5)
+        sword(p, 64, 128, 132, 60, 12)
+    icon("whirl", (150, 52, 34), whirl)
+
+    def spear(p):
+        for x, y in ((34, 98), (52, 134), (66, 152)):
+            p.line([(x, y), (x + 26, y - 26)], 6, PARCH, bevel=3, outline=2)
+        p.line([(48, 144), (124, 68)], 9, LEATHER, bevel=4)
+        p.poly([(150, 42), (142, 84), (126, 80), (112, 66), (108, 50)], STEEL, bevel=8, gloss=0.25)
+        p.line([(108, 70), (122, 84)], 9, GOLD, bevel=4)
+    icon("spear", (52, 92, 112), spear)
+
+    def shield(p):
+        p.ell(42, 42, 150, 150, RED, bevel=12)
+        p.arc(96, 96, 49, 0, 360, 9, GOLD, bevel=5, gloss=0.2)
+        for a in (45, 135, 225, 315):
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            p.line([(96 + c * 18, 96 + s * 18), (96 + c * 42, 96 + s * 42)], 8, GOLD, bevel=4, outline=2)
+        p.ell(74, 74, 118, 118, GOLD, bevel=11, gloss=0.3)
+    icon("shield", (74, 82, 50), shield)
+
+
 def pips():
     for name, on in (("win_on", True), ("win_off", False)):
         pen = Pen(96, 96)
@@ -511,6 +554,9 @@ def venues():
 
 
 if __name__ == "__main__":
+    if "career" in sys.argv[1:]:
+        career_icons()
+        sys.exit()
     panel_wood()
     panel_stone("panel_stone", PARCH)
     panel_stone("panel_stone_on", (250, 234, 192), True)
@@ -521,4 +567,5 @@ if __name__ == "__main__":
     pips()
     venues()
     banner_big()
+    career_icons()
     print("畫好了：", len(list(OUT.glob("*.png"))), "張")

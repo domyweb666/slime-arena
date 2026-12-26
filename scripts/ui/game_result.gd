@@ -2,7 +2,7 @@ class_name GameResult
 extends Control
 ## 對戰結束畫面「場上慶祝」：鏡頭推近真的場地，前幾名在上面慶祝或難過（ResultStage），字與按鈕疊在兩邊。
 ## 外觀是聯賽那一套（LeagueStyle）：紅布標題、木板右欄。聯賽的場次左邊多一行「還要贏幾場」，
-## 贏了大按鈕是去選卡，輸了是再打一次、旁邊可以回聯賽。
+## 贏了大按鈕是去選卡，輸了是再打一次、旁邊可以回聯賽。試玩版「打上去」那一塊是拿到幾個頭盔（CareerLootLine），輸贏大按鈕都是去商店。
 ## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、倒下時還剩幾人；每隻腳下一塊名牌（名字、擊殺數）；
 ## 右邊木板：這場的名次表、這局拿到的成就（沒有就放一個快拿到的），高度跟著內容走；下面是「再來一局」「成就」「回主畫面」。
 ## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。版面照設計稿 .uiux/風格與結算-2026-12-24/results.py。
@@ -136,7 +136,7 @@ func _ready() -> void:
 
 	var small := Vector2((COLUMN_WIDTH - SMALL_GAP) * 0.5, SMALL_HEIGHT)
 	again_button = _make_button("再來一局", TouchButton.Look.PRIMARY, Vector2(COLUMN_WIDTH, AGAIN_HEIGHT), 34, "AgainButton")
-	again_button.pressed.connect(func() -> void: (league_requested if _league_won() else restart_requested).emit())
+	again_button.pressed.connect(func() -> void: (league_requested if _league_won() or _game.career != null else restart_requested).emit())
 	achievements_button = _make_button("成就", TouchButton.Look.NORMAL, small, 24, "AchievementsButton")
 	achievements_button.pressed.connect(_open_page)
 	home_button = _make_button("回主畫面", TouchButton.Look.NORMAL, small, 24, "HomeButton")
@@ -169,6 +169,8 @@ func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[Slime
 	_title.text = "你贏了！" if won else "第 %d 名" % (ranking.find(game.player) + 1)
 	_title.add_theme_color_override(&"font_color", skin.win if won else skin.text)
 	_reason.text = _reason_text(winner)
+	if won and game.career != null and game.career_match.stage == CareerData.STAGES.size() - 1:
+		_title.text = "%s打通了！" % CareerData.ARENA_NAME
 	_fill_league()
 	_reason.add_theme_color_override(&"font_color", skin.text if won else skin.gold)
 
@@ -245,7 +247,11 @@ func _fill_league() -> void:
 		_league_line.remove_child(child)
 		child.queue_free()
 	var league := _game.league
-	_league_line.visible = league != null
+	_league_line.visible = league != null or _game.career != null
+	if _game.career != null:
+		_league_line.add_child(CareerLootLine.new(_game.career_match))
+		again_button.text = "去商店"
+		return
 	if league == null:
 		return
 	var venue := league.venue_data()
