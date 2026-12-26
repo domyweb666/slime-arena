@@ -254,7 +254,7 @@ func _update_lift(real_delta: float) -> void:
 
 ## 目標站在 point 時，鏡頭該看著哪一點（含往前方偏的那一點）。
 func _focus_for(point: Vector3) -> Vector3:
-	var limit := _follow_limit()
+	var limit := _follow_limit(point)
 	return Vector3(
 		clampf(point.x + _lead.x, limit.position.x, limit.end.x),
 		0.0,
@@ -262,9 +262,13 @@ func _focus_for(point: Vector3) -> Vector3:
 	)
 
 
-## 鏡頭看著的那一點可以走的範圍（XZ）：目標貼在牆邊時，離畫面中心不超過 camera_wall_* 那幾個數。
-func _follow_limit() -> Rect2:
+## 目標站在 point 時，鏡頭看著的那一點可以走的範圍（XZ）：目標貼在牆邊時，離畫面中心不超過 camera_wall_* 那幾個數。
+func _follow_limit(point := Vector3.ZERO) -> Rect2:
 	var wall := ArenaBounds.reach_axes(_cfg.body_radius)
+	if not ArenaBounds.is_round():
+		# 橢圓的角落離牆近：照目標那一橫排、那一直排的牆算，畫面才不會有一半都是場外。
+		var share := (Vector2(point.x, point.z) / wall).clamp(-Vector2.ONE, Vector2.ONE)
+		wall *= Vector2(sqrt(1.0 - share.y * share.y), sqrt(1.0 - share.x * share.x))
 	var view := get_viewport().get_visible_rect().size
 	var half_width := _view_size * 0.5 * view.x / view.y
 	var side := maxf(wall.x - half_width * _cfg.camera_wall_side_ratio, 0.0)
