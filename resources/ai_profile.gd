@@ -60,12 +60,12 @@ const LIMITS := {
 const DIFFICULTY_TUNING := {
 	MatchSetup.Difficulty.EASY: {
 		"aim_time_scale": 1.7, "aim_time_add": 0.5, "aim_error_add": 1.45, "lead_scale": 0.35,
-		"dodge_scale": 0.25, "reaction_add": 0.3, "hesitation_add": 1.6, "patience_scale": 0.4,
+		"dodge_scale": 0.1, "reaction_add": 0.3, "hesitation_add": 1.6, "patience_scale": 0.4,
 		"punish_chance": 0.15, "escape_scale": 0.0, "max_on_target": 2.0, "daze_interval": 9.0, "daze_time": 1.2,
 	},
 	MatchSetup.Difficulty.NORMAL: {
 		"aim_time_scale": 1.6, "aim_time_add": 0.5, "aim_error_add": 1.35, "lead_scale": 0.42,
-		"dodge_scale": 0.15, "reaction_add": 0.2, "hesitation_add": 1.8, "patience_scale": 0.5,
+		"dodge_scale": 0.2, "reaction_add": 0.2, "hesitation_add": 1.8, "patience_scale": 0.5,
 		"punish_chance": 0.3, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.HARD: {

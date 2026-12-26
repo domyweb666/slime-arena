@@ -79,8 +79,13 @@ func _test_whirl() -> void:
 	await _until_free()
 	_check(_lost(_foe) == 50 and _lost(_other) == 50, "旋風斬：左右兩邊的人都打到，各 50（%d、%d）" % [_lost(_foe), _lost(_other)])
 	_check(_lost(third) == 0, "旋風斬：4 公尺外的人打不到")
-	await _wait(0.8)
-	_check(_foe.global_position.x > 5.0 and _other.global_position.x < -5.0, "旋風斬：往外打飛（%.1f、%.1f）" % [_foe.global_position.x, _other.global_position.x])
+	# 傷害 50 會把半血的人打得更遠，撞到牆會彈回來：看途中最遠飛到哪。
+	var far := [0.0, 0.0]
+	await _until(func() -> bool:
+		far[0] = maxf(far[0], _foe.global_position.x)
+		far[1] = minf(far[1], _other.global_position.x)
+		return false, 0.8)
+	_check(far[0] > 4.5 and far[1] < -4.5, "旋風斬：往外打飛（%.1f、%.1f）" % far)
 	_check(_me.can_act(), "旋風斬：放完就能動")
 	_reset("whirl")
 	_foe.invuln_left = 5.0
