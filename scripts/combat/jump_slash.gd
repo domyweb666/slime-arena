@@ -515,6 +515,11 @@ func _has_instant_book() -> bool:
 	return _character.inventory.has_book(SkillBook.Type.INSTANT)
 
 
+## 現在按下去，要蹲幾秒才離地（震波要提早這麼多秒起跳）。
+func next_windup_time() -> float:
+	return _windup_time_for(_has_instant_book())
+
+
 func _windup_time_for(instant: bool) -> float:
 	if instant:
 		return _cfg.instant_windup_time

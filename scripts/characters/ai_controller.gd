@@ -259,10 +259,10 @@ func _cooldown_move(distance: float, toward: Vector3, sideways: Vector3) -> Vect
 
 # ---------- 成名技 ----------
 
-## 躲紅區時多跑出幾公尺；躲紅區比躲落點圈容易看懂，機率加這麼多；震波到之前幾秒起跳。
+## 躲紅區時多跑出幾公尺；躲紅區比躲落點圈容易看懂，機率加這麼多；震波到之前幾秒要離地（再加上蹲下的時間就是起跳的時機）。
 const MOVE_DODGE_MARGIN := 0.6
 const MOVE_DODGE_BONUS := 0.35
-const WAVE_JUMP_AHEAD := 0.28
+const WAVE_AIR_AHEAD := 0.144
 ## 挑目標：算兩殺、三殺的人每多一殺近幾公尺；露出破綻近幾公尺；正面舉著盾遠幾公尺。
 const WORTH_PULL := 1.0
 const EXPOSED_PULL := 3.0
@@ -302,7 +302,7 @@ func _dodge_move_direction(delta: float) -> Vector3:
 			return Vector3.ZERO
 		var wave_in := move.wave_reaches_in(here)
 		if wave_in < INF and _character.can_slash():
-			if wave_in <= WAVE_JUMP_AHEAD:
+			if wave_in <= _character.slash.next_windup_time() + WAVE_AIR_AHEAD:
 				_character.slash.release_toward(_landing_inside_zone(here + move.area.way_out(here) * 2.0) - here)
 			return Vector3.ZERO
 		return move.area.way_out(here)

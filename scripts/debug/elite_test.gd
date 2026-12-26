@@ -125,7 +125,7 @@ func _test_move(elite: Dictionary) -> void:
 	while move.is_threatening() and clock < 9.0:
 		clock += get_process_delta_time()
 		var out := Vector3.ZERO
-		if id == "champion" and move.wave_reaches_in(_victim.global_position) < 0.28:
+		if id == "champion" and move.wave_reaches_in(_victim.global_position) <= _victim.slash.next_windup_time() + AIController.WAVE_AIR_AHEAD:
 			_victim.slash.release_toward(Vector3.RIGHT * 2.0)
 		elif move.area != null and move.wave_reaches_in(_victim.global_position) == INF and move.area.contains(_victim.global_position, 0.8):
 			out = move.area.way_out(_victim.global_position)

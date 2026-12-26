@@ -21,6 +21,8 @@ const ATTACK_CLIPS: Array[StringName] = [&"attack_1", &"attack_2", &"attack_3"]
 const RUN_CLIP_SPEED := 5.5
 ## 走得比這個快才算在跑。
 const RUN_MIN_SPEED := 0.6
+## 重摔起身時多留幾秒不播完（要比最慢的一格長）。
+const SLAM_TAIL := 0.05
 ## leap_slam 播到這一刻是劍砸到地，要剛好對上落地。
 const SLAM_CONTACT := 0.1
 ## 菁英自己的模型（assets/gladiator/elite/<id>.glb）：共用的貼圖與材質、會循環的動作。
@@ -288,7 +290,9 @@ func _pick_heavy_slam_clip() -> void:
 	if slash.recovery_elapsed() < SlashStyle.SLAM_HOLD:
 		_player.speed_scale = 0.0
 		return
-	_player.speed_scale = (_clip_length(&"leap_slam") - SLAM_CONTACT) / maxf(slash.recovery_time() - SlashStyle.SLAM_HOLD, 0.05)
+	# 留一點沒播完：動作要是比收招早一格播完，會從砸地的姿勢重播，閃一下。
+	var left := maxf(slash.recovery_time() - slash.recovery_elapsed(), 0.0)
+	_player.speed_scale = maxf(_clip_length(&"leap_slam") - _player.current_animation_position, 0.0) / (left + SLAM_TAIL)
 
 
 ## 樣張的身體前後倒：最高點後仰、往下砸前撲、砸地壓低；其他時候站直。

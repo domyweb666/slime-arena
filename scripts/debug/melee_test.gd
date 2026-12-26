@@ -149,7 +149,7 @@ func _test_slash_out_of_swing() -> void:
 		var hp := _foe.health.hp
 		_check(_me.slash.release_toward(Vector3(-3.0, 0.0, 0.0)) and _me.state == SlimeCharacter.State.WINDUP, "揮到 %.2f 秒接跳斬：當場起跳" % wait)
 		_check(not _me.melee.is_attacking(), "起跳後這一下普攻就作廢")
-		_check(is_equal_approx(_me.slash.windup_time(), Cfg.data.slash_windup_time), "蓄勢時間沒變")
+		_check(is_equal_approx(_me.slash.windup_time(), _me.slash.next_windup_time()), "蓄勢時間沒變")
 		await _until(func() -> bool: return _me.state == SlimeCharacter.State.FREE, 2.0)
 		_check(_foe.health.hp == hp, "作廢的那一下沒有再打到人")
 

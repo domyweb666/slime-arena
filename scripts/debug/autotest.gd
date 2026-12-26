@@ -394,7 +394,11 @@ func _test_two_hits_kill() -> void:
 	await _until(func() -> bool: return _player.state == SlimeCharacter.State.RECOVERY, 2.0)
 	_check(_dummy.health.hp == _cfg.max_hp - _cfg.slash_damage, "第一下命中：血量剩 %d" % _dummy.health.hp)
 	_check(_dummy.hit_stop.is_active() and _player.hit_stop.is_active(), "命中時攻擊者與被打的人都定格（Hit Stop）")
-	_check(is_equal_approx(Engine.time_scale, 1.0), "一般命中不動到全域時間")
+	if SlashStyle.heavy():
+		# 重摔打中時整個畫面頓一下；下面擊飛開始時要已經回到正常速度。
+		_check(is_equal_approx(Engine.time_scale, SlashStyle.FREEZE_SCALE), "重摔命中：整個畫面頓一下（時間剩 %.2f 倍）" % Engine.time_scale)
+	else:
+		_check(is_equal_approx(Engine.time_scale, 1.0), "一般命中不動到全域時間")
 	await _frames(1)
 	var shaken := _gm.camera_rig.camera
 	_check(
@@ -418,6 +422,7 @@ func _test_two_hits_kill() -> void:
 	_check(tilt.x > 0.05, "果凍晃：停頓結束後往擊飛方向（右邊）歪（%.2f, %.2f）" % [tilt.x, tilt.y])
 	await _wait(0.14)
 	_check(_dummy.state == SlimeCharacter.State.KNOCKBACK, "停頓結束後進入擊飛")
+	_check(is_equal_approx(Engine.time_scale, 1.0), "頓完時間回到正常速度")
 	_gm.feedback.child_entered_tree.disconnect(count_puff)
 	_check(puffs[0] >= 2, "擊飛煙尾：飛的路上冒煙（%d 團）" % puffs[0])
 	var tint := _dummy.visual.hurt_tint()
@@ -693,7 +698,7 @@ func _test_crowded_landing() -> void:
 	# 晚一拍＝second 蓄力完起跳時 first 已經在往下砸（還在頂端停頓就會算空中互撞）：
 	# 剩下的滯空時間 < 蓄力時間＋八成的下砸時間。照設定值算，跳躍時間調整後不用改。
 	await _until(func() -> bool:
-		var late_jump_window := _cfg.slash_windup_time + first.slash._air_time * (1.0 - _cfg.slash_hang_end_ratio) * 0.8
+		var late_jump_window := second.slash.next_windup_time() + first.slash._air_time * (1.0 - first.slash._hang_end_ratio) * 0.8
 		return first.state == SlimeCharacter.State.AIRBORNE and first.slash._air_time * (1.0 - first.slash.air_progress()) < late_jump_window, 2.0)
 	_cast(second, spot)
 	await _until(func() -> bool: return second.state == SlimeCharacter.State.AIRBORNE, 1.0)

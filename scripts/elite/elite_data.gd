@@ -62,7 +62,7 @@ const ELITES: Array[Dictionary] = [
 		"id": "champion", "name": "不敗冠軍", "line": "沒人打贏過他。震波來了就跳起來。", "hp": 1.65, "size": 1.30, "worth": 3,
 		"move": {
 			"script": preload("res://scripts/elite/moves/champion_move.gd"), "damage": 28, "warn": 0.5, "rest": 1.5, "jumps": 3, "next_warn": 0.35,
-			"wave_damage": 22, "wave_warn": 0.5, "wave_radius": 7.0, "wave_speed": 8.5, "hurt_wait": 0.7,
+			"wave_damage": 22, "wave_warn": 0.6, "wave_radius": 7.0, "wave_speed": 8.5, "hurt_wait": 0.7,
 			"near": 0.0, "far": 7.0, "wait": Vector2(8.0, 12.0),
 		},
 	},
