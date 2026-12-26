@@ -26,6 +26,9 @@ const FIZZLE_VFX_WIDTH := 1.6
 const STAND_EDGE_GAP := 0.5
 const STAND_CLEARANCE := 0.2
 const STAND_TURNS := 24
+## 場內有石頭時的備用空位：往裡面幾圈、一圈幾個。
+const STAND_INNER_RINGS := 4
+const STAND_INNER_SPOTS := 48
 ## 擋得太多、怎麼轉都不行時，被擋的那個位置每次往圈中央挪幾公尺。
 const STAND_PULL_STEP := 0.25
 
@@ -239,9 +242,33 @@ func _stand_spots(count: int, start: float, body: float) -> Array[Vector3]:
 		if spots.all(_can_stand.bind(body)):
 			return spots
 	spots = _ring_of(count, start, reach)
+	if not ArenaObstacles.blocks.is_empty():
+		return _shift_blocked(spots, reach, body)
 	for i in count:
 		while not _can_stand(spots[i], body) and spots[i].distance_to(_zone.center) > STAND_PULL_STEP:
 			spots[i] = spots[i].move_toward(_zone.center, STAND_PULL_STEP)
+	return spots
+
+
+## 場內有石頭：被擋到的人找最近的空位，離其他人至少一個身位。先找同一圈，再找裡面幾圈。
+func _shift_blocked(spots: Array[Vector3], reach: Vector2, body: float) -> Array[Vector3]:
+	var spare: Array[Vector3] = []
+	for ring in STAND_INNER_RINGS:
+		for spot in _ring_of(STAND_INNER_SPOTS, 0.0, (reach - Vector2.ONE * body * ring).max(Vector2.ZERO)):
+			if _can_stand(spot, body):
+				spare.append(spot)
+	for i in spots.size():
+		if _can_stand(spots[i], body):
+			continue
+		var nearest := INF
+		var wanted := spots[i]
+		for spot in spare:
+			var free := true
+			for j in spots.size():
+				free = free and (j == i or spots[j].distance_to(spot) >= body * 2.0 + STAND_EDGE_GAP)
+			if free and spot.distance_to(wanted) < nearest:
+				nearest = spot.distance_to(wanted)
+				spots[i] = spot
 	return spots
 
 

@@ -9,6 +9,8 @@ const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
 const CASES: Array[Vector2i] = [Vector2i(16, 4), Vector2i(20, 6), Vector2i(24, 8), Vector2i(28, 10)]
 const POINT_SAMPLES := 300
 const EPSILON := 0.001
+## 羅馬場地插在沙裡的四面盾：凸出毒圈的紅色地面，量顏色時避開。
+const SHIELDS: Array[Vector3] = [Vector3(-5.2, 0, -1.3), Vector3(5.2, 0, -1.5), Vector3(8.6, 0, 3.9), Vector3(-13.2, 0, 3.6)]
 
 var _passes := 0
 var _failures: Array[String] = []
@@ -413,6 +415,8 @@ func _test_oval_zone() -> void:
 				var at := edge - ArenaBounds.oval_inward(zone.center, zone.radius, edge) * step
 				# 靠鏡頭那邊的牆墩、柱子、橫梁會擋住後面的地板：往鏡頭這邊 5 公尺內有石頭就不看這一點。
 				if not ArenaBounds.contains(at, 0.3) or not ArenaBounds.contains(at + Vector3.BACK * 2.0) or range(11).any(func(k: int) -> bool: return ArenaObstacles.blocks_point(at + Vector3.BACK * 0.5 * k, 1.2)):
+					continue
+				if SHIELDS.any(func(shield: Vector3) -> bool: return shield.distance_to(at) < 1.2):
 					continue
 				var pixel := _gm.camera_rig.camera.unproject_position(at + Vector3.UP * SafeZone.PLANE_HEIGHT)
 				if not get_viewport().get_visible_rect().grow(-4.0).has_point(pixel):
