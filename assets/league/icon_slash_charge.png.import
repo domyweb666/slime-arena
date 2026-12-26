@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bh178uyi13h8k"
-path="res://.godot/imported/icon_attack_damage.png-d1422aa3d855bf901ef41181ac2c8527.ctex"
+uid="uid://dqg428m7bbh1v"
+path="res://.godot/imported/icon_slash_charge.png-36ec5c126bd1ee74b57ef57aa0f5e933.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/league/icon_attack_damage.png"
-dest_files=["res://.godot/imported/icon_attack_damage.png-d1422aa3d855bf901ef41181ac2c8527.ctex"]
+source_file="res://assets/league/icon_slash_charge.png"
+dest_files=["res://.godot/imported/icon_slash_charge.png-36ec5c126bd1ee74b57ef57aa0f5e933.ctex"]
 
 [params]
 

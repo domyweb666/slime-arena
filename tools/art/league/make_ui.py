@@ -335,10 +335,12 @@ def icons():
         sword(p, 96, 28, 96, 146, 14)
     icon("slash_damage", (74, 62, 92), slash_damage)
 
-    def attack_damage(p):
-        p.arc(84, 108, 58, 290, 385, 13, PARCH, bevel=6)
-        sword(p, 52, 142, 138, 50, 12)
-    icon("attack_damage", (120, 52, 34), attack_damage)
+    # 跟對戰時跳斬鈕上面的紅點一樣：從兩顆變三顆，多的那顆是金色。
+    def slash_charge(p):
+        sword(p, 96, 26, 96, 124, 12)
+        for x, c in ((56, (206, 60, 40)), (96, (206, 60, 40)), (136, GOLD)):
+            p.ell(x - 17, 122, x + 17, 156, c, bevel=8, gloss=0.25)
+    icon("slash_charge", (56, 82, 88), slash_charge)
 
     def slash_range(p):
         p.ell(38, 126, 66, 140, PARCH, bevel=3)
