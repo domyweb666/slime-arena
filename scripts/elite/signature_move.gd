@@ -96,9 +96,14 @@ func is_airborne() -> bool:
 	return false
 
 
-## 擋不擋得下從 point 打過來的攻擊。
-func blocks_from(_point: Vector3) -> bool:
+## 擋不擋得下 attacker 從 point 打過來的攻擊。
+func blocks_from(_point: Vector3, _attacker: SlimeCharacter = null) -> bool:
 	return false
+
+
+## 有事要先走過去做的地方（獵人撿矛）；沒有就是 INF。電腦看這個決定往哪走。
+func errand() -> Vector3:
+	return Vector3.INF
 
 
 ## 震波還有幾秒掃到 point（沒有要跳過去的東西就是 INF）。
@@ -136,7 +141,6 @@ func start(at: SlimeCharacter = null) -> bool:
 	_dealt.clear()
 	_touched.clear()
 	_character.slash.interrupt()
-	_character.melee.interrupt()
 	_character.velocity = Vector3.ZERO
 	_character.state = SlimeCharacter.State.SKILL
 	_enter(Phase.WARN, data["warn"])

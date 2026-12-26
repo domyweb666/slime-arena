@@ -104,7 +104,7 @@ func _test(id: String) -> void:
 	_check(_elite.is_alive() and visual._meshes.all(func(mesh: MeshInstance3D) -> bool: return mesh.visible), "%s：復活後部件都裝回身上" % id)
 
 
-## 站、跑、三下普攻、跳斬的空中與落地。
+## 站、跑、跳斬的空中與落地。
 func _shoot_basics(id: String) -> void:
 	_gm.player.global_position = Vector3(4.0, 0.0, 0.0)
 	_elite.facing = Vector3(0.6, 0.0, 0.8)
@@ -116,12 +116,6 @@ func _shoot_basics(id: String) -> void:
 	_elite.move_input = Vector2.ZERO
 	_elite.global_position = Vector3(-1.5, 0.0, 0.0)
 	_elite.facing = Vector3.RIGHT
-	for i in 3:
-		await _wait(0.1)
-		_elite.melee.request_attack()
-		await _until(func() -> bool: return _elite.melee.is_attacking() and _elite.melee.swing_time() >= MeleeAttack.HIT_TIMES[_elite.melee.step] / _elite.melee.speed_scale(), 1.0)
-		await _shot(id, "c_attack_%d" % (_elite.melee.step + 1))
-		await _until(func() -> bool: return not _elite.melee.is_attacking(), 1.5)
 	await _wait(0.4)
 	_elite.slash.reset()
 	_elite.slash.release_toward(Vector3(2.5, 0.0, 0.0))

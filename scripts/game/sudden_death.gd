@@ -3,7 +3,7 @@ extends Node3D
 ## 突然死亡（取代加時賽）：時間到、擊殺最多的有好幾個人同分，MatchManager 讓這幾個人留下、其他人出局，
 ## 發 sudden_death_started。接著這裡接手：
 ## 1. 預告：大家停手 sudden_death_announce_time 秒（HUD 蓋大字「突然死亡！」，聽 announced）。
-##    這段誰都不會受傷、出局：留下的人全部無敵（預告前就出手的跳斬、普攻、招式、炸彈、撞擊都打不到），
+##    這段誰都不會受傷、出局：留下的人全部無敵（預告前就出手的跳斬、招式、炸彈、撞擊都打不到），
 ##    安全區也先不扣人（SafeZone 問 is_truce）；預告結束還在圈外的人，那一刻才照圈外即死算。
 ##    預告一開始就把留下的人移到圈內站成一圈、面向圈中央（_line_up），開打時不會擠在一起、也沒有人在圈外。
 ## 2. 開打：留下的人血都變成 sudden_death_hp（一擊就倒，HealthComponent.set_one_hit），放開操作，發 armed。

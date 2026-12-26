@@ -54,43 +54,6 @@ static func circle_attack(
 	return result
 
 
-## 普攻：attacker 身前 direction 方向的扇形（stats 的距離與角度）打一下。誰打不到、護盾、無敵、擊殺怎麼算跟 circle_attack 一樣。
-## push_distance 大於 0 才會把人推開（第三下）；其他兩下只扣血，不打斷對方的動作。
-## 技能書（致命、震盪）只管跳斬，這裡不套。跳得比劍還高的人砍不到。
-static func cone_attack(attacker: SlimeCharacter, direction: Vector3, push_distance: float) -> AttackResult:
-	var result := AttackResult.new()
-	var blocked_by: SlimeCharacter = null
-	for node in attacker.get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
-		var victim := node as SlimeCharacter
-		if victim == attacker or not victim.is_alive() or victim.is_invulnerable():
-			continue
-		if victim.visual_height > Cfg.data.attack_reach_height or not in_cone(attacker, direction, victim.global_position, victim.extra_radius()):
-			continue
-		if _blocked(attacker, victim, attacker.global_position):
-			blocked_by = victim
-			continue
-		var push := victim.global_position - attacker.global_position
-		push.y = 0.0
-		push = push.normalized() if push.length() > 0.05 else direction
-		result.victims.append(victim)
-		if victim.receive_melee(attacker, attacker.stats.attack_damage, push, push_distance):
-			result.kills += 1
-	_bounce_off_shield(attacker, blocked_by)
-	return result
-
-
-## point 在不在 attacker 朝 direction 的普攻扇形裡（只看地面上的位置）。
-static func in_cone(attacker: SlimeCharacter, direction: Vector3, point: Vector3, extra := 0.0) -> bool:
-	var offset := point - attacker.global_position
-	offset.y = 0.0
-	if offset.length() > attacker.stats.attack_range + extra:
-		return false
-	# 疊在一起沒有方向可言，算打得到。
-	if offset.length() < 0.05:
-		return true
-	return offset.angle_to(direction) <= deg_to_rad(attacker.stats.attack_angle_deg * 0.5)
-
-
 ## 成名技打中一個人（打不打得到的範圍由招式自己算）。push_distance 是 0 就只扣血。
 ## 復活無敵、被護盾或舉著的盾擋下就沒打中，回傳 false；出招的人不會被彈開。
 static func move_attack(attacker: SlimeCharacter, victim: SlimeCharacter, damage: int, push_direction: Vector3, push_distance: float) -> bool:
@@ -99,7 +62,7 @@ static func move_attack(attacker: SlimeCharacter, victim: SlimeCharacter, damage
 	if push_distance > 0.0:
 		victim.receive_hit(attacker, damage, push_direction, push_distance)
 	else:
-		victim.receive_melee(attacker, damage, push_direction, 0.0)
+		victim.receive_light_hit(attacker, damage, push_direction)
 	return true
 
 
@@ -120,9 +83,14 @@ static func _bounce_off_shield(attacker: SlimeCharacter, blocked_by: SlimeCharac
 		return
 	var bounce := attacker.global_position - blocked_by.global_position
 	bounce.y = 0.0
+	# 正好砸在頭上、稍微過頭：照跳過來的方向彈回去，不能反而彈到他背後。
+	var came := attacker.slash.came_from() - blocked_by.global_position
+	came.y = 0.0
+	if came.dot(bounce) <= 0.0:
+		bounce = came
 	if bounce.length() < 0.05:
 		bounce = -attacker.facing
-	attacker.push_away(bounce.normalized(), Cfg.data.shield_bounce_distance)
+	attacker.push_away(bounce.normalized(), blocked_by.bounce_distance())
 
 
 ## 被打的人要往哪個方向飛（已正規化）：「從落點往外」與「從場地中心往外」照 edge_bias 加權混合。

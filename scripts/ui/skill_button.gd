@@ -1,23 +1,62 @@
 class_name SkillButton
-extends AttackButton
+extends Control
 ## 招式鈕：畫著身上那一招的圖案，點一下就放；冷卻中蓋一塊深色扇形加秒數。沒有招式就不出現。
 ## 只告訴別人「有沒有點」（take_tap），放不放得出來由 PlayerSkill 決定。
 
+const ACTIVATION_SCALE := 1.15
+const PRESS_SHRINK := 0.92
+const IDLE_ALPHA := 0.9
+const FADE_TIME := 0.1
 const POP_SCALE := 1.25
 const POP_TIME := 0.25
 const SHADE_ALPHA := 0.62
 const LINE := 0.13
 
+var radius := 47.0
+var is_pressed := false
 ## 由 HUD 每幀寫入。
 var skill_id := ""
 var cooldown_ratio := 0.0
 var cooldown_seconds := 0.0
 
+var _touch_index := -1
+var _tapped := false
 var _pop: Tween
 
 
+func _ready() -> void:
+	custom_minimum_size = Vector2.ONE * radius * 2.0
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	modulate.a = IDLE_ALPHA
+
+
 func _process(delta: float) -> void:
-	super(delta)
+	modulate.a = move_toward(modulate.a, 1.0 if is_pressed else IDLE_ALPHA, delta / FADE_TIME)
+	queue_redraw()
+
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree() or not event is InputEventScreenTouch:
+		return
+	if event.pressed:
+		if _touch_index == -1 and event.position.distance_to(global_position + size * 0.5) <= radius * ACTIVATION_SCALE:
+			_touch_index = event.index
+			is_pressed = true
+			_tapped = true
+			queue_redraw()
+			get_viewport().set_input_as_handled()
+	elif event.index == _touch_index:
+		_touch_index = -1
+		is_pressed = false
+		queue_redraw()
+		get_viewport().set_input_as_handled()
+
+
+## 放掉按著的手指（暫停、對戰結束收起來時用）。
+func release_touch() -> void:
+	_touch_index = -1
+	is_pressed = false
+	_tapped = false
 	queue_redraw()
 
 

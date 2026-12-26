@@ -5,8 +5,6 @@ extends EliteVfx
 
 const SPIN_STEPS := 32
 const SPIN_TAIL := 3.6
-## 擋下的那一刻盾面閃多久。
-const BLOCK_FLASH := 0.22
 
 var _skill: PlayerSkill
 var _shot: SpearShot

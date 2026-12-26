@@ -119,7 +119,7 @@ func _test_flinch() -> void:
 		await _reset()
 		await _frames(20)
 		var before := _head_lean(_foe)
-		_foe.receive_melee(_me, 1, Vector3.RIGHT, 0.0)
+		_foe.receive_light_hit(_me, 1, Vector3.RIGHT)
 		var most := 0.0
 		var acted := true
 		for i in 18:
@@ -131,14 +131,14 @@ func _test_flinch() -> void:
 		await _frames(12)
 		_check(absf(_head_lean(_foe) - before) < 0.06, "第一級：彈回來了（剩 %.3f）" % (_head_lean(_foe) - before))
 	await _reset()
-	_foe.receive_melee(_me, 1, Vector3.RIGHT, Cfg.data.attack_push_distance)
+	_foe.pull_to(_foe.global_position + (Vector3.RIGHT).normalized() * 1.2, 0.3, _me)
 	await _frames(4)
-	_check(not _foe.visual.ragdoll().is_active(), "普攻第三下只踉蹌，不癱軟")
+	_check(not _foe.visual.ragdoll().is_active(), "被矛拉過去只踉蹌，不癱軟")
 
 
 ## 開跟關各打一次：落點、每個狀態各幾幀要一模一樣。
 func _test_same_rules() -> void:
-	for case: Array in [["跳斬", 0], ["第三下", 1], ["炸彈", 2], ["推開", 3]]:
+	for case: Array in [["跳斬", 0], ["被拉過去", 1], ["炸彈", 2], ["推開", 3]]:
 		var results: Array[Dictionary] = []
 		for on: bool in [true, false]:
 			_config.enabled = on
@@ -146,7 +146,7 @@ func _test_same_rules() -> void:
 			await _frames(5)
 			match case[1]:
 				0: _foe.receive_hit(_me, 10, Vector3(1.0, 0.0, 0.3))
-				1: _foe.receive_melee(_me, 10, Vector3(1.0, 0.0, 0.3), Cfg.data.attack_push_distance)
+				1: _foe.pull_to(_foe.global_position + (Vector3(1.0, 0.0, 0.3)).normalized() * 1.2, 0.3, _me)
 				2: _foe.take_bomb_hit(10, Vector3(1.0, 0.0, 0.3).normalized())
 				3: _foe.push_away(Vector3(1.0, 0.0, 0.3), 5.0)
 			var frames := 0
@@ -333,7 +333,7 @@ func _test_repeated_hits() -> void:
 			_foe.health.reset()
 			var direction := Vector3.RIGHT.rotated(Vector3.UP, i * 1.3)
 			if i % 3 == 0:
-				_foe.receive_melee(_me, 1, direction, 0.0)
+				_foe.receive_light_hit(_me, 1, direction)
 			else:
 				_foe.receive_hit(_me, 1, direction)
 		await _frames(1)
@@ -574,7 +574,7 @@ func _test_finale() -> void:
 		for i in range(2, 2 + _config.max_active):
 			_gm.characters[i].receive_hit(_me, 999, Vector3.LEFT)
 		await _frames(16)
-		_foe.receive_melee(_me, 999, Vector3.RIGHT, 0.0)
+		_foe.receive_light_hit(_me, 999, Vector3.RIGHT)
 		_gm.finale.play(_foe, _me, _me)
 		var seconds := 0
 		var landed := -1
@@ -728,7 +728,7 @@ func _shot_list() -> Array[Array]:
 		["2打飛_撞牆", Vector3(5.0, 0.0, 0.0), Vector3.RIGHT, &"launch", 25, []],
 		["3打倒_往右", Vector3(-2.0, 0.0, 0.0), Vector3.RIGHT, &"kill", 35, []],
 		["3打倒_往遠處", Vector3(0.0, 0.0, 1.0), Vector3(0.4, 0.0, -1.0), &"kill", 35, ["sword_heavy", "helmet_wall", "armor_plate"]],
-		["3打倒_普攻往左", Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.3), &"kill_melee", 35, ["sword_swift", "helmet_wing", "armor_light"]],
+		["3打倒_輕打往左", Vector3(1.0, 0.0, 0.0), Vector3(-1.0, 0.0, 0.3), &"kill_light", 35, ["sword_swift", "helmet_wing", "armor_light"]],
 		["3打倒_撞牆", Vector3(5.5, 0.0, 0.0), Vector3.RIGHT, &"kill", 35, []],
 		["3打倒_往左", Vector3(2.0, 0.0, 0.0), Vector3.LEFT, &"kill", 35, []],
 		["3打倒_原地癱下甲", Vector3.ZERO, Vector3.ZERO, &"kill", 35, []],
@@ -821,21 +821,21 @@ func _strip(shot: Array) -> void:
 
 func _hit(victim: SlimeCharacter, kind: StringName, direction: Vector3) -> void:
 	match kind:
-		&"flinch": victim.receive_melee(_me, 1, direction.normalized(), 0.0)
-		&"push": victim.receive_melee(_me, 1, direction.normalized(), Cfg.data.attack_push_distance)
+		&"flinch": victim.receive_light_hit(_me, 1, direction.normalized())
+		&"push": victim.pull_to(_foe.global_position + (direction.normalized()).normalized() * 1.2, 0.3, _me)
 		&"launch": victim.receive_hit(_me, 1, direction.normalized())
 		&"kill": victim.receive_hit(_me, 999, direction.normalized())
 		&"crowd":
-			# 玩家被圍著，三個人挨跳斬、兩個人挨普攻，玩家自己也挨一下。
+			# 玩家被圍著，三個人挨跳斬、兩個人挨只扣血的招式，玩家自己也挨一下。
 			_me.receive_hit(_gm.characters[5], 1, Vector3.BACK)
 			for i: int in [1, 3, 7]:
 				_gm.characters[i].receive_hit(_gm.characters[i + 1], 1, _gm.characters[i].global_position.normalized())
 			for i: int in [2, 6]:
-				_gm.characters[i].receive_melee(_me, 1, _gm.characters[i].global_position.normalized(), 0.0)
+				_gm.characters[i].receive_light_hit(_me, 1, _gm.characters[i].global_position.normalized())
 		&"finale":
 			victim.receive_hit(_me, 999, direction.normalized())
 			_gm.finale.play(victim, _me, _me)
-		&"kill_melee": victim.receive_melee(_me, 999, direction.normalized(), 0.0)
+		&"kill_light": victim.receive_light_hit(_me, 999, direction.normalized())
 
 
 # ---------- 短片 ----------

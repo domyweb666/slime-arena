@@ -15,11 +15,11 @@ const ARENA_DIAMETER := 16.0
 ## 五關，由前往後打。fighters 含玩家自己；opponent_hp 是一般對手的血；zone_pace 是縮圈時間乘幾倍。
 ## difficulty 是電腦多強（AIProfile.DIFFICULTY_TUNING 的哪一格）。
 const STAGES: Array[Dictionary] = [
-	{"fighters": 3, "opponent_hp": 100, "zone_pace": 0.22, "elites": [], "difficulty": MatchSetup.Difficulty.EASY},
+	{"fighters": 3, "opponent_hp": 100, "zone_pace": 0.4, "elites": [], "difficulty": MatchSetup.Difficulty.EASY},
 	{"fighters": 4, "opponent_hp": 120, "zone_pace": 0.22, "elites": [], "difficulty": MatchSetup.Difficulty.EASY},
 	{"fighters": 4, "opponent_hp": 135, "zone_pace": 0.22, "elites": [], "difficulty": MatchSetup.Difficulty.NORMAL},
-	{"fighters": 5, "opponent_hp": 150, "zone_pace": 0.22, "elites": [], "difficulty": MatchSetup.Difficulty.HARD},
-	{"fighters": 5, "opponent_hp": 160, "zone_pace": 0.22, "elites": ["bull"], "difficulty": MatchSetup.Difficulty.HARD},
+	{"fighters": 5, "opponent_hp": 130, "zone_pace": 0.22, "elites": [], "difficulty": MatchSetup.Difficulty.HARD},
+	{"fighters": 5, "opponent_hp": 145, "zone_pace": 0.22, "elites": ["bull"], "difficulty": MatchSetup.Difficulty.HARD},
 ]
 
 enum Kind { SKILL, BOOK, GEAR, ABILITY }

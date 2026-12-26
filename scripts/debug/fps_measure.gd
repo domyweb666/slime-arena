@@ -80,10 +80,10 @@ func _measure_hits() -> void:
 		_foe.health.hp = _random.randi_range(35, 100)
 		_foe.receive_hit(_me, 30, Vector3.RIGHT)
 		return await _flight(_foe) / _foe.knockback.distance())
-	await _series("b 普攻第三下推開", func() -> float:
+	await _series("b 輕輕推開 1.2 公尺", func() -> float:
 		await _place(Vector3.ZERO, Vector3(-1.5, 0.0, 0.0))
 		_foe.health.hp = _foe.health.max_hp - 40
-		_foe.receive_melee(_me, 20, Vector3.RIGHT, _me.stats.attack_push_distance)
+		_foe.receive_hit(_me, 20, Vector3.RIGHT, 1.2)
 		return await _flight(_foe))
 	await _series("d 護盾彈開 3 公尺", func() -> float:
 		await _place(Vector3.ZERO, Vector3(-1.5, 0.0, 0.0))

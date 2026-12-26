@@ -1,7 +1,7 @@
 class_name GladiatorVisual
 extends Node3D
 ## 大劍客的外觀：骨架模型、動作、地面影子、腳下亮圈、護盾泡泡。只看角色的狀態決定播哪段動作，不影響任何規則。
-## 動作的播放速度去配遊戲的時間（蓄勢、滯空、普攻各要幾秒由規則決定），不是反過來。
+## 動作的播放速度去配遊戲的時間（蓄勢、滯空、招式各要幾秒由規則決定），不是反過來。
 ##
 ## 節點層級（由外到內）：HeightPivot（跳起高度、被打時歪一下，原點在腳底）→ Core（被打飛時整個人往後倒，原點在身體中央）
 ## → Yaw（面向，原點回到腳底）→ Model（gladiator.glb，正面是 +Z）。
@@ -16,7 +16,8 @@ const SKELETON_PATH := ^"GladiatorRig/Skeleton3D"
 
 ## 會循環的動作（模型檔裡沒帶循環設定）。
 const LOOPING: Array[StringName] = [&"idle", &"run", &"leap_air", &"victory"]
-const ATTACK_CLIPS: Array[StringName] = [&"attack_1", &"attack_2", &"attack_3"]
+## 揮劍的動作：旋風斬、沒有自己造型的陀螺用。
+const SWING_CLIPS: Array[StringName] = [&"attack_1", &"attack_2"]
 ## run 這段動作對應每秒跑幾公尺（照模型的 README），跑多快就照比例播，腳才不會滑。
 const RUN_CLIP_SPEED := 5.5
 ## 走得比這個快才算在跑。
@@ -36,7 +37,7 @@ const ELITE_LOOPING: Array[StringName] = [&"bull_ready", &"bull_charge", &"spin_
 const MOVE_CLIPS: Dictionary[String, Dictionary] = {
 	"bull": {"warn": &"bull_ready", "active": &"bull_charge", "rest": &"bull_crash"},
 	"net": {"strike": &"net_throw", "hit": 0.5, "rest": &"net_pull"},
-	"spin": {"warn": &"spin_ready", "active": &"spin_loop", "rest": &"spin_dizzy"},
+	"spin": {"active": &"spin_loop", "rest": &"spin_dizzy"},
 	"wall": {"warn": &"wall_hold", "strike": &"wall_bash", "hit": 0.25},
 	"triple": {"rest": &"triple_tired"},
 	"crack": {"warn": &"crack_ready", "strike": &"crack_slam", "hit": 0.13, "rest": &"crack_stuck"},
@@ -53,8 +54,7 @@ const WALL_WALK_SPEED := 0.6
 const KEPT_PARTS: Array[StringName] = [&"Body", &"Sword", &"Sword_L", &"Cape", &"Ribbons", &"NetHip", &"RopeCoil"]
 const BLEND := 0.12
 const FAST_BLEND := 0.05
-const ATTACK_BLEND := 0.08
-## 邊跑邊揮劍（或邊跑邊被砍一下）時，腿換成跑步的樣子；換過去的速度（每秒）。
+## 邊跑邊挨一下時，腿換成跑步的樣子；換過去的速度（每秒）。
 const LEG_BONES: Array[StringName] = [
 	&"upperleg.l", &"lowerleg.l", &"foot.l", &"toes.l", &"upperleg.r", &"lowerleg.r", &"foot.r", &"toes.r",
 ]
@@ -185,7 +185,6 @@ func _ready() -> void:
 	_build_model()
 	_build_shield()
 	_yaw.rotation.y = _facing_yaw()
-	GameEvents.melee_swung.connect(_on_melee_swung)
 
 
 ## 每幀更新（角色沒被 Hit Stop 凍住時）。
@@ -492,8 +491,8 @@ func _pick_free_clip() -> void:
 	if stage_scale > 0.0:
 		_play(&"victory" if stage_face == &"happy" else &"idle", BLEND)
 		return
-	# 普攻由 _on_melee_swung 開始播，播到這一下結束為止；挨一劍的那一仰也讓它播完，邊跑的話腿照樣跑（_step_legs）。
-	if _character.melee.is_attacking() or _is_playing(&"hit"):
+	# 挨一下的那一仰讓它播完，邊跑的話腿照樣跑（_step_legs）。
+	if _is_playing(&"hit"):
 		return
 	# 樣張「蓄力」：蓄越多蹲越低（起跳準備那段，照蓄了幾成停在那一格）；邊走的話腿照樣跑。
 	var charge := _character.slash.charge_ratio()
@@ -519,18 +518,13 @@ func _pick_free_clip() -> void:
 		_play(&"idle", BLEND)
 
 
-func _on_melee_swung(character: SlimeCharacter, step: int) -> void:
-	if character == _character:
-		_restart(ATTACK_CLIPS[step], ATTACK_BLEND, _character.melee.speed_scale())
-
-
-## 挨了一劍但沒被推開：上半身往 direction 推一下再彈回來，疊在正在做的動作上。
-## 布娃娃關掉就是原本的樣子：站著（或跑著）往後一仰，正在揮劍、跳斬的不打斷動作。
+## 挨了一下但沒被推開：上半身往 direction 推一下再彈回來，疊在正在做的動作上。
+## 布娃娃關掉就是原本的樣子：站著（或跑著）往後一仰，正在跳斬的不打斷動作。
 func flinch(direction: Vector3) -> void:
 	if _ragdoll.config.enabled:
 		_ragdoll.nudge(direction, false)
 		return
-	if _character.state == SlimeCharacter.State.FREE and not _character.melee.is_attacking():
+	if _character.state == SlimeCharacter.State.FREE:
 		_restart(&"hit", FAST_BLEND, 1.0)
 
 
@@ -652,7 +646,7 @@ func _step_tilt(delta: float) -> void:
 		_wobble = Vector2.ZERO
 		_wobble_velocity = Vector2.ZERO
 	_height_pivot.basis = _tilt_basis(_wobble).scaled(_height_pivot.scale)
-	# 被打飛：飛到一半倒最多，落地剛好站直。普攻推開的那一小段離地很低，照高度比例幾乎不倒。
+	# 被打飛：飛到一半倒最多，落地剛好站直。被拉過去的那一小段離地很低，照高度比例幾乎不倒。
 	var fling_target := Vector2.ZERO
 	if _character.state == SlimeCharacter.State.KNOCKBACK and not _ragdoll.is_active():
 		var push := Vector2(_character.velocity.x, _character.velocity.z)
@@ -964,7 +958,7 @@ static func _model_problem(made: Node3D) -> String:
 	var skeleton := made.get_node_or_null(SKELETON_PATH) as Skeleton3D
 	if player == null or skeleton == null:
 		return "造型檔少了 AnimationPlayer 或 Skeleton3D"
-	for clip: StringName in LOOPING + ATTACK_CLIPS + ([&"leap_start", &"leap_slam", &"hit", &"death"] as Array[StringName]):
+	for clip: StringName in LOOPING + SWING_CLIPS + ([&"leap_start", &"leap_slam", &"hit", &"death"] as Array[StringName]):
 		if not player.has_animation(clip):
 			return "造型檔少了動作 %s" % clip
 	for bone: StringName in LEG_BONES + Ragdoll.BONES + Ragdoll.POINT_BONES:

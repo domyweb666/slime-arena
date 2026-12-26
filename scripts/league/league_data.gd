@@ -9,19 +9,19 @@ extends RefCounted
 ## difficulty 是這個場地的電腦多強（AIProfile.DIFFICULTY_TUNING 的哪一格），調 AI 的人改這一欄。
 const VENUES: Array[Dictionary] = [
 	{
-		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 0, "diameter": 16.0, "lives": 1, "win_goal": 2, "opponent_hp": 135, "zone_pace": 0.22, "elites": ["bull"],
+		"id": "pit", "name": "鄉下沙坑", "fighters": 4, "kills": 0, "diameter": 16.0, "lives": 1, "win_goal": 2, "opponent_hp": 125, "zone_pace": 0.18, "elites": ["bull"],
 		"difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
-		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 0, "diameter": 20.0, "lives": 1, "win_goal": 2, "opponent_hp": 140, "zone_pace": 0.3, "elites": ["net", "spin"],
+		"id": "wood", "name": "木造鬥場", "fighters": 6, "kills": 0, "diameter": 20.0, "lives": 1, "win_goal": 2, "opponent_hp": 125, "zone_pace": 0.24, "elites": ["net", "spin"],
 		"difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
-		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 0, "diameter": 24.0, "lives": 1, "win_goal": 3, "opponent_hp": 150, "zone_pace": 0.42, "elites": ["wall", "triple"],
+		"id": "stone", "name": "石造競技場", "fighters": 8, "kills": 0, "diameter": 24.0, "lives": 1, "win_goal": 3, "opponent_hp": 130, "zone_pace": 0.34, "elites": ["wall", "triple"],
 		"difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
-		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 0, "diameter": 28.0, "lives": 1, "win_goal": 1, "opponent_hp": 150, "zone_pace": 0.5, "elites": ["crack", "spear", "champion"],
+		"id": "rome", "name": "羅馬大競技場", "fighters": 10, "kills": 0, "diameter": 28.0, "lives": 1, "win_goal": 1, "opponent_hp": 130, "zone_pace": 0.42, "elites": ["crack", "spear", "champion"],
 		"difficulty": MatchSetup.Difficulty.FINAL,
 	},
 ]
@@ -31,12 +31,12 @@ const VENUES: Array[Dictionary] = [
 const CARDS: Array[Dictionary] = [
 	{"id": "hp", "name": "血量 +20", "desc": "多挨幾下才會倒", "stat": &"max_hp", "add": {&"max_hp": 20.0}, "weight": 3, "most": 0},
 	{"id": "slash_damage", "name": "跳斬傷害 +10", "desc": "跳過去砸得更痛", "stat": &"slash_damage", "add": {&"slash_damage": 10.0}, "weight": 3, "most": 0},
-	{"id": "attack_damage", "name": "普攻傷害 +4", "desc": "每揮一劍都更痛", "stat": &"attack_damage", "add": {&"attack_damage": 4.0}, "weight": 3, "most": 0},
 	{"id": "slash_range", "name": "跳斬距離 +10%", "desc": "可以跳得更遠", "stat": &"slash_range", "percent": {&"slash_range": 0.1}, "weight": 3, "most": 0},
 	{"id": "slash_radius", "name": "跳斬範圍 +10%", "desc": "落地打到的圈更大", "stat": &"slash_radius", "percent": {&"slash_radius": 0.1}, "weight": 3, "most": 0},
 	{"id": "slash_wait", "name": "跳斬少等 0.25 秒", "desc": "更快可以再跳一次", "stat": &"slash_charge_time", "add": {&"slash_charge_time": -0.25}, "weight": 3, "most": 0},
 	{"id": "speed", "name": "跑速 +5%", "desc": "追得上，也躲得開", "stat": &"move_speed", "percent": {&"move_speed": 0.05}, "weight": 3, "most": 3},
 	{"id": "heal", "name": "打倒對手回 15 血", "desc": "每打倒一個人就補血", "stat": &"kill_heal", "add": {&"kill_heal": 15.0}, "weight": 3, "most": 0},
+	{"id": "slash_charge", "name": "跳斬多存 1 次", "desc": "都存滿的話，可以連著跳三次", "stat": &"slash_charges", "add": {&"slash_charges": 1.0}, "weight": 1, "most": 1},
 	{"id": "shock", "name": "落地震盪", "desc": "被你跳斬打中的人會暈住", "book": SkillBook.Type.SHOCK, "weight": 1, "most": 1},
 	{"id": "double", "name": "第二段斬", "desc": "跳斬落地後，可以馬上再跳一次", "book": SkillBook.Type.DOUBLE, "weight": 1, "most": 1},
 	{"id": "chain", "name": "連鎖", "desc": "用跳斬打倒人，跳斬次數全部補滿", "book": SkillBook.Type.CHAIN, "weight": 1, "most": 1},
@@ -44,11 +44,13 @@ const CARDS: Array[Dictionary] = [
 const OFFER_COUNT := 3
 ## 屬性怎麼寫給玩家看。
 const STAT_FORMATS: Dictionary[StringName, String] = {
-	&"max_hp": "%.0f", &"slash_damage": "%.0f", &"attack_damage": "%.0f", &"slash_range": "%.1f 公尺", &"slash_radius": "%.2f 公尺",
+	&"max_hp": "%.0f", &"slash_damage": "%.0f", &"slash_charges": "%.0f 次", &"slash_range": "%.1f 公尺", &"slash_radius": "%.2f 公尺",
 	&"slash_charge_time": "%.2f 秒", &"move_speed": "%.2f", &"kill_heal": "%.0f",
 }
 ## 跳斬最短要等幾秒。
-const SLASH_WAIT_MIN := 1.5
+const SLASH_WAIT_MIN := 1.2
+## 拿掉的卡 → 換成哪一張。舊存檔裡還有，讀檔時換掉（2026-12-26 普攻拿掉）。
+const RETIRED_CARDS: Dictionary[String, String] = {"attack_damage": "slash_damage"}
 
 const SLOT_SWORD := "sword"
 const SLOT_HELMET := "helmet"
@@ -57,10 +59,10 @@ const SLOT_ARMOR := "armor"
 const SLOTS: Array[String] = [SLOT_SWORD, SLOT_HELMET, SLOT_ARMOR]
 const SLOT_NAMES: Dictionary[String, String] = {SLOT_SWORD: "大劍", SLOT_HELMET: "頭盔", SLOT_ARMOR: "護甲"}
 const GEAR: Array[Dictionary] = [
-	{"id": "sword_heavy", "slot": SLOT_SWORD, "name": "重劍", "lines": ["跳斬傷害 +10", "普攻每下慢 10%"], "add": {&"slash_damage": 10.0}, "percent": {&"attack_interval": 0.1}},
-	{"id": "sword_swift", "slot": SLOT_SWORD, "name": "輕劍", "lines": ["普攻傷害 +4", "跑速 +3%"], "add": {&"attack_damage": 4.0}, "percent": {&"move_speed": 0.03}},
+	{"id": "sword_heavy", "slot": SLOT_SWORD, "name": "重劍", "lines": ["跳斬傷害 +10", "跳斬多等 0.2 秒"], "add": {&"slash_damage": 10.0, &"slash_charge_time": 0.2}},
+	{"id": "sword_swift", "slot": SLOT_SWORD, "name": "輕劍", "lines": ["跳斬少等 0.2 秒", "跑速 +3%"], "add": {&"slash_charge_time": -0.2}, "percent": {&"move_speed": 0.03}},
 	{"id": "helmet_wall", "slot": SLOT_HELMET, "name": "鐵面頭盔", "lines": ["血量 +30"], "add": {&"max_hp": 30.0}},
-	{"id": "helmet_wing", "slot": SLOT_HELMET, "name": "飛翼頭盔", "lines": ["跳斬少等 0.25 秒"], "add": {&"slash_charge_time": -0.25}},
+	{"id": "helmet_wing", "slot": SLOT_HELMET, "name": "飛翼頭盔", "lines": ["跳斬距離 +15%"], "percent": {&"slash_range": 0.15}},
 	{"id": "armor_plate", "slot": SLOT_ARMOR, "name": "鐵甲", "lines": ["血量 +40", "跑速 -3%"], "add": {&"max_hp": 40.0}, "percent": {&"move_speed": -0.03}},
 	{"id": "armor_light", "slot": SLOT_ARMOR, "name": "皮甲", "lines": ["跑速 +6%", "跳斬距離 +10%"], "percent": {&"move_speed": 0.06, &"slash_range": 0.1}},
 ]
@@ -137,15 +139,16 @@ static func opponent_stats(venue: Dictionary) -> FighterStats:
 	return stats
 
 
-## 這張卡現在還抽得到嗎：招式卡一張、跑速三張；跳斬已經等到最短就不再出。
-## 還沒選頭盔時替飛翼頭盔留一格（卡片先把等待時間降到底，那頂頭盔就白拿了）。
+## 這張卡現在還抽得到嗎：招式卡、多存一次各一張、跑速三張；跳斬再等下去會比最短還短就不再出（卡上寫少等 0.25 秒就要真的少 0.25 秒）。
+## 還沒選大劍時替輕劍留 0.2 秒（卡片先把等待時間降到底，那把劍就白拿了）。
 static func can_offer(entry: Dictionary, cards: Array[String], gear_ids: Array[String]) -> bool:
 	if entry["most"] > 0 and cards.count(entry["id"]) >= entry["most"]:
 		return false
 	if entry["id"] == "slash_wait":
-		var chose_helmet := gear_ids.any(func(id: String) -> bool: return gear(id)["slot"] == SLOT_HELMET)
-		var reserved := 0.0 if chose_helmet else 0.25
-		return player_stats(cards, gear_ids).slash_charge_time - reserved > SLASH_WAIT_MIN + 0.001
+		var chose_sword := gear_ids.any(func(id: String) -> bool: return gear(id)["slot"] == SLOT_SWORD)
+		var reserved := 0.0 if chose_sword else 0.2
+		var step: float = -entry["add"][&"slash_charge_time"]
+		return player_stats(cards, gear_ids).slash_charge_time - reserved - step > SLASH_WAIT_MIN - 0.001
 	return true
 
 

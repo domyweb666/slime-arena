@@ -1,6 +1,6 @@
 class_name StatusLimits
 extends Node
-## 身上的限制：被網住（不能跳斬、跑得慢）、手上沒武器（不能普攻）、正被拉過去、被招式震暈。
+## 身上的限制：被網住（不能跳斬、跑得慢）、手上沒武器（不能跳斬）、正被拉過去、被招式震暈。
 ## 同一種限制結束後 GUARD_TIME 秒內不會再吃到，也不會一直往後延。角色每幀呼叫 tick，定格時跟著停。
 
 enum Kind { NETTED, UNARMED, PULLED, DAZED }

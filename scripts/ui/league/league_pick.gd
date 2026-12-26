@@ -84,7 +84,7 @@ func _make_option(entry: Dictionary) -> TouchButton:
 		column.add_child(words)
 	else:
 		for line: String in entry["lines"]:
-			column.add_child(_centered(line, 25, LeagueStyle.RED if "慢" in line or "-3%" in line else LeagueStyle.INK_SUB))
+			column.add_child(_centered(line, 25, LeagueStyle.RED if "多等" in line or "-3%" in line else LeagueStyle.INK_SUB))
 	var foot := _foot(entry, is_card)
 	foot.size_flags_vertical = SIZE_EXPAND | SIZE_SHRINK_END
 	column.add_child(foot)

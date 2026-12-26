@@ -121,20 +121,19 @@ func _elites() -> Array[SlimeCharacter]:
 	return _gm.characters.filter(func(character: SlimeCharacter) -> bool: return not character.elite_id.is_empty())
 
 
-## 手指點在普攻鈕的位置：整段跳過，而且這一下不算按到普攻、搖桿。
+## 手指點在跳斬搖桿的位置：整段跳過，而且這一下不算按到搖桿。
 func _test_skip() -> void:
 	await _load_match(ROME, 10, 28.0)
 	await _wait(0.2)
 	_check(_gm.elite_intro != null, "跳過：正在放")
-	var buttons: Array[Control] = [_gm.hud.attack_button, _gm.hud.aim_stick]
-	var at := buttons[0].get_global_rect().get_center()
+	var at := _gm.hud.aim_stick.get_global_rect().get_center()
 	_tap(at, true)
 	await _wait(0.05)
 	_check(_gm.elite_intro == null and not get_tree().paused and _gm.hud.visible, "跳過：點一下就開打")
-	_check(not _gm.hud.attack_button.is_pressed and not _gm.hud.aim_stick.is_pressed and not _gm.player.melee.is_attacking(), "跳過：那一下不會變成普攻或瞄準")
+	_check(not _gm.hud.aim_stick.is_pressed and not _gm.player.slash.is_aiming, "跳過：那一下不會變成瞄準")
 	_tap(at, false)
 	await _wait(0.1)
-	_check(not _gm.player.melee.is_attacking() and _gm.player.state == SlimeCharacter.State.FREE, "跳過：手指放開也沒事")
+	_check(_gm.player.state == SlimeCharacter.State.FREE, "跳過：手指放開也沒事")
 	_check(_gm.elite_intro == null and get_viewport().get_camera_3d() == _gm.camera_rig.camera, "跳過：鏡頭回到玩家")
 
 
@@ -175,25 +174,27 @@ func _test_blocked() -> void:
 	await _quiet_match("net")
 	var hud := _gm.hud
 	var player := _gm.player
+	PlayerSkill.equip(player, "whirl")
+	await _wait(0.05)
 	var aim := func() -> BlockedMark.Reason: return hud.aim_blocked.reason
-	var attack := func() -> BlockedMark.Reason: return hud.attack_blocked.reason
-	var clean := func() -> bool: return aim.call() == BlockedMark.Reason.NONE and attack.call() == BlockedMark.Reason.NONE and hud.aim_stick.material == null and hud.attack_button.material == null and not hud.aim_blocked.visible and not hud.attack_blocked.visible
+	var skill := func() -> BlockedMark.Reason: return hud.skill_blocked.reason
+	var clean := func() -> bool: return aim.call() == BlockedMark.Reason.NONE and skill.call() == BlockedMark.Reason.NONE and hud.aim_stick.material == null and hud.skill_button.material == null and not hud.aim_blocked.visible and not hud.skill_blocked.visible
 	_check(clean.call(), "按鈕：平常是原本的顏色")
 	await _shot("button_0_normal")
 	player.catch_in_net(1.0, 0.5)
 	await _wait(0.1)
 	_check(aim.call() == BlockedMark.Reason.NET and hud.aim_stick.material != null and hud.aim_blocked.visible, "按鈕：被網住，跳斬變灰加網子圖示")
-	_check(attack.call() == BlockedMark.Reason.NONE and hud.attack_button.material == null and player.melee.can_attack(), "按鈕：被網住還能普攻，普攻鈕不變")
+	_check(skill.call() == BlockedMark.Reason.NONE and hud.skill_button.material == null and player.skill.can_start(), "按鈕：被網住還能放招式，招式鈕不變")
 	await _shot("button_1_net")
 	await _until(func() -> bool: return not player.limits.has(StatusLimits.Kind.NETTED), 2.0)
 	await _wait(0.05)
 	_check(clean.call(), "按鈕：網子解除就恢復")
 	player.daze(0.8)
 	await _wait(0.1)
-	_check(aim.call() == BlockedMark.Reason.STUN and attack.call() == BlockedMark.Reason.STUN and hud.attack_button.material != null, "按鈕：暈眩時兩顆都變灰")
+	_check(aim.call() == BlockedMark.Reason.STUN and skill.call() == BlockedMark.Reason.STUN and hud.skill_button.material != null, "按鈕：暈眩時兩顆都變灰")
 	await _shot("button_2_stun")
 	await _wait(0.55)
-	_check(player.stun_left() > 0.0 and attack.call() == BlockedMark.Reason.STUN, "按鈕：快暈完時還是灰的（剩 %.2f 秒）" % player.stun_left())
+	_check(player.stun_left() > 0.0 and skill.call() == BlockedMark.Reason.STUN, "按鈕：快暈完時還是灰的（剩 %.2f 秒）" % player.stun_left())
 	await _until(func() -> bool: return player.stun_left() <= 0.0, 2.0)
 	await _wait(0.05)
 	_check(clean.call(), "按鈕：暈完就恢復")

@@ -16,7 +16,7 @@ const MAPS: Dictionary[String, Array] = {
 	"all": [3, ["bull", "net", "spin", "wall", "triple", "crack", "spear", "champion"], true, false],
 	"fallback": [1, ["bull"], false, true],
 }
-const CARDS: Array[String] = ["heal", "heal", "slash_wait", "slash_wait", "slash_damage", "attack_damage", "double"]
+const CARDS: Array[String] = ["heal", "heal", "slash_wait", "slash_wait", "slash_damage", "slash_charge", "double"]
 const GEAR: Array[String] = ["sword_heavy", "helmet_wing", "armor_plate"]
 
 

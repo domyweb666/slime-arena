@@ -1,6 +1,6 @@
 extends Node
 ## 四個場地的新畫風截圖與用量（開發用）：中央、靠上牆、靠右牆、靠下牆、10 人混戰、整個場地，順便印面數、貼圖、繪製次數。
-## godot --path . --resolution 2532x1170 res://scenes/debug/Arena2Shot.tscn -- --autotest-arena2 --venues=16,20,24,28 --shots=center,top,right,bottom,melee,whole,props
+## godot --path . --resolution 2532x1170 res://scenes/debug/Arena2Shot.tscn -- --autotest-arena2 --venues=16,20,24,28 --shots=center,top,right,bottom,crowd,whole,props
 ## 存到 .autotest/arena2/。加 --v2 拍羅馬第二版（橢圓，只有直徑 28，檔名 28v2_*）；--cam=12 改鏡頭涵蓋的高度（公尺）；--nohud 不要介面；--nopeople 不要角色。
 
 const DIR := "res://.autotest/arena2/"
@@ -29,7 +29,7 @@ func _run() -> void:
 	ArenaDressing.rome_v2 = v2
 	Cfg.data.camera_size = _option("cam", str(Cfg.data.camera_size))[0].to_float()
 	Cfg.data.camera_size_rome = _option("cam", str(Cfg.data.camera_size_rome))[0].to_float()
-	var shots := _option("shots", "center,top,right,bottom,melee,whole")
+	var shots := _option("shots", "center,top,right,bottom,crowd,whole")
 	for venue in _option("venues", "16,20,24,28"):
 		var diameter := venue.to_int()
 		await _open(diameter)
@@ -53,8 +53,8 @@ func _run() -> void:
 			await _zone_shots(diameter)
 		if "props" in shots:
 			await _props(diameter)
-		if "melee" in shots:
-			await _melee(diameter)
+		if "crowd" in shots:
+			await _crowd(diameter)
 		if "whole" in shots:
 			await _whole(diameter)
 	get_tree().quit()
@@ -126,8 +126,8 @@ func _measure(diameter: int) -> void:
 	await _wait(0.2)
 
 
-## 10 個人擠在一起：一個在跳斬、兩個在揮劍，紅色警示與落點圈都在場上。
-func _melee(diameter: int) -> void:
+## 10 個人擠在一起：一個在跳斬，紅色警示與落點圈都在場上。
+func _crowd(diameter: int) -> void:
 	for i in gm.characters.size():
 		var a := TAU * i / 10.0 + 0.3
 		var at := Vector3(cos(a), 0, sin(a) * 0.8) * (2.2 if i % 2 else 4.0)
@@ -140,10 +140,8 @@ func _melee(diameter: int) -> void:
 	var hopper := gm.characters[9]
 	hopper.facing = (SLASH_AT - SLASH_FROM).normalized()
 	hopper.slash._start_cast(SLASH_AT)
-	gm.characters[2].melee.request_attack()
-	gm.characters[5].melee.request_attack()
 	await _wait(maxf(hopper.slash.windup_time() * 0.6, 0.05))
-	await _shot("%d_melee" % diameter, 0.0)
+	await _shot("%d_crowd" % diameter, 0.0)
 	await _wait(1.2)
 
 

@@ -3,8 +3,8 @@ extends Node
 ## 玩家輸入：把鍵盤滑鼠與手機雙搖桿都翻成同一組指令（移動向量＋瞄準點），交給角色。
 ## 戰鬥邏輯只有一套，在 SlimeCharacter / JumpSlash 裡；這裡不做任何判定。
 ##
-## 電腦：WASD 或方向鍵移動；按住滑鼠右鍵瞄準、放開施放；按住滑鼠左鍵或 J 普攻；Q 用道具；E 放招式（有裝才有）。
-## 手機：左搖桿移動；右搖桿拖曳瞄準、放開施放（拉出去再拉回中心放開 = 取消）；按住普攻鈕揮劍；點道具鈕用道具；點招式鈕放招式。
+## 電腦：WASD 或方向鍵移動；按住滑鼠左鍵或右鍵瞄準、放開施放；Q 用道具；E 放招式（有裝才有）。
+## 手機：左搖桿移動；右搖桿拖曳瞄準、放開施放（拉出去再拉回中心放開 = 取消）；點道具鈕用道具；點招式鈕放招式。
 ##       右搖桿點一下不拉 = 直接跳向射程內最近的敵人，附近沒人就往面前跳一小段（2026-12-22 多米：出招很彆扭）。
 
 const ACTIONS := {
@@ -13,7 +13,6 @@ const ACTIONS := {
 	&"move_up": [KEY_W, KEY_UP],
 	&"move_down": [KEY_S, KEY_DOWN],
 	&"use_item": [KEY_Q],
-	&"attack": [KEY_J],
 	&"use_skill": [KEY_E],
 }
 ## 右搖桿拉不到這個比例就放開，視為取消。
@@ -26,14 +25,13 @@ var _cfg: GameConfig
 var _camera: Camera3D
 var _move_stick: TouchStick
 var _aim_stick: TouchStick
-var _attack_button: AttackButton
 var _skill_button: SkillButton
 var _zone: SafeZone
 var _mouse_position := Vector2.ZERO
-var _mouse_held := false
-## 滑鼠左鍵按著；_attack_clicked 是點得比一幀還快的那一下。
-var _attack_held := false
-var _attack_clicked := false
+## 按著哪一顆滑鼠鍵在瞄準；沒按就是 MOUSE_BUTTON_NONE。
+var _mouse_held := MOUSE_BUTTON_NONE
+## 螢幕上可以點的按鈕：滑鼠點在上面不算瞄準。
+var _buttons: Array[Control] = []
 
 
 func _ready() -> void:
@@ -45,16 +43,16 @@ func _ready() -> void:
 	_register_actions()
 
 
-## 由 GameManager 把鏡頭、兩支搖桿、道具鈕、普攻鈕、招式鈕交進來。
+## 由 GameManager 把鏡頭、兩支搖桿、道具鈕、招式鈕、暫停鈕交進來。
 func setup(
-	camera: Camera3D, move_stick: TouchStick, aim_stick: TouchStick, item_button: ItemButton, attack_button: AttackButton,
-	skill_button: SkillButton,
+	camera: Camera3D, move_stick: TouchStick, aim_stick: TouchStick, item_button: ItemButton, skill_button: SkillButton,
+	pause_button: TouchButton,
 ) -> void:
 	_camera = camera
 	_move_stick = move_stick
 	_aim_stick = aim_stick
-	_attack_button = attack_button
 	_skill_button = skill_button
+	_buttons = [item_button, skill_button, pause_button]
 	_aim_stick.released.connect(_on_aim_stick_released)
 	item_button.tapped.connect(_use_item)
 
@@ -69,16 +67,15 @@ func _process(_delta: float) -> void:
 		return
 	_update_move()
 	_update_aim()
-	_update_attack()
 	if _skill_button.take_tap():
 		_use_skill()
 
 
 func _notification(what: int) -> void:
-	# 暫停時收不到放開：先當作放開了，恢復後才不會一直揮。
-	if what == NOTIFICATION_PAUSED:
-		_attack_held = false
-		_attack_clicked = false
+	# 暫停時收不到放開：先當作取消瞄準，恢復後才不會一直瞄著。
+	if what == NOTIFICATION_PAUSED and _mouse_held != MOUSE_BUTTON_NONE:
+		_mouse_held = MOUSE_BUTTON_NONE
+		_character.slash.cancel_aim()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -90,20 +87,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		_mouse_position = event.position
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		# 手機的手指會模擬成滑鼠左鍵：那不是普攻。
-		if event.device != InputEvent.DEVICE_ID_EMULATION:
-			_attack_held = event.pressed
-			_attack_clicked = _attack_clicked or event.pressed
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+	elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		# 手機的手指會模擬成滑鼠左鍵：那是搖桿的事，這裡不收。
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		_mouse_position = event.position
 		if event.pressed:
-			_mouse_held = true
-		elif _mouse_held:
-			_mouse_held = false
+			if _mouse_held == MOUSE_BUTTON_NONE and not _is_on_button(event.position):
+				_mouse_held = event.button_index
+		elif _mouse_held == event.button_index:
+			_mouse_held = MOUSE_BUTTON_NONE
 			# 放開前用最後的滑鼠位置再對一次落點。
 			_character.slash.update_aim(_mouse_ground_point())
 			_character.slash.release()
+
+
+func _is_on_button(point: Vector2) -> bool:
+	return _buttons.any(func(button: Control) -> bool: return button.is_visible_in_tree() and button.get_global_rect().has_point(point))
 
 
 func _use_item() -> void:
@@ -123,17 +123,9 @@ func _update_move() -> void:
 	_character.move_input = move
 
 
-## 按住就每幀要求出手，節奏由 MeleeAttack 管。
-func _update_attack() -> void:
-	var wanted := _attack_button.take_press() or _attack_held or _attack_clicked or Input.is_action_pressed(&"attack")
-	_attack_clicked = false
-	if wanted:
-		_character.melee.request_attack()
-
-
 func _update_aim() -> void:
 	var slash := _character.slash
-	var holding: bool = _mouse_held or _aim_stick.is_pressed
+	var holding: bool = _mouse_held != MOUSE_BUTTON_NONE or _aim_stick.is_pressed
 	if not holding:
 		return
 	# 按著的期間如果被打斷（受擊、自己剛落地），能動之後自動接回瞄準。

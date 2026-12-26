@@ -41,6 +41,7 @@ func _run() -> void:
 	_test_offers()
 	_test_saves()
 	_test_beaten_saves()
+	_test_retired_cards()
 	_test_setup_saves()
 	_clean()
 	await _test_full_run()
@@ -151,15 +152,15 @@ func _test_offers() -> void:
 			seen[id] = seen.get(id, 0) + 1
 	_check(distinct, "抽 600 次，每次都是三張不同的")
 	_check(seen.size() == LeagueData.CARDS.size(), "每張卡都抽得到")
-	_check(seen["shock"] < seen["hp"] and seen["double"] < seen["hp"] and seen["chain"] < seen["hp"], "招式卡比較少見（震盪 %d 次、血量 %d 次）" % [seen["shock"], seen["hp"]])
+	_check(seen["shock"] < seen["hp"] and seen["double"] < seen["hp"] and seen["chain"] < seen["hp"] and seen["slash_charge"] < seen["hp"], "招式卡、多存一次比較少見（震盪 %d 次、血量 %d 次）" % [seen["shock"], seen["hp"]])
 	_check(_offerable("speed", ["speed", "speed"], []) and not _offerable("speed", ["speed", "speed", "speed"], []), "跑速最多三張")
-	for id: String in ["shock", "double", "chain"]:
+	for id: String in ["shock", "double", "chain", "slash_charge"]:
 		_check(not _offerable(id, [id], []), "%s 拿過就不再出現" % id)
-	var waits := ["slash_wait", "slash_wait", "slash_wait"]
-	_check(_offerable("slash_wait", waits.slice(0, 2), []) and not _offerable("slash_wait", waits, []), "沒選頭盔前，少等最多三張（留一格給飛翼頭盔）")
-	_check(not _offerable("slash_wait", waits, ["sword_heavy", "helmet_wing"]), "三張加飛翼頭盔剛好到底，不再出現")
-	_check(_offerable("slash_wait", waits, ["sword_heavy", "helmet_wall"]), "選了鐵面頭盔，還可以再拿一張少等")
-	_check(is_equal_approx(LeagueData.player_stats(_ids(waits + waits), _ids(["sword_heavy", "helmet_wing"])).slash_charge_time, 1.5), "跳斬最短等 1.5 秒")
+	var waits := ["slash_wait", "slash_wait", "slash_wait", "slash_wait"]
+	_check(_offerable("slash_wait", waits.slice(0, 1), []) and not _offerable("slash_wait", waits.slice(0, 2), []), "沒選大劍前，少等最多兩張（留 0.2 秒給輕劍）")
+	_check(_offerable("slash_wait", waits.slice(0, 1), ["sword_swift"]) and not _offerable("slash_wait", waits.slice(0, 2), ["sword_swift"]), "選了輕劍，少等最多兩張，每張都少滿 0.25 秒")
+	_check(_offerable("slash_wait", waits.slice(0, 3), ["sword_heavy"]) and not _offerable("slash_wait", waits, ["sword_heavy"]), "選了重劍，少等可以拿到四張")
+	_check(is_equal_approx(LeagueData.player_stats(_ids(waits + waits), _ids(["sword_swift"])).slash_charge_time, 1.2), "跳斬最短等 1.2 秒")
 
 
 func _offerable(id: String, cards: Array, gear: Array) -> bool:
@@ -200,6 +201,24 @@ func _test_saves() -> void:
 		)
 		_check(kept.size() == 1 and FileAccess.get_file_as_string("user://" + kept[0]) == cases[case], "壞存檔（%s）：原本那份留著" % case)
 		_check(loaded.save() and LeagueProgress.load_saved().notice.is_empty(), "壞存檔（%s）：之後照常能存" % case)
+
+
+## 2026-12-26 拿掉的「普攻傷害」卡：舊存檔裡有也不算壞檔，換成跳斬傷害，其他進度都在。
+func _test_retired_cards() -> void:
+	var cases: Dictionary[String, Array] = {
+		"手上有兩張": [{"cards": "[\"attack_damage\", \"hp\", \"attack_damage\"]"}, ["slash_damage", "hp", "slash_damage"], []],
+		"三張裡有一張": [{"cards": "[\"hp\"]", "offered": "[\"attack_damage\", \"hp\", \"heal\"]"}, ["hp"], ["slash_damage", "hp", "heal"]],
+		"三張裡已經有跳斬傷害": [{"cards": "[\"hp\"]", "offered": "[\"slash_damage\", \"attack_damage\", \"heal\"]"}, ["hp"], ["slash_damage", "hp", "heal"]],
+	}
+	for case in cases:
+		_clean()
+		var file := FileAccess.open(LeagueProgress.TEST_PATH, FileAccess.WRITE)
+		file.store_string(_save_text(cases[case][0]))
+		file.close()
+		var loaded := LeagueProgress.load_saved()
+		_check(loaded.notice.is_empty() and _broken_files().is_empty() and loaded.cards == _ids(cases[case][1]) and loaded.offered == _ids(cases[case][2]), "舊存檔有拿掉的卡（%s）：換成別的卡，進度還在 %s／%s" % [case, loaded.cards, loaded.offered])
+		_check(loaded.save() and LeagueProgress.load_saved().cards == loaded.cards, "舊存檔有拿掉的卡（%s）：再存再讀一樣" % case)
+	_clean()
 
 
 ## 打倒過的菁英：舊存檔沒有這一欄、這一欄壞掉，其他進度都要在。

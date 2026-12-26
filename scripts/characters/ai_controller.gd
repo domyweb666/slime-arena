@@ -10,9 +10,10 @@ extends Node
 ## 冷卻中順路撿附近的技能書與問號箱、不打復活無敵中的人、
 ## 前面有木箱或場內的石頭就繞過去（卡住就往側邊走一下脫困）、沒人可打時去打附近的木箱拿問號箱、
 ## 身上有道具就照簡單規則用掉。
-## 普攻：跳斬是主要打法，普攻用在貼身、跳斬還沒回來、對手露出破綻或剩幾下就倒的時候；揮完一組就退開，不站著互砍。
+## 只會跳斬。冷卻中不呆站：太遠就靠近、太近就退開，繞到「自己在內側、對手在外側」（舉盾的人就繞到背後）的角度；
+## 有人跳斬打空，看機率（punish_chance）趁他落地收招跳過去罰他。
 ## 人多時：同一個人最多被 max_on_target 隻同時盯上，其他的去找別人打；被圍住會先跳開。
-## 只透過 move_input、MeleeAttack.request_attack() 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
+## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
 ## 所以血量、傷害、冷卻跟玩家完全同一套規則。
 
 const GROUP := &"ai_controllers"
@@ -74,13 +75,13 @@ const STUCK_CHECK_TIME := 0.5
 const STUCK_MIN_MOVE := 0.15
 const UNSTICK_TIME := 0.5
 
-## 普攻：對手進到「劍的長度 × 這個比例」才揮（太邊緣的他退一步就揮空）；靠到「× CLOSE」就不再往前擠。
-const SWING_RANGE_RATIO := 0.95
-const SWING_CLOSE_RATIO := 0.75
-## 停這麼多秒沒揮，就當作新的一組。
-const SWING_GROUP_GAP := 0.8
-## 跳斬再這麼多秒就回來，不為了普攻特地靠過去。
-const MELEE_SKIP_READY_IN := 0.3
+## 冷卻中跟目標的距離超過「想保持的距離 × 這個比例」就靠過去，不在遠處空繞。
+const FAR_RATIO := 1.25
+## 換邊繞的時候，有這麼多機率挑好角度那一邊（其餘隨便，才不會每次都一樣）。
+const GOOD_SIDE_CHANCE := 0.65
+## 看到有人打空之後這麼多秒內都算在罰他；瞄準時間縮成幾成。
+const PUNISH_WINDOW := 1.2
+const PUNISH_AIM_TIME_SCALE := 0.5
 ## 被圍：這麼近之內有 2 個以上打得到的人（血還多就要 3 個），跳到離大家最遠的地方；試幾個方向、跳射程的幾成。
 const CROWD_DISTANCE := 3.2
 const CROWD_HURT_RATIO := 0.6
@@ -138,10 +139,8 @@ var _scan_left := 0.0
 var _casters: Array[SlimeCharacter] = []
 ## 找不到目標時，過幾秒再找。
 var _search_wait := 0.0
-## 普攻：這一組揮了幾下、距離上一下幾秒、還要休息幾秒才再揮。
-var _swings := 0
-var _since_swing := INF
-var _melee_rest_left := 0.0
+## 還要罰他（_target）幾秒。
+var _punish_left := 0.0
 ## 被圍之後幾秒內不再判斷要不要跳開。
 var _crowd_wait := 0.0
 ## 幾秒後開始發呆、還要發呆幾秒。
@@ -159,7 +158,7 @@ func _ready() -> void:
 	add_to_group(GROUP)
 	_scan_left = randf() * SCAN_INTERVAL
 	GameEvents.slash_started.connect(_on_slash_started)
-	GameEvents.melee_swung.connect(_on_melee_swung)
+	GameEvents.slash_landed.connect(_on_slash_landed)
 	GameEvents.character_hit.connect(_on_character_hit)
 
 
@@ -211,6 +210,11 @@ func _process(delta: float) -> void:
 	if dodge_move == Vector3.ZERO and _use_signature():
 		return
 	var zone_move := _zone_return_direction()
+	# 矛還插在地上：先走過去拔。
+	if _character.signature != null and _character.signature.errand() != Vector3.INF:
+		_character.slash.cancel_aim()
+		_set_move(_by_priority(_walk_to(_character.signature.errand()), zone_move, dodge_move))
+		return
 	# 必殺球出現時，離球最近的幾隻去搶（其他照常打人）。
 	if _chase_orb(delta, zone_move, dodge_move):
 		return
@@ -237,25 +241,16 @@ func _process(delta: float) -> void:
 	var sideways := Vector3(-toward.z, 0.0, toward.x) * _strafe_sign
 	var move := Vector3.ZERO
 
-	if _is_mid_combo(distance):
-		# 這一組還沒揮完：先揮完再接跳斬。
-		_character.slash.cancel_aim()
-		move = _melee_move(distance, toward, sideways)
-	elif _character.can_slash() and _should_engage():
+	if _character.can_slash() and _should_engage():
 		move = _update_attack(delta, distance, toward, sideways)
 	else:
 		_character.slash.cancel_aim()
-		if _wants_melee(distance):
-			move = _melee_move(distance, toward, sideways)
-		else:
-			move = _cooldown_move(distance, toward, sideways)
+		move = _cooldown_move(distance, toward, sideways)
 
-	if dodge_move == Vector3.ZERO:
-		_swing_if_close()
 	_set_move(_by_priority(move, zone_move, dodge_move))
 
 
-## 冷卻中（或復活無敵還放不出來、還在等對手露出破綻）：太近就退開，其餘時間繞著目標走。
+## 冷卻中（或復活無敵還放不出來、還在等對手露出破綻）：太近就退開，太遠就靠過去，其餘時間繞著目標走。
 ## 附近有還沒拿過的技能書（或身上沒道具時的問號箱）就先去撿。
 func _cooldown_move(distance: float, toward: Vector3, sideways: Vector3) -> Vector3:
 	var pickup_move := _pickup_direction()
@@ -264,7 +259,16 @@ func _cooldown_move(distance: float, toward: Vector3, sideways: Vector3) -> Vect
 	var keep_distance := _character.stats.slash_range * _profile.keep_distance_ratio
 	if distance < keep_distance:
 		return _stay_home((sideways * 0.6 - toward).normalized())
+	if distance > keep_distance * FAR_RATIO:
+		return _stay_home((sideways * 0.6 + toward).normalized())
 	return _stay_home(sideways)
+
+
+## 走到 point，到了就停。
+func _walk_to(point: Vector3) -> Vector3:
+	var offset := point - _character.global_position
+	offset.y = 0.0
+	return offset.normalized() if offset.length() > 0.4 else Vector3.ZERO
 
 
 # ---------- 成名技 ----------
@@ -319,58 +323,22 @@ func _dodge_move_direction(delta: float) -> Vector3:
 	return Vector3.ZERO
 
 
-# ---------- 普攻 ----------
+# ---------- 趁人落地收招 ----------
 
-func _on_melee_swung(attacker: SlimeCharacter, _step: int) -> void:
-	if attacker != _character:
+## 附近有人跳斬打空：現在跳得過去，就看機率決定要不要馬上罰他。已經夠多隻盯著他就算了。
+func _on_slash_landed(attacker: SlimeCharacter, _at: Vector3, victims: Array, _kills: int) -> void:
+	if attacker == _character or not victims.is_empty() or _punish_left > 0.0 or not _character.can_slash() or not _can_be_hit(attacker):
 		return
-	_swings += 1
-	_since_swing = 0.0
-	if _swings >= roundi(_profile.melee_combo):
-		_swings = 0
-		_melee_rest_left = _character.melee.swing_length() + _profile.melee_rest
-
-
-## 貼著對手、這一組還沒揮完（跳斬留到揮完再接）；最後一下要等劍真的揮到人。已經在瞄準就不插進來。
-func _is_mid_combo(distance: float) -> bool:
-	if _character.slash.finisher.is_active():
-		return false
-	var melee := _character.melee
-	if melee.is_attacking() and melee.swing_time() < MeleeAttack.HIT_TIMES[melee.step] / melee.speed_scale():
-		return true
-	return (
-		_melee_rest_left <= 0.0 and melee.can_attack() and not _character.slash.is_aiming
-		and distance <= _character.stats.attack_range * SWING_RANGE_RATIO
-	)
-
-
-## 要不要靠過去普攻：跳斬一時回不來，而且對手貼著我、露出破綻，或剩幾下普攻就倒。
-func _wants_melee(distance: float) -> bool:
-	if _melee_rest_left > 0.0 or not _character.melee.can_attack():
-		return false
-	var reach := _character.stats.attack_range
-	if distance <= reach:
-		return true
-	if distance > _profile.melee_chase or _character.slash.ready_in() < MELEE_SKIP_READY_IN:
-		return false
-	return (
-		_is_cooling_down(_target) or _target.state == SlimeCharacter.State.STUNNED
-		or _target.health.hp <= _character.stats.attack_damage * _profile.melee_finish_swings
-	)
-
-
-func _melee_move(distance: float, toward: Vector3, sideways: Vector3) -> Vector3:
-	if distance > _character.stats.attack_range * SWING_CLOSE_RATIO:
-		return toward
-	return sideways * 0.5
-
-
-## 有人在劍的範圍裡就揮。
-func _swing_if_close() -> void:
-	if _melee_rest_left > 0.0 or _character.slash.is_aiming or not _character.melee.can_attack():
+	if _character.flat_distance_to(attacker.global_position) > _character.stats.slash_range * _profile.attack_range_ratio:
 		return
-	if _nearest_enemy_distance() <= _character.stats.attack_range * SWING_RANGE_RATIO:
-		_character.melee.request_attack()
+	if randf() >= _profile.punish_chance or _watchers_of(attacker) >= roundi(_profile.max_on_target):
+		return
+	if _target != attacker:
+		_character.slash.cancel_aim()
+		_same_target_time = 0.0
+	_target = attacker
+	_retarget_left = maxf(_retarget_left, PUNISH_WINDOW)
+	_punish_left = PUNISH_WINDOW
 
 
 # ---------- 人多時 ----------
@@ -471,9 +439,9 @@ func _without_outward(move: Vector3, inward: Vector3) -> Vector3:
 
 
 ## 冷卻好了要不要現在就打：先愣一下（hesitation，難度用）；目標有破綻（剛跳完還在冷卻、暈著、殘血）馬上打，
-## 不然等到 engage_patience 秒過了才主動出手。身上有三連斬就不等。
+## 不然等到 engage_patience 秒過了才主動出手。身上有三連斬、正要罰打空的人就不等。
 func _should_engage() -> bool:
-	if _character.slash.is_aiming or _character.slash.finisher.is_active():
+	if _character.slash.is_aiming or _character.slash.finisher.is_active() or _punish_left > 0.0:
 		return true
 	if _ready_time < _profile.hesitation:
 		return false
@@ -627,11 +595,8 @@ func _update_memory(delta: float) -> void:
 	_clock += delta
 	_same_target_time += delta
 	_ready_time = _ready_time + delta if _character.can_slash() else 0.0
-	_melee_rest_left = maxf(_melee_rest_left - delta, 0.0)
+	_punish_left = maxf(_punish_left - delta, 0.0)
 	_crowd_wait = maxf(_crowd_wait - delta, 0.0)
-	_since_swing += delta
-	if _since_swing > SWING_GROUP_GAP and not _character.melee.is_attacking():
-		_swings = 0
 	_scan_left -= delta
 	if _scan_left <= 0.0:
 		_scan()
@@ -651,7 +616,17 @@ func _update_strafe(delta: float) -> void:
 	_strafe_left -= delta
 	if _strafe_left <= 0.0:
 		_strafe_left = _profile.strafe_time * randf_range(0.55, 1.45)
-		_strafe_sign = -_strafe_sign
+		_strafe_sign = _good_side() if randf() < GOOD_SIDE_CHANCE else -_strafe_sign
+
+
+## 往哪邊繞才會站到好角度：對手舉著盾就是他背後；不然是他的內側（打中會把他往圈外推）。
+func _good_side() -> float:
+	if _target == null:
+		return -_strafe_sign
+	var there := _target.global_position
+	var wanted := there - _target.facing if _target.blocks_from(_character.global_position) else there + (_safe_center - there).normalized()
+	var toward := there - _character.global_position
+	return 1.0 if Vector3(-toward.z, 0.0, toward.x).dot(wanted - there) >= 0.0 else -1.0
 
 
 ## 有人的落點圈罩到我：擲一次骰子決定閃不閃，反應時間過後往圈外跑。不閃就回傳零向量。
@@ -1072,8 +1047,10 @@ func _attack_range_ratio() -> float:
 	return _profile.attack_range_ratio
 
 
-## 瞄準時間的倍數：有三連斬時縮短。
+## 瞄準時間的倍數：有三連斬、罰打空的人時縮短。
 func _aim_time_scale() -> float:
+	if _punish_left > 0.0:
+		return PUNISH_AIM_TIME_SCALE
 	return FINISHER_AIM_TIME_SCALE if _character.slash.finisher.is_active() else 1.0
 
 

@@ -41,14 +41,14 @@ func _ready() -> void:
 
 ## start_height：被打當下如果人在空中，從那個高度開始掉。distance：這次滑出去幾公尺（還沒乘受傷倍率）。
 ## 一定要在扣完血之後才呼叫，倍率才會照「被打之後剩下的血」算。
-## duration、height：普攻那種輕輕推一下的自己給；負的就用 GameConfig 的擊飛時間與高度。
+## duration、height：被矛拉過去的自己給；負的就用 GameConfig 的擊飛時間與高度。
 func start(direction: Vector3, start_height: float, distance: float, duration := -1.0, height := -1.0) -> void:
 	assert(distance >= 0.0, "擊飛距離不能是負的：%.2f" % distance)
 	assert(_cfg.knockback_time > 0.0, "knockback_time 要大於 0：%.2f" % _cfg.knockback_time)
 	var multiplier := hurt_multiplier(_character.health.ratio())
 	_direction = Vector3(direction.x, 0.0, direction.z).normalized()
 	_distance = distance * multiplier
-	# 樣張「裂地」：一開始衝得更猛、後面更慢，彈得高一點；距離與時間不變，所以落點一樣。普攻那種自己給高度的輕推不套。
+	# 樣張「裂地」：一開始衝得更猛、後面更慢，彈得高一點；距離與時間不變，所以落點一樣。自己給高度的（被拉過去）不套。
 	_power = SlashStyle.KNOCK_POWER if SlashStyle.cracking() and height < 0.0 else 2.0
 	_height = (SlashStyle.KNOCK_HEIGHT if _power > 2.0 else _cfg.knockback_height) if height < 0.0 else height
 	_duration = (_cfg.knockback_time if duration < 0.0 else duration) * pow(multiplier, _cfg.knockback_hurt_time_share)

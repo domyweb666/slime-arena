@@ -10,7 +10,7 @@ const SHOTS_FLAG := "--autotest-shots"
 const ROUNDS_FLAG := "--rounds="
 const SHOT_DIR := "res://.autotest/sudden/"
 ## 預告前就出手的攻擊，每一種都先在平常時確認真的會打死人。
-const THREATS: Array[String] = ["跳斬", "普攻", "菁英招式", "炸彈", "撞擊"]
+const THREATS: Array[String] = ["跳斬", "菁英招式", "炸彈", "撞擊"]
 ## 電腦的隊伍色不准落在這段色相（綠）。
 const GREEN_HUE := Vector2(0.19, 0.46)
 const MIN_COLOR_GAP := 0.1
@@ -128,10 +128,6 @@ func _test_threat(threat: String, truce: bool) -> void:
 		"跳斬":
 			attacker.slash.release_toward(victim.global_position - attacker.global_position)
 			await _until(func() -> bool: return attacker.state == SlimeCharacter.State.AIRBORNE, 2.0)
-		"普攻":
-			_put(2, Vector3(-0.4, 0.0, 0.0))
-			attacker.facing = Vector3.RIGHT
-			attacker.melee.request_attack()
 		"菁英招式":
 			_put(1, Vector3(-3.0, 0.0, 0.0))
 			_put(2, Vector3(0.0, 0.0, 3.0))
@@ -219,7 +215,7 @@ func _test_line_up(tied: int) -> void:
 	var gap := INF
 	var facing := 1.0
 	for a in fighters:
-		clean = clean and a.is_alive() and a.state == SlimeCharacter.State.FREE and a.visual_height == 0.0 and not a.melee.is_attacking()
+		clean = clean and a.is_alive() and a.state == SlimeCharacter.State.FREE and a.visual_height == 0.0
 		clean = clean and not a.limits.has(StatusLimits.Kind.NETTED) and not a.limits.has(StatusLimits.Kind.DAZED)
 		clean = clean and ArenaBounds.contains(a.global_position, a.solid_radius()) and not Crate.blocks(get_tree(), a.global_position, a.solid_radius())
 		var to_center := zone.center - a.global_position
@@ -509,7 +505,7 @@ func _measure(rounds: int) -> void:
 		var clock := 0.0
 		var blow := [""]
 		var note := func(_victim: SlimeCharacter, killer: SlimeCharacter) -> void:
-			blow[0] = "炸彈" if killer == null else ("普攻" if killer.melee.is_attacking() else "跳斬")
+			blow[0] = "炸彈" if killer == null else "人打的"
 		GameEvents.character_died.connect(note)
 		while mm.is_running() and clock < 60.0:
 			clock += get_process_delta_time()

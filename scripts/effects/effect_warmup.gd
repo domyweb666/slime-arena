@@ -21,7 +21,6 @@ const SHADERS: Array[Shader] = [
 	preload("res://shaders/finisher_orb.gdshader"),
 	preload("res://shaders/finisher_halo.gdshader"),
 	preload("res://shaders/gladiator_ghost.gdshader"),
-	preload("res://shaders/slash_arc.gdshader"),
 	preload("res://shaders/style2/glow_mark.gdshader"),
 	preload("res://shaders/style2/elite_glow.gdshader"),
 	preload("res://shaders/style2/bubble.gdshader"),

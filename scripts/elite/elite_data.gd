@@ -19,22 +19,22 @@ const ELITES: Array[Dictionary] = [
 	{
 		"id": "net", "name": "漁夫", "line": "被網住就跳不起來，往旁邊跑。", "hp": 1.3, "size": 1.12, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/net_move.gd"), "damage": 20, "warn": 0.6, "rest": 1.0, "hold": 1.5, "slow": 0.5,
+			"script": preload("res://scripts/elite/moves/net_move.gd"), "damage": 20, "warn": 0.6, "rest": 1.0, "hold": 1.0, "slow": 0.75,
 			"length": 7.0, "width": 2.0, "speed": 24.0, "near": 1.5, "far": 6.0, "wait": Vector2(8.0, 12.0),
 		},
 	},
 	{
-		"id": "spin", "name": "陀螺", "line": "他轉起來別靠近，等他頭暈。", "hp": 1.3, "size": 1.12, "worth": 2,
+		"id": "spin", "name": "陀螺", "line": "他會跳過來轉圈，等他頭暈再砸。", "hp": 1.3, "size": 1.12, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/spin_move.gd"), "damage": 16, "warn": 0.7, "rest": 1.5, "time": 2.0, "every": 0.5,
-			"radius": 2.4, "speed": 2.6, "near": 0.0, "far": 3.0, "wait": Vector2(8.0, 12.0),
+			"script": preload("res://scripts/elite/moves/spin_move.gd"), "damage": 30, "warn": 0.7, "rest": 1.5, "jumps": 1, "time": 1.8, "every": 0.5,
+			"spin_damage": 16, "radius": 2.4, "speed": 2.8, "near": 0.0, "far": 6.5, "wait": Vector2(8.0, 12.0),
 		},
 	},
 	{
-		"id": "wall", "name": "鐵牆", "line": "正面打不動他，繞到背後。", "hp": 1.5, "size": 1.18, "worth": 2,
+		"id": "wall", "name": "鐵牆", "line": "正面砸會被彈開，跳到他背後砸。", "hp": 1.5, "size": 1.18, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/guard_move.gd"), "damage": 30, "warn": 3.0, "hold_min": 1.5, "red": 0.5, "rest": 0.6, "angle": 140.0,
-			"radius": 3.4, "push": 4.0, "speed": 3.0, "turn_deg": 120.0, "near": 0.0, "far": 3.8, "wait": Vector2(8.0, 12.0),
+			"script": preload("res://scripts/elite/moves/guard_move.gd"), "damage": 30, "warn": 3.0, "hold_min": 1.5, "red": 0.5, "rest": 0.6, "angle": 120.0,
+			"bounce": 5.0, "stagger": 0.8, "radius": 3.4, "push": 4.0, "speed": 3.0, "turn_deg": 120.0, "near": 0.0, "far": 6.0, "wait": Vector2(8.0, 12.0),
 		},
 	},
 	{
@@ -52,9 +52,9 @@ const ELITES: Array[Dictionary] = [
 		},
 	},
 	{
-		"id": "spear", "name": "獵人", "line": "長矛會把你拉過去，丟出來就閃。", "hp": 1.5, "size": 1.12, "worth": 2,
+		"id": "spear", "name": "獵人", "line": "矛丟出來就閃，他去撿矛時砸他。", "hp": 1.5, "size": 1.12, "worth": 2,
 		"move": {
-			"script": preload("res://scripts/elite/moves/spear_move.gd"), "damage": 35, "warn": 0.6, "rest": 0.4, "unarmed": 2.5,
+			"script": preload("res://scripts/elite/moves/spear_move.gd"), "damage": 35, "warn": 0.6, "rest": 0.4, "unarmed": 6.0, "pick": 0.5,
 			"length": 9.0, "width": 1.4, "speed": 30.0, "near": 3.0, "far": 8.0, "wait": Vector2(8.0, 12.0),
 		},
 	},
@@ -76,13 +76,12 @@ static func entry(id: String) -> Dictionary:
 	return {}
 
 
-## 把同場對手的屬性改成這個菁英的：血更多、體型更大，劍也跟著長一點。
+## 把同場對手的屬性改成這個菁英的：血更多、體型更大。
 static func apply_stats(stats: FighterStats, id: String) -> void:
 	var elite := entry(id)
 	assert(not elite.is_empty(), "不認得的菁英：%s" % id)
 	stats.max_hp = roundi(stats.max_hp * float(elite["hp"]))
 	stats.body_scale = elite["size"]
-	stats.attack_range *= stats.body_scale
 
 
 ## 造型做好了就有這個檔；沒有就先用放大的一般大劍客。

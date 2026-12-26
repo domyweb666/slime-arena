@@ -6,9 +6,11 @@ extends Node3D
 const MODEL := preload("res://assets/gladiator/elite/spear_flying.glb")
 const HEIGHT := 1.05
 const STUCK_TIME := 0.7
-const STUCK_TILT := 0.75
 ## 矛尖離石頭這麼近就算插到了。
 const STONE_GAP := 0.15
+const STUCK_TILT := 1.05
+## 握把到地面那一點的長度（尖端離握把 2.08，插進土裡一點）。
+const STUCK_LENGTH := 1.85
 
 var origin := Vector3.ZERO
 var direction := Vector3.BACK
@@ -36,10 +38,7 @@ static func create(thrower: SlimeCharacter, data: Dictionary, toward: Vector3) -
 
 func _ready() -> void:
 	_stone_at = ArenaObstacles.distance_along(origin, direction, STONE_GAP, _data["length"], ArenaObstacles.HIGH)
-	_spear = MODEL.instantiate() as Node3D
-	var look := GladiatorVisual.elite_material(_thrower.body_color)
-	for mesh in _spear.find_children("*", "MeshInstance3D", true, false):
-		(mesh as MeshInstance3D).material_override = look
+	_spear = make_model(_thrower)
 	add_child(_spear)
 	add_child(PlayerSkillVfx.make_trail(self))
 	_place()
@@ -73,10 +72,23 @@ func tip() -> Vector3:
 
 
 func _place() -> void:
-	var tilt := STUCK_TILT if is_stuck else 0.0
+	place_model(_spear, tip(), direction, is_stuck)
+
+
+static func make_model(thrower: SlimeCharacter) -> Node3D:
+	var spear := MODEL.instantiate() as Node3D
+	var look := GladiatorVisual.elite_material(thrower.body_color)
+	for mesh in spear.find_children("*", "MeshInstance3D", true, false):
+		(mesh as MeshInstance3D).material_override = look
+	return spear
+
+
+## 把矛擺到地面上的 at、尖端朝 toward；stuck 是插在地上。
+static func place_model(spear: Node3D, at: Vector3, toward: Vector3, stuck: bool) -> void:
 	# 模型的尖端朝 +Z、原點在握把，插地時往下壓低。
-	_spear.basis = Basis(Vector3.UP, atan2(direction.x, direction.z)) * Basis(Vector3.RIGHT, tilt)
-	_spear.position = tip() + Vector3.UP * (HEIGHT - 0.15 if is_stuck else HEIGHT)
+	spear.basis = Basis(Vector3.UP, atan2(toward.x, toward.z)) * Basis(Vector3.RIGHT, STUCK_TILT if stuck else 0.0)
+	# 插地的時候尖端就插在 at，矛身斜斜立著，遠遠也看得到。
+	spear.position = at - spear.basis.z * STUCK_LENGTH if stuck else at + Vector3.UP * HEIGHT
 
 
 func _first_hit(from: float) -> SlimeCharacter:
@@ -86,7 +98,7 @@ func _first_hit(from: float) -> SlimeCharacter:
 	var best_along := INF
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _thrower or not other.is_alive() or other.is_invulnerable() or other.visual_height > cfg.attack_reach_height:
+		if other == _thrower or not other.is_alive() or other.is_invulnerable() or other.visual_height > cfg.low_hit_height:
 			continue
 		var reach := cfg.slash_hit_leniency + other.extra_radius()
 		var along := (other.global_position - origin).dot(direction)

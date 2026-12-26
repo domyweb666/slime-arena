@@ -62,8 +62,6 @@ func _fight() -> void:
 	hopper.facing = (PLACES[1] - PLACES[3]).normalized()
 	hopper.slash._start_cast(PLACES[1] + Vector3(0.5, 0, 0.4))
 	await _wait(maxf(hopper.slash.windup_time() + 0.28, 0.1))
-	gm.characters[0].melee.request_attack()
-	gm.characters[2].melee.request_attack()
 	await _wait(1.6)
 
 

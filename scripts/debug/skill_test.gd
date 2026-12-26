@@ -1,5 +1,5 @@
 extends Node
-## 玩家招式的測試（正常遊玩不會載入）：打得到誰、盾擋不擋得住、冷卻、打斷與倒地收乾淨、按鈕。
+## 玩家招式的測試（正常遊玩不會載入）：打得到誰、盾擋不擋得住、冷卻、打斷與倒地收乾淨、按鈕；另外驗滑鼠左右鍵瞄準跳斬、大劍客的動作順序與外觀。
 ## 測試：godot --headless --path . --fixed-fps 60 res://scenes/debug/SkillTest.tscn -- --autotest-skill
 ## 截圖：godot --path . --resolution 1688x780 res://scenes/debug/SkillTest.tscn -- --autotest-skill --shots（存到 .autotest/skill/）
 ## 參數用 --autotest 開頭，成就才會寫到測試用的存檔。
@@ -50,6 +50,8 @@ func _run() -> void:
 	await _test_mixing()
 	await _test_button()
 	await _test_auto()
+	await _test_mouse()
+	await _test_visual()
 	await _test_pause_and_end()
 	print("[skilltest] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures.size()])
 	get_tree().quit(1 if not _failures.is_empty() else 0)
@@ -64,7 +66,7 @@ func _test_without_skill() -> void:
 	_key(KEY_E, false)
 	_check(_me.state == FREE, "沒裝招式：按 E 沒反應")
 	for entry in PlayerSkill.SKILLS:
-		_check(entry["name"] != "" and entry["desc"] != "" and entry["cooldown"] >= 6.0 and entry["cooldown"] <= 10.0 and entry["damage"] >= 25 and entry["damage"] <= 40, "%s：名字、說明、冷卻、傷害都在範圍裡" % entry["name"])
+		_check(entry["name"] != "" and entry["desc"] != "" and entry["cooldown"] >= 5.0 and entry["cooldown"] <= 10.0 and entry["damage"] >= 25 and entry["damage"] <= 50, "%s：名字、說明、冷卻、傷害都在範圍裡" % entry["name"])
 
 
 func _test_whirl() -> void:
@@ -75,10 +77,15 @@ func _test_whirl() -> void:
 	third.global_position = Vector3(0.0, 0.0, 4.0)
 	_check(_me.skill.request() and _me.state == CASTING, "旋風斬：放得出來")
 	await _until_free()
-	_check(_lost(_foe) == 30 and _lost(_other) == 30, "旋風斬：左右兩邊的人都打到，各 30（%d、%d）" % [_lost(_foe), _lost(_other)])
+	_check(_lost(_foe) == 50 and _lost(_other) == 50, "旋風斬：左右兩邊的人都打到，各 50（%d、%d）" % [_lost(_foe), _lost(_other)])
 	_check(_lost(third) == 0, "旋風斬：4 公尺外的人打不到")
-	await _wait(0.8)
-	_check(_foe.global_position.x > 5.0 and _other.global_position.x < -5.0, "旋風斬：往外打飛（%.1f、%.1f）" % [_foe.global_position.x, _other.global_position.x])
+	# 傷害 50 會把半血的人打得更遠，撞到牆會彈回來：看途中最遠飛到哪。
+	var far := [0.0, 0.0]
+	await _until(func() -> bool:
+		far[0] = maxf(far[0], _foe.global_position.x)
+		far[1] = minf(far[1], _other.global_position.x)
+		return false, 0.8)
+	_check(far[0] > 4.5 and far[1] < -4.5, "旋風斬：往外打飛（%.1f、%.1f）" % far)
 	_check(_me.can_act(), "旋風斬：放完就能動")
 	_reset("whirl")
 	_foe.invuln_left = 5.0
@@ -107,7 +114,7 @@ func _test_spear() -> void:
 	_me.skill.request()
 	await _until(func() -> bool: return _lost(_foe) > 0, 4.0)
 	await _wait(0.5)
-	_check(_lost(_foe) == 35 and _lost(_other) == 0, "擲矛：沒瞄準就丟最近的人，只打第一個（%d、%d）" % [_lost(_foe), _lost(_other)])
+	_check(_lost(_foe) == 50 and _lost(_other) == 0, "擲矛：沒瞄準就丟最近的人，只打第一個（%d、%d）" % [_lost(_foe), _lost(_other)])
 	Cfg.data.exp_crash = true
 	_check(_me.can_act() and _shots_in_air() == 0, "擲矛：丟完能動，矛收掉了")
 	_reset("spear")
@@ -117,7 +124,7 @@ func _test_spear() -> void:
 	_me.slash.update_aim(Vector3(0.0, 0.0, 4.0))
 	_me.skill.request()
 	await _wait(1.0)
-	_check(_lost(_foe) == 0 and _lost(_other) == 35, "擲矛：正在瞄準就照瞄準的方向丟")
+	_check(_lost(_foe) == 0 and _lost(_other) == 50, "擲矛：正在瞄準就照瞄準的方向丟")
 	_reset("spear")
 	_foe.global_position = Vector3(6.0, 0.0, 0.0)
 	_foe.visual_height = 2.5
@@ -133,7 +140,7 @@ func _test_spear() -> void:
 	await _wait(0.25)
 	_me.skill.request()
 	await _wait(0.8)
-	_check(_lost(_foe) == 35, "擲矛：橫著跑的人也丟得中")
+	_check(_lost(_foe) == 50, "擲矛：橫著跑的人也丟得中")
 	_reset("spear")
 	for character in _gm.characters:
 		if character != _me:
@@ -151,20 +158,14 @@ func _test_spear() -> void:
 	await _until(func() -> bool: return _shots_in_air() == 1, 4.0)
 	_me.receive_hit(_other, 10, Vector3.LEFT)
 	await _until(func() -> bool: return _lost(_foe) > 0, 4.0)
-	_check(_lost(_foe) == 35, "擲矛：離手之後自己被打飛，矛照樣打到人")
+	_check(_lost(_foe) == 50, "擲矛：離手之後自己被打飛，矛照樣打到人")
 
 
 func _test_shield() -> void:
-	# 正面普攻。
 	_reset("shield")
 	_me.skill.request()
 	await _frames(2)
 	_check(_me.skill.is_guarding() and _me.facing.dot(Vector3.RIGHT) > 0.99, "盾擋：一按就舉盾，面向最近的人")
-	_foe.melee.request_attack()
-	await _until(func() -> bool: return _me.skill.blocked > 0, 4.0)
-	_check(_me.skill.blocked == 1 and _lost(_me) == 0 and _me.state == CASTING, "盾擋：前面的普攻擋得下，不扣血、不被打斷")
-	await _until(func() -> bool: return _foe.stun_left() > 0.0, 1.5)
-	_check(_foe.stun_left() > 0.5, "盾擋：打過來的人彈開之後暈一下（%.2f 秒）" % _foe.stun_left())
 	await _until_free()
 	# 正面跳斬：砸在前面、剛好砸在頭上、稍微砸過頭都擋。
 	for past: float in [-1.2, 0.0, 0.5]:
@@ -175,16 +176,10 @@ func _test_shield() -> void:
 		_me.skill.request()
 		await _wait(0.45)
 		_check(_lost(_me) == 0 and _me.skill.blocked == 1, "盾擋：前面跳過來的跳斬擋得下（落點過頭 %.1f）" % past)
+		await _until(func() -> bool: return _foe.stun_left() > 0.0, 1.5)
+		_check(_foe.stun_left() > 0.5, "盾擋：砸過來的人彈開之後暈一下（%.2f 秒）" % _foe.stun_left())
 		await _wait(1.5)
-	# 背後：普攻與跳斬都擋不住，跳斬會把人打飛。
-	_reset("shield")
-	_foe.global_position = Vector3(1.2, 0.0, 0.0)
-	_other.global_position = Vector3(-1.5, 0.0, 0.0)
-	_me.skill.request()
-	await _frames(2)
-	_other.melee.request_attack()
-	await _wait(0.4)
-	_check(_lost(_me) == 20 and _me.skill.is_guarding(), "盾擋：背後的普攻擋不住，盾還舉著")
+	# 背後擋不住，人會被打飛。
 	_reset("shield")
 	_other.global_position = Vector3(-5.0, 0.0, 0.0)
 	_me.skill.request()
@@ -197,7 +192,7 @@ func _test_shield() -> void:
 	_other.global_position = Vector3(-2.0, 0.0, 0.0)
 	_me.skill.request()
 	await _until(func() -> bool: return _me.skill.phase == PlayerSkill.Phase.REST, 2.0)
-	_check(_lost(_foe) == 25 and _foe.state == SlimeCharacter.State.KNOCKBACK, "盾擋：最後把前面的人撞開")
+	_check(_lost(_foe) == 40 and _foe.state == SlimeCharacter.State.KNOCKBACK, "盾擋：最後把前面的人撞開")
 	_check(_lost(_other) == 0, "盾擋：後面的人撞不到")
 	_check(not _me.blocks_from(Vector3(2.0, 0.0, 0.0), _foe), "盾擋：撞出去之後就不擋了")
 	await _until_free()
@@ -242,16 +237,14 @@ func _test_interrupts() -> void:
 				_check(_me.can_act(), "%s：%s之後能動" % [id, label])
 
 
-## 跟普攻、跳斬、道具混著按。
+## 跟跳斬、道具混著按。
 func _test_mixing() -> void:
 	for entry in PlayerSkill.SKILLS:
 		var id: String = entry["id"]
 		_reset(id)
-		_me.melee.request_attack()
-		await _wait(0.05)
-		_check(_me.skill.request() and not _me.melee.is_attacking(), "%s：揮劍中可以放，那一劍作廢" % id)
+		_check(_me.skill.request(), "%s：放得出來" % id)
 		await _wait(0.06)
-		_check(not _me.melee.request_attack() and not _me.slash.release_toward(Vector3(3.0, 0.0, 0.0)) and _me.state == CASTING, "%s：放招中不能揮劍、不能起跳" % id)
+		_check(not _me.slash.release_toward(Vector3(3.0, 0.0, 0.0)) and _me.state == CASTING, "%s：放招中不能起跳" % id)
 		_me.items.held = PowerItem.Type.GROW
 		_check(_me.items.use() and _me.state == CASTING, "%s：放招中用道具不影響" % id)
 		await _until_free()
@@ -285,8 +278,8 @@ func _test_button() -> void:
 		var center := button.global_position + button.size * 0.5
 		_touch(4, center, true)
 		await _frames(3)
-		_check(_me.skill.is_casting() and not hud.aim_stick.is_pressed and not hud.attack_button.is_pressed, "%s：點招式鈕放招，不會碰到跳斬、普攻" % entry["name"])
-		_check(button.cooldown_ratio > 0.9 and button.cooldown_seconds > 5.0, "%s：按鈕顯示冷卻" % entry["name"])
+		_check(_me.skill.is_casting() and not hud.aim_stick.is_pressed, "%s：點招式鈕放招，不會碰到跳斬" % entry["name"])
+		_check(button.cooldown_ratio > 0.9 and button.cooldown_seconds > float(entry["cooldown"]) - 1.5, "%s：按鈕顯示冷卻" % entry["name"])
 		_me.skill.cooldown_left = 0.0
 		await _until_free()
 		await _wait(0.3)
@@ -300,7 +293,7 @@ func _test_button() -> void:
 		await _until_free()
 	var at := button.global_position + button.size * 0.5
 	var gaps := {
-		"跳斬外圈": _gap(at, hud.aim_stick, hud.aim_stick.base_radius), "普攻鈕": _gap(at, hud.attack_button, hud.attack_button.radius),
+		"跳斬外圈": _gap(at, hud.aim_stick, hud.aim_stick.base_radius),
 		"道具鈕": _gap(at, hud.item_button, hud.item_button.radius),
 	}
 	# --headless 的視窗接近正方形，不是手機的比例，那時道具鈕的間距不算數。
@@ -308,6 +301,7 @@ func _test_button() -> void:
 	if screen.x / screen.y <= 1.7:
 		gaps.erase("道具鈕")
 	_check(gaps.values().min() >= 12.0, "招式鈕離其他鈕至少 12（%s）" % [gaps])
+	_check(button.radius < hud.aim_stick.knob_radius, "招式鈕比跳斬鈕小（%.0f < %.0f）" % [button.radius, hud.aim_stick.knob_radius])
 	_check(Rect2(Vector2.ZERO, screen).encloses(button.get_global_rect()), "招式鈕整顆在畫面裡")
 	_reset("")
 	await _frames(2)
@@ -351,6 +345,93 @@ func _test_auto() -> void:
 	ai.process_mode = Node.PROCESS_MODE_DISABLED
 	_check(seen[0], "代打：電腦裝了招式真的會放")
 	PlayerSkill.equip(_foe, "")
+
+
+## 滑鼠左鍵、右鍵都是按住瞄準、放開跳；點在畫面按鈕上不算；手指模擬出來的左鍵不算；暫停會取消瞄準。
+func _test_mouse() -> void:
+	var screen := get_viewport().get_visible_rect().size
+	for button: MouseButton in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		_reset("")
+		_foe.global_position = Vector3(0.0, 0.0, -7.0)
+		_mouse(button, true, screen * Vector2(0.6, 0.5))
+		await _frames(3)
+		var label := "左鍵" if button == MOUSE_BUTTON_LEFT else "右鍵"
+		_check(_me.slash.is_aiming and _me.state == FREE and not _gm.hud.aim_stick.is_pressed and not _gm.hud.move_stick.is_pressed, "滑鼠%s按住：瞄準，不會抓到螢幕上的搖桿" % label)
+		_mouse(button, false, screen * Vector2(0.6, 0.5))
+		await _frames(2)
+		_check(_me.slash.is_casting(), "滑鼠%s放開：跳出去" % label)
+		await _wait(1.2)
+	_reset("")
+	_mouse(MOUSE_BUTTON_LEFT, true, screen * Vector2(0.6, 0.5), InputEvent.DEVICE_ID_EMULATION)
+	await _frames(3)
+	_check(not _me.slash.is_aiming, "手指模擬出來的左鍵不算瞄準")
+	_mouse(MOUSE_BUTTON_LEFT, false, screen * Vector2(0.6, 0.5), InputEvent.DEVICE_ID_EMULATION)
+	var pause := _gm.hud.pause_button.get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, pause)
+	await _frames(3)
+	_check(not _me.slash.is_aiming, "左鍵點暫停鈕：不會變成瞄準")
+	_mouse(MOUSE_BUTTON_LEFT, false, pause)
+	await _frames(3)
+	_check(get_tree().paused and _me.state == FREE, "左鍵點暫停鈕：真的暫停，也沒有跳出去")
+	_gm.resume_match()
+	_mouse(MOUSE_BUTTON_LEFT, true, screen * Vector2(0.6, 0.5))
+	await _frames(3)
+	_gm.pause_match()
+	await _frames(2)
+	_gm.resume_match()
+	await _frames(3)
+	_check(not _me.slash.is_aiming, "瞄到一半暫停：回來不會還在瞄")
+	_mouse(MOUSE_BUTTON_LEFT, false, screen * Vector2(0.6, 0.5))
+	await _frames(2)
+	_check(_me.state == FREE, "瞄到一半暫停：之後放開也不會跳")
+
+
+## 人形外觀：動作跟著狀態走、播放速度對得上、不會被壓扁拉長、倒地播完才退場。
+func _test_visual() -> void:
+	_reset("")
+	await _wait(0.4)
+	var visual := _me.visual
+	_check(visual.current_clip() == &"idle", "站著是 idle（%s）" % visual.current_clip())
+	_key(KEY_D, true)
+	await _wait(0.3)
+	_check(visual.current_clip() == &"run" and absf(visual.clip_speed() - _me.velocity.length() / GladiatorVisual.RUN_CLIP_SPEED) < 0.05, "跑步的播放速度跟著跑速（%.2f 倍）" % visual.clip_speed())
+	_key(KEY_D, false)
+	_reset("")
+	await _wait(0.4)
+	var clips: Array[StringName] = []
+	var tallest := 0.0
+	var stretched := false
+	_me.slash.release_toward(Vector3(-4.0, 0.0, 0.0))
+	await _frames(2)
+	while _me.state != SlimeCharacter.State.FREE:
+		await get_tree().process_frame
+		if clips.is_empty() or clips[-1] != visual.current_clip():
+			clips.append(visual.current_clip())
+		var size := visual.model_transform().basis.get_scale()
+		stretched = stretched or absf(size.x - size.y) > 0.01 or absf(size.y - 1.0) > 0.01
+		tallest = maxf(tallest, _me.visual_height)
+	_check(clips == [&"leap_start", &"leap_air", &"leap_slam"], "跳斬依序是起跳、滯空、下砸（%s）" % [clips])
+	_check(not stretched and tallest > 1.0, "整段跳斬身體沒有壓扁拉長（跳到 %.1f 公尺）" % tallest)
+	_reset("")
+	_foe.receive_hit(_me, 10, Vector3.RIGHT)
+	await _wait(0.15)
+	_check(_foe.visual.current_clip() == &"hit", "被打飛播 hit")
+	_reset("")
+	_foe.receive_hit(_me, _foe.health.max_hp, Vector3.RIGHT)
+	await _wait(0.3)
+	_check(_foe.visual.current_clip() == &"death" and _foe.visual.is_corpse_shown(), "死掉先倒地，不是馬上消失")
+	_check(_foe.facing.dot(Vector3.LEFT) > 0.99, "面向打他的人往後倒")
+	await _wait(0.85)
+	_check(_foe.visual.is_corpse_shown(), "倒地動作播完之前都還在")
+	await _wait(0.6)
+	_check(_foe.visual.is_corpse_shown(), "一直躺到復活前")
+	_foe.respawn(Vector3(1.5, 0.0, 0.0))
+	await _frames(3)
+	_check(_foe.visual.current_clip() == &"idle" and _foe.visual.model_transform().origin.distance_to(_foe.global_position) < 0.2, "復活站回來")
+	var colors := {}
+	for color in TeamPalette.COLORS:
+		colors[color] = TeamPalette.avatar(color)
+	_check(colors.size() == 10 and not colors.values().has(null), "十個隊伍色都有自己的頭像")
 
 
 func _test_pause_and_end() -> void:
@@ -416,7 +497,7 @@ func _take_shots() -> void:
 	await _wait(0.6)
 	_me.skill.request()
 	await _shot_at("3_盾擋_舉盾", PlayerSkill.Phase.WINDUP, 0.2)
-	_foe.melee.request_attack()
+	_foe.slash.release_toward(_me.global_position - _foe.global_position)
 	await _until(func() -> bool: return _me.skill.blocked > 0, 4.0)
 	await _shot("3_盾擋_擋下")
 	await _until_free()
@@ -518,6 +599,15 @@ func _touch(index: int, point: Vector2, is_down: bool) -> void:
 	event.position = point
 	event.pressed = is_down
 	get_viewport().push_input(event, true)
+
+
+func _mouse(button: MouseButton, is_down: bool, at: Vector2, device := 0) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.pressed = is_down
+	event.device = device
+	event.position = get_viewport().get_screen_transform() * at
+	Input.parse_input_event(event)
 
 
 func _key(keycode: Key, is_down: bool) -> void:

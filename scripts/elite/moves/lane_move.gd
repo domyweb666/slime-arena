@@ -43,7 +43,7 @@ func _hit(_victim: SlimeCharacter) -> bool:
 
 
 func _swept(other: SlimeCharacter, from: float) -> bool:
-	if other in _touched or other.visual_height > _cfg.attack_reach_height or not area.contains(other.global_position, reach_of(other)):
+	if other in _touched or other.visual_height > _cfg.low_hit_height or not area.contains(other.global_position, reach_of(other)):
 		return false
 	var along := _along(other)
 	return along >= from - reach_of(other) - _cfg.body_radius and along <= front + reach_of(other)

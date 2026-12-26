@@ -15,6 +15,8 @@ const GLOW := 1.0
 const BORDER := 2.0
 const IRON := Color(0.95, 0.97, 1.0)
 const GOLD := Color(1.0, 0.82, 0.25)
+## 彈開跳斬的那一刻盾面閃多久。
+const BLOCK_FLASH := 0.25
 const EARTH := Color(1.0, 0.16, 0.03)
 
 var _move: SignatureMove
@@ -50,7 +52,10 @@ func _process(_delta: float) -> void:
 		_draw_warning()
 		_draw_action()
 	if unarmed:
-		_draw_spear(_move.get(&"landed_at"), Vector3.UP * 1.6)
+		# 插在地上的矛腳下一圈亮光：看得出他要往哪走。
+		var ring := MoveArea.circle(_move.get(&"landed_at"), 0.75).outline()
+		for i in ring.size():
+			_line(_ground(ring[i]), _ground(ring[(i + 1) % ring.size()]), 0.07, GOLD)
 	_draw.surface_end()
 
 
@@ -77,7 +82,6 @@ func _draw_action() -> void:
 				_line(center + out, center + out.rotated(Vector3.UP, TAU / 8.0), 0.05, IRON)
 				_line(center + out * 0.5, center + out.rotated(Vector3.UP, TAU / 8.0) * 0.5, 0.05, IRON)
 		"spear" when active:
-			_draw_spear(_front_point() + Vector3.UP * 1.0, _move.area.direction * -1.8)
 			_line(here + Vector3.UP, _front_point() + Vector3.UP, 0.05, GOLD)
 		"crack" when active:
 			var area := _move.area
@@ -88,18 +92,23 @@ func _draw_action() -> void:
 				var next := area.origin + area.direction * long * i / 12.0 + aside * (0.3 if i % 2 == 0 else -0.3)
 				_line(last + Vector3.UP * 0.12, next + Vector3.UP * 0.12, 0.5, EARTH)
 				last = next
-		"spin" when active:
-			for k in 2:
-				var turn := _move.phase_time * 16.0 + PI * k
-				for i in 7:
-					var a := here + Vector3(cos(turn - i * 0.2), 0.0, sin(turn - i * 0.2)) * 2.1 + Vector3.UP
-					var b := here + Vector3(cos(turn - i * 0.2 - 0.2), 0.0, sin(turn - i * 0.2 - 0.2)) * 2.1 + Vector3.UP
-					_line(a, b, 0.4 - i * 0.05, Color(IRON, 0.85 - i * 0.1))
+		"spin" when active and not _move.is_airborne():
+			# 旋風：越高越寬的三層，一起繞著他轉。
+			for level in 3:
+				var wide := 1.35 + 0.42 * level
+				for k in 2:
+					var turn := _move.phase_time * (15.0 - level * 2.0) + PI * k + level * 0.7
+					for i in 9:
+						var a := here + Vector3(cos(turn - i * 0.2), 0.0, sin(turn - i * 0.2)) * wide + Vector3.UP * (0.35 + 0.65 * level)
+						var b := here + Vector3(cos(turn - i * 0.2 - 0.2), 0.0, sin(turn - i * 0.2 - 0.2)) * wide + Vector3.UP * (0.35 + 0.65 * level)
+						_line(a, b, 0.34 - i * 0.03, Color(IRON, 0.75 - i * 0.08))
 		"wall":
+			var half := deg_to_rad(float(_move.data["angle"]) * 0.5)
+			var flash := clampf(1.0 - float(_move.get(&"since_block")) / BLOCK_FLASH, 0.0, 1.0)
 			for i in 10:
-				var from := _character.facing.rotated(Vector3.UP, deg_to_rad(-70.0 + 14.0 * i)) * 1.1
-				var to := _character.facing.rotated(Vector3.UP, deg_to_rad(-56.0 + 14.0 * i)) * 1.1
-				_wall_piece(here + from, here + to, absf(i - 4.5) / 4.5)
+				var from := _character.facing.rotated(Vector3.UP, lerpf(-half, half, i / 10.0)) * (1.1 + 0.25 * flash)
+				var to := _character.facing.rotated(Vector3.UP, lerpf(-half, half, (i + 1) / 10.0)) * (1.1 + 0.25 * flash)
+				_wall_piece(here + from, here + to, absf(i - 4.5) / 4.5, GOLD.lerp(IRON, flash))
 		"champion" when active and _move.get(&"wave") >= 0.0:
 			var size: float = _move.get(&"wave")
 			var ring := MoveArea.circle(_move.area.origin, size).outline()
@@ -109,10 +118,6 @@ func _draw_action() -> void:
 
 func _front_point() -> Vector3:
 	return _move.area.origin + _move.area.direction * (_move.get(&"front") as float)
-
-
-func _draw_spear(tip: Vector3, back: Vector3) -> void:
-	_line(tip, tip + back, 0.12, IRON)
 
 
 func _ground(point: Vector2) -> Vector3:
@@ -130,12 +135,12 @@ func _fill(points: PackedVector2Array, color: Color) -> void:
 
 
 ## 盾牆的一片光：上下淡掉、越靠兩端越淡。
-func _wall_piece(from: Vector3, to: Vector3, side: float) -> void:
+func _wall_piece(from: Vector3, to: Vector3, side: float, tint: Color) -> void:
 	var low := Vector3.UP * 0.05
 	var high := Vector3.UP * 2.05
-	_quad(from + low, from + high, to + high, to + low, Color(GOLD, 0.75 - side * 0.45))
+	_quad(from + low, from + high, to + high, to + low, Color(tint, 0.75 - side * 0.45))
 	for level: Vector3 in [Vector3.UP * 0.2, Vector3.UP * 1.9]:
-		_line(from + level, to + level, 0.05, Color(GOLD, 0.95 - side * 0.5))
+		_line(from + level, to + level, 0.05, Color(tint, 0.95 - side * 0.5))
 
 
 ## 一段線：直的那種面向鏡頭這一側，其他的平躺。width 是亮線多寬，兩側的光另外往外加。

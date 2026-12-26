@@ -10,10 +10,10 @@ extends Resource
 @export_range(0, 10) var max_active := 4
 
 @export_group("第一級：輕輕一推")
-## 普攻前兩下：上半身往受力方向最多歪幾度、幾秒彈回來。
+## 挨到只扣血的招式：上半身往受力方向最多歪幾度、幾秒彈回來。
 @export var flinch_degrees := 40.0
 @export var flinch_time := 0.28
-## 普攻第三下（小擊退）的踉蹌。
+## 被推一小段、被矛拉過去的踉蹌。
 @export var stagger_degrees := 44.0
 @export var stagger_time := 0.32
 ## 頭與手臂比胸口多甩幾倍。

@@ -1,23 +1,31 @@
-extends SignatureMove
-## 陀螺：舉劍一直轉，碰到的人每隔一下挨一次，會慢慢往人那邊移。轉完自己頭暈。
+extends TripleMove
+## 陀螺：先亮紅圈跳過來砸，落地後帶著旋風轉一陣子、慢慢往人那邊移，碰到的人每隔一下挨一次。轉完自己頭暈。
+## 紅圈跟旋風一樣大：看到圈就先跑開，或等他轉的時候跳過去。
 
 var _next_hit := 0.0
 
 
-func is_armored() -> bool:
-	return is_threatening()
+func _aim() -> void:
+	super()
+	area.radius = data["radius"]
 
 
-func _begin() -> void:
+## 落地之後開始轉。剛落地那一下已經打過人，隔一下才開始算。
+func _after_jumps() -> void:
+	_next_hit = data["every"]
 	area = MoveArea.circle(_character.global_position, data["radius"])
-
-
-func _on_active() -> void:
-	_next_hit = 0.0
 	_enter(Phase.ACTIVE, data["time"])
 
 
-func _update_active(_delta: float) -> void:
+## 正在轉（不是在跳）。
+func is_spinning() -> bool:
+	return phase == Phase.ACTIVE and not is_airborne()
+
+
+func _update_active(delta: float) -> void:
+	if is_airborne():
+		super(delta)
+		return
 	_character.velocity = _wanted_move() * float(data["speed"])
 	_character.move_and_slide()
 	_character.keep_in_arena()
@@ -26,17 +34,17 @@ func _update_active(_delta: float) -> void:
 		return
 	_next_hit += data["every"]
 	for victim in others():
-		if victim.visual_height > _cfg.attack_reach_height or not area.contains(victim.global_position, reach_of(victim)):
+		if victim.visual_height > _cfg.low_hit_height or not area.contains(victim.global_position, reach_of(victim)):
 			continue
 		var away := victim.global_position - _character.global_position
 		away.y = 0.0
-		_strike(victim, data["damage"], away.normalized())
+		_strike(victim, data["spin_damage"], away.normalized())
 		if phase != Phase.ACTIVE:
 			return
 
 
 func _next_phase() -> void:
-	if phase == Phase.ACTIVE:
+	if is_spinning():
 		rest(data["rest"], true)
 		return
 	super()

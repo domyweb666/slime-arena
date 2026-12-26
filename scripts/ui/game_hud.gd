@@ -34,13 +34,10 @@ const STICK_BASE_RADIUS_RATIO := 0.13
 const MOVE_KNOB_RADIUS_RATIO := 0.058
 const AIM_KNOB_RADIUS_RATIO := 0.07
 const ITEM_BUTTON_RADIUS_RATIO := 0.065
-## 普攻鈕：在跳斬搖桿正下方偏左（拇指往下一勾就到），比跳斬鈕小一號；離跳斬搖桿的外圈幾像素。
-const ATTACK_BUTTON_RADIUS_RATIO := 0.066
-const ATTACK_BUTTON_ANGLE_DEG := 98.0
-const ATTACK_BUTTON_GAP := 14.0
-## 招式鈕貼在跳斬搖桿的左上外側：從搖桿中心往哪個角度（180 是正左，再大往上）。
+## 招式鈕：在跳斬搖桿正下方偏左（拇指往下一勾就到），離跳斬搖桿的外圈幾像素。身上沒有招式就不出現。
 const SKILL_BUTTON_RADIUS_RATIO := 0.066
-const SKILL_BUTTON_ANGLE_DEG := 195.0
+const SKILL_BUTTON_ANGLE_DEG := 98.0
+const SKILL_BUTTON_GAP := 14.0
 ## 手指推多遠算推到底（畫面高的幾成）：移動小、換方向快；瞄準大、落點抓得準（原本兩支都是 0.13）。
 const MOVE_TRAVEL_RATIO := 0.085
 const AIM_TRAVEL_RATIO := 0.18
@@ -115,12 +112,12 @@ const BOOK_BACK_GROW := 3.0
 var move_stick: TouchStick
 var aim_stick: TouchStick
 var item_button: ItemButton
-var attack_button: AttackButton
 ## 身上有招式才出現。
 var skill_button: SkillButton
-## 被網住、暈眩時蓋在兩顆按鈕上（變灰加小圖示）。
+## 這場有沒有帶招式：決定右下角怎麼擺。
+var _has_skill := false
+## 被網住、暈眩時蓋在按鈕上（變灰加小圖示）。
 var aim_blocked: BlockedMark
-var attack_blocked: BlockedMark
 var skill_blocked: BlockedMark
 var pause_button: TouchButton
 
@@ -313,19 +310,23 @@ func _update_cooldown() -> void:
 	aim_stick.charge_progress = slash.charge_progress()
 
 
-## 暈眩時跳斬、普攻都不能按；被網住只有跳斬不能按。
+## 暈眩時跳斬、招式都不能按；被網住只有跳斬不能按。
 func _update_blocked() -> void:
 	# 一般被打落地那一下很短，不變灰，不然按鈕會一直閃；變灰了就到暈完才恢復。
 	var stun := _player.stun_left()
 	_stunned = stun > 0.0 and (_stunned or stun > WorldOverlay.STUN_TEXT_MIN_TIME)
 	var netted := _player.is_alive() and _player.limits.has(StatusLimits.Kind.NETTED)
-	attack_blocked.set_reason(BlockedMark.Reason.STUN if _stunned else BlockedMark.Reason.NONE)
-	aim_blocked.set_reason(BlockedMark.Reason.NET if netted and not _stunned else attack_blocked.reason)
+	var stunned := BlockedMark.Reason.STUN if _stunned else BlockedMark.Reason.NONE
+	skill_blocked.set_reason(stunned)
+	aim_blocked.set_reason(BlockedMark.Reason.NET if netted and not _stunned else stunned)
 
 
 ## 招式鈕：身上沒有招式或對戰結束就不出現。
 func _update_skill_button() -> void:
 	var skill := _player.skill
+	if (skill != null) != _has_skill:
+		_has_skill = skill != null
+		_apply_safe_area()
 	skill_button.visible = skill != null and _match.is_running()
 	if not skill_button.visible:
 		skill_button.release_touch()
@@ -335,7 +336,6 @@ func _update_skill_button() -> void:
 	skill_button.skill_id = skill.id
 	skill_button.cooldown_seconds = skill.cooldown_left
 	skill_button.cooldown_ratio = skill.cooldown_left / float(skill.data["cooldown"])
-	skill_blocked.set_reason(attack_blocked.reason)
 
 
 ## 道具鈕：模式沒有道具或對戰結束就收起來；有道具時顯示是哪一個。
@@ -443,7 +443,6 @@ func release_touches() -> void:
 	move_stick.release_touch()
 	aim_stick.release_touch()
 	item_button.release_touch()
-	attack_button.release_touch()
 	skill_button.release_touch()
 
 
@@ -451,7 +450,6 @@ func _on_match_ended(winner: SlimeCharacter) -> void:
 	release_touches()
 	move_stick.hide()
 	aim_stick.hide()
-	attack_button.hide()
 	skill_button.hide()
 	# 用真實時間等一下再跳結算，讓最後一擊的演出播完。決勝特寫已經播完了，就直接跳。
 	# 用掛在自己身上的 tween 等，不用 await：這段時間場景被換掉的話它跟著消失，不會醒來報錯。
@@ -665,18 +663,13 @@ func _build_sticks() -> void:
 	item_button.visible = _cfg.items_enabled()
 	aim_stick.float_from = 0.5
 	aim_stick.float_to = 1.0
-	attack_button = AttackButton.new()
-	attack_button.name = "AttackButton"
-	attack_button.radius = screen_height * ATTACK_BUTTON_RADIUS_RATIO
-	_root.add_child(attack_button)
 	skill_button = SkillButton.new()
 	skill_button.name = "SkillButton"
 	skill_button.radius = screen_height * SKILL_BUTTON_RADIUS_RATIO
 	skill_button.visible = false
 	_root.add_child(skill_button)
-	aim_stick.excluded = [item_button, attack_button, skill_button]
+	aim_stick.excluded = [item_button, skill_button]
 	aim_blocked = BlockedMark.attach(aim_stick, aim_stick.knob_radius)
-	attack_blocked = BlockedMark.attach(attack_button, attack_button.radius)
 	skill_blocked = BlockedMark.attach(skill_button, skill_button.radius)
 
 
@@ -710,16 +703,19 @@ func _apply_safe_area() -> void:
 	_top_center.offset_top = SafeArea.margin_top(TOP_MARGIN)
 	_place_centered(move_stick, MOVE_STICK_CENTER, move_stick.base_radius)
 	# 跳斬搖桿被推開多少，道具鈕就跟著挪多少，兩顆的相對位置不變、不會疊在一起。
-	var aim_push := _place_centered(aim_stick, AIM_STICK_CENTER, aim_stick.base_radius)
+	# 沒帶招式就沒有招式鈕：兩顆往下放到跟左邊搖桿一樣高，下面才不會空一塊。
+	var aim_push := _place_centered(aim_stick, AIM_STICK_CENTER, aim_stick.base_radius, Vector2.DOWN * _aim_drop())
 	_place_centered(item_button, ITEM_BUTTON_CENTER, item_button.radius, aim_push)
-	var reach := aim_stick.base_radius + ATTACK_BUTTON_GAP + attack_button.radius
-	var below := Vector2.from_angle(deg_to_rad(ATTACK_BUTTON_ANGLE_DEG)) * reach
-	_place_centered(attack_button, AIM_STICK_CENTER, attack_button.radius, aim_push + below)
-	var beside := Vector2.from_angle(deg_to_rad(SKILL_BUTTON_ANGLE_DEG)) * (aim_stick.base_radius + ATTACK_BUTTON_GAP + skill_button.radius)
-	_place_centered(skill_button, AIM_STICK_CENTER, skill_button.radius, aim_push + beside)
+	var below := Vector2.from_angle(deg_to_rad(SKILL_BUTTON_ANGLE_DEG)) * (aim_stick.base_radius + SKILL_BUTTON_GAP + skill_button.radius)
+	_place_centered(skill_button, AIM_STICK_CENTER, skill_button.radius, aim_push + below)
 	_place_books()
 	if _finisher_label != null:
 		_place_finisher_label()
+
+
+## 跳斬搖桿比 AIM_STICK_CENTER 往下多少。
+func _aim_drop() -> float:
+	return 0.0 if _has_skill else (MOVE_STICK_CENTER.y - AIM_STICK_CENTER.y) * SafeArea.canvas_size.y
 
 
 ## 把已經在樹裡的圓形控制項放到畫面的 center_ratio（寬、高的幾成）：錨點釘在那一點，四邊各往外 radius。
@@ -797,7 +793,7 @@ func _place_finisher_label() -> void:
 	_finisher_label.anchor_right = 1.0
 	_finisher_label.anchor_top = AIM_STICK_CENTER.y
 	_finisher_label.anchor_bottom = AIM_STICK_CENTER.y
-	var stick_top := -aim_stick.custom_minimum_size.y * 0.5
+	var stick_top := _aim_drop() - aim_stick.custom_minimum_size.y * 0.5
 	var side := SafeArea.margin_right(SIDE_MARGIN)
 	_finisher_label.offset_right = -side
 	_finisher_label.offset_left = -side - aim_stick.custom_minimum_size.x * 2.0
