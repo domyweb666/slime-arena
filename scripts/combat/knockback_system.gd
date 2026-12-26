@@ -34,6 +34,10 @@ var _crash_armed := false
 var _crash_attacker: SlimeCharacter
 var _crash_skip: Array[SlimeCharacter] = []
 var _crash_depth := 0
+## 第幾次擊飛：每次被打飛加一，用來分「同一次」（尖刺一次擊飛只扣一次血）。
+var flight := 0
+## 這次擊飛撞了幾次牆。
+var wall_hits := 0
 
 
 func _ready() -> void:
@@ -60,6 +64,8 @@ func start(direction: Vector3, start_height: float, distance: float, duration :=
 	_crash_armed = false
 	_crash_attacker = null
 	_crash_skip.clear()
+	flight += 1
+	wall_hits = 0
 	_character.visual.launched(_direction, _height)
 
 
@@ -72,6 +78,16 @@ func arm_crash(attacker: SlimeCharacter, from: SlimeCharacter, depth: int) -> vo
 	_crash_skip.append(attacker)
 	if from != null:
 		_crash_skip.append(from)
+
+
+## 這次擊飛最一開始是誰出手的（擊殺算他的）；不是被人打飛的是 null。
+func launcher() -> SlimeCharacter:
+	return _crash_attacker if _crash_armed and is_instance_valid(_crash_attacker) else null
+
+
+## 飛到一半再多飛 meters 公尺（牌用）。快停下來才加的話加不多，不會突然瞬移。
+func fly_further(meters: float) -> void:
+	_distance += meters / maxf(1.0 - _travelled(progress()), 0.25)
 
 
 ## 受傷倍率：1 + 加成 ×（1 − 剩血比例）。滿血 1 倍；加成 1.0 時半血 1.5 倍、沒血 2 倍。
@@ -96,6 +112,7 @@ func progress() -> float:
 
 ## 每幀呼叫。回傳 true 代表擊飛結束。
 func update(delta: float) -> bool:
+	var this_flight := flight
 	var before := _travelled(progress())
 	var from := _character.global_position
 	_time += delta
@@ -111,9 +128,17 @@ func update(delta: float) -> bool:
 	_character.visual_height = _height * arc + _start_height * (1.0 - ratio)
 	_crash_on_the_way(from, delta)
 	if _crash_armed and speed >= _cfg.exp_crash_min_speed:
-		_bounce_off_walls()
-		_crash_into_others(_character.global_position)
-	return ratio >= 1.0
+		_bounce_off_walls(speed)
+		if _still_flying(this_flight):
+			_crash_into_others(_character.global_position)
+	elif not _crash_armed and wall_hits == 0:
+		_touch_wall(speed)
+	# 撞牆、撞人那一下可能把他打倒、打暈或重新打飛：那就不是這次擊飛結束。
+	return ratio >= 1.0 and _still_flying(this_flight)
+
+
+func _still_flying(this_flight: int) -> bool:
+	return flight == this_flight and _character.state == SlimeCharacter.State.KNOCKBACK
 
 
 ## 格數少的時候一格會飛過兩公尺多，只看落點會從人身上跳過去：這一格每 1/60 秒的地方都補看一次。
@@ -143,32 +168,63 @@ func _speed_at(ratio: float) -> float:
 	return _distance * _power * pow(1.0 - ratio, _power - 1.0) / _duration
 
 
-## 撞牆反彈：貼到牆或場內的石頭、而且還在往裡面撞，就照那一面的法線彈開，剩下的距離打折。
-func _bounce_off_walls() -> void:
+## 貼到牆或場內的石頭、而且還在往裡面撞：回傳那一面的法線（往場內）；沒撞到是零向量。
+func _wall_ahead() -> Vector3:
 	var at := _character.global_position
 	var touch := _character.solid_radius() + WALL_TOUCH_MARGIN
 	var normal := ArenaObstacles.normal_at(at, touch)
 	if normal == Vector3.ZERO or _direction.dot(normal) > -WALL_MIN_HEADING:
 		if ArenaBounds.contains(at, touch):
-			return
+			return Vector3.ZERO
 		normal = ArenaBounds.inward(at)
-	if _direction.dot(normal) > -WALL_MIN_HEADING:
+	return Vector3.ZERO if _direction.dot(normal) > -WALL_MIN_HEADING else normal
+
+
+## 撞牆反彈：照那一面的法線彈開，剩下的距離打折。speed 是撞上那一刻多快。
+func _bounce_off_walls(speed: float) -> void:
+	var normal := _wall_ahead()
+	if normal == Vector3.ZERO:
 		return
+	var attacker := launcher()
 	_direction = ArenaBounds.reflect(_direction, normal)
-	_distance *= _cfg.exp_wall_bounce_keep
+	_distance *= attacker.perks.wall_bounce_keep(_cfg.exp_wall_bounce_keep) if attacker != null else _cfg.exp_wall_bounce_keep
 	_character.visual.hit_wobble(_direction, false)
 	GameEvents.wall_bounced.emit(_character)
+	var this_flight := flight
+	_report_wall(normal, speed)
+	if attacker != null and wall_hits <= attacker.perks.wall_bounce_limit() and _still_flying(this_flight):
+		attacker.perks.on_wall_bounce(_character, _wall_point(normal), normal)
+
+
+## 不會反彈的擊飛（被盾彈開、被推開、被炸彈炸飛）撞上牆：只告訴機關，一次擊飛說一次。
+func _touch_wall(speed: float) -> void:
+	var normal := _wall_ahead()
+	if normal != Vector3.ZERO:
+		_report_wall(normal, speed)
+
+
+func _report_wall(normal: Vector3, speed: float) -> void:
+	wall_hits += 1
+	Hazard.wall_hit(_character, _wall_point(normal), normal, speed)
+
+
+func _wall_point(normal: Vector3) -> Vector3:
+	return _character.global_position - normal * _character.solid_radius()
 
 
 ## 飛到 at 的時候碰到別人：把他撞飛（大致順著我飛的方向），我自己剩下的距離打折。一個人一趟只撞一次。
 func _crash_into_others(at: Vector3) -> void:
-	if _crash_depth >= _cfg.exp_crash_max_depth:
+	# 最一開始出手的人已經不在（理論上不會，角色死了也還在場景裡）：算我撞的。
+	var attacker := _crash_attacker if is_instance_valid(_crash_attacker) else _character
+	if _crash_depth >= _cfg.exp_crash_max_depth + attacker.perks.crash_depth_bonus():
 		return
+	var this_flight := flight
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _character or other in _crash_skip:
+		# 看的是出手的人跟他是不是對手：被玩家砸飛的敵人撞得到自己的同伴，也算玩家的。
+		if other == _character or other in _crash_skip or not attacker.is_foe(other):
 			continue
-		if not other.is_alive() or other.is_invulnerable() or other.items.has_shield() or other.blocks_from(at):
+		if not other.is_alive() or other.is_invulnerable() or other.items.has_shield() or other.guards_from(at):
 			continue
 		if other.state == SlimeCharacter.State.KNOCKBACK:
 			continue
@@ -180,7 +236,8 @@ func _crash_into_others(at: Vector3) -> void:
 		var push := _direction
 		if offset.length() > 0.05:
 			push = (_direction + offset.normalized() * CRASH_SIDE_SHARE).normalized()
-		# 最一開始出手的人已經不在（理論上不會，角色死了也還在場景裡）：算我撞的。
-		var attacker := _crash_attacker if is_instance_valid(_crash_attacker) else _character
 		other.receive_crash(attacker, _character, push, _crash_depth + 1)
-		_distance *= _cfg.exp_crash_keep
+		_distance *= attacker.perks.crash_keep(_cfg.exp_crash_keep)
+		attacker.perks.on_crash(_character, other, _crash_depth + 1)
+		if not _still_flying(this_flight):
+			return

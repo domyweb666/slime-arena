@@ -10,6 +10,11 @@ func is_armored() -> bool:
 	return is_threatening()
 
 
+## 衝起來連自己的小兵也撞。
+func hits_allies() -> bool:
+	return true
+
+
 func opening(enemies: Array[SlimeCharacter]) -> SlimeCharacter:
 	var found := super(enemies)
 	if found == null or not keep_safe.is_valid():

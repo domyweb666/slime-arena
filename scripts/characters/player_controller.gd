@@ -155,7 +155,7 @@ func _tap_offset() -> Vector3:
 	var best_distance := _character.stats.slash_range
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _character or not other.is_alive() or other.is_invulnerable():
+		if not _character.is_foe(other) or not other.is_alive() or other.is_invulnerable():
 			continue
 		var distance := _character.flat_distance_to(other.global_position)
 		if distance > best_distance or not _is_safe_landing(other.global_position):
@@ -169,7 +169,7 @@ func _tap_offset() -> Vector3:
 
 
 func _is_safe_landing(point: Vector3) -> bool:
-	return _zone.is_inside(point)
+	return _zone.is_inside(point) and Hazard.deadly_at(get_tree(), point, _character.solid_radius()) == null
 
 
 ## 滑鼠指到的地面位置（射線打到 y = 0 的平面）。

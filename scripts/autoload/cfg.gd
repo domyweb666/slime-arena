@@ -39,7 +39,7 @@ func _enter_tree() -> void:
 	_apply_pickup_mode_argument()
 	_apply_experiment_arguments()
 	_check_mode_argument()
-	data.fighter_count = _int_argument(FIGHTERS_FLAG, data.fighter_count, MatchRules.MIN_FIGHTERS, MatchRules.MAX_FIGHTERS)
+	data.fighter_count = _int_argument(FIGHTERS_FLAG, data.fighter_count, MatchRules.OLD_MIN_FIGHTERS, MatchRules.MAX_FIGHTERS)
 	data.kill_target = _int_argument(KILLS_FLAG, data.kill_target, 1, MAX_KILLS)
 	data.arena_diameter = _int_argument(
 		ARENA_FLAG, roundi(data.arena_diameter), int(MatchRules.MIN_ARENA_DIAMETER), int(MatchRules.MAX_ARENA_DIAMETER)

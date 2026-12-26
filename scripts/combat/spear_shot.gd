@@ -98,7 +98,7 @@ func _first_hit(from: float) -> SlimeCharacter:
 	var best_along := INF
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _thrower or not other.is_alive() or other.is_invulnerable() or other.visual_height > cfg.low_hit_height:
+		if not _thrower.is_foe(other) or not other.is_alive() or other.is_invulnerable() or other.visual_height > cfg.low_hit_height:
 			continue
 		var reach := cfg.slash_hit_leniency + other.extra_radius()
 		var along := (other.global_position - origin).dot(direction)

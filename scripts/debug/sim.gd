@@ -16,6 +16,9 @@ extends Node
 ## --sim-career=1～5 改打試玩版「打上去」的那一關（CareerData.STAGES），第一格是代打玩家（--sim-proxy 照樣能換）。
 ## --sim-career-owned=whirl,shock,sword_heavy,hp,hp 他買過的東西：招式帶最後一招、裝備每格穿最後一件、能力寫幾次就是幾級；不寫就是什麼都沒買。
 ## 每場多 career 一欄：第幾關、買了什麼、玩家親手打倒幾個（takedowns）、拿到幾個頭盔（loot）。--sim-override 可以改 "stage"（fighters、opponent_hp、zone_pace）與 "tuning"。
+## --sim-run=站的 id（RunData.STATIONS，不含休息）改打「打進羅馬」的那一站，第一格是代打玩家（--sim-proxy 照樣能換）。
+## --sim-run-cards=wall_hurt,crash_far 他手上的牌；--sim-run-hp=數字 他進場時剩幾滴血（不寫就是滿的）。
+## 每場多 run 一欄：哪一站、有沒有贏、剩幾滴血、打倒幾個、拿到幾個頭盔；彙總的 run 有贏的比例、贏的場平均剩血、一場幾秒。
 ## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}, "elite": {"bull": {"damage": 35, "wait": [8, 12]}}}）。
 ## --sim-play-on=1 只給量測用：代打玩家倒下後不結束，其他人繼續打到剩一個（量「打到剩一人」的全長）。這時 ended_by 一律不是 player_down，
 ## 代打玩家活幾秒看 player_down_at（沒倒下是 -1），名次與 player_won 照樣算。
@@ -43,7 +46,10 @@ const OVERRIDE_FLAG := "--sim-override"
 const PLAY_ON_FLAG := "--sim-play-on"
 const CAREER_FLAG := "--sim-career"
 const CAREER_OWNED_FLAG := "--sim-career-owned"
-const VALUE_FLAGS: Array[String] = [MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
+const RUN_FLAG := "--sim-run"
+const RUN_CARDS_FLAG := "--sim-run-cards"
+const RUN_HP_FLAG := "--sim-run-hp"
+const VALUE_FLAGS: Array[String] = [RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
 const AUTOTEST_FLAG := "--autotest"
 ## 代打玩家：固定的打法，四個場地都一樣，拿來比難度。middle 是中等玩家，rookie 是第一次玩的人。只是近似，沒有拿真人比過。
 const PROXY := {
@@ -122,6 +128,10 @@ static var _proxy := "middle"
 static var _career_index := -1
 static var _stage := {}
 static var _career: CareerProgress
+## --sim-run：哪一站（空的就不是）、代打玩家的牌、進場時的血（0 是滿的）。
+static var _run_station := {}
+static var _run_cards: Array[StringName] = []
+static var _run_hp := 0
 ## --sim-kit 指定的卡片與裝備；沒指定就每場照 VENUE_KIT 抽。
 static var _fixed_kit: PackedStringArray = []
 static var _tuning := {}
@@ -170,6 +180,7 @@ var _cards: Array[String] = []
 var _gear: Array[String] = []
 ## 試玩版：代打玩家這場打倒人拿到幾個頭盔。
 var _career_loot := 0
+var _run_loot := 0
 ## 每一格：活著時有幾隻電腦盯著他（人 × 秒）、最多同時幾隻；全場最擠的一團有幾個人（人 × 秒）。
 var _watched_sum: Array[float] = []
 var _watched_max: Array[int] = []
@@ -264,6 +275,9 @@ func prepare_match() -> bool:
 	elif _career != null:
 		MatchRules.next = CareerData.match_rules(_stage)
 		AIProfile.sim_lineup = _proxy_lineup(_stage["fighters"])
+	elif not _run_station.is_empty():
+		MatchRules.next = RunData.match_rules(_run_station)
+		AIProfile.sim_lineup = _proxy_lineup(_run_station["fighters"])
 	elif _lineups.is_empty():
 		AIProfile.sim_lineup = []
 		AIProfile.sim_lineup = AIProfile.pick_for_match(MatchRules.for_match().fighter_count, _difficulty)
@@ -318,6 +332,24 @@ func _read_career(stage_text: String, owned_text: String) -> String:
 		_career.levels[id] = _career.levels.get(id, 0) + 1
 		if _career.levels[id] > CareerData.most(id):
 			return "--sim-career-owned 的 %s 最多 %d 級" % [id, CareerData.most(id)]
+	return ""
+
+
+## 讀 --sim-run 那三個。沒問題回傳空字串，有問題回傳說明。
+func _read_run(station_text: String, cards_text: String, hp_text: String) -> String:
+	_run_station = RunData.station(station_text)
+	if _run_station.is_empty() or not RunData.is_fight(_run_station):
+		return "--sim-run 沒有這一站，或不用打：%s" % station_text
+	_tuning = AIProfile.DIFFICULTY_TUNING[_run_station["difficulty"]].duplicate()
+	for id in cards_text.split(",", false):
+		if RunData.perk(id).is_empty() or StringName(id) in _run_cards:
+			return "--sim-run-cards 沒有這張牌，或寫了兩次：%s" % id
+		_run_cards.append(StringName(id))
+	if hp_text != "":
+		var most := RunData.player_stats().max_hp
+		if not hp_text.is_valid_int() or hp_text.to_int() < 1 or hp_text.to_int() > most:
+			return "--sim-run-hp 要是 1～%d，收到：%s" % [most, hp_text]
+		_run_hp = hp_text.to_int()
 	return ""
 
 
@@ -444,6 +476,15 @@ func _parse_arguments() -> bool:
 		var career_problem := _read_career(values[CAREER_FLAG], values.get(CAREER_OWNED_FLAG, ""))
 		if career_problem != "":
 			return _reject(career_problem)
+	if not values.has(RUN_FLAG) and (values.has(RUN_CARDS_FLAG) or values.has(RUN_HP_FLAG)):
+		return _reject("--sim-run-cards、--sim-run-hp 要跟 --sim-run 一起用")
+	if values.has(RUN_FLAG):
+		for other: String in [VENUE_FLAG, PROFILES_FLAG, DIFFICULTY_FLAG, KIT_FLAG, CAREER_FLAG]:
+			if values.has(other):
+				return _reject("--sim-run 不能跟 %s 一起用" % other)
+		var run_problem := _read_run(values[RUN_FLAG], values.get(RUN_CARDS_FLAG, ""), values.get(RUN_HP_FLAG, ""))
+		if run_problem != "":
+			return _reject(run_problem)
 	if values.has(OVERRIDE_FLAG):
 		if _venue.is_empty() and _career == null:
 			return _reject("--sim-override 要跟 --sim-venue 或 --sim-career 一起用")
@@ -567,6 +608,11 @@ func _ready() -> void:
 		_watched_max.append(0)
 		if not _venue.is_empty() or _career != null:
 			_equip(character)
+		elif not _run_station.is_empty() and character == _chars[0]:
+			for id in _run_cards:
+				character.perks.add(id)
+			if _run_hp > 0:
+				character.health.hp = _run_hp
 		_prev_hp.append(character.health.ratio())
 		_kills.append(0)
 		_deaths.append(0)
@@ -617,6 +663,7 @@ func _ready() -> void:
 	_match.death_resolved.connect(func(victim: SlimeCharacter, killer: SlimeCharacter, _out: bool) -> void:
 		if killer == _chars[0] and victim != killer:
 			_career_loot += CareerData.loot_for(victim)
+			_run_loot += RunData.loot_for(victim)
 	)
 	# 模擬沒有自己的成就，結算畫面算不出來，也不用看：不讓 HUD 跳結算。
 	_match.match_ended.disconnect(_gm.hud._on_match_ended)
@@ -1230,6 +1277,7 @@ func _build_record() -> Dictionary:
 		"moves": _moves,
 		"clump_mean": _clump_sum / maxf(_duration, 0.001),
 		"career": _career_record(winner_index == 0),
+		"run": _run_record(winner_index == 0),
 		"cards": _cards,
 		"gear": _gear,
 		"overtime": _overtime,
@@ -1328,6 +1376,16 @@ func _career_record(won: bool) -> Dictionary:
 	}
 
 
+## 「打進羅馬」這一場玩家做到什麼；不是就是空的。
+func _run_record(victory: bool) -> Dictionary:
+	if _run_station.is_empty():
+		return {}
+	return {
+		"station": _run_station["id"], "cards": _run_cards, "won": victory, "hp_left": _chars[0].health.hp,
+		"takedowns": _chars[0].takedowns, "loot": _run_loot + (_run_station["helmets"] as int if victory else 0),
+	}
+
+
 ## 每個數字欄位跨場的平均、中位數、最小、最大；比例類另外算。
 func _summarize() -> Dictionary:
 	var scalar_keys := [
@@ -1417,6 +1475,17 @@ func _summarize() -> Dictionary:
 			"no_loot_ratio": career_rows.filter(func(row: Dictionary) -> bool: return row["loot"] == 0).size() / n,
 		}
 		print("[sim] 試玩版 %s，平均 %.1f 秒" % [summary["career"], summary["duration"]["mean"]])
+	if not _run_station.is_empty():
+		var rows: Array = _results.map(func(record: Dictionary) -> Dictionary: return record["run"])
+		var wins := rows.filter(func(row: Dictionary) -> bool: return row["won"])
+		summary["run"] = {
+			"station": _run_station["id"], "cards": _run_cards, "win_ratio": wins.size() / n,
+			"hp_left_when_won": _mean(wins.map(func(row: Dictionary) -> int: return row["hp_left"])),
+			"takedowns": _mean(rows.map(func(row: Dictionary) -> int: return row["takedowns"])),
+			"loot": _mean(rows.map(func(row: Dictionary) -> int: return row["loot"])),
+			"seconds": summary["duration"]["mean"],
+		}
+		print("[sim] 打進羅馬 %s" % summary["run"])
 	return summary
 
 

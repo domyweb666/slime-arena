@@ -82,6 +82,7 @@ func is_last_stage() -> bool:
 func start_match() -> void:
 	playing = true
 	LeagueProgress.playing = false
+	RunProgress.playing = false
 	MatchRules.next = CareerData.match_rules(stage_data())
 
 

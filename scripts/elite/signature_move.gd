@@ -101,6 +101,11 @@ func blocks_from(_point: Vector3, _attacker: SlimeCharacter = null) -> bool:
 	return false
 
 
+## 連自己同隊的人也打得到（瘋牛的衝撞）。
+func hits_allies() -> bool:
+	return false
+
+
 ## 有事要先走過去做的地方（獵人撿矛）；沒有就是 INF。電腦看這個決定往哪走。
 func errand() -> Vector3:
 	return Vector3.INF
@@ -281,11 +286,12 @@ func _sideways_speed(enemy: SlimeCharacter) -> float:
 	return enemy.velocity.slide(away.normalized()).length() if away.length() > 0.05 else 0.0
 
 
+## 這一招打得到的人。
 func others() -> Array[SlimeCharacter]:
 	var list: Array[SlimeCharacter] = []
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other != _character and other.is_alive() and not other.is_invulnerable():
+		if other != _character and (hits_allies() or _character.is_foe(other)) and other.is_alive() and not other.is_invulnerable():
 			list.append(other)
 	return list
 
@@ -301,7 +307,7 @@ func _strike(victim: SlimeCharacter, damage: int, push_direction: Vector3, push 
 	if room <= 0:
 		return false
 	damage = mini(damage, room)
-	if not DamageSystem.move_attack(_character, victim, damage, push_direction, push):
+	if not DamageSystem.move_attack(_character, victim, damage, push_direction, push, hits_allies()):
 		return false
 	_dealt[victim] = _dealt.get(victim, 0) as int + damage
 	victim.hit_stop.apply(_cfg.hitstop_hit)

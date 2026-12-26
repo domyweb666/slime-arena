@@ -19,6 +19,8 @@ signal restart_requested
 signal home_requested
 ## 聯賽的結算：回聯賽畫面（贏了是去選卡）。
 signal league_requested
+## 「打進羅馬」打完一場，要回路線圖那邊。
+signal run_requested
 signal pause_requested
 
 const JOYSTICK_SCENE := preload("res://scenes/ui/VirtualJoystick.tscn")
@@ -340,7 +342,7 @@ func _update_skill_button() -> void:
 
 ## 道具鈕：模式沒有道具或對戰結束就收起來；有道具時顯示是哪一個。
 func _update_item_button() -> void:
-	item_button.visible = _cfg.items_enabled() and _match.is_running()
+	item_button.visible = _cfg.items_enabled() and _match.rules.classic_pickups and _match.is_running()
 	if not item_button.visible:
 		item_button.release_touch()
 	item_button.item_type = _player.items.held
@@ -462,6 +464,10 @@ func _on_match_ended(winner: SlimeCharacter) -> void:
 
 
 func _show_result(winner: SlimeCharacter) -> void:
+	# 「打進羅馬」不走這個結算頁：贏了選牌、輸了結算都在路線圖那邊（RunScreen）。
+	if (get_parent() as GameManager).run != null:
+		run_requested.emit()
+		return
 	# 結算是場上慶祝，對戰的介面全部收起來。
 	for child in _root.get_children() + get_children():
 		if child is CanvasItem and child != _root and child != _result:

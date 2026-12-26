@@ -242,6 +242,11 @@ func _stand_spots(count: int, start: float, body: float) -> Array[Vector3]:
 		if spots.all(_can_stand.bind(body)):
 			return spots
 	spots = _ring_of(count, start, reach)
+	# 有洞的場地：往圈中央挪可能反而掉進去，改挪到洞邊。
+	if not get_tree().get_nodes_in_group(Hazard.GROUP).is_empty():
+		for i in count:
+			spots[i] = Hazard.safe_point(get_tree(), spots[i], body + STAND_CLEARANCE)
+		return spots
 	if not ArenaObstacles.blocks.is_empty():
 		return _shift_blocked(spots, reach, body)
 	for i in count:
@@ -286,9 +291,9 @@ func _ring_of(count: int, start: float, reach: Vector2) -> Array[Vector3]:
 	return spots
 
 
-## 這裡站得下：在牆內、不在木箱或石頭上、不在地雷圈裡。
+## 這裡站得下：在牆內、不在木箱或石頭上、不在洞裡、不在地雷圈裡。
 func _can_stand(point: Vector3, body: float) -> bool:
-	if not ArenaBounds.contains(point, body) or Crate.blocks(get_tree(), point, body + STAND_CLEARANCE):
+	if not ArenaBounds.contains(point, body) or Crate.blocks(get_tree(), point, body + STAND_CLEARANCE) or Hazard.deadly_at(get_tree(), point, body + STAND_CLEARANCE) != null:
 		return false
 	for mine in get_tree().get_nodes_in_group(SlimeMine.GROUP):
 		if ((mine as SlimeMine).global_position - point).length() < _cfg.mine_trigger_radius + STAND_CLEARANCE:

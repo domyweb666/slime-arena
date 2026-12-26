@@ -345,7 +345,7 @@ func _others() -> Array[SlimeCharacter]:
 	var list: Array[SlimeCharacter] = []
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other != _character and other.is_alive() and not other.is_invulnerable():
+		if _character.is_foe(other) and other.is_alive() and not other.is_invulnerable():
 			list.append(other)
 	return list
 

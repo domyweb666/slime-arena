@@ -78,7 +78,7 @@ func _process(delta: float) -> void:
 func _find_victim() -> SlimeCharacter:
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var character := node as SlimeCharacter
-		if character == placer or not character.is_alive() or character.is_invulnerable():
+		if not placer.is_foe(character) or not character.is_alive() or character.is_invulnerable():
 			continue
 		if not character.is_grounded():
 			continue

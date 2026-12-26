@@ -35,7 +35,9 @@ var takedowns := 0
 ## 打倒我算幾殺；我是哪個菁英（一般人是空的）。
 var kill_worth := 1
 var elite_id := ""
-## 是哪一種對手（FoeLook.KINDS，看外型就認得出來）；空的是一般大劍客。加進場景前設好。
+## 哪一隊；0 = 沒隊伍，誰都打。加進場景之前設好。
+var team := 0
+## 哪一種對手（RunData.KINDS 的 id），造型看這個；沒有就是一般大劍客。EnemyKind.apply 填，加進場景之前設好。
 var foe_kind: StringName = &""
 ## 死過幾次（用掉幾條命）。
 var deaths := 0
@@ -60,6 +62,9 @@ var signature: SignatureMove
 ## 玩家的招式（PlayerSkill.equip 裝的）；沒有就是 null。
 var skill: PlayerSkill
 var visual: GladiatorVisual
+## 手上的牌，一定有（沒牌就是空的）；這個對手的行為（EnemyKind.apply 掛的），一般人是 null。
+var perks: Perks
+var kind: EnemyKind
 
 var _cfg: GameConfig
 var _stun_left := 0.0
@@ -117,6 +122,10 @@ func _ready() -> void:
 	items.name = "ItemSlot"
 	add_child(items)
 
+	perks = Perks.new()
+	perks.name = "Perks"
+	add_child(perks)
+
 	slash = JumpSlash.new()
 	slash.name = "JumpSlash"
 	add_child(slash)
@@ -127,6 +136,8 @@ func _ready() -> void:
 
 	if not elite_id.is_empty():
 		learn_move(elite_id)
+	if kind != null:
+		kind.begin()
 
 
 ## 學會一招成名技（EliteData 裡那個菁英的招）。任何角色都可以。
@@ -172,6 +183,11 @@ func _process(delta: float) -> void:
 	visual.update_visual(delta)
 
 
+## 要打他：不是自己、不是同一隊。沒隊伍的人誰都打、誰都打他。
+func is_foe(other: SlimeCharacter) -> bool:
+	return other != self and (team == 0 or team != other.team)
+
+
 func is_alive() -> bool:
 	return state != State.DEAD
 
@@ -205,6 +221,11 @@ func is_armored() -> bool:
 
 ## 正面擋得下 attacker 從 point 打過來的攻擊。
 func blocks_from(point: Vector3, attacker: SlimeCharacter = null) -> bool:
+	return (kind != null and kind.blocks_from(point, attacker)) or guards_from(point, attacker)
+
+
+## 只看招式的盾（盾擋、鐵牆），飛過來撞上的人也擋得住；盾兵手上的盾擋不住人撞（EnemyKind.blocks_from）。
+func guards_from(point: Vector3, attacker: SlimeCharacter = null) -> bool:
 	if state == State.PLAYER_SKILL:
 		return skill.blocks_from(point, attacker)
 	return state == State.SKILL and signature.blocks_from(point, attacker)
@@ -214,6 +235,8 @@ func blocks_from(point: Vector3, attacker: SlimeCharacter = null) -> bool:
 func bounce_distance() -> float:
 	if state == State.SKILL and signature.data.has("bounce"):
 		return signature.data["bounce"]
+	if kind != null:
+		return kind.bounce_distance()
 	return _cfg.shield_bounce_distance
 
 
@@ -396,7 +419,14 @@ func die_in_zone() -> void:
 	_enter_dead(killer, Vector3.ZERO)
 
 
-## 死在圈外的前半段：打斷跳斬、血歸零，回傳這次算誰的擊殺（時窗內打飛我的人，沒有就是 null）。
+## 在機關裡出局（深坑）。剛被人打飛進來的算打飛他的人的擊殺，跟死在圈外一樣算。
+func die_in_hazard() -> void:
+	if not is_alive():
+		return
+	_enter_dead(_begin_field_death(), Vector3.ZERO)
+
+
+## 死在圈外、機關裡的前半段：打斷跳斬、血歸零，回傳這次算誰的擊殺（時窗內打飛我的人，沒有就是 null）。
 func _begin_field_death() -> SlimeCharacter:
 	var killer := ring_out_killer()
 	slash.interrupt()
@@ -490,10 +520,20 @@ func _update_facing() -> void:
 		var aim_offset := slash.aim_target - global_position
 		aim_offset.y = 0.0
 		if aim_offset.length() > AIM_FACE_MIN_DISTANCE:
-			facing = aim_offset.normalized()
+			_turn_to(aim_offset.normalized())
 			return
 	if velocity.length() > TURN_MIN_SPEED:
-		facing = velocity.normalized()
+		_turn_to(velocity.normalized())
+
+
+## 轉過去。有轉身速度上限的對手（盾兵）一幀只轉一點。
+func _turn_to(wanted: Vector3) -> void:
+	var speed := kind.turn_speed_deg() if kind != null else 0.0
+	if speed <= 0.0:
+		facing = wanted
+		return
+	var step := deg_to_rad(speed) * get_process_delta_time()
+	facing = facing.rotated(Vector3.UP, clampf(facing.signed_angle_to(wanted, Vector3.UP), -step, step)).normalized()
 
 
 func _update_stunned(delta: float) -> void:
@@ -543,6 +583,10 @@ func _enter_dead(killer: SlimeCharacter, push_direction: Vector3, push_distance 
 	if killer != null and killer.is_alive():
 		killer.health.heal(killer.stats.kill_heal)
 	GameEvents.character_died.emit(self, killer)
+	if killer != null:
+		killer.perks.on_kill(self)
+	if kind != null:
+		kind.on_died(killer)
 
 
 ## 站在地上的人互相推開，不會疊在一起。

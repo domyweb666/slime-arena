@@ -1,0 +1,46 @@
+class_name RunMatch
+extends Node
+## 「打進羅馬」的一場：數玩家打倒人拿到幾個頭盔，分出勝負的那一刻把輸贏、剩幾滴血寫回 RunProgress。
+## 只聽 MatchManager，不改任何規則。打到一半離開，這個節點跟著場景一起不見，什麼都不記。
+
+## 多拿了 gained 個。from 是被打倒的那個人；贏了站上多給的是 null。
+signal loot_gained(gained: int, from: SlimeCharacter)
+
+var run: RunProgress
+## 這一場是哪一站（RunData.STATIONS 的一筆）。
+var station: Dictionary
+var loot := 0
+var recorded := false
+
+var _player: SlimeCharacter
+## 突然死亡把血改成一擊就倒之前剩幾滴；沒進突然死亡是 -1。帶到下一場的是這個數字。
+var _hp_before_sudden := -1
+
+
+func setup(match_manager: MatchManager, player: SlimeCharacter, progress: RunProgress) -> void:
+	run = progress
+	station = RunData.station(progress.station)
+	_player = player
+	match_manager.death_resolved.connect(_on_death_resolved)
+	match_manager.sudden_death_started.connect(func(_fighters) -> void: _hp_before_sudden = _player.health.hp)
+	# 勝負一定就記，不等決勝特寫播完：這時關掉遊戲也算數。
+	match_manager.decisive_kill.connect(func(_victim, _killer, winner: SlimeCharacter) -> void: _record(winner))
+	match_manager.match_ended.connect(_record)
+
+
+func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, _eliminated: bool) -> void:
+	if killer != _player or victim == _player:
+		return
+	var gained := RunData.loot_for(victim)
+	loot += gained
+	loot_gained.emit(gained, victim)
+
+
+func _record(winner: SlimeCharacter) -> void:
+	if recorded:
+		return
+	recorded = true
+	var victory := winner == _player
+	if victory and station["helmets"] > 0:
+		loot_gained.emit(station["helmets"], null)
+	run.finish_fight(victory, maxi(_player.health.hp, _hp_before_sudden), loot, _player.takedowns)

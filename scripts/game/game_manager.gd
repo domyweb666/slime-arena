@@ -10,6 +10,7 @@ const HUD_SCENE := preload("res://scenes/ui/GameHUD.tscn")
 const START_SCENE_PATH := "res://scenes/main/Start.tscn"
 const LEAGUE_SCENE_PATH := "res://scenes/main/League.tscn"
 const CAREER_SCENE_PATH := "res://scenes/main/Career.tscn"
+const RUN_SCENE_PATH := "res://scenes/main/Run.tscn"
 const AUTOTEST_SCRIPT := "res://scripts/debug/autotest.gd"
 const AUTOTEST_FLAG := "--autotest"
 const SIM_SCRIPT := "res://scripts/debug/sim.gd"
@@ -17,6 +18,9 @@ const SIM_SCRIPT := "res://scripts/debug/sim.gd"
 const SIM_FLAG_PREFIX := "--sim"
 ## 手機上 3D 畫面最多畫幾個像素高。
 const MAX_RENDER_HEIGHT := 900.0
+## 對手同一隊的時候（MatchRules.enemies_allied），玩家與對手各是哪一隊。
+const PLAYER_TEAM := 1
+const ENEMY_TEAM := 2
 
 ## 名字（2026-12-17 多米：要像玩家自己取的暱稱）：自己的名字存在手機裡（PlayerNames），AI 每場從名字庫隨機抽。
 ## 顏色與頭像照 TeamPalette 的順序。
@@ -62,6 +66,14 @@ var _league_recorded := false
 ## 這一場是試玩版「打上去」就是它的進度，career_match 數這一場拿到幾個頭盔；其他是 null。
 var career: CareerProgress
 var career_match: CareerMatch
+## 這一場是「打進羅馬」就是這一趟的進度，run_match 記這一場的勝負；其他（含模擬）是 null。
+var run: RunProgress
+var run_match: RunMatch
+## 場上的機關；觀眾（這一場不丟東西就是 null）。
+var hazards: Array[Hazard] = []
+var crowd: CrowdDirector
+## 「打進羅馬」這一站的資料（RunData.STATIONS 的一筆），模擬時也有；其他玩法是空的。
+var station: Dictionary = {}
 ## 這一場是不是每人一條命（單場練習也是）：是的話血量照 GameConfig.one_life_max_hp。
 var _one_life := false
 
@@ -70,18 +82,31 @@ func _ready() -> void:
 	randomize()
 	# 模擬模式：先驗參數、固定這一場的亂數種子，才開始建場景。
 	var sim := _prepare_sim()
-	if CareerProgress.playing and sim == null:
+	var rules := MatchRules.for_match()
+	station = RunData.station(rules.run_station)
+	assert(rules.run_station == &"" or not station.is_empty(), "沒有這一站：%s" % rules.run_station)
+	if not station.is_empty():
+		if sim == null:
+			run = RunProgress.current()
+			assert(run.station == rules.run_station, "進度跟要打的站對不上：%s、%s" % [run.station, rules.run_station])
+	elif CareerProgress.playing and sim == null:
 		career = CareerProgress.current()
 	elif LeagueProgress.playing and sim == null:
 		league = LeagueProgress.current()
-	var rules := MatchRules.for_match()
 	_one_life = rules.lives == 1
 	# 場地多大要最先定：場地、鏡頭、縮圈、角色都照 ArenaBounds 算。
 	ArenaBounds.set_diameter(rules.arena_diameter)
 	arena = ARENA_SCENE.instantiate() as Arena
 	add_child(arena)
+	# 機關比角色、縮圈先建：出生點與圈心要避開。
+	for id in rules.hazards:
+		var hazard := Hazard.create(id)
+		hazards.append(hazard)
+		add_child(hazard)
 	var ai_count := rules.fighter_count - 1
 	var spawn_points := arena.spawn_points_for(rules.fighter_count)
+	for i in spawn_points.size():
+		spawn_points[i] = Hazard.safe_point(get_tree(), spawn_points[i], Cfg.data.body_radius * 2.0)
 
 	# 模擬時玩家那一格也換成 AI，而且不算本機玩家（不觸發擊殺慢動作）。
 	var player_scene := AI_SCENE if sim != null else PLAYER_SCENE
@@ -90,12 +115,15 @@ func _ready() -> void:
 	var player_name := names[ai_count] if sim != null else PlayerNames.player_name()
 	if sim == null:
 		names = PlayerNames.pick_ai_names(ai_count, player_name)
-	player = _spawn_character(player_scene, player_name, player_color(), spawn_points[0], sim == null)
+	player = _spawn_character(player_scene, player_name, player_color(), spawn_points[0], sim == null, "", &"", PLAYER_TEAM if rules.enemies_allied else 0)
 	var ai_look_colors := ai_colors()
 	for i in ai_count:
 		var look := i % ai_look_colors.size()
 		var spawn_point := spawn_points[i + 1]
-		_spawn_character(AI_SCENE, names[i], ai_look_colors[look], spawn_point, false, rules.elites[i] if i < rules.elites.size() else "")
+		_spawn_character(
+			AI_SCENE, names[i], ai_look_colors[look], spawn_point, false, rules.elites[i] if i < rules.elites.size() else "",
+			rules.enemy_kinds[i] if i < rules.enemy_kinds.size() else &"", ENEMY_TEAM if rules.enemies_allied else 0
+		)
 
 	camera_rig = CameraRig.new()
 	camera_rig.name = "CameraRig"
@@ -141,6 +169,11 @@ func _ready() -> void:
 		career_match.name = "CareerMatch"
 		career_match.setup(match_manager, player, career)
 		add_child(career_match)
+	if run != null:
+		run_match = RunMatch.new()
+		run_match.name = "RunMatch"
+		run_match.setup(match_manager, player, run)
+		add_child(run_match)
 
 	if sim == null:
 		finale = DecisiveFinale.new()
@@ -174,6 +207,10 @@ func _ready() -> void:
 	finisher_director.setup(match_manager, safe_zone, characters, camera_rig)
 	add_child(finisher_director)
 
+	if not rules.classic_pickups:
+		for spawner: Node in [book_spawner, item_spawner, finisher_director]:
+			spawner.set_process(false)
+
 	sudden_death = SuddenDeath.new()
 	sudden_death.name = "SuddenDeath"
 	sudden_death.setup(match_manager, safe_zone, camera_rig)
@@ -195,6 +232,12 @@ func _ready() -> void:
 		achievements.setup(match_manager, achievement_stats, player)
 		add_child(achievements)
 
+	if rules.crowd_drops:
+		crowd = CrowdDirector.new()
+		crowd.name = "CrowdDirector"
+		crowd.setup(self)
+		add_child(crowd)
+
 	hud = HUD_SCENE.instantiate() as GameHUD
 	add_child(hud)
 	hud.setup(match_manager, respawn_manager, player, characters, camera_rig.camera, safe_zone)
@@ -202,6 +245,7 @@ func _ready() -> void:
 	hud.restart_requested.connect(_restart)
 	hud.home_requested.connect(_go_home)
 	hud.league_requested.connect(_go_league)
+	hud.run_requested.connect(_go_run)
 	hud.pause_requested.connect(pause_match)
 	pause_menu = PauseMenu.new()
 	pause_menu.name = "PauseMenu"
@@ -230,6 +274,8 @@ func _ready() -> void:
 		var ai_controller := _find_ai_controller(characters[i])
 		if ai_controller != null:
 			ai_controller.setup(safe_zone, profiles[i])
+	for hazard in hazards:
+		hazard.setup(self)
 
 	if AUTOTEST_FLAG in OS.get_cmdline_user_args():
 		_start_autotest()
@@ -247,6 +293,8 @@ func _play_elite_intro(rules: MatchRules) -> void:
 		match_key += " 聯賽 %d-%d" % [league.venue, league.wins]
 	elif career != null:
 		match_key += " 打上去 %d" % career.stage
+	elif run != null:
+		match_key += " 打進羅馬 %d" % run.run_seed
 	elite_intro = EliteIntro.new()
 	elite_intro.setup(characters, camera_rig.camera, match_key)
 	elite_intro.finished.connect(func() -> void:
@@ -269,8 +317,10 @@ func _on_death_resolved(victim: SlimeCharacter, _killer: SlimeCharacter, elimina
 		camera_rig.target = match_manager.get_ranking()[0]
 
 
-## 聯賽的電腦多強看場地，試玩版看第幾關，單場練習看開始畫面選的。
+## 聯賽的電腦多強看場地，試玩版看第幾關，「打進羅馬」看哪一站，單場練習看開始畫面選的。
 func _difficulty() -> MatchSetup.Difficulty:
+	if not station.is_empty():
+		return station["difficulty"]
 	if career != null:
 		return career.stage_data()["difficulty"]
 	return league.venue_data()["difficulty"] if league != null else MatchSetup.load_difficulty()
@@ -295,16 +345,19 @@ func _limit_render_size() -> void:
 
 
 func _spawn_character(
-	scene: PackedScene, display_name: String, color: Color, spawn_point: Vector3, is_local: bool, elite := ""
+	scene: PackedScene, display_name: String, color: Color, spawn_point: Vector3, is_local: bool, elite := "", kind := &"", team := 0
 ) -> SlimeCharacter:
 	var character := scene.instantiate() as SlimeCharacter
 	character.display_name = display_name
 	character.body_color = color
 	character.is_local_player = is_local
+	character.team = team
 	character.position = spawn_point
 	# 開場面向場地中心。
 	character.facing = (-spawn_point).normalized()
-	if career != null:
+	if not station.is_empty():
+		character.stats = RunData.player_stats() if characters.is_empty() else LeagueData.opponent_stats(station)
+	elif career != null:
 		character.stats = career.player_stats() if is_local else LeagueData.opponent_stats(career.stage_data())
 	elif league != null:
 		character.stats = league.player_stats() if is_local else LeagueData.opponent_stats(league.venue_data())
@@ -318,6 +371,8 @@ func _spawn_character(
 		character.elite_id = elite
 		character.display_name = entry["name"]
 		character.kill_worth = entry["worth"]
+	if kind != &"":
+		EnemyKind.apply(character, kind)
 	add_child(character)
 	if league != null and is_local:
 		character.inventory.keep_for_match(league.skill_books())
@@ -326,6 +381,10 @@ func _spawn_character(
 		character.inventory.keep_for_match(CareerData.books(career.owned))
 		character.visual.wear(career.worn_gear())
 		PlayerSkill.equip(character, career.skill)
+	elif run != null and is_local:
+		character.health.hp = run.hp
+		for id in run.perks:
+			character.perks.add(id)
 	characters.append(character)
 	return character
 
@@ -397,6 +456,11 @@ func _go_home() -> void:
 
 func _go_league() -> void:
 	_leave(get_tree().change_scene_to_file.bind(CAREER_SCENE_PATH if career != null else LEAGUE_SCENE_PATH))
+
+
+## 「打進羅馬」打完一場：回路線圖，選牌或結算都在那邊。
+func _go_run() -> void:
+	_leave(get_tree().change_scene_to_file.bind(RUN_SCENE_PATH))
 
 
 func _leave(change_scene: Callable) -> void:

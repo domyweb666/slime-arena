@@ -111,7 +111,7 @@ func _quake() -> void:
 	var center := _character.global_position
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _character or not other.is_alive() or other.is_invulnerable():
+		if not _character.is_foe(other) or not other.is_alive() or other.is_invulnerable():
 			continue
 		if not other.is_grounded() or other.flat_distance_to(center) > _cfg.quake_radius:
 			continue

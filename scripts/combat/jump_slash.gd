@@ -41,6 +41,8 @@ var _jump_height := 0.0
 var _cast_radius := 0.0
 ## 這一下是不是瞬發跳斬（出手當下有那本書）。
 var _cast_instant := false
+## 接下來幾下跳斬不用等（戰鼓）：不花格子，也不用掉額外出手。
+var free_left := 0
 ## 有一次免冷卻的額外出手可以用（二段跳斬的第二下、連鎖跳斬擊殺後的下一下）。
 var _followup_ready := false
 ## 跳斬預存：還剩幾秒有效、落點相對於自己的位移。
@@ -82,9 +84,14 @@ func _ready() -> void:
 	add_child(finisher)
 
 
+## 接下來 count 下跳斬不用等；已經有的話重新算，不疊加。
+func grant_free(count: int) -> void:
+	free_left = maxi(free_left, count)
+
+
 ## 現在放得出來：冷卻好了、手上有一次免冷卻的額外出手，或是身上有三連斬。
 func is_ready() -> bool:
-	return ready_in() <= 0.0 or _followup_ready or finisher.is_active()
+	return ready_in() <= 0.0 or _followup_ready or finisher.is_active() or free_left > 0
 
 
 ## 再過幾秒手上才有一格可以跳（0 = 現在就有）。只有一格時等於 cooldown_left。
@@ -359,6 +366,7 @@ func reset() -> void:
 	_buffer_left = 0.0
 	_charge_time = 0.0
 	cooldown_left = 0.0
+	free_left = 0
 	_followup_ready = false
 	_cast_is_finisher = false
 	finisher.clear(Finisher.EndReason.DEATH)
@@ -419,6 +427,7 @@ func _start_cast(target: Vector3) -> void:
 	_cast_time = 0.0
 	# 三連斬：先記下冷卻與額外出手，下面照常算完再還原（這一下不進冷卻、不用掉額外出手），用掉一斬。
 	_cast_is_finisher = finisher.is_active()
+	var is_free := not _cast_is_finisher and free_left > 0
 	var kept_cooldown := cooldown_left
 	var kept_followup := _followup_ready
 	# 手上有格子就花一格（那一格開始回）；沒有格子代表用掉的是額外那一次，冷卻不動。
@@ -427,12 +436,15 @@ func _start_cast(target: Vector3) -> void:
 	_followup_ready = false
 	if not _cast_is_followup:
 		cooldown_left += _character.stats.slash_charge_time
-	if _cast_is_finisher:
+	if _cast_is_finisher or is_free:
 		cooldown_left = kept_cooldown
 		_followup_ready = kept_followup
 		_cast_is_followup = false
+	if _cast_is_finisher:
 		finisher.consume()
-	_cast_used_charge = not _cast_is_followup and not _cast_is_finisher
+	elif is_free:
+		free_left -= 1
+	_cast_used_charge = not _cast_is_followup and not _cast_is_finisher and not is_free
 	_character.velocity = Vector3.ZERO
 	if distance > FACE_MIN_DISTANCE:
 		_character.facing = offset / distance
@@ -467,6 +479,7 @@ func _resolve_landing() -> void:
 	if books.has_book(SkillBook.Type.CHAIN) and result.kills > 0:
 		cooldown_left = 0.0
 	GameEvents.slash_landed.emit(_character, cast_target, result.victims, result.kills)
+	_character.perks.on_landed(cast_target, result.victims)
 
 
 ## 跟另一隻還在上升的跳斬撞到就處理互撞。一對只會處理一次：處理完一樣大的兩隻都離開滯空，
@@ -476,7 +489,7 @@ func _check_air_clash() -> void:
 		return
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _character or not other.slash.is_rising():
+		if not _character.is_foe(other) or not other.slash.is_rising():
 			continue
 		if not _touches_in_air(other):
 			continue

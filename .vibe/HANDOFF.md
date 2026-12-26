@@ -5,6 +5,13 @@
 > 平衡 `docs/聯賽平衡-只有跳斬-2026-12-26.md`。上一份：`.vibe/handoff/archive/2026-12-26-試玩版做好等試玩.md`。
 
 
+## 現在在做（2026-12-26，先看這段）
+
+- **多米點頭了**，第一段在 `work/road-1226` 做，規格 `docs/大改造-第一段規格.md`，計畫 `docs/大改造計畫-2026-12-26.md`
+- 地基已提交（分隊、一對一、每人各自的牌、闖關存檔與流程、機關與敵人骨架、`--sim-run=`、RunTest），18 組全過
+- 下一步：五塊同時做，各只動自己的檔。畫面 `ui/run/`｜牌 `run/perks.gd`｜機關 `arena/hazards/`｜敵人 `run/kinds/`｜觀眾 `run/crowd_*.gd`。做完接起來調難度（瘋牛站空殼時代打只贏 5%）、整套測試、交給多米玩
+- 別的會話：造型（FoeLook）與厚塗＋描邊畫風已提交；「角色區分度」會再加大塊頭、瘦猴、矛兵的跳法（`docs/五種對手-跳法規格.md`）
+
 ## 最新（2026-12-26 深夜，先看這段）
 
 - 做完並提交：圈外改成持續扣血（每 0.5 秒扣血量上限的 10%，`zone_damage_*`）、圈與毒霧改成手繪感不發光（`shaders/ground_paint.gdshaderinc`、`zone*.gdshader`、`glow_mark`、`glow_ring`）、像素濾鏡（`PixelFilter`，加 `--no-pixel` 比較，粗細改 `ROWS`；書名改由介面層畫）、開始縮圈後擊飛一律平常距離（`Knockback.zone_shrinking`）

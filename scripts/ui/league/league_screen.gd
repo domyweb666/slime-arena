@@ -74,6 +74,7 @@ func _make_map() -> LeagueMap:
 	made.fight_requested.connect(func() -> void:
 		LeagueProgress.playing = true
 		CareerProgress.playing = false
+		RunProgress.playing = false
 		MatchRules.next = progress.match_rules()
 		_change(get_tree().change_scene_to_file.bind(MATCH_SCENE_PATH))
 	)

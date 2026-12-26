@@ -90,6 +90,10 @@ const CROWD_JUMP_RATIO := 0.85
 const CROWD_WAIT := 3.0
 ## 挑目標時，他身邊這麼近每多一個別人就當作遠了幾公尺（不要全部擠成一團）。
 const CROWD_PENALTY := 1.0
+## 洞（Hazard）旁邊：走路時身體邊緣再多留幾公尺、往前看幾公尺；跳斬落點離洞邊至少幾公尺。
+const HAZARD_MARGIN := 0.35
+const HAZARD_LOOKAHEAD := 1.0
+const HAZARD_LANDING_MARGIN := 0.7
 ## 發呆多久一次：照 daze_interval 乘上這個範圍裡隨機的倍數。
 const DAZE_SPREAD := Vector2(0.6, 1.4)
 
@@ -190,6 +194,9 @@ func _process(delta: float) -> void:
 	_update_strafe(delta)
 
 	_update_safe_circle()
+	# 有自己一套走法的對手（炸彈兵）：這一幀他自己處理完了。
+	if _character.kind != null and _character.kind.think(self, delta):
+		return
 	# 突然死亡剛解鎖：先走位（繞著目標、太近就退開），不出手。
 	if _target != null and SuddenDeath.is_opening(get_tree()):
 		var gap := _target.global_position - _character.global_position
@@ -250,6 +257,17 @@ func _process(delta: float) -> void:
 	_set_move(_by_priority(move, zone_move, dodge_move))
 
 
+## 給 EnemyKind.think 用：往 direction（長度 0～1）走，照樣會回圈內、繞開石頭、躲炸彈與洞。
+func go(direction: Vector3) -> void:
+	_character.slash.cancel_aim()
+	_set_move(_by_priority(direction, _zone_return_direction(), Vector3.ZERO))
+
+
+## 現在盯著誰；沒有就是 null。
+func current_target() -> SlimeCharacter:
+	return _target
+
+
 ## 冷卻中（或復活無敵還放不出來、還在等對手露出破綻）：太近就退開，太遠就靠過去，其餘時間繞著目標走。
 ## 附近有還沒拿過的技能書（或身上沒道具時的問號箱）就先去撿。
 func _cooldown_move(distance: float, toward: Vector3, sideways: Vector3) -> Vector3:
@@ -304,7 +322,7 @@ func _dodge_move_direction(delta: float) -> Vector3:
 	var here := _character.global_position
 	for node in get_tree().get_nodes_in_group(SignatureMove.GROUP):
 		var move := node as SignatureMove
-		if move == _character.signature or not move.is_threatening() or move.area == null or not move.area.contains(here, MOVE_DODGE_MARGIN):
+		if move == _character.signature or not (move.hits_allies() or move._character.is_foe(_character)) or not move.is_threatening() or move.area == null or not move.area.contains(here, MOVE_DODGE_MARGIN):
 			continue
 		if move != _dodging_move or move.casts != _dodging_cast:
 			_dodging_move = move
@@ -327,7 +345,7 @@ func _dodge_move_direction(delta: float) -> Vector3:
 
 ## 附近有人跳斬打空：現在跳得過去，就看機率決定要不要馬上罰他。已經夠多隻盯著他就算了。
 func _on_slash_landed(attacker: SlimeCharacter, _at: Vector3, victims: Array, _kills: int) -> void:
-	if attacker == _character or not victims.is_empty() or _punish_left > 0.0 or not _character.can_slash() or not _can_be_hit(attacker):
+	if attacker == _character or not victims.is_empty() or _punish_left > 0.0 or not _character.can_slash() or not _is_valid_enemy(attacker):
 		return
 	if _character.flat_distance_to(attacker.global_position) > _character.stats.slash_range * _profile.attack_range_ratio:
 		return
@@ -511,7 +529,12 @@ func _landing_is_deadly(point: Vector3) -> bool:
 	# 落點被石頭推到旁邊時，可能剛好推出圈：那一下不跳。
 	if not ArenaObstacles.blocks.is_empty() and not _zone.is_inside(point):
 		return true
-	return SuddenDeathBomb.danger_at(get_tree(), point, _cfg.body_radius) != null
+	return _is_hole(point) or SuddenDeathBomb.danger_at(get_tree(), point, _cfg.body_radius) != null
+
+
+## 跳到這裡會掉進洞。
+func _is_hole(point: Vector3) -> bool:
+	return Hazard.deadly_at(get_tree(), point, _character.solid_radius()) != null
 
 
 ## 預判：目標現在的位置＋他的速度 × 我跳過去要花的時間 × 預判程度。
@@ -608,7 +631,7 @@ func _scan() -> void:
 	_enemies.clear()
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other != _character and _can_be_hit(other):
+		if _is_valid_enemy(other):
 			_enemies.append(other)
 
 
@@ -671,6 +694,8 @@ func _find_threat() -> SlimeCharacter:
 		if not other.slash.is_casting():
 			_casters.remove_at(i)
 			continue
+		if not other.is_foe(_character):
+			continue
 		# 對方吃了「變大」，這一下的攻擊圈比較大，要閃遠一點。
 		var danger_radius := other.slash.cast_radius() + _cfg.slash_hit_leniency + DODGE_MARGIN
 		if _character.flat_distance_to(other.slash.cast_target) < danger_radius:
@@ -719,12 +744,12 @@ func _covers_floor(circle_center: Vector3, circle_radius: float) -> bool:
 	return Vector2(center.x, center.z).length() + floor_radius <= circle_radius
 
 
-## 跳斬的落點拉回要待的圈裡（離圈邊至少 ZONE_LANDING_MARGIN）：落地還在圈外會扣血。
+## 跳斬的落點拉回要待的圈裡（離圈邊至少 ZONE_LANDING_MARGIN）：落地還在圈外會扣血。落點是洞就挪到洞邊。
 ## 只改落點不改目標，靠圈邊的人照樣打（攻擊圈夠大，落點往內拉一點還是砍得到）。
 func _landing_inside_zone(point: Vector3) -> Vector3:
-	if ArenaBounds.oval_contains(_safe_center, _safe_radius, point, ZONE_LANDING_MARGIN):
-		return point
-	return ArenaBounds.oval_clamp(_safe_center, _safe_radius, point, ZONE_LANDING_MARGIN)
+	if not ArenaBounds.oval_contains(_safe_center, _safe_radius, point, ZONE_LANDING_MARGIN):
+		point = ArenaBounds.oval_clamp(_safe_center, _safe_radius, point, ZONE_LANDING_MARGIN)
+	return Hazard.safe_point(get_tree(), point, HAZARD_LANDING_MARGIN)
 
 
 ## 搶寶：場上有想要的東西就先去拿，敵人近到 loot_fight_range 以內而且放得出跳斬才停下來打。
@@ -797,9 +822,9 @@ func _use_item_if_useful() -> void:
 		items.use()
 
 
-## 打得到的敵人：活著、不在復活無敵。
+## 打得到的敵人：不同隊、活著、不在復活無敵。
 func _is_valid_enemy(other: SlimeCharacter) -> bool:
-	return other != _character and _can_be_hit(other)
+	return _character.is_foe(other) and _can_be_hit(other)
 
 
 ## 名單（_enemies）是上一次掃到的，用之前再看一眼：他還活著、不在復活無敵。
@@ -890,7 +915,7 @@ func _aim_at_crate(delta: float, crate: Crate) -> void:
 		_aim_left = randf_range(_profile.aim_time_min, _profile.aim_time_max)
 	slash.update_aim(_landing_inside_zone(crate.global_position))
 	_aim_left -= delta
-	if _aim_left <= 0.0:
+	if _aim_left <= 0.0 and not _is_hole(slash.aim_target):
 		slash.release()
 
 
@@ -971,6 +996,8 @@ func _set_move(direction: Vector3) -> void:
 		direction = _steer_around_blocks(direction)
 	# 突然死亡：躲炸彈預告圈。
 	direction = _avoid_bombs(direction)
+	# 洞最優先：掉下去就出局。
+	direction = Hazard.steer(get_tree(), _character.global_position, direction, _character.solid_radius() + HAZARD_MARGIN, HAZARD_LOOKAHEAD, _strafe_sign)
 	_character.move_input = Vector2(direction.x, direction.z).limit_length(1.0)
 
 
@@ -1036,7 +1063,7 @@ func _aim_at_orb(delta: float, orb: FinisherOrb, distance: float) -> void:
 		_aim_left = randf_range(_profile.aim_time_min, _profile.aim_time_max)
 	slash.update_aim(orb.ground_position() + orb.drift_velocity() * slash.lead_time_for(distance))
 	_aim_left -= delta
-	if _aim_left <= 0.0:
+	if _aim_left <= 0.0 and not _is_hole(slash.aim_target):
 		slash.release()
 
 

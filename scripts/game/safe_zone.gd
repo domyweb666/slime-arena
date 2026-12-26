@@ -33,6 +33,8 @@ const FULL_RADIUS_RATIO := 1.42
 const FULL_RADIUS_EXTRA := 0.5
 ## 隨機取點最多試幾次。
 const RANDOM_POINT_TRIES := 30
+## 圈心離洞（Hazard）至少多遠，縮到最後圈裡才有地方站。
+const HAZARD_CLEARANCE := 1.5
 ## 隨機挑點要離立著的木箱至少多遠（公尺）：史萊姆半徑 0.6 再多留一點，AI 閒晃、復活、出書、出問號箱才不會落在木箱上。
 const CRATE_CLEARANCE := 1.0
 ## 收掉圈外撿取物時冒的煙（assets/vfx 底下的資料夾名）與寬度（公尺）。
@@ -184,10 +186,10 @@ func _random_point_in(circle_center: Vector3, circle_radius: float, margin: floa
 		var angle := randf() * TAU
 		var share := sqrt(randf())
 		point = local_center + Vector3(cos(angle) * (share * reach_x), 0.0, sin(angle) * (share * reach_z))
-		if ArenaBounds.contains(point, margin) and not Crate.blocks(get_tree(), global_position + point, CRATE_CLEARANCE):
+		if ArenaBounds.contains(point, margin) and not Crate.blocks(get_tree(), global_position + point, CRATE_CLEARANCE) and Hazard.deadly_at(get_tree(), global_position + point, CRATE_CLEARANCE) == null:
 			return global_position + point
 	# 試了這麼多次都落在場地外：退回圓心（圓心一定在地板上，也一定在圈內；剛好是石頭就挪到旁邊）。
-	return ArenaObstacles.settle(circle_center, CRATE_CLEARANCE)
+	return Hazard.safe_point(get_tree(), ArenaObstacles.settle(circle_center, CRATE_CLEARANCE), CRATE_CLEARANCE)
 
 
 ## 對戰已經過了幾秒。加時賽 time_left 停在 0，所以圈會停在當時的位置與大小。
@@ -233,13 +235,25 @@ func _pick_round_center(previous_center: Vector3, reach: float, round_radius: fl
 	var from := ArenaBounds.to_round(previous_center)
 	# 比這更遠的點一定出場地，不用抽。
 	var spread := minf(reach, from.length() + room)
+	# 場上有洞：挑離洞夠遠的；前幾圈還挪不開，就挑最不靠近洞的那個。
+	var has_hazard := not get_tree().get_nodes_in_group(Hazard.GROUP).is_empty()
+	var best := previous_center
+	var best_off := INF
 	for i in RANDOM_POINT_TRIES:
 		var angle := randf() * TAU
 		var candidate := from + Vector3(cos(angle), 0.0, sin(angle)) * sqrt(randf()) * spread
 		if Vector2(candidate.x, candidate.z).length() <= room:
-			return ArenaBounds.from_round(candidate)
+			var picked := ArenaBounds.from_round(candidate)
+			if not has_hazard:
+				return picked
+			var off := picked.distance_to(Hazard.safe_point(get_tree(), picked, HAZARD_CLEARANCE))
+			if off <= 0.0:
+				return picked
+			if off < best_off:
+				best_off = off
+				best = picked
 	# 抽不到（交集很窄）就沿用上一圈的圓心：它本來就在地板範圍內，也一定在上一圈裡。
-	return previous_center
+	return best
 
 
 func _update_circle(elapsed: float) -> void:

@@ -2,7 +2,7 @@ class_name MatchManager
 extends Node
 ## 一場對戰的規則：倒數計時、記擊殺、記命數與出局、判定勝負。
 ## 每人 lives 條命，死滿就出局；第 no_respawn_from_round 圈開始縮之後，死了也直接出局。
-## 贏法：活到最後的人獲勝。聯賽與單場練習每人一條命、沒有殺數目標（kill_target 是 0）；
+## 贏法：活到最後的人獲勝；有分隊（SlimeCharacter.team）時是場上只剩一隊就獲勝。聯賽與單場練習每人一條命、沒有殺數目標（kill_target 是 0）；
 ## kill_target 大於 0 時（測試、命令列 --kills），先拿到這麼多殺的人也直接獲勝。
 ## 玩家（player）一出局這場就結束，不等其他人打完：他的名次是當時還沒出局的人數加一。
 ## 時間到還有好幾個人活著，全部進「突然死亡」（SuddenDeath 管預告、血變 1、掉炸彈），一樣打到只剩一個人。
@@ -161,11 +161,21 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	# 玩家倒下：這場當下結束，不放特寫。只剩一個人就是他贏，還有好幾個人就沒有贏家。
 	if eliminated and victim == player and not alive.is_empty():
 		ended_by_player_down = true
-		_finish(alive[0] if alive.size() == 1 else null)
+		_finish(_lead_of(alive) if _one_side_left(alive) else null)
 		return
-	if alive.size() <= 1:
+	if _one_side_left(alive):
 		# 只剩一個人就是他贏；同一刻全部出局（例如最後兩個一起被圈扣死）就是最後出局、排第一的那個。
-		_finish(alive[0] if alive.size() == 1 else get_ranking()[0], victim, killer)
+		_finish(_lead_of(alive) if not alive.is_empty() else get_ranking()[0], victim, killer)
+
+
+## 還沒出局的人裡沒有誰要打誰了：只剩一個、都沒了，或剩下的都同一隊。
+func _one_side_left(alive: Array[SlimeCharacter]) -> bool:
+	return alive.all(func(other: SlimeCharacter) -> bool: return not alive[0].is_foe(other))
+
+
+## 贏的這一隊由誰代表：有玩家就是玩家，不然是排名最前面的。
+func _lead_of(alive: Array[SlimeCharacter]) -> SlimeCharacter:
+	return player if alive.has(player) else get_ranking()[0]
 
 
 func _on_time_up() -> void:
