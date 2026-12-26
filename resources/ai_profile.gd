@@ -69,8 +69,8 @@ const DIFFICULTY_TUNING := {
 		"punish_chance": 0.3, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.HARD: {
-		"aim_time_scale": 1.5, "aim_time_add": 0.47, "aim_error_add": 1.2, "lead_scale": 0.46,
-		"dodge_scale": 0.5, "reaction_add": 0.15, "hesitation_add": 1.5, "patience_scale": 0.6,
+		"aim_time_scale": 1.5, "aim_time_add": 0.47, "aim_error_add": 1.3, "lead_scale": 0.46,
+		"dodge_scale": 0.35, "reaction_add": 0.15, "hesitation_add": 1.7, "patience_scale": 0.6,
 		"punish_chance": 0.45, "escape_scale": 0.7, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.FINAL: {
