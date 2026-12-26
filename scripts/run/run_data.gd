@@ -30,17 +30,17 @@ const STATIONS: Array[Dictionary] = [
 	},
 	{
 		"id": &"spikes", "step": 2, "kind": StationKind.FIGHT, "name": "尖刺牆", "line": "撞上牆會扣血，你也一樣",
-		"fighters": 4, "opponent_hp": 110, "hazards": [&"spikes"], "kinds": [&"recruit", &"recruit", &"recruit"], "elites": [], "allied": false,
+		"fighters": 4, "opponent_hp": 110, "hazards": [&"spikes"], "kinds": [&"big", &"monkey", &"recruit"], "elites": [], "allied": false,
 		"helmets": 0, "rare": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
 		"id": &"pit", "step": 2, "kind": StationKind.FIGHT, "name": "深坑", "line": "掉進中間的洞就出局",
-		"fighters": 4, "opponent_hp": 110, "hazards": [&"pit"], "kinds": [&"recruit", &"recruit", &"recruit"], "elites": [], "allied": false,
+		"fighters": 4, "opponent_hp": 110, "hazards": [&"pit"], "kinds": [&"big", &"monkey", &"recruit"], "elites": [], "allied": false,
 		"helmets": 2, "rare": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
-		"id": &"hard", "step": 3, "kind": StationKind.FIGHT, "name": "硬仗", "line": "尖刺牆，還有盾兵和炸彈兵",
-		"fighters": 5, "opponent_hp": 110, "hazards": [&"spikes"], "kinds": [&"shield", &"bomber", &"recruit", &"recruit"], "elites": [], "allied": false,
+		"id": &"hard", "step": 3, "kind": StationKind.FIGHT, "name": "硬仗", "line": "有尖刺牆，對手都不好惹",
+		"fighters": 5, "opponent_hp": 110, "hazards": [&"spikes"], "kinds": [&"shield", &"bomber", &"lancer", &"recruit"], "elites": [], "allied": false,
 		"helmets": 0, "rare": true, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
