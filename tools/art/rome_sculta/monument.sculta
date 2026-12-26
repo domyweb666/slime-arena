@@ -1,0 +1,65 @@
+# 兩座紀念碑（換掉原本的兩座石像）與插在沙裡的盾。單位公尺，-Y 朝鏡頭。
+# 名字「東西__部位」：部位互相插進去就好，不做布林合併，面數才少。
+
+def _bite(w, rx, ry) = box(w, w, w * 0.7) | rot(rx, ry, 20) | mat("rub1", color=(0.98, 0.92, 0.82))
+
+# 底座：佔地跟原本的石像底座一樣（1.81 見方），矮很多
+_step = box(1.81, 1.81, 0.18, z0=0) | mat("marble", color=(1, 0.95, 0.88)) | mat("rub0:fill", color=(1, 0.97, 0.93), faces=top) | bevel(top_rim, 0.04) | cut(_bite(0.5, 30, 30), at=(0.98, -0.94, 0.16))
+_core = box(1.26, 1.26, 0.40, z0=0.16) | mat("marblewall", color=(1, 0.97, 0.93))
+_band = box(1.32, 1.32, 0.09, z0=0.46) | mat("gold", color=(1, 0.92, 0.80))
+_top = box(1.50, 1.50, 0.15, z0=0.54) | mat("marble", color=(1, 0.96, 0.90)) | mat("mslab:fill", color=(1, 0.98, 0.93), faces=top) | bevel(top_rim, 0.05) | cut(_bite(0.42, -34, 26), at=(-0.80, -0.76, 0.66))
+plinth = _step | add(_core) | add(_band) | add(_top) | smooth(30)
+
+# 大頭盔：面罩、兩個格子眼洞、窄帽簷、一道高冠。跟場中央的馬賽克是同一頂
+_mask = revolve([(0.36, 0), (0.46, 0.08), (0.53, 0.40), (0.52, 0.74)], segs=14) | mat("gold", color=(0.92, 0.74, 0.56))
+_hole = cyl(0.15, 0.36, segs=8, axis=y) | mat("bars:fit", color=(0.85, 0.85, 1.0))
+_slit = box(0.045, 0.30, 0.20) | mat("white", color=(0.10, 0.07, 0.08))
+_face = _mask | cut(_hole, at=[(-0.235, -0.52, 0.49), (0.235, -0.52, 0.49)]) | cut(_slit, at=[(-0.26, -0.44, 0.18), (-0.16, -0.47, 0.18), (0.16, -0.47, 0.18), (0.26, -0.44, 0.18)])
+_nose = box(0.11, 0.12, 0.62, z0=0.06) | mat("gold", color=(1, 0.92, 0.76)) | bevel(vertical, 0.03)
+_rims = torus(0.165, 0.036, segs=8, rings=4) | rot(90, 0, 0) | mat("gold", color=(1, 0.95, 0.82))
+_dome = revolve([(0.53, 0.72), (0.54, 0.84), (0.48, 1.04), (0.32, 1.20), (0.0, 1.27)], segs=14) | mat("gold", color=(1, 0.86, 0.66))
+_brim = revolve([(0.50, 0.70), (0.66, 0.64), (0.69, 0.70), (0.55, 0.82), (0.50, 0.82), (0.50, 0.70)], segs=14) | mat("gold", color=(1, 0.95, 0.80)) | scale(1, 1.10, 1)
+_crest = extrude2d([(-0.60, 0.86), (-0.84, 0.92), (-0.92, 1.14), (-0.80, 1.38), (-0.54, 1.56), (-0.18, 1.66), (0.18, 1.64), (0.50, 1.50), (0.72, 1.26), (0.78, 0.98), (0.66, 0.72), (0.48, 0.80), (0.50, 1.02), (0.20, 1.24), (-0.20, 1.24), (-0.50, 1.02)], -0.13, 0.13, plane="yz") | mat("bone", color=(0.12, 0.46, 0.56))
+_spine = extrude2d([(-0.58, 0.80), (-0.66, 0.90), (-0.48, 1.18), (-0.18, 1.34), (0.18, 1.34), (0.48, 1.18), (0.60, 0.90), (0.50, 0.80), (0, 1.16)], -0.17, 0.17, plane="yz") | mat("gold", color=(1, 0.92, 0.76))
+helmet__face = _face | smooth(34)
+helmet__nose = _nose | move(0, -0.53, 0) | smooth(34)
+helmet__dome = _dome | smooth(34)
+helmet__brim = _brim | smooth(34)
+helmet__crest = _crest | smooth(34)
+helmet__spine = _spine | smooth(34)
+helmet__rim_l = _rims | move(-0.235, -0.50, 0.49) | smooth(50)
+helmet__rim_r = _rims | move(0.235, -0.50, 0.49) | smooth(50)
+
+# 雄鷹：張開的翅膀兩層羽毛，站在矮柱上。金色
+_wing_out = [(0.10, 0.36), (0.30, 0.72), (0.58, 0.98), (0.92, 1.12), (0.86, 0.94), (1.00, 0.86), (0.86, 0.72), (0.92, 0.58), (0.74, 0.52), (0.74, 0.36), (0.56, 0.36), (0.50, 0.20), (0.34, 0.26), (0.20, 0.12)]
+_wing_in = [(0.08, 0.40), (0.30, 0.74), (0.58, 0.98), (0.66, 0.84), (0.56, 0.76), (0.58, 0.62), (0.44, 0.60), (0.42, 0.44), (0.26, 0.46), (0.16, 0.30)]
+_wing = extrude2d(_wing_out, -0.05, 0.04, plane="xz") | mat("gold", color=(0.84, 0.66, 0.48)) | add(extrude2d(_wing_in, -0.11, -0.02, plane="xz") | mat("gold", color=(1, 0.90, 0.70)))
+_wing_r = _wing | rot(0, 0, 14)
+_wing_l = _wing_r | mirror(x)
+_body = revolve([(0.08, 0.02), (0.20, 0.16), (0.25, 0.38), (0.20, 0.60), (0.12, 0.74)], segs=10) | mat("gold", color=(1, 0.84, 0.62)) | rot(-8, 0, 0)
+_tail = extrude2d([(-0.10, 0.20), (0.10, 0.20), (0.22, -0.12), (0.08, -0.06), (0, -0.16), (-0.08, -0.06), (-0.22, -0.12)], 0.06, 0.14, plane="xz") | mat("gold", color=(0.80, 0.62, 0.44))
+_head = sphere(0.15, segs=8, rings=5) | scale(0.95, 1.15, 1) | mat("gold", color=(1, 0.95, 0.80)) | move(0.02, -0.08, 0.84)
+_beak = cone(0.075, 0.0, 0.20, segs=5) | rot(115, 0, 0) | mat("gold", color=(1, 0.72, 0.34)) | move(0.02, -0.20, 0.82)
+_claw = box(0.12, 0.26, 0.12) | bevel(top_rim, 0.04) | mat("gold", color=(0.80, 0.60, 0.40))
+eagle__body = _body | smooth(50)
+eagle__tail = _tail | smooth(34)
+eagle__wing_r = _wing_r | smooth(34)
+eagle__wing_l = _wing_l | smooth(34)
+eagle__head = _head | smooth(60)
+eagle__beak = _beak | smooth(60)
+eagle__claw_l = _claw | move(-0.13, -0.08, 0.06)
+eagle__claw_r = _claw | move(0.13, -0.08, 0.06)
+
+# 鷹腳下那顆石墩：矮胖圓柱加金箍
+_drum = revolve([(0.50, 0), (0.54, 0.05), (0.47, 0.10), (0.45, 0.34), (0.54, 0.40), (0.54, 0.46)], segs=12) | mat("marble", color=(1, 0.96, 0.90))
+_hoop = revolve([(0.44, 0.17), (0.50, 0.17), (0.50, 0.26), (0.44, 0.26), (0.44, 0.17)], segs=12) | mat("gold", color=(1, 0.90, 0.72))
+perch__drum = _drum | smooth(34)
+perch__hoop = _hoop | smooth(34)
+
+# 青銅圓盾：鼓起的盾面、寬邊、中間一顆大釘，藍綠銅鏽的盾心
+_plate = revolve([(0.47, 0), (0.50, 0.03), (0.47, 0.07), (0.41, 0.05), (0.28, 0.10), (0.16, 0.12)], segs=14) | mat("gold", color=(0.70, 0.54, 0.40))
+_inlay = revolve([(0.17, 0.06), (0.40, 0.03), (0.39, 0.075), (0.28, 0.125), (0.17, 0.14), (0.17, 0.06)], segs=14) | mat("iron", color=(0.62, 0.95, 0.95))
+_boss = revolve([(0.18, 0.08), (0.17, 0.17), (0.09, 0.24), (0, 0.26)], segs=10) | mat("gold", color=(1, 0.86, 0.62))
+shield__plate = _plate | smooth(34)
+shield__inlay = _inlay | smooth(34)
+shield__boss = _boss | smooth(34)

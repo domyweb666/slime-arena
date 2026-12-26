@@ -1,0 +1,108 @@
+# 六種觀眾，各兩份：前排細的（名字後面沒數字）、後排粗的（_far）。+Y 是臉的方向，腳在 z=0；坐著的人屁股在 z=0.46。
+# 後排省掉披布，改在 build.py 把袍子一側換成披布的顏色。
+# 名字「種類__部位」，build.py 會把同一種的部位湊成一個人。部位只是互相插進去、不做布林合併，面數才少。
+# mat：cloth 袍子、cloth2 披布、head 臉和頭髮（整圈貼）、skin 手、flag 旗、wood 桿。真正的顏色每個人不同，在 build.py 換。
+
+# 袍子的橫切面一凸一凹，凹的地方自己會暗，就是衣褶
+def _star(n, rx, ry, a) = [(rx * (1 + a * (1 - 2 * (i % 2))) * cos(2 * pi * i / n), ry * (1 + a * (1 - 2 * (i % 2))) * sin(2 * pi * i / n)) for i in range(n)]
+def _robe(z0, z1, z2, r0, r1, r2) = loft([(z0, _star(8, r0, r0 * 0.86, 0.15)), (z1, _star(8, r1, r1 * 0.84, 0.10)), (z2, _star(8, r2, r2 * 0.64, 0.0)), (z2 + 0.11, _star(8, 0.08, 0.07, 0.0))]) | mat("cloth") | smooth(30)
+def _robe2(z0, z2, r0, r2) = loft([(z0, _star(6, r0, r0 * 0.86, 0.14)), (z2 + 0.03, _star(6, r2 * 0.92, r2 * 0.62, 0.0))]) | mat("cloth") | smooth(30)
+_head = revolve([(0.085, -0.17), (0.165, -0.09), (0.19, 0.05), (0.145, 0.16), (0, 0.21)], segs=6) | rot(0, 0, 0) | mat("head") | smooth(80)
+_head2 = revolve([(0.10, -0.17), (0.19, 0.0), (0.15, 0.15), (0, 0.21)], segs=5) | rot(0, 0, 18) | mat("head") | smooth(80)
+# 手臂從肩膀往 +Z 長：喇叭袖、前臂、大手掌
+def _sleeve(l) = revolve([(0.075, 0), (0.125, l)], segs=4) | mat("cloth") | smooth(50)
+def _hand(a, b) = revolve([(0.055, a), (0.046, b - 0.18), (0.088, b - 0.10), (0, b)], segs=3) | mat("skin") | smooth(60)
+def _arm2(b) = revolve([(0.075, 0), (0.092, b - 0.10), (0, b)], segs=3) | mat("skin") | smooth(60)
+# 斜披的布：一圈歪的寬帶，從一邊肩膀掛到另一邊的腰
+_drape = revolve([(0.27, -0.10), (0.285, 0.10), (0.20, 0.13)], segs=7) | scale(1, 0.80, 1) | rot(0, 38, 0) | mat("cloth2") | smooth(40)
+# 坐著的下半身：大腿往前、布垂到腳
+_lap = facets([(-0.25, -0.10, 0.44), (0.25, -0.10, 0.44), (-0.25, -0.10, 0.70), (0.25, -0.10, 0.70), (-0.24, 0.42, 0.66), (0.24, 0.42, 0.66), (0, 0.45, 0.56), (-0.29, 0.50, 0.04), (0.29, 0.50, 0.04), (0, 0.44, 0.04), (0.2, 0, 0.04), (-0.2, 0, 0.04)],
+  [(2, 3, 5, 6, 4), (4, 6, 9, 7), (6, 5, 8, 9), (0, 1, 3, 2), (0, 2, 4, 7, 11), (1, 10, 8, 5, 3), (0, 11, 10, 1), (11, 7, 9, 8, 10)]) | mat("cloth") | smooth(20)
+
+
+def _up(p, tilt, lean, x, z) = p | rot(lean, tilt, 0) | move(x, 0, z)
+
+# 1 坐著、斜披長袍、兩手放腿上
+sit__robe = _robe(0.42, 0.72, 1.04, 0.25, 0.21, 0.28)
+sit__lap = _lap
+sit__drape = _drape | move(0, 0, 0.90)
+sit__head = _head | move(0, 0.04, 1.33)
+sit__a = _sleeve(0.24) | rot(-150, 14, 0) | move(0.26, 0.03, 1.03)
+sit__b = _sleeve(0.24) | rot(-150, -14, 0) | move(-0.26, 0.03, 1.03)
+sit__c = _hand(0.15, 0.40) | rot(-112, 0, 18) | move(0.24, 0.10, 0.84)
+sit__d = _hand(0.15, 0.40) | rot(-112, 0, -18) | move(-0.24, 0.10, 0.84)
+sit_far__robe = _robe2(0.42, 1.04, 0.25, 0.28)
+sit_far__lap = _lap
+sit_far__head = _head2 | move(0, 0.04, 1.33)
+sit_far__c = _arm2(0.55) | rot(-138, 0, 10) | move(0.27, 0.05, 1.02)
+sit_far__d = _arm2(0.55) | rot(-138, 0, -10) | move(-0.27, 0.05, 1.02)
+
+# 2 坐著、舉一隻手喊
+shout__robe = _robe(0.42, 0.72, 1.04, 0.25, 0.21, 0.28)
+shout__lap = _lap
+shout__head = _head | rot(8, 0, 0) | move(0, 0.03, 1.33)
+shout__a = _up(_sleeve(0.26), 32, -14, 0.21, 0.98)
+shout__c = _up(_hand(0.20, 0.64), 32, -14, 0.21, 0.98)
+shout__b = _sleeve(0.24) | rot(-150, -14, 0) | move(-0.26, 0.03, 1.03)
+shout__d = _hand(0.15, 0.40) | rot(-112, 0, -18) | move(-0.24, 0.10, 0.84)
+shout_far__robe = _robe2(0.42, 1.04, 0.25, 0.28)
+shout_far__lap = _lap
+shout_far__head = _head2 | move(0, 0.03, 1.33)
+shout_far__c = _up(_arm2(0.66), 32, -14, 0.21, 0.98)
+
+# 3 站著、兩手高舉
+cheer__robe = _robe(0.04, 0.80, 1.36, 0.34, 0.20, 0.28)
+cheer__drape = _drape | move(0, 0, 1.18)
+cheer__head = _head | rot(10, 0, 0) | move(0, 0.03, 1.65)
+cheer__a = _up(_sleeve(0.28), 38, -12, 0.20, 1.30)
+cheer__b = _up(_sleeve(0.28), -34, -18, -0.20, 1.30)
+cheer__c = _up(_hand(0.22, 0.68), 38, -12, 0.20, 1.30)
+cheer__d = _up(_hand(0.22, 0.68), -34, -18, -0.20, 1.30)
+cheer_far__robe = _robe2(0.04, 1.36, 0.34, 0.28)
+cheer_far__head = _head2 | move(0, 0.03, 1.65)
+cheer_far__c = _up(_arm2(0.70), 38, -12, 0.20, 1.30)
+cheer_far__d = _up(_arm2(0.70), -34, -18, -0.20, 1.30)
+
+# 4 站著、伸手往場內指，另一手叉腰
+point__robe = _robe(0.04, 0.80, 1.36, 0.34, 0.20, 0.28)
+point__head = _head | move(0, 0.04, 1.65)
+point__a = _sleeve(0.26) | rot(-68, 18, 0) | move(0.22, 0.04, 1.30)
+point__c = _hand(0.20, 0.64) | rot(-68, 18, 0) | move(0.22, 0.04, 1.30)
+point__b = _sleeve(0.28) | rot(-190, -40, 0) | move(-0.22, 0, 1.34)
+point__d = _hand(0.10, 0.34) | rot(-150, 60, 0) | move(-0.42, 0.02, 1.12)
+point_far__robe = _robe2(0.04, 1.36, 0.34, 0.28)
+point_far__head = _head2 | move(0, 0.04, 1.65)
+point_far__c = _arm2(0.66) | rot(-68, 18, 0) | move(0.22, 0.04, 1.30)
+
+# 5 站著揮旗
+flag__robe = _robe(0.04, 0.80, 1.36, 0.34, 0.20, 0.28)
+flag__drape = _drape | move(0, 0, 1.18)
+flag__head = _head | move(0, 0.03, 1.65)
+flag__a = _up(_sleeve(0.28), 40, -20, 0.20, 1.30)
+flag__c = _up(_hand(0.22, 0.62), 40, -20, 0.20, 1.30)
+flag__b = _sleeve(0.24) | rot(-150, -14, 0) | move(-0.26, 0.03, 1.34)
+flag__d = _hand(0.15, 0.40) | rot(-112, 0, -18) | move(-0.24, 0.10, 1.15)
+flag__pole = cyl(0.026, 1.45, segs=3, z0=-0.25) | rot(-8, 12, 0) | move(0.56, 0.20, 1.62) | mat("wood")
+flag__flag = extrude2d([(0, 0), (0.28, 0.07), (0.62, -0.04), (0.52, -0.22), (0.66, -0.44), (0.30, -0.34), (0, -0.42)], -0.012, 0.012, plane="xz") | rot(-8, 12, 0) | move(0.80, 0.03, 2.74) | mat("flag") | flat()
+
+flag_far__robe = _robe2(0.04, 1.36, 0.34, 0.28)
+flag_far__head = _head2 | move(0, 0.03, 1.65)
+flag_far__c = _up(_arm2(0.64), 40, -20, 0.20, 1.30)
+flag_far__pole = flag__pole
+flag_far__flag = flag__flag
+
+# 6 包頭巾的婦人，坐著拍手
+hood__robe = _robe(0.42, 0.72, 1.00, 0.26, 0.21, 0.25)
+hood__lap = _lap
+hood__head = _head | move(0, 0.05, 1.27)
+hood__hood = revolve([(0.30, -0.30), (0.215, -0.08), (0.225, 0.07), (0.16, 0.20), (0, 0.25)], segs=8) | rot(20, 0, 22.5) | move(0, -0.045, 1.28) | mat("cloth2") | smooth(60)
+hood__a = _sleeve(0.26) | rot(-84, 0, 26) | move(0.22, 0.04, 0.94)
+hood__b = _sleeve(0.26) | rot(-84, 0, -26) | move(-0.22, 0.04, 0.94)
+hood__c = _hand(0.18, 0.46) | rot(-76, 0, 26) | move(0.22, 0.04, 0.94)
+hood__d = _hand(0.18, 0.46) | rot(-76, 0, -26) | move(-0.22, 0.04, 0.94)
+hood_far__robe = _robe2(0.42, 1.00, 0.26, 0.25)
+hood_far__lap = _lap
+hood_far__head = _head2 | move(0, 0.06, 1.27)
+hood_far__hood = revolve([(0.28, -0.30), (0.22, 0.04), (0, 0.25)], segs=5) | rot(20, 0, 0) | move(0, -0.045, 1.28) | mat("cloth2") | smooth(60)
+hood_far__c = _arm2(0.5) | rot(-80, 0, 24) | move(0.22, 0.04, 0.94)
+hood_far__d = _arm2(0.5) | rot(-80, 0, -24) | move(-0.22, 0.04, 0.94)

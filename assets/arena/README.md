@@ -126,10 +126,10 @@ blender --background --python 5_shots.py -- 16 20 24 28
 
 ## 羅馬第二版（rome/，樣張，預設沒開）
 
-橢圓（半徑橫 18.0、直 10.9 公尺，面積跟直徑 28 的圓一樣）、淺金沙地、中央馬賽克、場內有斷柱與石像。只有外觀，碰撞還是圓的。
+橢圓（半徑橫 18.0、直 10.9 公尺，面積跟直徑 28 的圓一樣）、淺金沙地、中央馬賽克、場內有斷門、斷柱、大頭盔與雄鷹兩座碑。只有外觀，碰撞還是圓的。
 
 - 打開：`ArenaDressing.rome_v2 = true`（在場地建立之前），直徑 28 才有作用
 - 看圖：`Arena2Shot.tscn` 加 `--v2`，用法在 `scripts/debug/arena2_shot.gd` 開頭
-- 重做：`bash tools/art/style2/rome_run.sh`（加 `notex` 不重畫貼圖）；外形的數字在 `rome_shape.py`
+- 重做：`bash tools/art/style2/rome_run.sh`（加 `notex` 不重畫貼圖）；外形的數字在 `rome_shape.py`。接著一定要跑 `bash tools/art/rome_sculta/run.sh`，場內的東西和觀眾是那邊用 Sculta 做的
 - 節點：`Stone_*`（牆、看台、雜物照方位併塊）、`Crowd_*`、`Awning_*`（遮陽布和旗）、`Pit`（場內立體物）、`Fire_*`、`Ground`
-- 全部程式產生；石像是遊戲裡的大劍客擺姿勢後減面
+- 全部程式產生。場內的東西和觀眾只留鏡頭看得到的面，從場地後面看會是空的

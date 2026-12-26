@@ -1,0 +1,48 @@
+# 場內的石頭：斷柱、柱頭、門楣、碎石。單位公尺，Z 朝上，-Y 是朝鏡頭那面。
+# 每樣都在原點做一份，擺在哪裡、轉幾度寫在 build.py。mat 的名字＝貼圖集的格子（冒號後面是貼法），color＝乘上去的顏色。
+# 柱子照半徑 0.42 做，別的粗細由 build.py 整個縮放。名字「東西__部位」的，部位只是插在一起，不做布林合併。
+
+def _bite(w, rx, ry) = box(w, w, w * 0.7) | rot(rx, ry, 20) | mat("rub1", color=(0.98, 0.92, 0.82))
+def _crack(w, h, rx, rz) = box(w, 0.5, h) | rot(rx, 0, rz) | mat("rub2", color=(0.42, 0.36, 0.36))
+
+# 柱腳：方墊缺一角，上面一圈鼓鼓的圓墊
+_pad = box(1.26, 1.26, 0.24, z0=0) | mat("marble", color=(1, 0.95, 0.88)) | mat("mslab:fill", color=(1, 0.98, 0.93), faces=top) | bevel(top_rim, 0.06) | cut(_bite(0.5, 25, 35), at=(-0.68, -0.66, 0.26)) | cut(_bite(0.3, 40, 10), at=(0.66, 0.2, 0.26))
+_ring = revolve([(0.44, 0.20), (0.60, 0.22), (0.63, 0.30), (0.58, 0.38), (0.45, 0.42)], segs=12) | mat("marble", color=(1, 0.95, 0.88))
+foot__pad = _pad | smooth(38)
+foot__ring = _ring | smooth(38)
+
+# 三種斷口的柱身：上緣斜斜斷掉、缺口、一道大裂縫
+_sh = revolve([(0.46, 0.36), (0.42, 0.52), (0.41, 1.0), (0.39, 1.6)], segs=12) | mat("column", color=(1, 1, 1))
+stump_a = _sh | cut(_bite(1.6, 20, 24), at=(0.20, 0.10, 1.66)) | cut(_bite(0.9, -38, -20), at=(-0.52, -0.42, 1.52)) | cut(_crack(0.07, 0.7, 12, 24), at=(0.16, -0.42, 0.95)) | cut(_bite(0.28, 35, 40), at=(0.40, -0.24, 0.66)) | smooth(38)
+stump_b = _sh | cut(_bite(1.7, -10, -26), at=(-0.10, 0.06, 1.42)) | cut(_bite(0.7, 40, 24), at=(0.48, -0.36, 1.18)) | cut(_crack(0.06, 0.5, -10, -30), at=(-0.18, -0.40, 0.68)) | smooth(38)
+stump_c = _sh | cut(_bite(1.9, 14, 16), at=(0.10, 0, 1.30)) | cut(_bite(0.6, -30, -36), at=(-0.46, -0.30, 0.92)) | smooth(38)
+
+# 倒在地上的柱鼓：一頭斷得斜斜的
+drum = cyl(0.42, 1.5, segs=12) | mat("column", color=(1, 1, 1)) | cut(_bite(1.6, 14, 18), at=(0.1, 0, 1.12)) | cut(_bite(1.6, -8, 4), at=(0, 0, -1.10)) | cut(_bite(0.4, 40, 30), at=(0.42, 0.1, 0.30)) | smooth(38)
+
+# 柱頭：誇張的大喇叭加四個渦卷，方蓋缺一角
+_bell = revolve([(0.40, 0), (0.46, 0.05), (0.42, 0.10), (0.46, 0.26), (0.66, 0.44)], segs=12) | mat("marble", color=(1, 0.95, 0.88))
+_scroll = cyl(0.17, 0.20, segs=8, axis=y) | mat("marble", color=(1, 0.90, 0.74))
+_lid = box(1.24, 1.24, 0.20, z0=0.44) | mat("marble", color=(1, 0.95, 0.88)) | mat("mslab:fill", color=(1, 0.98, 0.93), faces=top) | bevel(top_rim, 0.05) | cut(_bite(0.6, 30, 30), at=(0.70, -0.62, 0.62))
+capital__bell = _bell | smooth(38)
+capital__s1 = _scroll | move(-0.52, -0.46, 0.33)
+capital__s2 = _scroll | move(0.52, -0.46, 0.33)
+capital__s3 = _scroll | move(-0.52, 0.46, 0.33)
+capital__s4 = _scroll | move(0.52, 0.46, 0.33)
+capital__lid = _lid | smooth(38)
+
+# 門楣：下面一條刻字的橫石，上面突出的簷口；右端斷掉
+_beam = box(2.5, 0.62, 0.40, z0=0) | mat("marble", color=(1, 0.96, 0.90))
+_face = box(2.34, 0.05, 0.31, at=(0, -0.32, 0.20)) | mat("inscr:fit", color=(1, 1, 1))
+_lip = box(2.62, 0.80, 0.17, z0=0.38) | mat("cornice:fit", color=(1, 0.98, 0.94)) | mat("marblewall:fill", color=(1, 0.98, 0.94), faces=top) | bevel(top_rim, 0.04)
+_end = box(1.0, 1.4, 1.4) | rot(12, -24, 10) | mat("rub3", color=(0.98, 0.92, 0.82))
+_far = box(1.0, 1.4, 1.4) | rot(-8, 14, -6) | mat("rub3", color=(0.98, 0.92, 0.82))
+lintel = _beam | add(_lip) | add(_face) | cut(_end, at=(1.66, 0, 0.3)) | cut(_far, at=(-1.74, 0, 0.3)) | cut(_bite(0.34, 40, 20), at=(-0.35, -0.42, 0.60)) | cut(_crack(0.05, 0.8, 0, 14), at=(0.42, -0.36, 0.2)) | smooth(30)
+_chunk = box(1.15, 0.66, 0.40, z0=0) | mat("relief:fit", color=(1, 0.97, 0.92)) | bevel(top_rim, 0.05)
+lintel_end = _chunk | cut(_end, at=(-0.98, 0, 0.3)) | cut(_bite(0.4, 30, -30), at=(0.60, -0.36, 0.42)) | smooth(30)
+
+# 地上的石板、碎石
+slab_a = box(1.0, 1.0, 0.18, z0=0) | mat("marble", color=(1, 0.95, 0.88)) | mat("mslab:fill", color=(1, 0.97, 0.92), faces=top) | bevel(top_rim, 0.035) | cut(_bite(0.34, 34, 28), at=(0.52, -0.52, 0.18))
+slab_b = box(1.0, 1.0, 0.18, z0=0) | mat("marble", color=(0.96, 0.91, 0.84)) | mat("rub3:fill", color=(0.98, 0.95, 0.90), faces=top) | bevel(top_rim, 0.035) | cut(_bite(0.28, -30, 34), at=(-0.50, -0.50, 0.18))
+rock_a = box(1.0, 0.76, 0.62) | mat("rub0", color=(1, 0.96, 0.89)) | bevel(all, 0.17) | deform("noise", amount=0.14, scale=1.6, octaves=2, seed=4) | align_z0(-0.06) | smooth(20)
+rock_b = box(0.86, 0.86, 0.70) | mat("rub2", color=(0.95, 0.90, 0.84)) | bevel(all, 0.20) | deform("noise", amount=0.18, scale=1.4, octaves=2, seed=9) | align_z0(-0.06) | smooth(20)
