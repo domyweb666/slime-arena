@@ -12,10 +12,23 @@ const PAVED_FROM := 24
 const PAVE_SCALE := 0.17
 const PAVE_SOIL_SHADE := 0.4
 const FULL_DETAIL := 128.0
+## 羅馬大競技場第二版（樣張）：橢圓、淺金沙地、場內有柱子和石像。只有外觀，碰撞還是直徑 28 的圓。
+const ROME_V2 := "res://assets/arena/rome/"
 
 
 static func load_arena(diameter: int) -> Node3D:
-	var arena := (load(PATH % diameter) as PackedScene).instantiate() as Node3D
+	return _dress((load(PATH % diameter) as PackedScene).instantiate() as Node3D, _ground(diameter), load("res://assets/arena/style2/dirt.png"))
+
+
+static func load_rome_v2() -> Node3D:
+	var ground := ShaderMaterial.new()
+	ground.shader = load("res://shaders/style2/ground_rome.gdshader")
+	for pair: Array in [[&"sand_tex", "sand"], [&"stone_tex", "marble"], [&"medal_tex", "medal"], [&"light_tex", "ground"]]:
+		ground.set_shader_parameter(pair[0], load(ROME_V2 + pair[1] + ".png"))
+	return _dress((load(ROME_V2 + "arena_28_v2.glb") as PackedScene).instantiate() as Node3D, ground, load(ROME_V2 + "sand.png"))
+
+
+static func _dress(arena: Node3D, ground: ShaderMaterial, fire_noise: Texture2D) -> Node3D:
 	for node: MeshInstance3D in arena.find_children("*", "MeshInstance3D", true, false):
 		node.lod_bias = FULL_DETAIL
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -23,9 +36,9 @@ static func load_arena(diameter: int) -> Node3D:
 			var material := node.mesh.surface_get_material(surface) as BaseMaterial3D
 			material.vertex_color_use_as_albedo = true
 		if node.name == &"Ground":
-			node.material_override = _ground(diameter)
+			node.material_override = ground
 		elif node.name.begins_with("Fire_"):
-			_light_fire(node)
+			_light_fire(node, fire_noise)
 	return arena
 
 
@@ -44,14 +57,14 @@ static func _ground(diameter: int) -> ShaderMaterial:
 
 
 ## 把火的網格換成一片面向鏡頭的光，大小照原本的火。
-static func _light_fire(node: MeshInstance3D) -> void:
+static func _light_fire(node: MeshInstance3D, noise: Texture2D) -> void:
 	var tall := node.mesh.get_aabb().size.y * 1.75
 	var quad := QuadMesh.new()
 	quad.size = Vector2(tall, tall)
 	quad.center_offset = Vector3(0.0, tall * 0.22, 0.0)
 	var material := ShaderMaterial.new()
 	material.shader = load("res://shaders/style2/fire.gdshader")
-	material.set_shader_parameter(&"noise_tex", load("res://assets/arena/style2/dirt.png"))
+	material.set_shader_parameter(&"noise_tex", noise)
 	material.set_shader_parameter(&"seed", fposmod(node.position.x * 3.7 + node.position.z * 1.3, 7.0))
 	node.mesh = quad
 	node.material_override = material

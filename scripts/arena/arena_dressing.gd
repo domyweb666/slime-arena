@@ -36,12 +36,19 @@ const MARK_HEIGHT := 0.004
 const MARK_SEGMENTS := 10
 const SEED := 20261224
 
+## 直徑 28 用羅馬第二版的外觀（橢圓、金沙、柱子）。等多米點頭的樣張，預設關；打開只換外觀，碰撞還是圓的。
+static var rome_v2 := false
+
 var _points := PackedVector3Array()
 var _colors := PackedColorArray()
 
 
 static func build(arena_radius: float) -> Node3D:
 	var diameter := roundi(arena_radius * 2.0)
+	if rome_v2 and diameter == 28:
+		var rome := ArenaLoader.load_rome_v2()
+		rome.name = "ArenaDressing"
+		return rome
 	if is_equal_approx(arena_radius * 2.0, diameter) and ResourceLoader.exists(ArenaLoader.PATH % diameter):
 		var arena := ArenaLoader.load_arena(diameter)
 		arena.name = "ArenaDressing"
