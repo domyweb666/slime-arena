@@ -156,8 +156,6 @@ func _build_obstacles() -> void:
 	body.collision_layer = SlimeCharacter.WALL_LAYER
 	body.collision_mask = 0
 	for block in ArenaObstacles.blocks:
-		if block.is_doorway:
-			continue
 		var shape := BoxShape3D.new()
 		shape.size = Vector3(block.half.x * 2.0, WALL_COLLIDER_HEIGHT, block.half.y * 2.0)
 		var collider := CollisionShape3D.new()

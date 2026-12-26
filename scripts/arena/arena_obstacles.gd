@@ -1,13 +1,13 @@
 class_name ArenaObstacles
 extends RefCounted
-## 場內立著、會擋人的石頭（羅馬大競技場第二版的斷門、斷柱、石像）。每一塊都當成地上一個轉過角度的長方形加一個高度。
+## 場內立著、會擋人的石頭（羅馬大競技場第二版的斷門、斷柱、頭盔碑、雄鷹碑）。每一塊都當成地上一個轉過角度的長方形加一個高度。
 ## 走路、被打飛由 Arena 蓋的碰撞體擋；落點、出生點、撿取物、矛、電腦繞路、屍體都來問這裡。
 ## 其他場地這張表是空的，每個函式第一步就回去，行為跟沒有這個檔一樣。
-## 位置照 tools/art/style2/rome_build.py「場內」那一段（Blender 的 y 往上 = 遊戲的 -Z，角度一樣）。
+## 位置照 tools/art/rome_sculta/build.py 的 P1～P6（那邊的 y 往上 = 遊戲的 -Z，角度一樣），高度是從場地 glb 量的。
 ## 美術搬動或改了佔地大小就改 rome()；改高度只影響矛飛不飛得過去（HIGH）與屍體。
 
 ## 這麼高以上（公尺）擋得住飛過去的矛與網；矮的從上面過。
-const HIGH := 1.5
+const HIGH := 1.2
 ## 往外推幾輪還是卡著（兩塊石頭中間），就一圈一圈找最近的空地：一圈幾個方向、一步多遠、最多幾步。
 const PUSH_STEPS := 4
 const SEARCH_DIRECTIONS := 24
@@ -24,17 +24,14 @@ class Block:
 	var half := Vector2.ZERO
 	var yaw := 0.0
 	var height := 0.0
-	## 人走得過去、但不能跳下來的地方（門洞：上面有橫梁）。
-	var is_doorway := false
 	var _along := Vector2.RIGHT
 	var _across := Vector2.DOWN
 
-	func _init(at: Vector2, size: Vector2, yaw_deg: float, tall: float, doorway := false) -> void:
+	func _init(at: Vector2, size: Vector2, yaw_deg: float, tall: float) -> void:
 		center = at
 		half = size * 0.5
 		yaw = deg_to_rad(yaw_deg)
 		height = tall
-		is_doorway = doorway
 		_along = Vector2(cos(yaw), -sin(yaw))
 		_across = Vector2(sin(yaw), cos(yaw))
 
@@ -98,25 +95,23 @@ static func use(next: Array[Block]) -> void:
 
 static func rome() -> Array[Block]:
 	return [
-		# 左上斷門：兩根柱子，中間的門洞走得過去，頂上有橫梁所以不能跳進去。
-		Block.new(Vector2(-8.15, -4.85), Vector2(1.08, 1.08), 6.0, 3.9),
-		Block.new(Vector2(-5.35, -4.60), Vector2(1.08, 1.08), 6.0, 3.9),
-		Block.new(Vector2(-6.75, -4.72), Vector2(2.0, 1.0), 5.0, 3.9, true),
+		# 左上斷門：塌下來的門楣架在兩根矮柱上，中間過不去，一整塊算。
+		Block.new(Vector2(-6.7, -4.75), Vector2(4.0, 1.1), 6.0, 1.35),
 		# 右上斷柱，旁邊倒著兩截柱身。
-		Block.new(Vector2(6.7, -4.7), Vector2(1.38, 1.38), -8.0, 2.7),
+		Block.new(Vector2(6.7, -4.7), Vector2(1.38, 1.38), -8.0, 1.6),
 		Block.new(Vector2(8.45, -4.15), Vector2(1.35, 0.86), 24.0, 0.86),
-		Block.new(Vector2(5.15, -5.45), Vector2(0.85, 0.84), -50.0, 0.84),
-		# 左右石像。
-		Block.new(Vector2(-10.2, 0.4), Vector2(1.81, 1.81), 5.6, 3.5),
-		Block.new(Vector2(10.2, 0.4), Vector2(1.81, 1.81), -5.6, 3.5),
+		Block.new(Vector2(5.15, -5.45), Vector2(0.85, 0.84), -50.0, 0.8),
+		# 左邊頭盔碑、右邊雄鷹碑。
+		Block.new(Vector2(-10.2, 0.4), Vector2(1.81, 1.81), 5.0, 2.0),
+		Block.new(Vector2(10.2, 0.4), Vector2(1.81, 1.81), -5.0, 2.1),
 		# 下面兩截矮柱，左邊那截旁邊倒著一段。
-		Block.new(Vector2(-6.9, 5.4), Vector2(1.26, 1.26), 12.0, 1.05),
+		Block.new(Vector2(-6.9, 5.4), Vector2(1.26, 1.26), 12.0, 1.33),
 		Block.new(Vector2(-8.2, 5.05), Vector2(1.1, 0.8), 66.0, 0.8),
-		Block.new(Vector2(6.9, 5.4), Vector2(1.26, 1.26), -5.0, 1.3),
+		Block.new(Vector2(6.9, 5.4), Vector2(1.26, 1.26), -5.0, 1.33),
 	]
 
 
-## 這一點離石頭（或門洞）不到 margin 公尺。
+## 這一點離石頭不到 margin 公尺。
 static func blocks_point(point: Vector3, margin: float) -> bool:
 	for block in blocks:
 		if block.gap(point) < margin:
@@ -124,7 +119,7 @@ static func blocks_point(point: Vector3, margin: float) -> bool:
 	return false
 
 
-## 落點用：卡在石頭（或門洞）裡就推到最近的空地，離石頭與牆都至少 margin 公尺。本來就沒卡著就原封不動。
+## 落點用：卡在石頭裡就推到最近的空地，離石頭與牆都至少 margin 公尺。本來就沒卡著就原封不動。
 static func settle(point: Vector3, margin: float) -> Vector3:
 	if blocks.is_empty() or not blocks_point(point, margin):
 		return point
@@ -144,12 +139,11 @@ static func settle(point: Vector3, margin: float) -> Vector3:
 	return point
 
 
-## 站著的人用：陷進石頭裡（在空中被打下來）就往外推，門洞不算。沒陷進去就原封不動。
+## 站著的人用：陷進石頭裡（在空中被打下來）就往外推。沒陷進去就原封不動。
 static func push_out(point: Vector3, margin: float) -> Vector3:
 	var at := point
 	for block in blocks:
-		if not block.is_doorway:
-			at = block.push_out(at, margin)
+		at = block.push_out(at, margin)
 	return at
 
 
@@ -158,8 +152,6 @@ static func normal_at(point: Vector3, margin: float) -> Vector3:
 	var normal := Vector3.ZERO
 	var nearest := margin
 	for block in blocks:
-		if block.is_doorway:
-			continue
 		var out := block.offset_to(point)
 		var distance := out.length()
 		if distance < nearest and distance > 0.0001:
@@ -172,7 +164,7 @@ static func normal_at(point: Vector3, margin: float) -> Vector3:
 static func distance_along(from: Vector3, direction: Vector3, margin: float, limit: float, min_height := 0.0) -> float:
 	var nearest := INF
 	for block in blocks:
-		if not block.is_doorway and block.height >= min_height:
+		if block.height >= min_height:
 			nearest = minf(nearest, block.travel(from, direction, margin, limit))
 	return nearest
 
@@ -181,6 +173,6 @@ static func distance_along(from: Vector3, direction: Vector3, margin: float, lim
 static func near(point: Vector3, distance: float) -> Array[Block]:
 	var found: Array[Block] = []
 	for block in blocks:
-		if not block.is_doorway and block.gap(point) < distance:
+		if block.gap(point) < distance:
 			found.append(block)
 	return found

@@ -267,7 +267,7 @@ func _test_slash_in_view(tag: String) -> void:
 	_check(least > 0.0, "%s：站著往四面八方跳滿射程，落點都在畫面裡（最近離邊 %.0f 像素）" % [tag, least])
 	least = INF
 	for direction: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
-		# 羅馬第二版的左右兩邊各有一座石像：從旁邊跑過去。
+		# 羅馬第二版的左右兩邊各有一座石碑：從旁邊跑過去。
 		var aside := Vector3(0.0, 0.0, 2.5) if direction.x != 0.0 and not ArenaBounds.is_round() else Vector3.ZERO
 		_gm.player.global_position = ArenaBounds.clamp_point(ArenaBounds.rim(-direction, body) + aside, body)
 		rig.snap_to_target()
@@ -451,8 +451,6 @@ func _test_walk_around_stones() -> void:
 	var arrived := true
 	var slowest := 0.0
 	for block in ArenaObstacles.blocks:
-		if block.is_doorway:
-			continue
 		var middle := Vector3(block.center.x, 0.0, block.center.y)
 		for way: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
 			var from := ArenaObstacles.settle(ArenaBounds.clamp_point(middle - way * 3.2, 0.7), 0.7)
@@ -482,7 +480,7 @@ func _test_walk_around_stones() -> void:
 
 
 func _test_bounce_off_stone() -> void:
-	# 從左邊往右飛，撞右邊石像的底座。
+	# 從左邊往右飛，撞右邊石碑的底座。
 	var who := _alone(Vector3(7.5, 0.0, 0.4))
 	var bounces: Array[Vector3] = []
 	var on_bounce := func(character: SlimeCharacter) -> void: bounces.append(character.knockback._direction)
@@ -492,7 +490,7 @@ func _test_bounce_off_stone() -> void:
 	who.knockback.arm_crash(_gm.player, null, 0)
 	await _until(func() -> bool: return who.state != SlimeCharacter.State.KNOCKBACK)
 	GameEvents.wall_bounced.disconnect(on_bounce)
-	_check(bounces.size() == 1 and bounces[0].x < -0.9 and who.global_position.x < 8.0, "石頭：被打飛撞到石像會彈回來（%s，停在 %s）" % [bounces, who.global_position])
+	_check(bounces.size() == 1 and bounces[0].x < -0.9 and who.global_position.x < 8.0, "石頭：被打飛撞到石碑會彈回來（%s，停在 %s）" % [bounces, who.global_position])
 
 
 func _test_jump_over_stone() -> void:
@@ -519,17 +517,17 @@ func _test_stuck_in_stone() -> void:
 
 func _test_spear_and_stone() -> void:
 	var data := PlayerSkill.entry("spear")
-	# 高的（右邊石像）擋得住，矮的（右下矮柱）飛得過去。
+	# 高的（右邊雄鷹碑）擋得住，矮的（右上倒著的柱身）飛得過去。
 	var stopped: Array[float] = []
-	for spot: Vector3 in [Vector3(6.0, 0.0, 0.4), Vector3(3.0, 0.0, 5.4)]:
-		var who := _alone(spot)
-		var shot := SpearShot.create(who, data, Vector3.RIGHT)
+	for throw: Array in [[Vector3(6.0, 0.0, 0.4), Vector3.RIGHT], [Vector3(8.6, 0.0, -2.0), Vector3.FORWARD]]:
+		var who := _alone(throw[0])
+		var shot := SpearShot.create(who, data, throw[1])
 		who.get_parent().add_child(shot)
 		await _until(func() -> bool: return shot.is_stuck)
 		stopped.append(shot.front)
 		shot.queue_free()
-	_check(stopped[0] > 2.5 and stopped[0] < 3.5, "石頭：矛插在石像上（飛 %.1f 公尺）" % stopped[0])
-	_check(stopped[1] > 6.0, "石頭：矛從矮柱上面飛過去（飛 %.1f 公尺）" % stopped[1])
+	_check(stopped[0] > 2.5 and stopped[0] < 3.5, "石頭：矛插在石碑上（飛 %.1f 公尺）" % stopped[0])
+	_check(stopped[1] > 6.0, "石頭：矛從倒著的柱身上面飛過去（飛 %.1f 公尺）" % stopped[1])
 
 
 ## 在石頭旁邊被打倒：屍體停得下來，手腳沒有插在石頭裡。
@@ -540,8 +538,6 @@ func _test_body_by_stone() -> void:
 	_gm.match_manager.rules.kill_target = 999
 	_gm.respawn_manager.process_mode = Node.PROCESS_MODE_DISABLED
 	for block in ArenaObstacles.blocks:
-		if block.is_doorway:
-			continue
 		var middle := Vector3(block.center.x, 0.0, block.center.y)
 		for way: Vector3 in [Vector3.LEFT, Vector3.BACK]:
 			var who := _alone(ArenaObstacles.settle(middle + way * 1.8, _cfg.body_radius))

@@ -157,12 +157,9 @@ func _stones(diameter: int) -> void:
 		var block := ArenaObstacles.blocks[i]
 		_line_up(Vector3.ZERO)
 		var middle := Vector3(block.center.x, 0.0, block.center.y)
-		if block.is_doorway:
-			_put(0, middle, Vector3.BACK)
-		else:
-			var ways: Array[Vector3] = [Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD]
-			for k in 4:
-				_put(k, ArenaObstacles.push_out(middle + ways[k] * (0.9 if k else 1.0), Cfg.data.body_radius), -ways[k])
+		var ways: Array[Vector3] = [Vector3.BACK, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD]
+		for k in 4:
+			_put(k, ArenaObstacles.push_out(middle + ways[k] * maxf(block.half.x, block.half.y), Cfg.data.body_radius), -ways[k])
 		await _wait(0.3)
 		gm.camera_rig.snap_to_target()
 		await _shot("%d_stone%d" % [diameter, i])
