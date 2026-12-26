@@ -21,6 +21,7 @@
 ## 等多米
 
 - 跳斬選 1 重摔、2 裂地、3 蓄力。試跳場：`& "E:\老虎機釣魚\tools\godot\Godot_v4.7.2-stable_win64.exe" --path "E:\跳斬大戰" res://scenes/debug/SlashLab.tscn -- --slash-lab`
+- 跳斬的聲音他說太幼稚：做了 1 厚重、2 刀劍、3 震撼 三套，試跳場按 V 切。選定後搬去蓋掉 `assets/audio/` 同名檔、刪 `slash_sets/` 與 `sfx.gd` 的樣張幾行。做法在 `tools/audio/make_slash_sfx.py`。正式遊戲的聲音還是全關（`MUTE_ALL`），要不要開回來也等他說
 - 選 1 以上，出手和收招都變慢，平衡要重量一次
 - 書 8 秒、箱子 6 秒才出，一場太短幾乎撿不到，要不要提早（建議提早到 5／3 秒）
 - 必殺球 40 秒才出，前三個場地打不到，提早還是拿掉

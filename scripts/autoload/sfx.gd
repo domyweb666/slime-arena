@@ -7,6 +7,10 @@ extends Node
 const MUTE_ALL := true
 const VOICE_COUNT := 12
 const AUDIO_DIR := "res://assets/audio/"
+## 跳斬音效樣張（2026-12-26 多米：現在的太幼稚）。0 = 原本的，1～3 = assets/audio/slash_sets/ 底下那個資料夾。
+## 選定後把檔案搬去蓋掉 AUDIO_DIR 的同名檔，這幾行與樣張資料夾就能刪。試跳場按 V 切。
+const SLASH_SET_NAMES: Array[String] = ["0 現在的", "1 厚重", "2 刀劍", "3 震撼"]
+const SLASH_SET_SOUNDS: Array[StringName] = [&"jump", &"whoosh", &"land", &"hit", &"heavy_hit", &"kill"]
 ## 遊戲用到的所有音效名稱；每個名稱在 AUDIO_DIR 都要有一個同名 .wav。
 const SOUND_NAMES := [
 	&"jump",  # 起跳：Retro Jump（往上滑的復古合成音）
@@ -25,6 +29,7 @@ const SOUND_NAMES := [
 var _streams: Dictionary = {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next_voice := 0
+var slash_set := 0
 
 
 func _ready() -> void:
@@ -48,6 +53,21 @@ func play(sound: StringName, volume_db := 0.0, pitch := 1.0, pitch_jitter := 0.0
 	voice.volume_db = volume_db
 	voice.pitch_scale = pitch * randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
 	voice.play()
+
+
+## 換一套跳斬音效（index 見 SLASH_SET_NAMES）。
+func use_slash_set(index: int) -> void:
+	if index < 0 or index >= SLASH_SET_NAMES.size():
+		push_error("沒有這套跳斬音效：%d" % index)
+		return
+	slash_set = index
+	for sound in SLASH_SET_SOUNDS:
+		var path := "%s%s.wav" % [AUDIO_DIR if index == 0 else "%sslash_sets/%d/" % [AUDIO_DIR, index], sound]
+		var stream := load(path) as AudioStream
+		if stream == null:
+			push_error("音效檔載入失敗：%s" % path)
+			continue
+		_streams[sound] = stream
 
 
 ## 載入每個音效檔。載不到就大聲報錯，那個音效之後播放時也會再報一次「沒有這個音效」。
