@@ -43,7 +43,7 @@
 - 倒下那場結算台上慶祝的是排最前面的活人，看起來像他贏了，要不要改；成就「一次都沒死」贏了就一定拿到
 - 下一版 `tf-7` 他說了才推，最上面一筆提交不能帶 [skip ci]
 - `.vibe/hooks/bash-guard.sh` 被改成只剩 `exit 0`，不要提交也不要自己還原
-- 副本都併回了，請他點頭再刪：`E:\_tmp_jump_only_1226`、`E:\_tmp_slash_samples_1225`（Sculta 裝在它的 `.autotest/tools/sculta/`）、`E:\_tmp_balance_short_1225`、`E:\_tmp_measure_1225`、`E:\_tmp_icon_0225`
+- （副本 2026-12-26 他點頭後都刪了；Sculta 搬到主資料夾 `.autotest/tools/sculta/`）
 
 ## 知道但沒做
 
