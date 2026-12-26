@@ -35,6 +35,8 @@ var takedowns := 0
 ## 打倒我算幾殺；我是哪個菁英（一般人是空的）。
 var kill_worth := 1
 var elite_id := ""
+## 是哪一種對手（FoeLook.KINDS，看外型就認得出來）；空的是一般大劍客。加進場景前設好。
+var foe_kind: StringName = &""
 ## 死過幾次（用掉幾條命）。
 var deaths := 0
 ## 對戰結束後鎖住操作。

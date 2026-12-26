@@ -133,6 +133,9 @@ var _shield: MeshInstance3D
 var _is_elite_model := false
 var _has_move_clips := false
 var _baked_scale := 1.0
+## 用的是哪一種對手的造型（FoeLook）；空的 = 不是。握把到武器尖端幾公尺。
+var _foe_kind := &""
+var _sword_reach := SWORD_REACH
 ## 玩家招式借來的東西（SkillLook）：手上的矛或盾；放招時收起來的武器。
 var _skill_prop: Node3D
 var _put_away: Array[MeshInstance3D] = []
@@ -328,7 +331,7 @@ func sword_line() -> Array[Vector3]:
 	if bone < 0:
 		return []
 	var grip := _skeleton.global_transform * _skeleton.get_bone_global_pose(bone)
-	return [grip.origin, grip.origin + grip.basis.y.normalized() * SWORD_REACH * _grow]
+	return [grip.origin, grip.origin + grip.basis.y.normalized() * _sword_reach * _grow]
 
 
 ## 裝上玩家的招式（空字串就是拿掉）：動作與手上的東西先準備好。
@@ -883,9 +886,14 @@ func _build_model() -> void:
 	_core = _add_pivot(_height_pivot, "Core", _height * CORE_RATIO)
 	_yaw = _add_pivot(_core, "Yaw", -_height * CORE_RATIO)
 	_model = _make_elite_model()
+	if _model == null:
+		_model = _make_foe_model()
 	_is_elite_model = _model != null
 	if _model == null:
-		_model = MODEL.instantiate() as Node3D
+		var hero := FoeLook.model(FoeLook.HERO) if _character.is_local_player else null
+		_model = (hero if hero != null else MODEL).instantiate() as Node3D
+		if hero != null:
+			_sword_reach = FoeLook.HERO_REACH
 	_model.name = "Model"
 	_yaw.add_child(_model)
 	_player = _model.get_node(ANIMATION_PLAYER_PATH) as AnimationPlayer
@@ -895,7 +903,9 @@ func _build_model() -> void:
 	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	for clip in LOOPING:
 		_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
-	if _is_elite_model:
+	if _foe_kind != &"":
+		_set_up_foe_model()
+	elif _is_elite_model:
 		_set_up_elite_model()
 	_run_clip = _player.get_animation(&"run")
 	for bone in LEG_BONES:
@@ -933,7 +943,9 @@ func _make_elite_model() -> Node3D:
 	var id := _character.elite_id
 	if id.is_empty():
 		return null
-	var scene := EliteData.model(id)
+	var scene := FoeLook.model(id)
+	if scene == null:
+		scene = EliteData.model(id)
 	var problem := "還沒有造型檔" if scene == null else ""
 	for path: String in ELITE_TEXTURES.values() + [ELITE_SHADER]:
 		if problem.is_empty() and not ResourceLoader.exists(path):
@@ -949,6 +961,38 @@ func _make_elite_model() -> Node3D:
 		_reported[id] = true
 		print("[GladiatorVisual] 菁英 %s %s，先用一般大劍客" % [id, problem])
 	return null
+
+
+## 五種對手自己的模型（FoeLook）；不是那幾種、或沒有檔案，就回傳 null 用一般大劍客。
+func _make_foe_model() -> Node3D:
+	var kind := _character.foe_kind
+	if not FoeLook.is_kind(kind):
+		return null
+	var scene := FoeLook.model(kind)
+	if scene == null:
+		return null
+	var made := scene.instantiate() as Node3D
+	var problem := _model_problem(made)
+	assert(problem.is_empty(), "對手 %s：%s" % [kind, problem])
+	_foe_kind = kind
+	return made
+
+
+## 對手的模型照 FoeLook 定案的大小擺；HeightPivot 會照規則的體型放大，這裡先除掉。
+func _set_up_foe_model() -> void:
+	var look := FoeLook.KINDS[_foe_kind]
+	_model.scale = Vector3.ONE * float(look["size"]) / _character.stats.body_scale
+	_baked_scale = _hips_ratio() * float(look["size"])
+	_sword_reach = float(look["reach"]) / _character.stats.body_scale
+
+
+## 這個模型的髖關節是一般大劍客的幾倍高（腿長一步就長）。
+func _hips_ratio() -> float:
+	var plain := MODEL.instantiate()
+	var theirs := plain.get_node(SKELETON_PATH) as Skeleton3D
+	var ratio := _skeleton.get_bone_global_rest(_skeleton.find_bone(&"hips")).origin.y / theirs.get_bone_global_rest(theirs.find_bone(&"hips")).origin.y
+	plain.free()
+	return ratio
 
 
 static func _model_problem(made: Node3D) -> String:
@@ -969,10 +1013,7 @@ static func _model_problem(made: Node3D) -> String:
 
 ## 造型檔已經照體型放大過，先縮回一般大小，讓 HeightPivot 照規則的體型放大：看起來多大就跟判定一樣大。
 func _set_up_elite_model() -> void:
-	var plain := MODEL.instantiate()
-	var hips := (plain.get_node(SKELETON_PATH) as Skeleton3D)
-	_baked_scale = _skeleton.get_bone_global_rest(_skeleton.find_bone(&"hips")).origin.y / hips.get_bone_global_rest(hips.find_bone(&"hips")).origin.y
-	plain.free()
+	_baked_scale = _hips_ratio()
 	_model.scale = Vector3.ONE / _baked_scale
 	for clip in ELITE_LOOPING:
 		if _player.has_animation(clip):
@@ -1001,6 +1042,8 @@ func is_elite_model() -> bool:
 
 ## 穿上聯賽的裝備（GearLook 換部件）。裝備有自己的貼圖，閃白、變透明跟身體一起變。
 func wear(gear_ids: Array[String]) -> void:
+	if gear_ids.any(func(id: String) -> bool: return LeagueData.gear(id)["slot"] == LeagueData.SLOT_SWORD):
+		_sword_reach = SWORD_REACH
 	_gear_material = _material.duplicate()
 	_gear_ghost_material = _ghost_material.duplicate()
 	if ResourceLoader.exists(GearLook.BASE_TEXTURE) and ResourceLoader.exists(GearLook.MASK_TEXTURE):

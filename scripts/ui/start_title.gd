@@ -73,7 +73,7 @@ static func make_hero() -> TextureRect:
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
 	viewport.msaa_3d = Viewport.MSAA_4X
-	var model := GladiatorVisual.MODEL.instantiate() as Node3D
+	var model := FoeLook.model(FoeLook.HERO).instantiate() as Node3D
 	model.rotation_degrees.y = HERO_YAW_DEG
 	viewport.add_child(model)
 	for node in model.find_children("*", "MeshInstance3D", true, false):

@@ -11,6 +11,9 @@ const POSES: Array[Array] = [
 	[CombatTrail.LEAP_GHOST_PATH, &"leap_air", 0.1], [CombatTrail.HIT_GHOST_PATH, &"hit", 0.12],
 ]
 
+## 重做過造型的頭目（FoeLook）與頭像上的顏色。頭像是透明底、512 見方。
+const BOSSES := {"bull": Color("b00d3a"), "wall": Color("0a7ade"), "spear": Color("12c4cf"), "champion": Color("7a2bd0")}
+
 var _failed := false
 
 
@@ -26,13 +29,18 @@ func _run() -> void:
 	for pose in POSES:
 		await _bake_pose(pose[0], pose[1], pose[2])
 	for i in TeamPalette.COLORS.size():
-		await _bake_avatar(i)
+		await _bake_avatar(TeamPalette.COLORS[i], TeamPalette.AVATAR_PATH % i, FoeLook.model(FoeLook.HERO) if i == 0 else GladiatorVisual.MODEL, i != 0)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(FoeLook.DIR + "icons"))
+	for kind in FoeLook.KINDS:
+		await _bake_avatar(FoeLook.color(kind), FoeLook.DIR + "icons/%s.png" % kind, FoeLook.model(kind), false, true)
+	for id: String in BOSSES:
+		await _bake_avatar(BOSSES[id], EliteData.ART_DIR + "icons/%s.png" % id, FoeLook.model(id), false, true, 512)
 	print("[bake] %s" % ("有東西沒存成" if _failed else "完成"))
 	get_tree().quit(1 if _failed else 0)
 
 
-func _pose_model(parent: Node, clip: StringName, at: float) -> Node3D:
-	var model := GladiatorVisual.MODEL.instantiate() as Node3D
+func _pose_model(parent: Node, clip: StringName, at: float, scene := GladiatorVisual.MODEL) -> Node3D:
+	var model := scene.instantiate() as Node3D
 	parent.add_child(model)
 	var player := model.get_node(GladiatorVisual.ANIMATION_PLAYER_PATH) as AnimationPlayer
 	player.play(clip)
@@ -66,26 +74,31 @@ func _bake_pose(path: String, clip: StringName, at: float) -> void:
 	model.queue_free()
 
 
-## 頭盔與肩膀的特寫，背後一塊隊伍色的圓。
-func _bake_avatar(index: int) -> void:
+## 頭盔與肩膀的特寫，背後一塊隊伍色的圓；big 是頭目的大頭像（透明底，拍到腰）。
+func _bake_avatar(color: Color, path: String, scene: PackedScene, plain: bool, elite := false, big := 0) -> void:
+	var size := big if big > 0 else AVATAR_SIZE
 	var viewport := SubViewport.new()
-	viewport.size = Vector2i.ONE * AVATAR_SIZE
+	viewport.size = Vector2i.ONE * size
 	viewport.transparent_bg = true
 	viewport.own_world_3d = true
 	viewport.msaa_3d = Viewport.MSAA_4X
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(viewport)
-	var color := TeamPalette.COLORS[index]
-	var model := _pose_model(viewport, &"idle", 0.0)
+	var model := _pose_model(viewport, &"idle", 0.0, scene)
 	model.rotation_degrees.y = 28.0
 	for node in model.find_children("*", "MeshInstance3D", true, false):
-		(node as MeshInstance3D).material_override = GladiatorVisual.team_material(color)
-	(model.find_child("Sword", true, false) as Node3D).visible = false
+		(node as MeshInstance3D).material_override = GladiatorVisual.elite_material(color) if elite else GladiatorVisual.team_material(color)
+	if big == 0:
+		(model.find_child("Sword", true, false) as Node3D).visible = false
+	# 身高不一樣：鏡頭對著各自的頭。
+	var skeleton := model.get_node(GladiatorVisual.SKELETON_PATH) as Skeleton3D
+	var head_at := skeleton.get_bone_global_pose(skeleton.find_bone(&"head")).origin
+	var look := Vector3(0.0, 1.76, 0.0) if plain else head_at + Vector3(0.0, -0.05 if big > 0 else 0.28, 0.0)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 1.02
+	camera.size = 1.02 if plain else (2.5 if big > 0 else 1.35)
 	viewport.add_child(camera)
-	camera.look_at_from_position(Vector3(0.0, 2.15, 4.0), Vector3(0.0, 1.76, 0.0))
+	camera.look_at_from_position(look + Vector3(0.0, 0.39, 4.0), look)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-40.0, 30.0, 0.0)
 	sun.light_energy = 1.3
@@ -102,10 +115,13 @@ func _bake_avatar(index: int) -> void:
 	await DrawnFrame.wait(get_tree())
 	var head := viewport.get_texture().get_image()
 	head.convert(Image.FORMAT_RGBA8)
+	if big > 0:
+		_report(head.save_png(path), path)
+		viewport.queue_free()
+		return
 	var picture := _disc(color)
 	picture.blend_rect(head, Rect2i(0, 0, AVATAR_SIZE, AVATAR_SIZE), Vector2i.ZERO)
 	_clip_to_circle(picture)
-	var path := TeamPalette.AVATAR_PATH % index
 	_report(picture.save_png(path), path)
 	viewport.queue_free()
 

@@ -12,6 +12,12 @@ uniform vec3 team_color : source_color = vec3(0.86, 0.10, 0.07);
 void fragment() {
 	vec3 base = texture(base_tex, UV).rgb;
 	vec3 mask = texture(mask_tex, UV).rgb;
+	// Sculta 做的零件沒有貼圖（UV 是負的）：顏色在頂點色裡，透明度 0＝隊伍色、0.5＝金屬、1＝一般。
+	bool painted = UV.x < -0.5;
+	if (painted) {
+		base = COLOR.rgb;
+		mask = vec3(COLOR.a < 0.25 ? 1.0 : 0.0, COLOR.a > 0.25 && COLOR.a < 0.75 ? 1.0 : 0.0, 0.0);
+	}
 	vec3 albedo = base * mix(vec3(1.0), team_color, mask.r);
 	ALBEDO = hero_light(albedo, max(mask.g - mask.b, 0.0), NORMAL, VIEW, INV_VIEW_MATRIX);
 }
