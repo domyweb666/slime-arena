@@ -355,8 +355,8 @@ func _test_mouse_slash() -> void:
 
 
 func _test_cooldown() -> void:
-	# 接在上一項後面：剛放過一次跳斬。
-	_check(_player.slash.cooldown_left > _cfg.slash_charge_time() - 1.5, "施放後進入冷卻（剩 %.2f 秒）" % _player.slash.cooldown_left)
+	# 接在上一項後面：剛放過一次跳斬（那時還是預設的存兩格，用的是 exp_charge_time）。
+	_check(_player.slash.cooldown_left > _cfg.exp_charge_time - 1.5, "施放後進入冷卻（剩 %.2f 秒）" % _player.slash.cooldown_left)
 	var before := _player.global_position
 	_mouse_button(true, _screen_of(before + Vector3(3, 0, 0)))
 	await _frames(3)
