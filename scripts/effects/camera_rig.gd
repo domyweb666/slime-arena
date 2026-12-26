@@ -48,6 +48,8 @@ var _stage_clock := 0.0
 var _stage_time := 0.0
 var _stage_from := Vector4.ZERO
 var _stage_to := Vector4.ZERO
+## 跳斬樣張：畫面往下頓多少公尺（很快彈回來）。平常是 0。
+var _kick := 0.0
 
 
 func _ready() -> void:
@@ -160,6 +162,11 @@ func zoom_factor() -> float:
 ## 加一點震動。amount 0～1，會累加但不超過 1。
 func add_shake(amount: float) -> void:
 	_trauma = clampf(_trauma + amount, 0.0, 1.0)
+
+
+## 跳斬樣張：畫面往下頓一下（公尺），很快彈回來。同時好幾下取最大的，不累加。
+func kick(amount: float) -> void:
+	_kick = maxf(_kick, amount)
 
 
 ## 直接把鏡頭擺到目標位置（開場用）。
@@ -279,6 +286,7 @@ func _update_shake(real_delta: float) -> void:
 	_noise_clock += real_delta * SHAKE_NOISE_SPEED
 	var strength := _trauma * _trauma * _cfg.shake_max_offset
 	camera.h_offset = _noise.get_noise_2d(_noise_clock, 0.0) * strength
-	camera.v_offset = _noise.get_noise_2d(0.0, _noise_clock) * strength
+	camera.v_offset = _noise.get_noise_2d(0.0, _noise_clock) * strength + _kick
+	_kick = 0.0 if _kick < 0.002 else _kick * exp(-16.0 * real_delta)
 	var roll := _trauma * _trauma * deg_to_rad(_cfg.shake_max_roll_deg)
 	camera.rotation.z = _noise.get_noise_2d(_noise_clock, _noise_clock) * roll

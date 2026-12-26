@@ -17,8 +17,9 @@ class AttackResult:
 
 ## 以 center 為圓心、radius 為半徑打一圈。攻擊者自己不會被打到，復活無敵中的人也打不到。
 ## 飛在空中的人照樣會被打到（被打下來，那一跳作廢）。
+## knock_distance：擊飛幾公尺（還沒乘受傷倍率），負的就用設定的 knockback_distance（樣張「蓄力」才會給）。
 static func circle_attack(
-	attacker: SlimeCharacter, center: Vector3, radius: float, damage: int
+	attacker: SlimeCharacter, center: Vector3, radius: float, damage: int, knock_distance := -1.0
 ) -> AttackResult:
 	var cfg := Cfg.data
 	var books := attacker.inventory
@@ -39,7 +40,7 @@ static func circle_attack(
 		var push_direction := _push_direction(attacker, victim, center, cfg.knockback_edge_bias)
 		# 致命跳斬：傷害直接等於對方的血量上限。
 		var hit_damage := victim.health.max_hp if is_lethal else damage
-		var lethal := victim.receive_hit(attacker, hit_damage, push_direction)
+		var lethal := victim.receive_hit(attacker, hit_damage, push_direction, knock_distance)
 		# 震盪跳斬：沒死的人擊飛落地後多暈一段時間。
 		if is_shock and not lethal:
 			victim.add_knockback_stun(cfg.shock_stun_time)

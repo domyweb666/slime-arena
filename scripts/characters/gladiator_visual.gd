@@ -91,6 +91,8 @@ const FLASH_ALPHA := 0.55
 ## 自己被打時閃得淡一點，才一直認得出自己在哪。
 const OWN_FLASH_ALPHA := 0.35
 const HURT_ALPHA := 0.4
+## 右手握把中心到劍尖幾公尺（照模型的 README）。
+const SWORD_REACH := 1.5
 
 ## 結算舞台（ResultStage）指定的：身體幾倍大（0 = 沒上台，照平常）、開心還是難過。
 var stage_scale := 0.0
@@ -143,6 +145,9 @@ var _flash := 0.0
 var _wobble := Vector2.ZERO
 var _wobble_velocity := Vector2.ZERO
 var _fling := Vector2.ZERO
+## 跳斬樣張（SlashStyle）：身體往面向倒幾弧度（負的 = 後仰）；這次被打的閃白要多濃（0 = 照原本）。
+var _lean := 0.0
+var _flash_alpha := 0.0
 var _clock := 0.0
 var _appear := 1.0
 var _grow := 1.0
@@ -236,12 +241,17 @@ func _pick_clip() -> void:
 		SlimeCharacter.State.AIRBORNE:
 			# 快落地時換成往下砸，劍碰到地的那一格剛好是落地那一刻。
 			var left := _character.slash.air_time_left()
-			if left > SLAM_CONTACT:
+			if _character.slash.is_heavy_cast():
+				_pick_heavy_air_clip(left)
+			elif left > SLAM_CONTACT:
 				_play(&"leap_air", FAST_BLEND)
 			elif not _is_playing(&"leap_slam"):
 				_play(&"leap_slam", minf(FAST_BLEND, left), SLAM_CONTACT / maxf(left, 0.02))
 		SlimeCharacter.State.RECOVERY:
-			_play(&"leap_slam", FAST_BLEND)
+			if _character.slash.is_heavy_cast():
+				_pick_heavy_slam_clip()
+			else:
+				_play(&"leap_slam", FAST_BLEND)
 		SlimeCharacter.State.KNOCKBACK:
 			# 飛多久就仰多久，落地剛好站回來。
 			_play(&"hit", FAST_BLEND, 0.0)
@@ -252,6 +262,60 @@ func _pick_clip() -> void:
 			_pick_free_clip()
 		SlimeCharacter.State.SKILL:
 			_pick_move_clip()
+
+
+## 樣張「重摔」的滯空：上升照原本；到最高點舉劍定住（leap_slam 的第一格）；往下砸那段剛好在落地那一刻砸到地。
+func _pick_heavy_air_clip(left: float) -> void:
+	match _character.slash.air_phase():
+		0:
+			_play(&"leap_air", FAST_BLEND)
+		1:
+			if not _is_playing(&"leap_slam"):
+				_restart(&"leap_slam", FAST_BLEND, 0.0)
+		_:
+			if not _is_playing(&"leap_slam"):
+				_restart(&"leap_slam", FAST_BLEND, 0.0)
+			_player.speed_scale = maxf(SLAM_CONTACT - _player.current_animation_position, 0.0) / maxf(left, 0.02)
+
+
+## 樣張「重摔」的落地：劍砸在地上停一下，剩下的時間起身。
+func _pick_heavy_slam_clip() -> void:
+	var slash := _character.slash
+	if not _is_playing(&"leap_slam"):
+		_restart(&"leap_slam", FAST_BLEND, 0.0)
+	if _player.current_animation_position < SLAM_CONTACT:
+		_player.seek(SLAM_CONTACT, true)
+	if slash.recovery_elapsed() < SlashStyle.SLAM_HOLD:
+		_player.speed_scale = 0.0
+		return
+	_player.speed_scale = (_clip_length(&"leap_slam") - SLAM_CONTACT) / maxf(slash.recovery_time() - SlashStyle.SLAM_HOLD, 0.05)
+
+
+## 樣張的身體前後倒：最高點後仰、往下砸前撲、砸地壓低；其他時候站直。
+func _lean_target() -> float:
+	var slash := _character.slash
+	if not slash.is_heavy_cast():
+		return 0.0
+	match _character.state:
+		SlimeCharacter.State.AIRBORNE:
+			match slash.air_phase():
+				1:
+					return SlashStyle.LEAN_HANG
+				2:
+					return SlashStyle.LEAN_FALL
+		SlimeCharacter.State.RECOVERY:
+			if slash.recovery_elapsed() < SlashStyle.SLAM_HOLD:
+				return SlashStyle.LEAN_SLAM
+	return 0.0
+
+
+## 大劍現在在哪（世界座標）：x 是握把、y 是劍尖。沒有這根骨頭（菁英自己的模型）就回傳空的。
+func sword_line() -> Array[Vector3]:
+	var bone := _skeleton.find_bone(&"handslot_r")
+	if bone < 0:
+		return []
+	var grip := _skeleton.global_transform * _skeleton.get_bone_global_pose(bone)
+	return [grip.origin, grip.origin + grip.basis.y.normalized() * SWORD_REACH * _grow]
 
 
 func _pick_move_clip() -> void:
@@ -352,6 +416,12 @@ func _pick_free_clip() -> void:
 		return
 	# 普攻由 _on_melee_swung 開始播，播到這一下結束為止；挨一劍的那一仰也讓它播完，邊跑的話腿照樣跑（_step_legs）。
 	if _character.melee.is_attacking() or _is_playing(&"hit"):
+		return
+	# 樣張「蓄力」：蓄越多蹲越低（起跳準備那段，照蓄了幾成停在那一格）；邊走的話腿照樣跑。
+	var charge := _character.slash.charge_ratio()
+	if charge > 0.0:
+		_play(&"leap_start", BLEND, 0.0)
+		_player.seek(_clip_length(&"leap_start") * (0.25 + 0.7 * charge), true)
 		return
 	# 菁英的模型比較大，一步也比較長。
 	var stride := RUN_CLIP_SPEED * (_baked_scale if _is_elite_model else 1.0)
@@ -464,6 +534,13 @@ func ragdoll() -> Ragdoll:
 ## 被打：閃白。
 func flash() -> void:
 	_flash = 1.0
+	_flash_alpha = 0.0
+	_update_overlay()
+
+
+## 樣張：這次被打的閃白蓋濃一點（要在 flash() 之後呼叫）。
+func flash_harder(alpha: float) -> void:
+	_flash_alpha = alpha
 	_update_overlay()
 
 
@@ -505,7 +582,10 @@ func _step_tilt(delta: float) -> void:
 			var lifted := clampf(_character.visual_height / _cfg.knockback_height, 0.0, 1.0)
 			fling_target = push.normalized() * FLING_ANGLE * lifted
 	_fling = _fling.lerp(fling_target, 1.0 - exp(-20.0 * delta))
-	_core.basis = _tilt_basis(_fling)
+	_lean = lerpf(_lean, _lean_target(), 1.0 - exp(-28.0 * delta))
+	if absf(_lean) < 0.001:
+		_lean = 0.0
+	_core.basis = _tilt_basis(_fling + Vector2(_character.facing.x, _character.facing.z) * _lean)
 
 
 ## 往 tilt（x、z 是世界方向，長度是弧度）倒的轉動：繞「上方 × 傾倒方向」這條軸轉，頭頂就往那邊倒。
@@ -536,7 +616,10 @@ func _update_overlay() -> void:
 	if not shown:
 		return
 	var red := Color(FlatPalette.FX_RED, hurt * HURT_ALPHA)
-	_overlay.albedo_color = red.lerp(Color(FlatPalette.CREAM, OWN_FLASH_ALPHA if _character.is_local_player else FLASH_ALPHA), _flash)
+	var flash_alpha := OWN_FLASH_ALPHA if _character.is_local_player else FLASH_ALPHA
+	if _flash_alpha > 0.0:
+		flash_alpha = _flash_alpha * (flash_alpha / FLASH_ALPHA)
+	_overlay.albedo_color = red.lerp(Color(FlatPalette.CREAM, flash_alpha), _flash)
 
 
 ## 倒地：播完、躺一下、淡掉才退場。腳下的圈馬上收掉（人已經不能打了）。
@@ -549,6 +632,9 @@ func play_death(direction: Vector3, distance: float) -> void:
 		distance = maxf(distance, _ragdoll.config.finale_distance)
 		if direction.length() < 0.05:
 			direction = _finale_away
+	# 樣張「裂地」：倒下的人飛出去更猛（只是樣子）。
+	if SlashStyle.cracking():
+		distance *= SlashStyle.DEATH_PUSH_SCALE
 	_throw_armor(direction, distance)
 	_ragdoll.die(direction, distance, _is_finale)
 	# 布娃娃蓋在上面；沒接手（關掉、名額滿了）就看得到這段。
