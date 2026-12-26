@@ -67,32 +67,11 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 落地後硬直多久才能再動。
 @export var slash_recovery_time := 0.204
 
-@export_group("普攻")
-@export var attack_damage := 20
-## 打得到多遠（公尺，從自己的中心量到對方的中心）、身前扇形幾度。
-@export var attack_range := 2.2
-@export_range(10.0, 360.0) var attack_angle_deg := 120.0
-## 一下幾秒（第三下的動作比較長，照同樣的倍率放大）。
-@export var attack_interval := 0.5
-## 揮完這麼久沒接下一下，就從第一下重來。
-@export var attack_combo_window := 0.4
-## 揮劍途中先按了下一下，記住幾秒。
-@export var attack_input_buffer := 0.25
-## 揮劍時跑速剩幾成。
-@export_range(0.0, 1.0) var attack_move_scale := 0.55
-## 打中人（一次揮砍不管打中幾個都只算一次），跳斬少等幾秒。
-@export var attack_slash_refund := 0.5
-## 第三下把人推開幾公尺、推幾秒、離地多高。不套連鎖碰撞。
-@export var attack_push_distance := 1.2
-@export var attack_push_time := 0.22
-@export var attack_push_height := 0.12
-## 跳在空中的人離地超過這麼高（公尺）就砍不到。
-@export var attack_reach_height := 1.4
-## 打中時雙方停幾秒、打倒人時停幾秒、鏡頭震多大、火花多寬（公尺）。
-@export var attack_hitstop := 0.04
-@export var attack_kill_hitstop := 0.1
-@export var attack_shake := 0.06
-@export var attack_spark_width := 1.5
+@export_group("招式")
+## 跳在空中的人離地超過這麼高（公尺），貼著地面打的招式（衝撞、丟矛、轉圈、盾撞）就打不到。
+@export var low_hit_height := 1.4
+## 招式揮空時鏡頭震多大。
+@export var skill_miss_shake := 0.06
 
 @export_group("實驗：連斬與存兩格")
 ## 2026-12-22 多米說「等冷卻沒事做、打中沒爽感」，做成開關並排玩；他玩過說有變好，連斬、存兩格、連鎖碰撞三個都改成預設開。
@@ -102,9 +81,10 @@ enum PickupMode { BOOKS_ONLY, BOTH, ITEMS_ONLY }
 ## 額外出手（技能書）、三連斬那幾下本來就不花格子，打中不還。
 @export var exp_chain_on_hit := true
 ## 跳斬存幾格（1 = 原本的一格）。
-@export_range(1, 2) var exp_slash_charges := 2
+@export_range(1, 3) var exp_slash_charges := 2
 ## 存兩格時，每一格回來要幾秒（一格一格回，不是兩格一起）。只有一格時照 slash_cooldown。
-@export var exp_charge_time := 2.5
+## 2026-12-26 拿掉普攻後的主要節奏旋鈕：2.5 → 2.0。
+@export var exp_charge_time := 2.0
 ## 連鎖碰撞（2026-12-22 多米說戰鬥畫面拍成短影音沒人會興奮：要一下引發一串的畫面）：
 ## 被跳斬打飛的人，飛的路上撞到別人，會把對方也撞飛、扣一點血；被撞飛的人還能再撞下一個（一層比一層近，最多幾層）。
 ## 擊殺算最一開始出手的人。撞不到出手的人自己、復活無敵中的人、開著果凍護盾的人、正在被擊飛的人。

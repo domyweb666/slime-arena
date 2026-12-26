@@ -21,7 +21,7 @@ const SKILLS: Array[Dictionary] = [
 		"length": 12.0, "width": 0.8, "speed": 28.0, "push": 3.5, "move": 0.35,
 	},
 	{
-		"id": "shield", "name": "盾擋", "desc": "舉盾擋住前面的攻擊，再把人撞開",
+		"id": "shield", "name": "盾擋", "desc": "舉盾擋住前面砸來的跳斬，再把人撞開",
 		"cooldown": 8.0, "damage": 25, "windup": 1.0, "active": 0.14, "hit_at": 0.0, "rest": 0.16,
 		"radius": 2.6, "angle": 150.0, "push": 5.0, "move": 0.4, "turn_deg": 240.0, "stagger": 0.7,
 	},
@@ -32,7 +32,7 @@ const WIND_BACK := 0.6
 const OVERHEAD := 1.0
 ## 往他跑的方向多看，最多幾秒。
 const MAX_LEAD := 0.5
-## 代打：矛丟這個範圍裡的人（太近用劍就好）；跳斬剩幾秒落地就舉盾。
+## 代打：矛丟這個範圍裡的人（太近的用跳斬就好）；跳斬剩幾秒落地就舉盾。
 const AUTO_SPEAR_NEAR := 3.0
 const AUTO_SPEAR_FAR := 9.0
 const AUTO_GUARD_LEAD := 0.45
@@ -180,7 +180,6 @@ func _start() -> void:
 	if _aimed:
 		direction = aim.normalized()
 	slash.interrupt()
-	_character.melee.interrupt()
 	_character.state = SlimeCharacter.State.PLAYER_SKILL
 	_enter(Phase.WINDUP, data["windup"])
 	_face_target(INF)
@@ -314,7 +313,7 @@ func _strike() -> void:
 	var victims: Array[SlimeCharacter] = []
 	var kills := 0
 	for victim in _others():
-		if victim.visual_height > _cfg.attack_reach_height or not area.contains(victim.global_position, _cfg.slash_hit_leniency + victim.extra_radius()):
+		if victim.visual_height > _cfg.low_hit_height or not area.contains(victim.global_position, _cfg.slash_hit_leniency + victim.extra_radius()):
 			continue
 		var away := victim.global_position - here
 		away.y = 0.0
@@ -387,8 +386,5 @@ func should_auto_use() -> bool:
 				return false
 			return victim.health.hp <= int(data["damage"]) or not _character.slash.is_ready()
 		"shield":
-			if _incoming_jumper(AUTO_GUARD_LEAD) != null:
-				return true
-			return _others().any(func(other: SlimeCharacter) -> bool:
-				return other.melee.is_attacking() and DamageSystem.in_cone(other, other.melee.direction, _character.global_position))
+			return _incoming_jumper(AUTO_GUARD_LEAD) != null
 	return false

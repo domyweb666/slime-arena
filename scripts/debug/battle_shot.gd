@@ -54,9 +54,9 @@ func _take_crowd() -> void:
 	await _wait(0.8)
 	for i in range(1, 10):
 		_gm.characters[i].facing = -_gm.characters[i].global_position.normalized()
-		_gm.characters[i].melee.request_attack()
-	_me.melee.request_attack()
-	await _wait(0.34)
+	for i: int in [0, 3, 6]:
+		_gm.characters[i].slash.release_toward(-_gm.characters[i].global_position)
+	await _wait(0.5)
 	await _save("crowd")
 	await _wait(0.8)
 	await _save("crowd_calm")
@@ -74,23 +74,6 @@ func _take_corner() -> void:
 		_put(i + 1, _floor_under(board.get_center() + Vector2(60.0 * i - 20.0, 60.0 + 50.0 * i)))
 	await _wait(0.5)
 	await _save("corner")
-
-
-## 四個場地各揮三下，拍劍光掃到一半的樣子。
-func _take_swing() -> void:
-	for venue in LeagueData.VENUES:
-		await _open(4, venue["diameter"], true)
-		await _wait(1.2)
-		for i in 3:
-			_put(0, Vector3.ZERO)
-			_put(1, Vector3(1.5, 0.0, 0.3))
-			_put(2, Vector3(0.0, 0.0, 3.4))
-			_put(3, Vector3(-1.5, 0.0, 3.7))
-			_me.melee.request_attack()
-			_gm.characters[2].melee.request_attack()
-			await _until(func() -> bool: return _me.melee.swing_time() >= MeleeAttack.HIT_TIMES[i] + 0.02, 1.0)
-			await _save("swing_%d_%d" % [venue["diameter"], i + 1], Rect2(0.3, 0.2, 0.4, 0.4))
-			await _until(func() -> bool: return not _me.melee.is_attacking() and not _gm.characters[2].melee.is_attacking(), 1.5)
 
 
 ## 真的讓電腦打，隔幾秒拍一張。

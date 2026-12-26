@@ -284,6 +284,11 @@ func _read(file: ConfigFile) -> String:
 		if not list is Array or not list.all(func(item: Variant) -> bool: return item is String):
 			return "%s 不是一串名字" % key
 		(get(key) as Array[String]).assign(list)
+	for i in cards.size():
+		cards[i] = LeagueData.RETIRED_CARDS.get(cards[i], cards[i])
+	for i in offered.size():
+		if LeagueData.RETIRED_CARDS.has(offered[i]):
+			offered[i] = _replacement(LeagueData.RETIRED_CARDS[offered[i]])
 	for id in cards + offered:
 		if LeagueData.card(id).is_empty():
 			return "不認得的卡片 %s" % id
@@ -296,6 +301,16 @@ func _read(file: ConfigFile) -> String:
 			return "裝備不對 %s" % gear[i]
 	_read_beaten(file.get_value(SECTION, "beaten", []))
 	return ""
+
+
+## 還沒選的三張裡有拿掉的卡：換成 wanted，三張裡已經有了就換別張（三張不能重複）。
+func _replacement(wanted: String) -> String:
+	if not wanted in offered:
+		return wanted
+	for entry in LeagueData.CARDS:
+		if not entry["id"] in offered and LeagueData.can_offer(entry, cards, []):
+			return entry["id"]
+	return wanted
 
 
 ## 舊存檔沒有這一欄，就是還沒打倒過。這一欄壞了只丟掉看不懂的，不為了打勾把整份進度當壞檔。

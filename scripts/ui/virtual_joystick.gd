@@ -89,7 +89,7 @@ func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		return
 	if event is InputEventScreenTouch:
-		# 電腦的滑鼠左鍵會模擬成觸控：左鍵是普攻，搖桿不收。
+		# 電腦的滑鼠左鍵會模擬成觸控：左鍵由 PlayerController 瞄準，搖桿不收。
 		if event.device == InputEvent.DEVICE_ID_EMULATION:
 			return
 		if event.pressed:

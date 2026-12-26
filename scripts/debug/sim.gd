@@ -50,12 +50,12 @@ const PROXY := {
 	"middle": {
 		"aim_time_min": 0.45, "aim_time_max": 0.95, "aim_error": 1.6, "lead_factor": 0.35, "hesitation": 0.45,
 		"dodge_chance": 0.3, "dodge_reaction": 0.36, "bomb_dodge_reaction": 0.36, "retarget_interval": 1.5,
-		"melee_rest": 0.7, "low_hp_weight": 3.0, "escape_chance": 0.4,
+		"punish_chance": 0.35, "low_hp_weight": 3.0, "escape_chance": 0.4,
 	},
 	"rookie": {
 		"aim_time_min": 0.5, "aim_time_max": 1.1, "aim_error": 2.0, "lead_factor": 0.2, "hesitation": 0.5,
 		"dodge_chance": 0.15, "dodge_reaction": 0.4, "bomb_dodge_reaction": 0.4, "retarget_interval": 2.0,
-		"melee_rest": 1.2, "escape_chance": 0.1,
+		"punish_chance": 0.1, "escape_chance": 0.1,
 	},
 }
 ## 打到這個場地時手上有幾張卡（最少、最多）、幾件裝備。
@@ -163,8 +163,6 @@ var _zone_outs := 0
 var _ring_out_kills := 0
 ## 每筆 [時間, 擊殺者編號]
 var _kill_log: Array = []
-var _melee_kills := 0
-var _melee_swings := 0
 ## 菁英的招式：id → 出幾次、有打中人的次數、總傷害。
 var _moves := {}
 var _move_landed := {}
@@ -607,7 +605,6 @@ func _ready() -> void:
 		_moves[who.elite_id]["hits"] += int(not _move_landed[who])
 		_move_landed[who] = true
 	)
-	GameEvents.melee_swung.connect(func(_who: SlimeCharacter, _step: int) -> void: _melee_swings += 1)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.zone_killed.connect(_on_zone_killed)
 	GameEvents.character_respawned.connect(_on_character_respawned)
@@ -765,8 +762,6 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 		var k := _chars.find(killer)
 		assert(k >= 0, "擊殺者不在名單裡")
 		_slash_kills += 1
-		if killer.melee.is_striking():
-			_melee_kills += 1
 		_kills[k] += victim.kill_worth
 		_kill_log.append([_clock, k])
 		_update_leader()
@@ -1232,9 +1227,7 @@ func _build_record() -> Dictionary:
 		"zone_shrink_end_at": _gm.safe_zone._shrink_end_at.duplicate(),
 		"zone_radius_at_end": _gm.safe_zone.radius,
 		"kills_total": _slash_kills,
-		"melee_kills": _melee_kills,
 		"moves": _moves,
-		"melee_swings": _melee_swings,
 		"clump_mean": _clump_sum / maxf(_duration, 0.001),
 		"career": _career_record(winner_index == 0),
 		"cards": _cards,

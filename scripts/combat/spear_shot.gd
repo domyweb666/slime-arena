@@ -31,10 +31,7 @@ static func create(thrower: SlimeCharacter, data: Dictionary, toward: Vector3) -
 
 
 func _ready() -> void:
-	_spear = MODEL.instantiate() as Node3D
-	var look := GladiatorVisual.elite_material(_thrower.body_color)
-	for mesh in _spear.find_children("*", "MeshInstance3D", true, false):
-		(mesh as MeshInstance3D).material_override = look
+	_spear = make_model(_thrower)
 	add_child(_spear)
 	add_child(PlayerSkillVfx.make_trail(self))
 	_place()
@@ -68,10 +65,22 @@ func tip() -> Vector3:
 
 
 func _place() -> void:
-	var tilt := STUCK_TILT if is_stuck else 0.0
+	place_model(_spear, tip(), direction, is_stuck)
+
+
+static func make_model(thrower: SlimeCharacter) -> Node3D:
+	var spear := MODEL.instantiate() as Node3D
+	var look := GladiatorVisual.elite_material(thrower.body_color)
+	for mesh in spear.find_children("*", "MeshInstance3D", true, false):
+		(mesh as MeshInstance3D).material_override = look
+	return spear
+
+
+## 把矛擺到地面上的 at、尖端朝 toward；stuck 是插在地上。
+static func place_model(spear: Node3D, at: Vector3, toward: Vector3, stuck: bool) -> void:
 	# 模型的尖端朝 +Z、原點在握把，插地時往下壓低。
-	_spear.basis = Basis(Vector3.UP, atan2(direction.x, direction.z)) * Basis(Vector3.RIGHT, tilt)
-	_spear.position = tip() + Vector3.UP * (HEIGHT - 0.15 if is_stuck else HEIGHT)
+	spear.basis = Basis(Vector3.UP, atan2(toward.x, toward.z)) * Basis(Vector3.RIGHT, STUCK_TILT if stuck else 0.0)
+	spear.position = at + Vector3.UP * (HEIGHT - 0.15 if stuck else HEIGHT)
 
 
 func _first_hit(from: float) -> SlimeCharacter:
@@ -81,7 +90,7 @@ func _first_hit(from: float) -> SlimeCharacter:
 	var best_along := INF
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var other := node as SlimeCharacter
-		if other == _thrower or not other.is_alive() or other.is_invulnerable() or other.visual_height > cfg.attack_reach_height:
+		if other == _thrower or not other.is_alive() or other.is_invulnerable() or other.visual_height > cfg.low_hit_height:
 			continue
 		var reach := cfg.slash_hit_leniency + other.extra_radius()
 		var along := (other.global_position - origin).dot(direction)

@@ -89,7 +89,7 @@ func _cast() -> bool:
 func _test_move(elite: Dictionary) -> void:
 	var id: String = elite["id"]
 	var move := _elite.signature
-	var hit_from := 2.0 if id in ["spin", "wall"] else 4.0
+	var hit_from := 2.0 if id == "wall" else 4.0
 	_check(_elite.kill_worth == elite["worth"] and _elite.stats.body_scale > 1.05 and _elite.display_name == elite["name"], "%s：名字、體型、算幾殺都對" % id)
 	_check(move.cooldown_left > 5.0 and not move.can_start(), "%s：開場不能馬上出招" % id)
 
@@ -142,7 +142,7 @@ func _test_move(elite: Dictionary) -> void:
 	DamageSystem.circle_attack(_gm.characters[2], _elite.global_position + Vector3.LEFT, 1.8, 30)
 	var broken := not move.is_casting()
 	_check(_elite.health.hp == hp - 30, "%s：出招中照樣扣血" % id)
-	_check(broken == (id not in ["bull", "spin", "crack"]), "%s：起手%s被打斷" % [id, "會" if broken else "不會"])
+	_check(broken == (id not in ["bull", "crack"]), "%s：起手%s被打斷" % [id, "會" if broken else "不會"])
 
 	# 復活無敵打不到；打倒之後紅區、狀態都清掉，復活冷卻重算。
 	await _place(hit_from)
@@ -193,7 +193,7 @@ func _cast_until(wanted: SignatureMove.Phase, distance: float) -> void:
 
 
 func _range_of(id: String) -> float:
-	return {"spin": 2.0, "wall": 2.0, "net": 6.0, "spear": 6.0}.get(id, 4.0)
+	return {"wall": 2.0, "net": 6.0, "spear": 6.0}.get(id, 4.0)
 
 
 ## 暫停時會停住的東西全部拿來比。
@@ -272,7 +272,7 @@ func _test_zone(id: String) -> void:
 func _test_crate(id: String) -> void:
 	var move := _elite.signature
 	var jumps := move is TripleMove
-	var walks := id in ["spin", "wall"]
+	var walks := id == "wall"
 	await _place(3.4 if walks else 6.0)
 	var crate := Crate.new()
 	crate.position = _elite.global_position + Vector3.RIGHT * (1.7 if walks else 3.0)
@@ -318,19 +318,43 @@ func _test_special(id: String, move: SignatureMove) -> void:
 			await _place(4.0)
 			_cast()
 			await _until(func() -> bool: return _victim.limits.has(StatusLimits.Kind.NETTED), 3.0)
-			_check(not _victim.can_slash() and _victim.can_act() and is_equal_approx(_victim.current_move_speed(), _victim.stats.move_speed * 0.5), "net：被網住不能跳斬、跑一半快")
-			await _until(func() -> bool: return not _victim.limits.has(StatusLimits.Kind.NETTED), 3.0)
+			_check(not _victim.can_slash() and _victim.can_act() and is_equal_approx(_victim.current_move_speed(), _victim.stats.move_speed * 0.75), "net：被網住不能跳斬，還跑得動")
+			var caught := [0.0]
+			await _until(func() -> bool: caught[0] += get_process_delta_time(); return not _victim.limits.has(StatusLimits.Kind.NETTED), 3.0)
+			_check(caught[0] < 1.1, "net：只網住 1 秒左右（%.2f）" % caught[0])
 			_check(not _victim.limits.accepts(StatusLimits.Kind.NETTED), "net：剛解開不會馬上又被網住")
 			await _wait(1.1)
 			_check(_victim.limits.accepts(StatusLimits.Kind.NETTED), "net：過 1 秒才會再吃到")
 		"wall":
-			await _place(2.0)
-			_cast()
-			await _wait(0.2)
-			var hp := _elite.health.hp
-			DamageSystem.circle_attack(_victim, _elite.global_position + Vector3.RIGHT, 1.8, 30)
-			DamageSystem.cone_attack(_victim, Vector3.LEFT, 0.0)
-			_check(_elite.health.hp == hp and move.is_casting(), "wall：正面的跳斬與普攻都擋下")
+			# [從哪裡跳（相對於他，他面向右）, 落在哪, 打不打得到, 說明]
+			for case: Array in [
+				[Vector3(5.0, 0.0, 0.0), Vector3(1.2, 0.0, 0.0), false, "正面砸在他面前"],
+				[Vector3(5.0, 0.0, 0.0), Vector3(0.0, 0.0, 0.0), false, "正面剛好砸在他頭上"],
+				[Vector3(4.5, 0.0, 0.0), Vector3(-1.2, 0.0, 0.0), true, "跳過他頭上、落在背後"],
+				[Vector3(0.0, 0.0, 4.5), Vector3(0.0, 0.0, 1.2), true, "從側面砸"],
+				[Vector3(-4.5, 0.0, 0.0), Vector3(-1.2, 0.0, 0.0), true, "從背後砸"],
+			]:
+				await _place(9.0)
+				_victim.global_position = _elite.global_position + case[0]
+				# 他會慢慢轉向最近的人：砸到那一刻的面向才算數，這裡固定住。
+				move.data = move.data.duplicate()
+				move.data["turn_deg"] = 0.0
+				move.data["speed"] = 0.0
+				_cast()
+				await _wait(0.1)
+				var hp := _elite.health.hp
+				var wobbly := [0.0]
+				_victim.slash.release_toward(case[1] - case[0])
+				await _until(func() -> bool: return _victim.state not in [SlimeCharacter.State.WINDUP, SlimeCharacter.State.AIRBORNE], 2.0)
+				await get_tree().process_frame
+				await get_tree().process_frame
+				_check((_elite.health.hp < hp) == case[2], "wall：%s，%s" % [case[3], "打得到" if case[2] else "打不到"])
+				if not case[2]:
+					_check(_victim.state == SlimeCharacter.State.KNOCKBACK and _victim.health.hp == _victim.health.max_hp and move.is_casting(), "wall：%s，人被彈飛、不扣血、盾還舉著" % case[3])
+					await _until(func() -> bool: wobbly[0] = maxf(wobbly[0], _victim.stun_left()); return wobbly[0] > 0.0, 2.0)
+					_check(wobbly[0] > 0.6 and _elite.flat_distance_to(_victim.global_position) > 4.5, "wall：%s，彈開 %.1f 公尺再站不穩 %.2f 秒" % [case[3], _elite.flat_distance_to(_victim.global_position), wobbly[0]])
+				await _until(func() -> bool: return not move.is_casting(), 6.0)
+			move.data = EliteData.entry("wall")["move"]
 			# 前面打倒過他，遊戲自己的復活還會再來一次，會把招式清掉：等它過去。
 			await _wait(Cfg.data.respawn_delay + 0.3)
 			var waits: Array[float] = []
@@ -348,7 +372,41 @@ func _test_special(id: String, move: SignatureMove) -> void:
 			await _until(func() -> bool: return _victim.limits.has(StatusLimits.Kind.PULLED), 3.0)
 			await _wait(0.6)
 			_check(_elite.flat_distance_to(_victim.global_position) < 2.6, "spear：拉到面前（%.1f 公尺）" % _elite.flat_distance_to(_victim.global_position))
-			_check(not _elite.melee.can_attack(), "spear：撿回長矛前不能普攻")
+			_check(move.call(&"is_unarmed") and not _elite.can_slash() and not move.can_start() and move.is_exposed(), "spear：矛還插在地上，不能跳斬、不能再丟，是破綻")
+			await _until(func() -> bool: return _elite.can_act(), 3.0)
+			_check(not _elite.slash.release_toward(Vector3.RIGHT * 3.0) and _elite.state == SlimeCharacter.State.FREE, "spear：撿矛前真的跳不起來")
+			await _wait(1.0)
+			_check(move.call(&"is_unarmed"), "spear：不走過去就一直沒有矛")
+			# 自己的腦袋會走過去拔。
+			_victim.global_position = Vector3(-9.0, 0.0, 9.0)
+			_victim.invuln_left = 30.0
+			for child in _elite.get_children():
+				if child is AIController:
+					child.process_mode = Node.PROCESS_MODE_INHERIT
+			var clock := [0.0]
+			await _until(func() -> bool: clock[0] += get_process_delta_time(); return not move.call(&"is_unarmed"), 5.0)
+			_check(clock[0] < 3.0 and _elite.flat_distance_to((move.get(&"landed_at") as Vector3)) <= 1.1, "spear：走過去把矛拔回來（花 %.2f 秒，離矛 %.1f 公尺）" % [clock[0], _elite.flat_distance_to((move.get(&"landed_at") as Vector3))])
+			for child in _elite.get_children():
+				if child is AIController:
+					child.process_mode = Node.PROCESS_MODE_DISABLED
+			_check(_elite.can_slash() or not _elite.slash.is_ready() or not _elite.can_act(), "spear：拔回來就能跳了")
+		"spin":
+			# 落地之後會轉、慢慢追，碰到就挨打；跳得夠高就過得去；轉完頭暈 1.5 秒。
+			await _place(5.0)
+			_cast()
+			await _until(func() -> bool: return move.area != null, 1.0)
+			_victim.global_position += Vector3.RIGHT * 4.5
+			await _until(func() -> bool: return move.is_threatening() and not move.is_airborne() and move.phase == SignatureMove.Phase.ACTIVE, 4.0)
+			_check(_victim.health.hp == _victim.health.max_hp, "spin：先跑開，落地那一下打不到")
+			var from := _elite.global_position
+			await _wait(0.4)
+			var walked := _elite.flat_distance_to(from)
+			_check(walked > 0.5 and walked < 1.5, "spin：帶著旋風慢慢往人走（0.4 秒走 %.1f 公尺）" % walked)
+			_victim.global_position = _elite.global_position + Vector3.RIGHT * 1.5
+			await _wait(0.6)
+			_check(_victim.health.hp < _victim.health.max_hp and _victim.is_alive(), "spin：碰到旋風會挨打（剩 %d）" % _victim.health.hp)
+			await _until(func() -> bool: return move.phase == SignatureMove.Phase.REST, 4.0)
+			_check(move.dizzy and move.phase_length == 1.5 and _elite.stun_left() > 1.3, "spin：轉完頭暈 1.5 秒")
 
 
 func _test_shared() -> void:

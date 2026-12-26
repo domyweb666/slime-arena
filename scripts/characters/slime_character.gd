@@ -15,6 +15,8 @@ const TURN_MIN_SPEED := 0.5
 const AIM_FACE_MIN_DISTANCE := 0.3
 ## 在空中被打死：身體往下掉多快（公尺／秒）。
 const CORPSE_FALL_SPEED := 14.0
+## 被不推人的招式打倒：身體往後倒的力道（公尺）。
+const LIGHT_KILL_PUSH := 1.2
 
 @export var display_name := "劍客"
 @export var body_color := Color(0.35, 0.85, 0.45)
@@ -46,7 +48,6 @@ var health: HealthComponent
 var inventory: SkillInventory
 var items: ItemSlot
 var slash: JumpSlash
-var melee: MeleeAttack
 var knockback: Knockback
 var hit_stop: HitStop
 var limits: StatusLimits
@@ -114,10 +115,6 @@ func _ready() -> void:
 	slash.name = "JumpSlash"
 	add_child(slash)
 
-	melee = MeleeAttack.new()
-	melee.name = "MeleeAttack"
-	add_child(melee)
-
 	visual = GladiatorVisual.new()
 	visual.name = "Visual"
 	add_child(visual)
@@ -141,7 +138,6 @@ func _process(delta: float) -> void:
 		return
 
 	slash.tick_cooldown(delta)
-	melee.tick(delta)
 	items.tick(delta)
 	limits.tick(delta)
 	if signature != null:
@@ -181,7 +177,7 @@ func can_act() -> bool:
 
 ## 復活無敵期間可以移動、可以瞄準，但放不出來。
 func can_slash() -> bool:
-	return can_act() and slash.is_ready() and not is_invulnerable() and not limits.has(StatusLimits.Kind.NETTED)
+	return can_act() and slash.is_ready() and not is_invulnerable() and not limits.has(StatusLimits.Kind.NETTED) and not limits.has(StatusLimits.Kind.UNARMED)
 
 
 func is_invulnerable() -> bool:
@@ -205,7 +201,14 @@ func is_armored() -> bool:
 func blocks_from(point: Vector3, attacker: SlimeCharacter = null) -> bool:
 	if state == State.PLAYER_SKILL:
 		return skill.blocks_from(point, attacker)
-	return state == State.SKILL and signature.blocks_from(point)
+	return state == State.SKILL and signature.blocks_from(point, attacker)
+
+
+## 砸在我的盾或護盾上的人被彈開幾公尺。
+func bounce_distance() -> float:
+	if state == State.SKILL and signature.data.has("bounce"):
+		return signature.data["bounce"]
+	return _cfg.shield_bounce_distance
 
 
 ## 碰撞的身體半徑、比一般人大多少。
@@ -286,8 +289,8 @@ func receive_hit(
 	return lethal
 
 
-## 被普攻砍中。push_distance 是 0 就只扣血、不打斷他正在做的事；大於 0（第三下）才推開一小段。回傳這一下是否致命。
-func receive_melee(attacker: SlimeCharacter, damage: int, push_direction: Vector3, push_distance: float) -> bool:
+## 被只扣血、不推人的招式打中（撒網、裂縫、旋風）：不打斷他正在做的事。回傳這一下是否致命。
+func receive_light_hit(attacker: SlimeCharacter, damage: int, push_direction: Vector3) -> bool:
 	if not is_alive():
 		return false
 	var lethal := health.take_damage(damage)
@@ -295,14 +298,7 @@ func receive_melee(attacker: SlimeCharacter, damage: int, push_direction: Vector
 	visual.hit_wobble(push_direction, lethal)
 	GameEvents.character_hit.emit(self, attacker, damage, lethal)
 	if lethal:
-		slash.interrupt()
-		_enter_dead(attacker, push_direction, _cfg.attack_push_distance)
-	elif push_distance > 0.0 and not is_armored():
-		_interrupt()
-		state = State.KNOCKBACK
-		knockback.start(push_direction, visual_height, push_distance, _cfg.attack_push_time, _cfg.attack_push_height)
-		_ring_out_attacker = attacker
-		_ring_out_credit_left = _cfg.zone_kill_credit_window
+		_enter_dead(attacker, push_direction, LIGHT_KILL_PUSH)
 	else:
 		visual.flinch(push_direction)
 	return lethal
@@ -335,9 +331,9 @@ func body_scale() -> float:
 	return stats.body_scale * (_cfg.grow_body_scale if items.is_grown() else 1.0)
 
 
-## 走路最快幾公尺／秒（揮劍時比較慢）。
+## 走路最快幾公尺／秒。
 func current_move_speed() -> float:
-	return stats.move_speed * (stats.attack_move_scale if melee.is_attacking() else 1.0) * limits.speed_scale() * slash.charge_move_scale()
+	return stats.move_speed * limits.speed_scale() * slash.charge_move_scale()
 
 
 ## 胸口離腳底多高（打擊特效噴在這裡）。
@@ -422,7 +418,6 @@ func respawn(spawn_position: Vector3) -> void:
 	_clear_ring_out_credit()
 	health.reset()
 	slash.reset()
-	melee.interrupt()
 	limits.clear()
 	if signature != null:
 		signature.reset()
@@ -453,11 +448,8 @@ func _update_free(delta: float) -> void:
 	_update_facing()
 
 
-## 揮劍時面向揮的方向，瞄準時面向落點，否則面向移動方向。
+## 瞄準時面向落點，否則面向移動方向。
 func _update_facing() -> void:
-	if melee.is_attacking():
-		facing = melee.direction
-		return
 	if slash.is_aiming:
 		var aim_offset := slash.aim_target - global_position
 		aim_offset.y = 0.0
@@ -558,7 +550,6 @@ func retire() -> void:
 ## 血、冷卻、無敵都不動。身體從小長回來（跟復活同一段），看不到瞬間移動。
 func stand_at(point: Vector3, look_at: Vector3) -> void:
 	_interrupt()
-	melee.interrupt()
 	limits.clear()
 	hit_stop.time_left = 0.0
 	_stun_left = 0.0

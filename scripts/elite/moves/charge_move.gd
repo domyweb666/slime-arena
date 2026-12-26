@@ -28,7 +28,7 @@ func _update_active(delta: float) -> void:
 	_character.keep_in_arena()
 	front = _along(_character)
 	for victim in others():
-		if victim in _touched or victim.visual_height > _cfg.attack_reach_height:
+		if victim in _touched or victim.visual_height > _cfg.low_hit_height:
 			continue
 		if _character.flat_distance_to(victim.global_position) > _character.solid_radius() + _cfg.body_radius + reach_of(victim) * 0.5:
 			continue

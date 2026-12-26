@@ -164,7 +164,7 @@ func _refresh_overlay() -> void:
 	lines += "\nC　冷卻：%s" % ("不用等" if _free_cooldown else "照常")
 	lines += "\nM　聲音：%s" % ("關" if muted else "開")
 	lines += "\nN　頭上的名字與血條：%s" % ("顯示" if _tags_shown else "關掉")
-	lines += "\n滑鼠右鍵按住瞄準、放開跳斬\n左鍵普攻，WASD 移動"
+	lines += "\n滑鼠按住瞄準、放開跳斬\nWASD 移動"
 	if SlashStyle.charging():
 		lines += "\n蓄力：右鍵按住不放，\n腳下的圈填滿再放開"
 	_help.text = lines

@@ -1,18 +1,36 @@
 extends SignatureMove
-## 鐵牆：舉盾擋下正面的普攻與跳斬，慢慢轉向人、慢慢往前走；最後往前一撞，把面前的人推開。
-## 背後打得到，跳斬從背後打中會把盾打掉。WARN 整段都舉著盾，最後 red 秒才亮紅色扇形。
+## 鐵牆：舉盾慢慢轉向人、慢慢往前走。從正面砸他的跳斬會被盾彈飛，還會站不穩一下；兩側和背後砸得到，
+## 所以要跳過他頭上、落在他背後。最後往前一撞，把面前的人推開。WARN 整段都舉著盾，最後 red 秒才亮紅色扇形。
 ## 舉滿 hold_min 秒後，有人貼到正前方就提早撞（紅色扇形一樣亮滿 red 秒）；沒人來就舉到 warn 秒。
 
 const BASH_TIME := 0.15
 ## 離我不到這麼遠、偏正前方不到幾度，就是貼到面前。
 const CLOSE_DISTANCE := 2.4
 const CLOSE_ANGLE := 50.0
+## 落點離他這麼近就算砸在他頭上：看是從哪邊跳過來的。
+const OVERHEAD := 0.6
+
+## 離上次彈開人過了幾秒（盾面閃一下用）。
+var since_block := INF
 
 
-func blocks_from(point: Vector3) -> bool:
+func _ready() -> void:
+	super()
+	GameEvents.shield_blocked.connect(_on_shield_blocked)
+
+
+func tick(delta: float) -> void:
+	super(delta)
+	since_block += delta
+
+
+func blocks_from(point: Vector3, attacker: SlimeCharacter = null) -> bool:
 	if phase != Phase.WARN:
 		return false
-	var offset := point - _character.global_position
+	var from := point
+	if attacker != null and _character.flat_distance_to(point) < OVERHEAD:
+		from = attacker.slash.came_from()
+	var offset := from - _character.global_position
 	offset.y = 0.0
 	return offset.length() > 0.1 and offset.angle_to(_character.facing) <= deg_to_rad(float(data["angle"]) * 0.5)
 
@@ -30,6 +48,15 @@ func _update_warn(delta: float) -> void:
 	_character.velocity = move * float(data["speed"])
 	_character.move_and_slide()
 	_character.keep_in_arena()
+
+
+## 跳斬砸在盾上：他被彈飛（DamageSystem），落地再站不穩一下，趁機反打。
+func _on_shield_blocked(defender: SlimeCharacter, attacker: SlimeCharacter) -> void:
+	if defender != _character or phase != Phase.WARN or attacker.state != SlimeCharacter.State.RECOVERY:
+		return
+	since_block = 0.0
+	attacker.add_knockback_stun(data["stagger"])
+	GameEvents.skill_blocked.emit(_character, attacker)
 
 
 func _someone_in_front() -> bool:
@@ -62,7 +89,7 @@ func _face_someone(delta: float) -> Vector3:
 func _on_active() -> void:
 	_enter(Phase.ACTIVE, BASH_TIME)
 	for victim in others():
-		if victim.visual_height > _cfg.attack_reach_height or not area.contains(victim.global_position, reach_of(victim)):
+		if victim.visual_height > _cfg.low_hit_height or not area.contains(victim.global_position, reach_of(victim)):
 			continue
 		var away := victim.global_position - _character.global_position
 		away.y = 0.0

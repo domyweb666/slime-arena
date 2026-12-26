@@ -16,20 +16,7 @@ extends Resource
 @export var slash_radius := 1.8
 ## 最多存幾次、一次要等幾秒。
 @export var slash_charges := 2
-@export var slash_charge_time := 2.5
-@export_group("普攻")
-@export var attack_damage := 20
-## 打得到多遠（公尺）、身前扇形幾度。
-@export var attack_range := 2.2
-@export var attack_angle_deg := 120.0
-## 一下幾秒。
-@export var attack_interval := 0.5
-## 揮劍時跑速剩幾成。
-@export var attack_move_scale := 0.55
-## 每次揮砍有打中人，跳斬少等幾秒。
-@export var attack_slash_refund := 0.5
-## 第三下把人推開幾公尺。
-@export var attack_push_distance := 1.2
+@export var slash_charge_time := 2.0
 
 
 static func from_config(cfg: GameConfig) -> FighterStats:
@@ -42,13 +29,6 @@ static func from_config(cfg: GameConfig) -> FighterStats:
 	stats.slash_radius = cfg.slash_radius
 	stats.slash_charges = cfg.exp_slash_charges
 	stats.slash_charge_time = cfg.slash_charge_time()
-	stats.attack_damage = cfg.attack_damage
-	stats.attack_range = cfg.attack_range
-	stats.attack_angle_deg = cfg.attack_angle_deg
-	stats.attack_interval = cfg.attack_interval
-	stats.attack_move_scale = cfg.attack_move_scale
-	stats.attack_slash_refund = cfg.attack_slash_refund
-	stats.attack_push_distance = cfg.attack_push_distance
 	return stats
 
 

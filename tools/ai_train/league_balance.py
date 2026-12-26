@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""量聯賽四個場地：一場幾秒、怎麼結束、代打玩家拿第一的機率、普攻與跳斬的擊殺比例、有沒有圍著玩家打。
+"""量聯賽四個場地：一場幾秒、怎麼結束、代打玩家拿第一的機率、有沒有圍著玩家打。
 在專案的另一份副本裡跑（含 .godot），才不會跟別人改到一半的程式混在一起。
 
 python tools/ai_train/league_balance.py --venues pit,wood,stone,rome --matches 60
@@ -58,8 +58,6 @@ def summarize(records):
         "代打勝率": win, "±": half_width(win, n), "代打名次": mean(row["place"] for row in proxy),
         "代打殺": mean(row["kills"] for row in proxy), "代打死": mean(row["deaths"] for row in proxy),
         "冠軍殺": mean(max(row["kills"] for row in record["characters"]) for record in records),
-        "跳斬佔擊殺": 1.0 - sum(record["melee_kills"] for record in records) / max(kills, 1),
-        "每人每分揮劍": mean(record["melee_swings"] / max(sum(row["alive_time"] for row in record["characters"]), 0.001) * 60 for record in records),
         "每人每分跳斬": mean(sum(row["casts"] for row in record["characters"]) / max(sum(row["alive_time"] for row in record["characters"]), 0.001) * 60 for record in records),
         "自死/場": mean(sum(row["self_deaths"] for row in record["characters"]) for record in records),
         "盯代打": mean(row["watched_mean"] for row in proxy), "盯最多": max(row["watched_max"] for row in proxy),

@@ -10,10 +10,6 @@ signal slash_jumped(character: SlimeCharacter)
 signal slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array, kills: int)
 ## 想出手但還在冷卻。
 signal slash_denied(character: SlimeCharacter)
-## 普攻開始揮（step 是連擊的第幾下，0～2）。
-signal melee_swung(character: SlimeCharacter, step: int)
-## 普攻有打中人（一次揮砍只發一次；揮空、只打到護盾不發）。
-signal melee_landed(attacker: SlimeCharacter, victims: Array, kills: int)
 ## 有人被打中。lethal = 這一下致命。
 signal character_hit(victim: SlimeCharacter, attacker: SlimeCharacter, damage: int, lethal: bool)
 ## 有人死亡（命中當下就發，計分用）。
@@ -24,7 +20,7 @@ signal death_burst(victim: SlimeCharacter, direction: Vector3)
 signal move_started(character: SlimeCharacter)
 signal move_ended(character: SlimeCharacter)
 signal move_hit(attacker: SlimeCharacter, victim: SlimeCharacter, damage: int, lethal: bool)
-## 玩家的招式（PlayerSkill）：開始放；打出去（victims 是打中的人，可以是空的）；舉盾擋下一下。
+## 玩家的招式（PlayerSkill）：開始放；打出去（victims 是打中的人，可以是空的）；舉盾擋下一下（鐵牆的盾彈開跳斬也是）。
 signal skill_started(character: SlimeCharacter)
 signal skill_landed(attacker: SlimeCharacter, skill_id: String, center: Vector3, victims: Array, kills: int)
 signal skill_blocked(defender: SlimeCharacter, attacker: SlimeCharacter)

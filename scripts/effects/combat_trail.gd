@@ -25,7 +25,7 @@ const NEAR_GHOST_DISTANCE := 3.0
 ## 殘影是兩個烘好的定格姿勢（跳斬、被打飛），不用每次現算骨架。模型改了要重跑 scenes/debug/GladiatorBake.tscn。
 const LEAP_GHOST_PATH := "res://assets/gladiator_baked/ghost_leap.res"
 const HIT_GHOST_PATH := "res://assets/gladiator_baked/ghost_hit.res"
-## 飛不到這麼遠的（普攻輕輕推一下）不畫拖尾。
+## 飛不到這麼遠的（輕輕推一下）不畫拖尾。
 const MIN_KNOCK_DISTANCE := 2.0
 ## 以下只給平塗（手繪特效風）用。
 ## 光帶的參差每秒重抽幾次（15 = 60fps 的每 4 格一次，on fours；每幀重抽會閃）。

@@ -205,12 +205,6 @@ func cast_progress() -> float:
 	return clampf(elapsed / total, 0.0, 1.0)
 
 
-## 少等幾秒（普攻打中人）。
-func shorten_cooldown(seconds: float) -> void:
-	assert(seconds >= 0.0, "跳斬少等的秒數不可以是負的：%.2f" % seconds)
-	cooldown_left = maxf(cooldown_left - seconds, 0.0)
-
-
 ## 這一下的蓄勢總共幾秒、還有幾秒落地（外觀配動作用）。
 func windup_time() -> float:
 	return _windup_time

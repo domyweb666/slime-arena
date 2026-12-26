@@ -42,10 +42,7 @@ const LIMITS := {
 	"engage_patience": Vector2(0.0, 6.0),
 	"home_radius": Vector2(1.0, 8.0),
 	"loot_fight_range": Vector2(0.0, 7.0),
-	"melee_combo": Vector2(1.0, 6.0),
-	"melee_rest": Vector2(0.0, 4.0),
-	"melee_chase": Vector2(0.0, 7.0),
-	"melee_finish_swings": Vector2(0.0, 4.0),
+	"punish_chance": Vector2(0.0, 1.0),
 	"escape_chance": Vector2(0.0, 1.0),
 	"max_on_target": Vector2(1.0, 9.0),
 	"daze_interval": Vector2(1.0, 60.0),
@@ -54,7 +51,7 @@ const LIMITS := {
 ## 難度調整：aim_time_scale／_add 瞄準時間乘多少、加幾秒；aim_error_add 落點多偏幾公尺；lead_scale 預判打幾折；
 ## dodge_scale 閃避機率打幾折；reaction_add 閃避（含躲炸彈）反應慢幾秒；
 ## hesitation_add 冷卻好了多愣幾秒才出手；patience_scale 等破綻的時間打幾折（已經會愣了，不再等那麼久）；
-## melee_rest_add 普攻揮完一組多休息幾秒；escape_scale 被圍時跳開的機率打幾折；
+## punish_chance 別人跳斬打空、落地收招時，馬上跳過去罰他的機率；escape_scale 被圍時跳開的機率打幾折；
 ## max_on_target 同一個人最多被幾隻同時盯上；daze_interval、daze_time 平均每隔幾秒發呆幾秒（0 = 不發呆）。
 ## 穩健守在中間最常被打，照一樣的幅度調弱會一直死：閃避折扣開根號，反應與愣住只加 STEADY_EASE 倍。
 ## 數字原本是照「像新手的假玩家」的勝率調的（docs/電腦對手訓練報告-2026-12-20.md）；
@@ -64,22 +61,22 @@ const DIFFICULTY_TUNING := {
 	MatchSetup.Difficulty.EASY: {
 		"aim_time_scale": 1.7, "aim_time_add": 0.5, "aim_error_add": 1.45, "lead_scale": 0.35,
 		"dodge_scale": 0.25, "reaction_add": 0.3, "hesitation_add": 1.6, "patience_scale": 0.4,
-		"melee_rest_add": 1.4, "escape_scale": 0.0, "max_on_target": 2.0, "daze_interval": 9.0, "daze_time": 1.2,
+		"punish_chance": 0.15, "escape_scale": 0.0, "max_on_target": 2.0, "daze_interval": 9.0, "daze_time": 1.2,
 	},
 	MatchSetup.Difficulty.NORMAL: {
 		"aim_time_scale": 1.6, "aim_time_add": 0.5, "aim_error_add": 1.35, "lead_scale": 0.42,
 		"dodge_scale": 0.35, "reaction_add": 0.2, "hesitation_add": 2.1, "patience_scale": 0.5,
-		"melee_rest_add": 1.9, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
+		"punish_chance": 0.3, "escape_scale": 0.35, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.HARD: {
 		"aim_time_scale": 1.5, "aim_time_add": 0.47, "aim_error_add": 1.2, "lead_scale": 0.46,
 		"dodge_scale": 0.9, "reaction_add": 0.15, "hesitation_add": 1.7, "patience_scale": 0.6,
-		"melee_rest_add": 1.6, "escape_scale": 0.7, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
+		"punish_chance": 0.45, "escape_scale": 0.7, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 	MatchSetup.Difficulty.FINAL: {
 		"aim_time_scale": 1.35, "aim_time_add": 0.13, "aim_error_add": 0.85, "lead_scale": 0.58,
 		"dodge_scale": 0.93, "reaction_add": 0.1, "hesitation_add": 1.6, "patience_scale": 0.7,
-		"melee_rest_add": 0.4, "escape_scale": 1.0, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
+		"punish_chance": 0.6, "escape_scale": 1.0, "max_on_target": 2.0, "daze_interval": 60.0, "daze_time": 0.0,
 	},
 }
 
@@ -119,18 +116,13 @@ const STEADY_EASE := 0.4
 @export var punish_weight := 0.0
 ## 目標沒有破綻（沒在冷卻、沒暈、血還多）時，最多等幾秒才主動出手。穩健很大。
 @export var engage_patience := 0.0
+## 附近有人跳斬打空：趁他落地收招馬上跳過去罰他的機率（難度表直接給）。
+@export_range(0.0, 1.0) var punish_chance := 0.4
 @export_group("打法專用")
 ## 穩健：平常待在離圈心這麼近的範圍內（公尺）。
 @export var home_radius := 3.0
 ## 搶寶：去撿東西的路上，敵人近到幾公尺內才停下來打。
 @export var loot_fight_range := 3.5
-@export_group("普攻")
-## 一組最多連揮幾下就退開，退開後幾秒內不再揮。
-@export var melee_combo := 3.0
-@export var melee_rest := 0.5
-## 跳斬回不來時，對手露出破綻（或剩 melee_finish_swings 下普攻就倒）就追過去揮，最遠追幾公尺。
-@export var melee_chase := 4.5
-@export var melee_finish_swings := 2.0
 @export_group("人多時")
 ## 被好幾個人圍住時，先跳開的機率。
 @export_range(0.0, 1.0) var escape_chance := 0.7
@@ -146,7 +138,7 @@ const STEADY_EASE := 0.4
 ## 每隻電腦各自隨機乘上 VARIED_SCALE 範圍裡的倍數（只動個性，不動反應快慢），同一種打法的兩隻才不會一模一樣。
 const VARIED_KEYS: Array[String] = [
 	"aim_error", "attack_range_ratio", "retarget_interval", "keep_distance_ratio", "strafe_time",
-	"low_hp_weight", "punish_weight", "melee_chase", "melee_rest", "daze_interval",
+	"low_hp_weight", "punish_weight", "daze_interval",
 ]
 const VARIED_SCALE := Vector2(0.8, 1.2)
 
@@ -213,7 +205,7 @@ func tuned(tuning: Dictionary) -> AIProfile:
 	result.bomb_dodge_reaction = bomb_dodge_reaction + tuning["reaction_add"] * ease_share
 	result.hesitation = hesitation + tuning["hesitation_add"] * ease_share
 	result.engage_patience = engage_patience * tuning["patience_scale"]
-	result.melee_rest = melee_rest + tuning["melee_rest_add"]
+	result.punish_chance = tuning["punish_chance"]
 	result.escape_chance = escape_chance * tuning["escape_scale"]
 	result.max_on_target = tuning["max_on_target"]
 	result.daze_interval = tuning["daze_interval"]

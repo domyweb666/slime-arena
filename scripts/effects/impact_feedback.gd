@@ -39,11 +39,6 @@ const CROWD_FULL := 10
 const CROWD_AMOUNT := 0.5
 const CROWD_OWN_AMOUNT := 0.85
 ## 連鎖碰撞（實驗規則）：定格是一般命中的幾成、命中聲的音高；撞牆反彈的落地聲音高。
-## 普攻的聲音：風切小聲一點、一下比一下低；打中的聲音比跳斬輕、高一點。
-const MELEE_SWING_DB := -9.0
-const MELEE_SWING_PITCH: Array[float] = [1.35, 1.25, 1.05]
-const MELEE_HIT_DB := -4.0
-const MELEE_HIT_PITCH := 1.25
 ## 倒地噴的沙、倒地動作播到幾秒時背碰到地。
 const SAND_COLOR := Color("d9b77e")
 const FALL_CONTACT_TIME := 0.7
@@ -115,8 +110,6 @@ func _ready() -> void:
 	GameEvents.slash_landed.connect(_on_slash_landed)
 	GameEvents.slash_denied.connect(_on_slash_denied)
 	GameEvents.character_hit.connect(_on_character_hit)
-	GameEvents.melee_swung.connect(_on_melee_swung)
-	GameEvents.melee_landed.connect(_on_melee_landed)
 	GameEvents.death_burst.connect(_on_death_burst)
 	GameEvents.character_respawned.connect(_on_character_respawned)
 	GameEvents.book_acquired.connect(_on_book_acquired)
@@ -244,7 +237,7 @@ func _on_skill_landed(attacker: SlimeCharacter, skill_id: String, center: Vector
 		_spawn_dust(center, LAND_DUST_WIDTH, attacker.is_local_player)
 		Sfx.play(&"whoosh", _volume_for(attacker.is_local_player), 0.8)
 		if victims.is_empty():
-			_camera_rig.add_shake(_cfg.attack_shake)
+			_camera_rig.add_shake(_cfg.skill_miss_shake)
 			return
 		attacker.hit_stop.apply(_cfg.hitstop_kill if kills > 0 else _cfg.hitstop_hit)
 	var involved := attacker.is_local_player
@@ -259,7 +252,7 @@ func _on_skill_landed(attacker: SlimeCharacter, skill_id: String, center: Vector
 func _on_skill_blocked(defender: SlimeCharacter, attacker: SlimeCharacter) -> void:
 	defender.hit_stop.apply(_cfg.hitstop_hit)
 	attacker.hit_stop.apply(_cfg.hitstop_hit)
-	if not defender.is_local_player:
+	if not defender.is_local_player and not attacker.is_local_player:
 		return
 	_camera_rig.add_shake(_cfg.shake_land)
 	_camera_rig.kick(SlashStyle.KICK_HIT * 0.6)
@@ -288,31 +281,6 @@ func _on_wall_bounced(character: SlimeCharacter) -> void:
 	_camera_rig.add_shake(_cfg.shake_land * (1.0 if character.is_local_player else _cfg.bystander_shake_scale))
 
 
-## 普攻揮出去：劍光與一聲短的風切。
-func _on_melee_swung(character: SlimeCharacter, step: int) -> void:
-	add_child(SlashArc.create(character, step))
-	Sfx.play(&"whoosh", _volume_for(character.is_local_player) + MELEE_SWING_DB, MELEE_SWING_PITCH[step])
-
-
-## 普攻打中人：只停打的人和被打的人一下下、輕輕震一下。打倒人才重一點，但沒有慢動作與閃光。
-func _on_melee_landed(attacker: SlimeCharacter, victims: Array, kills: int) -> void:
-	var involved := attacker.is_local_player
-	var stop_time := _cfg.attack_kill_hitstop if kills > 0 else _cfg.attack_hitstop
-	attacker.hit_stop.apply(stop_time)
-	for victim: SlimeCharacter in victims:
-		victim.hit_stop.apply(stop_time)
-		involved = involved or victim.is_local_player
-	var volume := _volume_for(involved)
-	if kills > 0:
-		_camera_rig.add_shake(_cfg.shake_land * (1.0 if involved else _cfg.bystander_shake_scale))
-		Sfx.play(&"heavy_hit", volume, _cfg.kill_pitch)
-		if involved:
-			Sfx.play(&"kill", volume - 2.0, _kill_pitch(attacker, kills), 0.0)
-		return
-	_camera_rig.add_shake(_cfg.attack_shake * (1.0 if involved else _cfg.bystander_shake_scale))
-	Sfx.play(&"hit", volume + MELEE_HIT_DB, MELEE_HIT_PITCH)
-
-
 func _on_slash_denied(character: SlimeCharacter) -> void:
 	if character.is_local_player:
 		Sfx.play(&"deny", -6.0)
@@ -328,10 +296,6 @@ func _on_character_hit(
 	var origin := victim.global_position + Vector3.UP * (victim.chest_height() + victim.visual_height)
 	var away := _away_from(attacker, victim)
 	var clear := hit_clearance(victim, attacker)
-	# 普攻：一小團火花就好，噴在靠攻擊者那一側；打倒人才照下面的大火花。
-	if attacker != null and attacker.melee.is_striking() and not lethal:
-		_spawn_spark(VFX_HIT, origin - away * _cfg.body_radius * 0.5, _cfg.attack_spark_width, clear)
-		return
 	var main_at := origin + away * _cfg.hit_spark_shift
 	var trail_at := main_at + away * _cfg.hit_spark_trail_gap
 	_spawn_hit_halo(origin, lethal, clear)
