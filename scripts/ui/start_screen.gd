@@ -1,6 +1,6 @@
 class_name StartScreen
 extends Node3D
-## 開始畫面（App 一打開就是這裡）：遊戲名、「進聯賽」、「單場練習」。單場練習點開才選幾個人、電腦多強。
+## 開始畫面（App 一打開就是這裡）：遊戲名、「新玩法：打上去」、「進聯賽」、「單場練習」。單場練習點開才選幾個人、電腦多強。
 ## 右下角另有一顆小小的「授權」（LicensePage），打開時選單整個收起來。
 ## 背景是真的場地（跟對戰同一個 Arena，改了場地這裡也跟著變），上面壓暗一層。
 ## 遊戲名與旁邊的大劍客在 StartTitle。
@@ -8,8 +8,11 @@ extends Node3D
 
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
 const LEAGUE_SCENE_PATH := "res://scenes/main/League.tscn"
+const CAREER_SCENE_PATH := "res://scenes/main/Career.tscn"
 const ARENA_SCENE := preload("res://scenes/arena/Arena.tscn")
 const SKIP_FLAG_PREFIXES: Array[String] = ["--autotest", "--sim"]
+## 這個測試也是 --autotest 開頭，但要從開始畫面按進去。
+const CAREER_TEST_FLAG := "--autotest-career"
 ## 選單流程測試（scripts/debug/menu_test.gd）。
 const MENU_TEST_FLAG := "--menutest"
 const MENU_TEST_SCRIPT := "res://scripts/debug/menu_test.gd"
@@ -17,8 +20,10 @@ const MENU_TEST_SCRIPT := "res://scripts/debug/menu_test.gd"
 const DIFFICULTY_SIZE := Vector2(180.0, 84.0)
 const DIFFICULTY_FONT_SIZE := 32
 const DIFFICULTY_GAP := 12.0
-const LEAGUE_SIZE := Vector2(564.0, 112.0)
-const LEAGUE_FONT_SIZE := 48
+const CAREER_SIZE := Vector2(564.0, 112.0)
+const CAREER_FONT_SIZE := 48
+const LEAGUE_SIZE := Vector2(564.0, 84.0)
+const LEAGUE_FONT_SIZE := 34
 const PRACTICE_SIZE := Vector2(564.0, 84.0)
 const PRACTICE_FONT_SIZE := 34
 ## 單場練習那一頁：開始與返回多大、每排前面的小標題多寬。
@@ -45,6 +50,7 @@ const NAME_EDIT_WIDTH := 300.0
 const TOP_GAP := 14
 const ACHIEVEMENTS_SIZE := Vector2(132.0, 60.0)
 
+var career_button: TouchButton
 var league_button: TouchButton
 var practice_button: TouchButton
 ## 單場練習那一頁的「開始」「返回」與人數（人數 → 按鈕）。
@@ -80,7 +86,7 @@ func _ready() -> void:
 	var arguments := OS.get_cmdline_user_args()
 	for argument in arguments:
 		for prefix in SKIP_FLAG_PREFIXES:
-			if argument.begins_with(prefix):
+			if argument.begins_with(prefix) and argument != CAREER_TEST_FLAG:
 				_enter_match.call_deferred()
 				return
 	_build_background()
@@ -134,7 +140,11 @@ func _build_menu() -> void:
 	column.add_child(_title)
 
 	_main_page = _add_page(column, "MainPage")
-	league_button = LeagueStyle.button("進聯賽", true, LEAGUE_SIZE, LEAGUE_FONT_SIZE)
+	career_button = LeagueStyle.button("新玩法：打上去", true, CAREER_SIZE, CAREER_FONT_SIZE)
+	career_button.name = "CareerButton"
+	career_button.pressed.connect(_enter_career)
+	_main_page.add_child(career_button)
+	league_button = LeagueStyle.button("進聯賽", false, LEAGUE_SIZE, LEAGUE_FONT_SIZE)
 	league_button.name = "LeagueButton"
 	league_button.pressed.connect(_change_scene.bind(LEAGUE_SCENE_PATH))
 	_main_page.add_child(league_button)
@@ -225,6 +235,7 @@ func _select_fighters(count: int) -> void:
 
 func _start_practice() -> void:
 	LeagueProgress.playing = false
+	CareerProgress.playing = false
 	for venue in LeagueData.VENUES:
 		if venue["fighters"] == _fighters:
 			MatchRules.next = LeagueData.match_rules(venue, _elites)
@@ -358,6 +369,16 @@ func _select_elites(value: bool) -> void:
 func _on_elites_pressed(value: bool) -> void:
 	_select_elites(value)
 	MatchSetup.save_elites(value)
+
+
+## 第一次玩直接開打（身上一個頭盔都沒有，商店什麼都買不起）；之後先到商店。
+func _enter_career() -> void:
+	var progress := CareerProgress.current()
+	if progress.is_new():
+		progress.start_match()
+		_enter_match()
+	else:
+		_change_scene(CAREER_SCENE_PATH)
 
 
 func _enter_match() -> void:

@@ -3,7 +3,7 @@ extends Resource
 ## 一場比賽的設定：幾個人、先拿幾殺贏（0 = 沒有殺數目標，活到最後才贏）、場地直徑幾公尺、每人幾條命。
 ## 要指定下一場：換到對戰場景之前設 MatchRules.next（「再來一局」沿用同一份）；沒指定就用 GameConfig 的預設。
 
-const MIN_FIGHTERS := 4
+const MIN_FIGHTERS := 3
 const MAX_FIGHTERS := 10
 const MIN_ARENA_DIAMETER := 12.0
 const MAX_ARENA_DIAMETER := 40.0

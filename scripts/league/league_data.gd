@@ -88,16 +88,21 @@ static func gear_choices(slot: String) -> Array[Dictionary]:
 
 ## 玩家帶著這些卡片與裝備上場的屬性。每次都從 GameConfig 重新算一份，不會改到 Cfg.data。
 static func player_stats(cards: Array[String], gear_ids: Array[String]) -> FighterStats:
-	var stats := base_stats()
-	var added: Dictionary[StringName, float] = {}
-	var percents: Dictionary[StringName, float] = {}
 	var effects: Array[Dictionary] = []
 	for id in cards:
 		effects.append(card(id))
 	for id in gear_ids:
 		effects.append(gear(id))
+	assert(not effects.has({}), "聯賽裡有不認得的卡片或裝備：%s／%s" % [cards, gear_ids])
+	return stats_with(effects)
+
+
+## 基本屬性加上這些效果（"add"、"percent"），同一個效果放幾次就算幾次。
+static func stats_with(effects: Array[Dictionary]) -> FighterStats:
+	var stats := base_stats()
+	var added: Dictionary[StringName, float] = {}
+	var percents: Dictionary[StringName, float] = {}
 	for effect in effects:
-		assert(not effect.is_empty(), "聯賽裡有不認得的卡片或裝備：%s／%s" % [cards, gear_ids])
 		for stat: StringName in effect.get("add", {}):
 			added[stat] = added.get(stat, 0.0) + effect["add"][stat]
 		for stat: StringName in effect.get("percent", {}):
