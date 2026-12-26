@@ -1,0 +1,29 @@
+# 觀眾丟進場的三樣東西。單位公尺，Z 朝上，腳在 z=0。名字「種類__部位」，mat 是顏色名，真正的顏色在 scripts/run/crowd_drop.gd 的 COLORS。
+# 描邊要靠平順的法線，所以每一塊都 smooth。
+
+# ---- 雞腿：平躺、骨頭朝右上，一眼看得出一大坨肉加一根骨頭 ----
+_lie = 62
+chicken__meat = revolve([(0, -0.34), (0.20, -0.31), (0.33, -0.18), (0.36, 0.0), (0.30, 0.17), (0.18, 0.32), (0.11, 0.42), (0, 0.44)], segs=20) | scale(1, 0.86, 1) | rot(0, _lie, 0) | move(-0.12, 0, 0.36) | mat("meat") | smooth(80)
+chicken__crust = revolve([(0.10, 0.36), (0.165, 0.40), (0.15, 0.47), (0.08, 0.49), (0.10, 0.36)], segs=16) | rot(0, _lie, 0) | move(-0.12, 0, 0.36) | mat("crust") | smooth(80)
+chicken__bone = cyl(0.07, 0.42, segs=12, z0=0.38) | rot(0, _lie, 0) | move(-0.12, 0, 0.36) | mat("bone") | smooth(50)
+chicken__knob_a = sphere(0.115, segs=14, rings=9) | move(0.07, 0, 0.82) | rot(0, _lie, 0) | move(-0.12, 0, 0.36) | mat("bone") | smooth(80)
+chicken__knob_b = sphere(0.115, segs=14, rings=9) | move(-0.07, 0, 0.82) | rot(0, _lie, 0) | move(-0.12, 0, 0.36) | mat("bone") | smooth(80)
+
+# ---- 木桶：直立、中間鼓、三道鐵箍、頂上一片凹下去的蓋子 ----
+barrel__wood = revolve([(0, 0), (0.36, 0), (0.42, 0.20), (0.455, 0.50), (0.42, 0.80), (0.36, 1.0), (0.31, 1.0), (0.31, 0.94), (0, 0.94)], segs=14) | mat("wood") | smooth(35)
+barrel__hoop_a = revolve([(0.36, 0.10), (0.415, 0.10), (0.435, 0.20), (0.38, 0.20), (0.36, 0.10)], segs=14) | mat("iron") | smooth(50)
+barrel__hoop_b = revolve([(0.40, 0.44), (0.475, 0.44), (0.475, 0.56), (0.40, 0.56), (0.40, 0.44)], segs=14) | mat("iron") | smooth(50)
+barrel__hoop_c = revolve([(0.38, 0.80), (0.435, 0.80), (0.415, 0.90), (0.36, 0.90), (0.38, 0.80)], segs=14) | mat("iron") | smooth(50)
+barrel__plank = box(0.10, 0.60, 0.03, at=(0, 0, 0.95)) | mat("wood_dark") | smooth(30)
+barrel__bung = cyl(0.07, 0.10, segs=10, z0=0.93) | move(0.17, 0, 0) | mat("wood_dark") | smooth(50)
+
+# ---- 戰鼓：矮胖、藍鼓身、金邊、奶油色鼓面，兩根鼓棒交叉在上面 ----
+drum__shell = revolve([(0, 0.04), (0.40, 0.04), (0.47, 0.30), (0.40, 0.56), (0, 0.56)], segs=20) | mat("blue") | smooth(60)
+drum__rim_a = revolve([(0.36, 0.0), (0.46, 0.0), (0.46, 0.10), (0.36, 0.10), (0.36, 0.0)], segs=20) | mat("gold") | smooth(50)
+drum__rim_b = revolve([(0.36, 0.50), (0.46, 0.50), (0.46, 0.60), (0.36, 0.60), (0.36, 0.50)], segs=20) | mat("gold") | smooth(50)
+drum__skin = revolve([(0, 0.52), (0.40, 0.52), (0.39, 0.61), (0, 0.635)], segs=20) | mat("skin") | smooth(60)
+_peg = [(0.455 * cos(2 * pi * i / 8), 0.455 * sin(2 * pi * i / 8), 0.30) for i in range(8)]
+drum__pegs = union([sphere(0.05, segs=8, rings=6) | move(p[0], p[1], p[2]) for p in _peg]) | mat("gold") | smooth(80)
+_stick = cyl(0.032, 0.62, segs=8, z0=-0.31) | add(sphere(0.075, segs=10, rings=7) | move(0, 0, 0.32)) | rot(0, 82, 0)
+drum__stick_a = _stick | rot(0, 0, 38) | move(0, 0, 0.73) | mat("stick") | smooth(60)
+drum__stick_b = _stick | rot(0, 0, 142) | move(0, 0, 0.75) | mat("stick") | smooth(60)

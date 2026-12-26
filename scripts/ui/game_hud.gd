@@ -214,6 +214,12 @@ func setup(
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.item_acquired.connect(_on_item_acquired)
 	GameEvents.bomb_damaged.connect(_on_bomb_damaged)
+	var crowd := (get_parent() as GameManager).crowd
+	if crowd != null:
+		var meter := CrowdMeter.create(crowd, _timer_label, _overlay, aim_stick, _player, _match)
+		_root.add_child(meter)
+		# 墊在最底下：名字、血條一律畫在它上面。
+		_root.move_child(meter, 0)
 
 
 func _process(delta: float) -> void:
