@@ -1,6 +1,6 @@
 class_name RunScreen
 extends Node3D
-## 「打進羅馬」的主場景：後面是真的沙坑，前面照進度（RunProgress.state）換頁：路線圖、選牌、結算。這裡只管流程與換場景。
+## 「打進羅馬」的主場景：後面是真的沙坑，前面照進度（RunProgress.state）換頁：路線圖、選牌、休息、結算。這裡只管流程與換場景。
 ## 對戰打完、開始畫面按「打進羅馬」都回到這裡。
 
 const ARENA_SCENE := preload("res://scenes/arena/Arena.tscn")
@@ -8,7 +8,7 @@ const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
 const START_SCENE_PATH := "res://scenes/main/Start.tscn"
 
 var progress: RunProgress
-## 現在這一頁：RunMap、RunPick 或 RunResult。
+## 現在這一頁：RunMap、RunPick、RunRest 或 RunResult。
 var page: Control
 
 var _canvas: CanvasLayer
@@ -33,14 +33,11 @@ func _ready() -> void:
 
 ## 照現在的進度換一頁。
 func show_page() -> void:
-	if page != null:
-		_canvas.remove_child(page)
-		page.queue_free()
 	match progress.state:
 		RunProgress.State.PICK:
 			var pick := RunPick.new(progress)
 			pick.card_picked.connect(_on_card_picked)
-			page = pick
+			_swap(pick)
 		RunProgress.State.RESULT:
 			var result := RunResult.new(progress)
 			result.again_requested.connect(func() -> void:
@@ -48,12 +45,19 @@ func show_page() -> void:
 				show_page()
 			)
 			result.home_requested.connect(_change.bind(START_SCENE_PATH))
-			page = result
+			_swap(result)
 		_:
 			var map := RunMap.new(progress)
 			map.station_chosen.connect(_on_station_chosen)
 			map.home_requested.connect(_change.bind(START_SCENE_PATH))
-			page = map
+			_swap(map)
+
+
+func _swap(next: Control) -> void:
+	if page != null:
+		_canvas.remove_child(page)
+		page.queue_free()
+	page = next
 	_canvas.add_child(page)
 
 
@@ -64,7 +68,10 @@ func _on_station_chosen(id: StringName) -> void:
 	if progress.state == RunProgress.State.FIGHT:
 		_change(MATCH_SCENE_PATH)
 	else:
-		show_page()
+		# 不用打的站只有休息：血已經補好，先給他看補了多少再回路線圖。
+		var rest := RunRest.new(progress)
+		rest.closed.connect(show_page)
+		_swap(rest)
 
 
 func _on_card_picked(id: StringName) -> void:
@@ -80,7 +87,7 @@ func _change(path: String) -> void:
 		push_error("[RunScreen] 換不了場景 %s：%s" % [path, error_string(error)])
 
 
-## 三頁共用：避開瀏海、置中的一欄。
+## 休息、結算共用：避開瀏海、置中的一欄。
 static func make_column(parent: Control) -> VBoxContainer:
 	parent.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	parent.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -90,11 +97,36 @@ static func make_column(parent: Control) -> VBoxContainer:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override(&"separation", LeagueStyle.GAP_LARGE)
 	safe.add_child(column)
-	var inset := func() -> void: SafeArea.inset(safe, LeagueStyle.MARGIN)
-	SafeArea.changed.connect(inset)
-	parent.tree_exiting.connect(func() -> void: SafeArea.changed.disconnect(inset))
-	inset.call()
+	keep_safe(parent, safe)
 	return column
+
+
+## inside 鋪滿這一頁、避開瀏海，轉向時重擺一次。
+static func keep_safe(owner_page: Control, inside: Control) -> void:
+	var inset := func() -> void: SafeArea.inset(inside, LeagueStyle.MARGIN)
+	SafeArea.changed.connect(inset)
+	owner_page.tree_exiting.connect(func() -> void: SafeArea.changed.disconnect(inset))
+	inset.call()
+
+
+## 還不能按的按鈕：樣子留著、整顆變暗。引擎預設會換成另一種底，這裡蓋掉。
+static func set_ready_look(button: TouchButton, can_press: bool) -> void:
+	button.disabled = not can_press
+	button.add_theme_stylebox_override(&"disabled", button.get_theme_stylebox(&"normal"))
+	button.add_theme_color_override(&"font_disabled_color", LeagueStyle.CREAM)
+	button.modulate = Color.WHITE if can_press else Color(0.5, 0.47, 0.46)
+
+
+## 頭盔圖加數字。
+static func helmet_count(count: int, side: float, font_size: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override(&"separation", LeagueStyle.GAP_SMALL)
+	row.add_child(LeagueStyle.picture(LeagueStyle.texture("helmet_loot"), Vector2.ONE * side))
+	var words := LeagueStyle.label(str(count), font_size, LeagueStyle.GOLD, true)
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(words)
+	return row
 
 
 static func add_line(column: Control, text: String, font_size := 26, color := LeagueStyle.CREAM) -> Label:
