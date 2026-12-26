@@ -96,6 +96,7 @@ func _ready() -> void:
 	add_child(camera_rig)
 	camera_rig.target = player
 	camera_rig.snap_to_target()
+	camera_rig.start_opening()
 	# 掛在鏡頭底下，結算台收掉場上東西時才不會一起關燈。
 	camera_rig.add_child(FighterLight.new())
 
@@ -233,6 +234,7 @@ func _play_elite_intro(rules: MatchRules) -> void:
 	elite_intro.setup(characters, camera_rig.camera, match_key)
 	elite_intro.finished.connect(func() -> void:
 		elite_intro = null
+		camera_rig.start_opening()
 		hud.show()
 	)
 	hud.hide()

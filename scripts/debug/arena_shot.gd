@@ -61,6 +61,10 @@ func _shoot_size(diameter: int, fighters: int) -> void:
 
 	_place(Vector3.ZERO)
 	await _shot("%d_2_center" % diameter)
+	# 跳滿射程的最高點：人與名字要還在畫面裡。
+	_gm.player.visual_height = Cfg.data.slash_jump_height_base + Cfg.data.slash_max_range * Cfg.data.slash_jump_height_per_unit
+	await _shot("%d_2_jump" % diameter)
+	_gm.player.visual_height = 0.0
 	await _measure_height(diameter)
 	for side: String in SIDES:
 		_place(SIDES[side] * ArenaBounds.reach(Cfg.data.body_radius))
@@ -106,7 +110,7 @@ func _measure_height(diameter: int) -> void:
 	])
 	for character in _gm.characters:
 		character.visual.visible = true
-	_gm.player.visual.foot_ring().visible = true
+	_gm.player.visual.foot_ring().visible = GladiatorVisual.SHOW_OWN_FOOT_RING
 	_gm.player.visual._shadow.visible = true
 	_gm.hud.show()
 

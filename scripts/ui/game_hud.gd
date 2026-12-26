@@ -49,7 +49,7 @@ const PAUSE_BUTTON_GAP := 28.0
 ## 暫停圖示：兩條直線的寬、高、中間空多少。
 const PAUSE_BAR_SIZE := Vector2(8.0, 26.0)
 const PAUSE_BAR_GAP := 9.0
-## 時間下面那一行小字：字多大、停幾秒、開場的勝利條件停幾秒。
+## 畫面最下面那一行小字：字多大、停幾秒、開場的勝利條件停幾秒。
 const NOTICE_FONT_SIZE := 22
 ## 時間下面那行提示蓋到自己時淡到多透明、淡出淡回各花幾秒。2026-12-24：鏡頭會跟著走，站到上緣時會被它蓋住。
 ## 只蓋到身體就淡到四分之一；蓋到名牌（名字、血條）是字疊字，整行收掉，而且離它這幾像素就先收、收得快一點，跳過去時才來得及。
@@ -103,7 +103,6 @@ const RANK_OUT_ALPHA := 0.45
 const TIMER_SIZE := Vector2(130.0, 46.0)
 const TIMER_FONT_SIZE := 34
 ## 時間牌與下面那行小字隔多遠（要讓開時間牌的厚度）、小字那一行多高。
-const NOTICE_GAP := 10
 const NOTICE_LINE_HEIGHT := 38.0
 ## 技能書圖示：多大、離跳斬搖桿上緣多遠、後面那塊石板底比圖示每邊大多少。
 const BOOK_ICON_SIZE := 52.0
@@ -138,7 +137,7 @@ var _book_icons: Array[TextureRect] = []
 var _rank_rows: Array[RankRow] = []
 var _rank_board: PanelContainer
 var _notice: Label
-## 時間下面那一行（提示、復活倒數共用這一格，淡掉時一起淡）。
+## 畫面最下面中間那一行（提示、復活倒數共用這一格，淡掉時一起淡）。
 var _notice_line: Control
 ## 小字還要停幾秒。
 var _notice_left := 0.0
@@ -448,7 +447,7 @@ func _show_result(winner: SlimeCharacter) -> void:
 	_result.show_result(get_parent() as GameManager, winner, _match.get_ranking())
 
 
-## 時間下面那一行小字換一句，停 seconds 秒。
+## 畫面最下面那一行小字換一句，停 seconds 秒。
 func _show_notice(text: String, color: Color, seconds := NOTICE_TIME) -> void:
 	_notice.text = text
 	_notice.add_theme_color_override(&"font_color", color)
@@ -461,7 +460,6 @@ func _build_top_center() -> void:
 	column.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	column.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override(&"separation", NOTICE_GAP)
 	_root.add_child(column)
 	_top_center = column
 	_timer_label = _make_label(TIMER_FONT_SIZE, UiStyle.text())
@@ -477,11 +475,12 @@ func _build_top_center() -> void:
 	chip.content_margin_bottom = 0.0
 	_timer_label.add_theme_stylebox_override(&"normal", chip)
 	column.add_child(_timer_label)
-	# 這一格固定佔一行高，字收掉時版面才不會跳。
 	var line := Control.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.custom_minimum_size.y = NOTICE_LINE_HEIGHT
-	column.add_child(line)
+	# 放畫面最下面中間（搖桿與技能鈕之間）：低角度鏡頭下，自己的名牌一直在時間牌正下方，寫在那裡會看不到。
+	line.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	line.offset_top = -NOTICE_LINE_HEIGHT
+	_safe.add_child(line)
 	_notice_line = line
 	_notice = _make_label(NOTICE_FONT_SIZE, UiStyle.chip_text())
 	_notice.name = "Notice"

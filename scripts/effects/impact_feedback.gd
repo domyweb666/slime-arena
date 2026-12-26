@@ -209,6 +209,8 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 		_spawn_kill_show(victims, attacker, involved)
 	else:
 		_camera_rig.add_shake(_cfg.shake_hit * shake_scale)
+		if attacker.is_local_player:
+			_camera_rig.punch_at(center, _cfg.camera_hit_punch)
 		Sfx.play(&"hit", volume, _cfg.hit_pitch)
 		Sfx.play(&"land", volume + _cfg.hit_bass_db, _cfg.hit_bass_pitch)
 

@@ -240,12 +240,13 @@ func _test_camera_and_arrows(tag: String) -> void:
 	_check(arrows.zone_direction == Vector2.ZERO, "%s：已經在安全區裡就不指" % tag)
 
 
-## 站在場上各處，往八個方向跳滿射程（或跳到牆邊），落點都還在畫面裡；一路跑著也一樣。
+## 瞄準時（鏡頭會拉遠）站在場上各處，往八個方向跳滿射程（或跳到牆邊），落點都還在畫面裡；一路跑著也一樣。
 func _test_slash_in_view(tag: String) -> void:
 	var rig := _gm.camera_rig
 	var view := get_viewport().get_visible_rect()
 	var limit := ArenaBounds.reach(_cfg.body_radius)
 	var least := INF
+	_gm.player.slash.is_aiming = true
 	for i in 8:
 		var side := Vector3.RIGHT.rotated(Vector3.UP, TAU * i / 8.0)
 		for share: float in [0.0, 0.25, 0.5, 0.75, 1.0]:
@@ -263,6 +264,7 @@ func _test_slash_in_view(tag: String) -> void:
 			await get_tree().process_frame
 			least = minf(least, _nearest_landing(view))
 	_gm.player.move_input = Vector2.ZERO
+	_gm.player.slash.is_aiming = false
 	_check(least > 0.0, "%s：跑過整個場地的途中，落點也都在畫面裡（最近離邊 %.0f 像素）" % [tag, least])
 
 

@@ -341,7 +341,7 @@ func _test_result_to_home() -> void:
 	_check(result.is_settled(), "結算：點一下空的地方跳到最後")
 	await _wait(1.0)
 	_check(is_equal_approx(Engine.time_scale, 1.0), "結算：速度 1")
-	_check(gm.camera_rig.camera.position.z < 17.0, "結算：鏡頭推近到舞台")
+	_check(gm.camera_rig.camera.position.z < gm.camera_rig._base_distance, "結算：鏡頭推近到舞台")
 	_check_stage(gm, result)
 	_check_layout("結算")
 	await _shot("5_result")

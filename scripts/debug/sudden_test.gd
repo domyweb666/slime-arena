@@ -445,7 +445,7 @@ func _test_match_colors() -> void:
 
 # ---------- 名牌與提示 ----------
 
-## 開場的提示還在時往畫面上緣跳：名牌碰到提示那一行時，提示已經淡掉；跳回來再淡回來。
+## 開場的提示還在時往畫面上緣跳：提示在最下面，名牌全程碰不到它，提示一直看得到。
 func _test_plate() -> void:
 	await _open(4, [])
 	_gm.safe_zone.lethal = false
@@ -458,28 +458,20 @@ func _test_plate() -> void:
 	player.invuln_left = 0.0
 	_gm.camera_rig.snap_to_target()
 	await _wait(0.5)
-	_check(notice.is_visible_in_tree() and _gm.hud._notice_line.modulate.a > 0.99, "平常站在畫面中間：提示照樣看得到（名牌離它 %.0f 像素）" % (_gm.hud._overlay.tag_rect(player).position.y - notice.get_global_rect().end.y))
+	_check(notice.is_visible_in_tree() and _gm.hud._notice_line.modulate.a > 0.99, "平常站在畫面中間：提示照樣看得到（名牌離它 %.0f 像素）" % (notice.get_global_rect().position.y - _gm.hud._overlay.tag_rect(player).end.y))
 	await _shot("5_提示")
 	player.slash.release_toward(Vector3.FORWARD * 4.0)
 	var touched := 0.0
-	var stacked := 0.0
-	var shot := false
+	var dimmest := 1.0
 	var clock := 0.0
 	while clock < 1.5:
 		await get_tree().process_frame
 		clock += get_process_delta_time()
+		dimmest = minf(dimmest, _gm.hud._notice_line.modulate.a)
 		if notice.get_global_rect().intersects(_gm.hud._overlay.tag_rect(player)):
 			touched += get_process_delta_time()
-			if _gm.hud._notice_line.modulate.a > 0.35:
-				stacked += get_process_delta_time()
-			if touched > 0.15 and not shot:
-				shot = true
-				await _shot("6_名牌在上緣")
-	_check(touched > 0.2 and stacked <= 0.07, "跳到上緣：名牌碰到提示 %.2f 秒，其中字疊字 %.2f 秒（最多 0.07）" % [touched, stacked])
-	player.global_position = Vector3(0.0, 0.0, 3.0)
-	_gm.camera_rig.snap_to_target()
-	await _wait(0.4)
-	_check(_gm.hud._notice_line.modulate.a > 0.99, "離開之後提示淡回來")
+	await _shot("6_名牌在上緣")
+	_check(touched == 0.0 and dimmest > 0.99, "跳到上緣：名牌沒碰到提示（%.2f 秒），提示一直看得到（最淡 %.2f）" % [touched, dimmest])
 
 
 # ---------- 量數字 ----------

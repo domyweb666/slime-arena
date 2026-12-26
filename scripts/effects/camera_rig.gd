@@ -1,6 +1,6 @@
 class_name CameraRig
 extends Node3D
-## 斜俯視的透視鏡頭（參考荒野亂鬥）：角度固定，跟著目標走，並負責畫面震動。
+## 從斜前方 42 度往下看的透視鏡頭（多米 2026-12-26 看過比較圖選的），會跟著戰況拉近拉遠：角度固定，跟著目標走，並負責畫面震動。
 ## 目標一直在畫面中央，往上下左右跳滿射程的落點都在畫面裡；快到牆邊時鏡頭停在上限（_follow_limit），所以靠牆時不會露出大片場外。
 ## 角色在畫面上多大只看 GameConfig.camera_size，跟場地大小無關。往前跑時往前方多偏一點（camera_lead_*），一樣不超過上限。
 ## 目標倒地、等復活時鏡頭停在原地，復活後才滑過去。
@@ -20,16 +20,23 @@ var _noise := FastNoiseLite.new()
 var _noise_clock := 0.0
 ## 鏡頭離看著的那一點多遠（不含拉近）。
 var _base_distance := 0.0
-## 鏡頭看著的那一點比目標往下（+Z）多少：這樣目標往上、往下看得到的地面一樣遠。
+## 鏡頭看著的那一點比目標往下（+Z）多少（camera_look_ahead_z）。
 var _rest_z := 0.0
 ## 前方多留的視野現在偏多少（世界座標）。
 var _lead := Vector3.ZERO
 ## 平滑跟隨走到哪（不含決勝特寫的推近，特寫從這裡出發、結束也回到這裡）。
 var _follow := Vector3.ZERO
+## 玩家跳起來時鏡頭現在往上抬幾公尺。
+var _lift := 0.0
 ## 擊殺拉近：還剩幾秒、總長、往哪偏（世界座標，已經算好上限）。
 var _punch_left := 0.0
 var _punch_time := 0.0
 var _punch_shift := Vector3.ZERO
+var _punch_strength := 1.0
+## 跟著戰況的遠近（倍數，見 GameConfig.camera_aim_zoom 那幾個）。
+var _framing := 1.0
+## 開場推近：剩幾秒。
+var _opening_left := 0.0
 var _zoom := 1.0
 ## 決勝一擊特寫：推近到哪一點、推了幾成（0 = 沒推、1 = 推到底）、推到底是幾倍。
 var _finale_point := Vector3.ZERO
@@ -54,10 +61,11 @@ func _ready() -> void:
 	# 距離算成「看著的那一點，畫面高度剛好涵蓋 camera_size 公尺」。
 	var distance := _cfg.camera_size * 0.5 / tan(deg_to_rad(_cfg.camera_fov_deg) * 0.5)
 	camera.near = 0.1
-	camera.far = distance * 3.0
+	# 開場要從看得到整座競技場的地方推近，遠處也要畫得到。
+	camera.far = distance * 6.0
 	camera.position = Vector3(0.0, 0.0, distance)
 	_base_distance = distance
-	_rest_z = _centered_z()
+	_rest_z = _cfg.camera_look_ahead_z
 	add_child(camera)
 	camera.make_current()
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
@@ -78,16 +86,25 @@ func _process(delta: float) -> void:
 			_update_lead(real_delta)
 			var step := (_focus_for(target.global_position) - _follow) * (1.0 - exp(-_cfg.camera_follow_speed * real_delta))
 			_follow += step.limit_length(max_follow_speed() * real_delta)
+		_update_lift(real_delta)
 		# 決勝特寫：從現在跟到的地方往擊殺點推過去（weight 0 = 沒有特寫）。
-		position = _follow.lerp(_finale_point, _finale_weight)
+		position = (_follow + Vector3.UP * _lift).lerp(_finale_point, _finale_weight)
+	_update_framing(real_delta)
+	if _opening_left > 0.0:
+		_opening_left = maxf(_opening_left - real_delta, 0.0)
+		position = position.lerp(Vector3.ZERO, _opening_weight())
 	_update_shake(real_delta)
 	_update_punch(real_delta)
 
 
+## strength 是力道的幾成；正在推更重的那一下時，輕的不會蓋掉它。
 ## 擊殺拉近：鏡頭拉近 kill_zoom 倍，畫面中心往 at 偏一點，kill_zoom_time 秒內退回（先快後慢）。
-func punch_at(at: Vector3) -> void:
+func punch_at(at: Vector3, strength := 1.0) -> void:
 	if _cfg.kill_zoom <= 1.0 or _cfg.kill_zoom_time <= 0.0:
 		return
+	if _punch_left > 0.0 and strength < _punch_strength:
+		return
+	_punch_strength = strength
 	var shift := at - position
 	shift.y = 0.0
 	_punch_shift = (shift * _cfg.kill_zoom_shift).limit_length(_cfg.kill_zoom_shift_max)
@@ -149,6 +166,9 @@ func add_shake(amount: float) -> void:
 func snap_to_target() -> void:
 	if target != null:
 		_lead = Vector3.ZERO
+		_lift = 0.0
+		_opening_left = 0.0
+		_framing = _wanted_framing()
 		_follow = _focus_for(target.global_position)
 		position = _follow
 
@@ -174,6 +194,53 @@ func _update_lead(real_delta: float) -> void:
 	_lead = _lead.lerp(wanted, 1.0 - exp(-_cfg.camera_lead_speed * real_delta))
 
 
+## 開場：從看得到整座競技場的地方推近到自己身上。
+func start_opening() -> void:
+	_opening_left = _cfg.camera_opening_time
+
+
+func _opening_weight() -> float:
+	return smoothstep(0.0, 1.0, _opening_left / _cfg.camera_opening_time) if _cfg.camera_opening_time > 0.0 else 0.0
+
+
+## 鏡頭現在該離多遠：平常的距離除以跟著戰況的倍數，開場時從整座競技場的距離推過來。
+func _framed_distance() -> float:
+	var distance := _base_distance / _framing
+	var whole := _base_distance * ArenaBounds.radius * 2.0 / _cfg.camera_size
+	return lerpf(distance, maxf(whole, distance), _opening_weight())
+
+
+func _update_framing(real_delta: float) -> void:
+	var wanted := _wanted_framing()
+	var speed := _cfg.camera_zoom_out_speed if wanted < _framing else _cfg.camera_zoom_in_speed
+	_framing = lerpf(_framing, wanted, 1.0 - exp(-speed * real_delta))
+
+
+## 瞄準時拉遠；剩兩三個人、而且都在附近時拉近。
+func _wanted_framing() -> float:
+	var me := target as SlimeCharacter
+	if me == null or not me.is_alive():
+		return 1.0
+	if me.slash.is_aiming:
+		return _cfg.camera_aim_zoom
+	var others := 0
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var character := node as SlimeCharacter
+		if character == null or character == me or not character.is_alive():
+			continue
+		others += 1
+		if others > 2 or me.flat_distance_to(character.global_position) > _cfg.camera_close_range:
+			return 1.0
+	return [1.0, _cfg.camera_last_two_zoom, _cfg.camera_last_three_zoom][others]
+
+
+## 跳起來就跟著抬、落下就跟著放。倒地時收回 0。
+func _update_lift(real_delta: float) -> void:
+	var character := target as SlimeCharacter
+	var wanted := 0.0 if character == null or _target_is_down() else character.visual_height * _cfg.camera_jump_lift
+	_lift = lerpf(_lift, wanted, 1.0 - exp(-_cfg.camera_jump_lift_speed * real_delta))
+
+
 ## 目標站在 point 時，鏡頭該看著哪一點（含往前方偏的那一點）。
 func _focus_for(point: Vector3) -> Vector3:
 	var limit := _follow_limit()
@@ -195,32 +262,16 @@ func _follow_limit() -> Rect2:
 	return Rect2(-side, top, side * 2.0, bottom - top)
 
 
-## 透視鏡頭的畫面在地上是梯形，上緣看得比較遠：看著的點要往下（+Z）挪這麼多，場地上下兩邊才會離畫面邊緣一樣遠。
-func _centered_z() -> float:
-	var pitch := deg_to_rad(_cfg.camera_pitch_deg)
-	var half_fov := deg_to_rad(_cfg.camera_fov_deg) * 0.5
-	if pitch - half_fov <= 0.0:
-		push_error("鏡頭俯角 %.1f 度小於半個視角 %.1f 度，畫面上緣看不到地面" % [_cfg.camera_pitch_deg, _cfg.camera_fov_deg * 0.5])
-		return 0.0
-	var height := _base_distance * sin(pitch)
-	# 鏡頭在看著那一點的 +Z 方向（畫面下方）多遠。
-	var behind := _base_distance * cos(pitch)
-	# 畫面下緣打到地面的點在看著那一點的 +Z 方向多遠；上緣在 -Z 方向多遠。
-	var near_reach := behind - height / tan(pitch + half_fov)
-	var far_reach := height / tan(pitch - half_fov) - behind
-	return (far_reach - near_reach) * 0.5
-
-
 func _update_punch(real_delta: float) -> void:
 	_punch_left = maxf(_punch_left - real_delta, 0.0)
 	var k := 0.0
 	if _punch_time > 0.0:
 		var remaining := _punch_left / _punch_time
-		k = remaining * remaining
+		k = remaining * remaining * _punch_strength
 	_zoom = maxf(lerpf(1.0, _cfg.kill_zoom, k), lerpf(1.0, _finale_zoom, _finale_weight))
 	# 偏移是世界方向，要換到鏡頭架自己的座標（鏡頭架有俯角）。
 	var local_shift := basis.inverse() * (_punch_shift * k)
-	camera.position = Vector3(0.0, 0.0, _base_distance / _zoom) + local_shift
+	camera.position = Vector3(0.0, 0.0, _framed_distance() / _zoom) + local_shift
 
 
 func _update_shake(real_delta: float) -> void:

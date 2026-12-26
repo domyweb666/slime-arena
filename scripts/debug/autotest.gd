@@ -140,7 +140,7 @@ func _run() -> void:
 		await _test_aim_keeps_shape()
 		_set_classic_rules(false)
 		await _test_camera_follow()
-		await _test_notice_fade()
+		await _test_notice_clear()
 		await _test_knockback_toward_edge()
 		await _test_knockback_hurt_scaling()
 		await _test_pickup_modes()
@@ -312,6 +312,8 @@ func _test_mouse_slash() -> void:
 	_mouse_button(true, _screen_of(target))
 	await _hold_mouse(target, 4)
 	_check(_player.slash.is_aiming, "按住右鍵進入瞄準")
+	# 瞄準時鏡頭會拉遠，等它停穩再量。
+	await _hold_mouse(target, 40)
 	_check(_player.slash.aim_target.distance_to(target) < 0.25, "落點跟著滑鼠位置（誤差 %.2f）" % _player.slash.aim_target.distance_to(target))
 	await _shot("02_aiming")
 
@@ -922,7 +924,8 @@ func _test_touch_response() -> void:
 ## 畫面中間（左右各讓三成、上面讓 22%：左上排名板到 22%）沒有任何 HUD 的字擋著（2026-12-22 多米：不要出現干擾對戰的畫面提示）。
 func _check_middle_clear(when: String) -> void:
 	var screen := _gm.hud.move_stick.get_viewport_rect().size
-	var middle := Rect2(screen * Vector2(0.3, 0.22), screen * Vector2(0.4, 0.78))
+	# 最下面 8% 是提示那行的位置，不算中間。
+	var middle := Rect2(screen * Vector2(0.3, 0.22), screen * Vector2(0.4, 0.70))
 	var found: Array[String] = []
 	for node in _gm.hud.find_children("*", "Label", true, false):
 		var label := node as Label
@@ -2155,35 +2158,19 @@ func _test_camera_follow() -> void:
 	await _settle()
 
 
-## 時間下面那行提示蓋到自己時淡掉、離開淡回來；只有敵人在那裡不淡；時間牌一直是實心的。
-func _test_notice_fade() -> void:
+## 畫面最下面那行提示：站在場中間、四個邊都看得到，不會跟自己的身體或名牌疊在一起。
+func _test_notice_clear() -> void:
 	_park_enemies()
 	await _settle()
-	var top := -(_cfg.arena_half_size - _cfg.body_radius)
-	var goal := GameHUD.GOAL_TEXT
-	_gm.hud._show_notice(goal, FlatPalette.CREAM, 30.0)
-	_ready_fighter(_player, Vector3(0, 0, 3))
-	_place(_dummy, Vector3(0, 0, top))
-	_gm.camera_rig.snap_to_target()
-	await _wait(0.4)
-	_check(_notice_alpha() > 0.99, "提示那行：只有敵人在下面時不淡（%.2f）" % _notice_alpha())
-
-	_place(_dummy, Vector3(6, 0, 6))
-	# 圓形場地只有上緣中間會走到提示那行下面。
-	for spot: Array in [["上緣中間", 0.0]]:
-		_place(_player, Vector3(spot[1], 0, top))
+	var wall := _cfg.arena_half_size - _cfg.body_radius
+	_gm.hud._show_notice(GameHUD.GOAL_TEXT, FlatPalette.CREAM, 30.0)
+	for spot: Array in [["中間", Vector3.ZERO], ["上緣", Vector3.FORWARD], ["下緣", Vector3.BACK], ["左邊", Vector3.LEFT], ["右邊", Vector3.RIGHT]]:
+		_ready_fighter(_player, spot[1] * wall)
 		_gm.camera_rig.snap_to_target()
-		await _frames(2)
-		var first := _notice_alpha()
-		await _wait(0.3)
-		_check(
-			first > 0.3 and _notice_alpha() < 0.02 and is_equal_approx(_hud_timer_alpha(), 1.0),
-			"自己站在%s：提示那行平順收掉（%.2f → %.2f），時間牌不變" % [spot[0], first, _notice_alpha()],
-		)
-		_place(_player, Vector3(0, 0, 3))
-		_gm.camera_rig.snap_to_target()
-		await _wait(0.3)
-		_check(_notice_alpha() > 0.99, "離開%s：提示淡回來（%.2f）" % [spot[0], _notice_alpha()])
+		await _wait(0.4)
+		var area := _hud_label("Notice").get_global_rect()
+		var clear := not _gm.hud._overlay.own_rects().any(func(own: Rect2) -> bool: return own.intersects(area))
+		_check(clear and _notice_alpha() > 0.99 and is_equal_approx(_hud_timer_alpha(), 1.0), "自己站在%s：最下面那行提示看得到、沒疊到自己（%.2f）" % [spot[0], _notice_alpha()])
 	_gm.hud._notice_left = 0.0
 	await _settle()
 

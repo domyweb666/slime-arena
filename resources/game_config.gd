@@ -378,17 +378,36 @@ var arena_half_size: float:
 		return ArenaBounds.radius
 ## 角色在畫面上多大就調這個：鏡頭看著的那一點，畫面高度涵蓋幾公尺。越小鏡頭越近、角色越大，四種場地都一樣。
 ## 2026-12-24 多米看過樣張要人物放大：15 → 12（大 25%）。再小的話，往上往下跳 7 公尺的落點會跑出畫面（ArenaTest 會抓到）。
-@export var camera_size := 12.0
+## 2026-12-26 五種視角拍給多米比過，選俯角 42 度（55 看不出跳起來的高度、30 地上的圈太扁）：人佔畫面高約 15%。
+@export var camera_size := 10.5
 ## 鏡頭俯角（90 = 正上方）。
-@export_range(30.0, 90.0) var camera_pitch_deg := 55.0
+@export_range(20.0, 90.0) var camera_pitch_deg := 42.0
 ## 鏡頭垂直視角（度）。越小越接近平行投影，越大遠近感越強。
-@export_range(20.0, 70.0) var camera_fov_deg := 30.0
+@export_range(20.0, 70.0) var camera_fov_deg := 35.0
+## 鏡頭看著的點比玩家往下（靠近鏡頭）幾公尺。太小的話，往下跳滿射程的落點會跑出畫面下緣。
+@export var camera_look_ahead_z := 0.9
+## 玩家跳起來時，鏡頭跟著往上抬高度的幾成（0 = 不抬）。低角度下不抬的話，跳到最高點人會衝出畫面上緣。
+@export_range(0.0, 1.0) var camera_jump_lift := 0.6
+@export var camera_jump_lift_speed := 14.0
+## 鏡頭跟著戰況動（倍數：小於 1 是拉遠、大於 1 是拉近）。瞄準跳斬時拉遠，四面八方跳滿射程的落點都要在畫面裡。
+@export var camera_aim_zoom := 0.84
+## 剩三個人、剩兩個人時拉近幾倍；其他人都要在自己 camera_close_range 公尺內才拉近，不然會看不到人。
+@export var camera_last_three_zoom := 1.08
+@export var camera_last_two_zoom := 1.18
+@export var camera_close_range := 6.0
+## 拉遠要快（瞄準時馬上看得到落點），拉近要慢。每秒，越大越快。
+@export var camera_zoom_out_speed := 14.0
+@export var camera_zoom_in_speed := 2.5
+## 開場從看得到整座競技場推近到自己身上，花幾秒。
+@export var camera_opening_time := 1.3
+## 跳斬打中但沒打倒：推近力道是擊殺拉近的幾成。
+@export_range(0.0, 1.0) var camera_hit_punch := 0.5
 ## 鏡頭跟著玩家：玩家貼到牆邊時，離畫面中心最多多遠。越小鏡頭跟得越緊、牆外露出越多。
 ## 左右寫成半個畫面寬的比例（寬的手機看得比較遠，可以晚一點跟）；往上、往下是公尺。
 ## 0.48：站在左邊牆時，名字不會被左上的排名板蓋住。
-## 往上 4 公尺：站在場地上緣時，人在時間牌下面。往下 4.2 公尺：站在下緣時，腳邊的牆剛好還看得到。
+## 往上 2.6 公尺：站在場地上緣時，名字在時間牌下面。往下 4.2 公尺：站在下緣時，腳邊的牆剛好還看得到。
 @export var camera_wall_side_ratio := 0.48
-@export var camera_wall_up := 4.0
+@export var camera_wall_up := 2.6
 @export var camera_wall_down := 4.2
 ## 往前跑時，畫面往前方多偏幾公尺（左右、上下），還有偏過去的速度（每秒，越小越慢、轉向時越不晃）。
 @export var camera_lead_side := 1.6
