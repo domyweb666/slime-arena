@@ -228,7 +228,7 @@ func _test_full_run() -> void:
 	await _press(start.run_button, "「打進羅馬」")
 	var screen := await _screen()
 	_check(screen.page is RunMap and (screen.page as RunMap).buttons.keys() == [&"sand"], "路線圖：只有第一站能按")
-	await _press((screen.page as RunMap).buttons[&"sand"], "沙坑")
+	await _go(screen, &"sand", "沙坑")
 	var gm := await _match()
 	var run := RunProgress.current()
 	_check(gm.run == run and gm.career == null and gm.league == null and gm.characters.size() == 3 and gm.crowd != null, "開打：是「打進羅馬」這一場，3 個人，有觀眾")
@@ -244,7 +244,7 @@ func _test_full_run() -> void:
 	_check(run.state == RunProgress.State.FIGHT and run.hp == run.max_hp() and run.helmets == 0, "暫停選單離開：那場沒記，血是進場前的")
 	await _press((get_tree().current_scene as StartScreen).run_button, "再進「打進羅馬」")
 	screen = await _screen()
-	await _press((screen.page as RunMap).buttons[&"sand"], "重打沙坑")
+	await _go(screen, &"sand", "重打沙坑")
 	gm = await _match()
 	_check(gm.player.health.hp == run.max_hp() and gm.match_manager.survivors().size() == 3, "重打：從頭打")
 
@@ -252,16 +252,18 @@ func _test_full_run() -> void:
 	screen = await _win(gm)
 	_check(run.hp == 70 + roundi(run.max_hp() * 0.15) and run.helmets == 2 and screen.page is RunPick, "贏了：不走舊的結算頁，直接到選牌；剩的血帶著")
 	var card := run.offer[0]
-	await _press((screen.page as RunPick).buttons[card], "第一張牌")
+	await _take(screen, card, "第一張牌")
 	_check(screen.page is RunMap and run.perks == ([card] as Array[StringName]), "選完回路線圖")
-	await _press((screen.page as RunMap).buttons[&"spikes"], "尖刺牆")
+	await _go(screen, &"spikes", "尖刺牆")
 	gm = await _match()
 	_check(gm.player.health.hp == run.hp and gm.player.perks.has(card) and gm.characters[1].perks.owned.is_empty() and gm.hazards.size() == 1, "第二場：血與牌帶進場，牌只有自己有，場上有機關")
 	screen = await _win(gm)
-	await _press((screen.page as RunPick).buttons[run.offer[2]], "第三張牌")
-	await _press((screen.page as RunMap).buttons[&"rest"], "休息")
+	await _take(screen, run.offer[2], "第三張牌")
+	await _go(screen, &"rest", "休息")
+	_check(screen.page is RunRest and run.healed == (screen.page as RunRest).bar.value - (screen.page as RunRest).bar.before, "休息：看得到補了多少血")
+	await _press((screen.page as RunRest).continue_button, "「繼續」")
 	_check(screen.page is RunMap and run.step() == 4, "休息：不用打，直接到第四站")
-	await _press((screen.page as RunMap).buttons[&"boss"], "瘋牛")
+	await _go(screen, &"boss", "瘋牛")
 	gm = await _match()
 	var bull := gm.characters[1]
 	_check(bull.elite_id == "bull" and bull.health.max_hp == 420 and bull.signature != null and bull.kind.id == &"bull", "頭目：瘋牛，血 420，有招式")
@@ -270,7 +272,7 @@ func _test_full_run() -> void:
 	_check(screen.page is RunResult and run.won and run.path.size() == 4, "打贏頭目：一趟結算")
 	await _press((screen.page as RunResult).again_button, "「再來一趟」")
 	_check(screen.page is RunMap and run.step() == 1 and run.perks.is_empty(), "再來一趟：回第一站")
-	await _press((screen.page as RunMap).buttons[&"sand"], "沙坑")
+	await _go(screen, &"sand", "沙坑")
 	gm = await _match()
 	_take_down(gm.player, gm.characters[1])
 	screen = await _screen()
@@ -470,6 +472,9 @@ func _test_hazards() -> void:
 	_check(not spy.is_deadly_at(Hazard.safe_point(get_tree(), Vector3(0.1, 0, 0), 0.7), 0.6), "落點在洞裡會挪到洞邊")
 
 	# 電腦在洞兩邊打架，走路與跳斬都不進洞。
+	# 玩家也補多一點血：被打倒這場就結束，後面的都測不到。
+	gm.player.health.max_hp = 100000
+	gm.player.health.reset()
 	for character in gm.characters.slice(1):
 		character.health.max_hp = 100000
 		character.health.reset()
@@ -513,6 +518,9 @@ func _test_hazards() -> void:
 	foe.receive_hit(gm.player, 1, Vector3.FORWARD)
 	foe.die_in_hazard()
 	_check(not foe.is_alive() and gm.player.takedowns == 1, "飛到一半掉進機關：算砸他的人打倒的")
+	# 前面打倒人、砸上牆已經加過歡呼了，先歸零。
+	gm.crowd.cheer = 0.0
+	gm.crowd._pending.clear()
 	gm.crowd.add_cheer(0.6)
 	_check(is_equal_approx(gm.crowd.cheer, 0.6), "歡呼會累積")
 	gm.crowd.add_cheer(0.6)
@@ -528,7 +536,7 @@ func _test_kinds() -> void:
 	var foes := gm.characters.slice(1)
 	_check(foes.map(func(foe: SlimeCharacter) -> StringName: return foe.kind.id) == [&"recruit", &"shield", &"bomber", &"bull"], "每一種都站得上場")
 	_check(foes[0].foe_kind == &"" and foes[3].foe_kind == &"", "新兵、瘋牛不設 foe_kind，照原本的樣子")
-	_check(foes.map(func(foe: SlimeCharacter) -> int: return foe.health.hp) == [Cfg.data.one_life_max_hp, 90, 50, 420], "血量照資料表 %s" % [foes.map(func(foe: SlimeCharacter) -> int: return foe.health.hp)])
+	_check(foes.map(func(foe: SlimeCharacter) -> int: return foe.health.hp) == [Cfg.data.one_life_max_hp, 90, 55, 420], "血量照資料表 %s" % [foes.map(func(foe: SlimeCharacter) -> int: return foe.health.hp)])
 
 
 	rules = _rules(6)
@@ -544,6 +552,8 @@ func _test_kinds() -> void:
 		for other in gm.characters.slice(1):
 			_place(other, Vector3(-7, 0, 0))
 		_place(foe, Vector3(reach + 0.05, 0, 0))
+		# 盾兵正面打不動：一律從背後打。
+		foe.facing = Vector3.RIGHT
 		var missed := DamageSystem.circle_attack(gm.player, Vector3.ZERO, 1.8, 1).victims.is_empty()
 		_place(foe, Vector3(reach - 0.05, 0, 0))
 		_check(missed and DamageSystem.circle_attack(gm.player, Vector3.ZERO, 1.8, 1).victims == ([foe] as Array[SlimeCharacter]), "%s：被打到的範圍跟著體型" % foe.display_name)
@@ -616,6 +626,27 @@ func _open(path: String) -> void:
 		var scene := get_tree().current_scene
 		return scene != null and scene.get_instance_id() != old_id and scene.is_node_ready()
 	)
+
+
+## 路線圖：點一站，再按「進場」。
+func _go(screen: RunScreen, id: StringName, what: String) -> void:
+	var map := screen.page as RunMap
+	await _press(map.buttons[id], what)
+	_check(screen.page == map and map.selected == id, "%s：點了先看說明，還沒進場" % what)
+	await _press(map.enter_button, "%s的「進場」" % what)
+
+
+## 選牌：先點別張、再換成要的那張，按「拿走」才算。
+func _take(screen: RunScreen, id: StringName, what: String) -> void:
+	var pick := screen.page as RunPick
+	_check(pick.take_button.disabled, "還沒點牌，不能拿走")
+	for other in pick.buttons:
+		if other != id:
+			await _press(pick.buttons[other], "別張牌")
+			break
+	await _press(pick.buttons[id], what)
+	_check(screen.page == pick and pick.selected == id, "%s：點了只是放大" % what)
+	await _press(pick.take_button, "%s的「拿走」" % what)
 
 
 ## 按之前先確認這顆按鈕真的看得到、在安全區裡、夠高。

@@ -125,6 +125,9 @@ func _ready() -> void:
 			rules.enemy_kinds[i] if i < rules.enemy_kinds.size() else &"", ENEMY_TEAM if rules.enemies_allied else 0
 		)
 
+	if rules.enemies_allied:
+		add_child(TeamTurns.create(ENEMY_TEAM))
+
 	camera_rig = CameraRig.new()
 	camera_rig.name = "CameraRig"
 	add_child(camera_rig)

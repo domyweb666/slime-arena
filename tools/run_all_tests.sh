@@ -19,13 +19,17 @@ one league 300 --headless res://scenes/debug/LeagueTest.tscn -- --menutest-leagu
 one career 300 --headless res://scenes/debug/CareerTest.tscn -- --autotest-career
 one run 300 --headless res://scenes/debug/RunTest.tscn -- --autotest-run
 one skill 300 --headless --fixed-fps 60 res://scenes/debug/SkillTest.tscn -- --autotest-skill
-one foekind 300 --headless --fixed-fps 60 res://scenes/debug/FoeKindTest.tscn -- --autotest-foe-kind
 one ragdoll 400 --headless --fixed-fps 60 res://scenes/debug/RagdollTest.tscn -- --autotest-ragdoll
 one elite 500 --headless --fixed-fps 60 res://scenes/debug/EliteTest.tscn -- --autotest-elite
 one elitelook 300 --headless --fixed-fps 60 res://scenes/debug/EliteLookTest.tscn -- --autotest-elitelook
 one eliteintro 300 --headless --fixed-fps 60 res://scenes/debug/EliteIntroTest.tscn -- --autotest-eliteintro --elite-intro
 one sudden 400 --headless --fixed-fps 60 res://scenes/debug/SuddenTest.tscn -- --autotest-sudden
 one arena 300 --resolution 1280x720 res://scenes/debug/ArenaTest.tscn -- --autotest-arena
+one foekind 300 --headless --fixed-fps 60 res://scenes/debug/FoeKindTest.tscn -- --autotest-foe-kind
 one rules 200 --headless res://scenes/debug/RulesTest.tscn -- --autotest-rules
 one ach 300 --headless res://scenes/debug/AchievementTest.tscn -- --achievementtest
+one perk 400 --headless --fixed-fps 60 res://scenes/debug/PerkTest.tscn -- --autotest-run
+one hazard 500 --headless --fixed-fps 60 res://scenes/debug/HazardTest.tscn -- --autotest-hazard
+one crowd 400 --headless --fixed-fps 60 res://scenes/debug/CrowdTest.tscn -- --autotest-crowd
+one kind 300 --headless --fixed-fps 60 res://scenes/debug/KindTest.tscn -- --autotest-kind
 echo ALLDONE
