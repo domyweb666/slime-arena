@@ -15,7 +15,7 @@
 已提交：地基、觀眾（雞腿、木桶、戰鼓）、路線圖／選牌／休息／結算畫面、8 張牌、五種對手與主角頭目的造型、大塊頭／瘦猴／矛兵的跳法（`963fe26`）
 
 還沒提交：
-- **機關**（做完、畫面看過）：`scripts/arena/hazards/`、`shaders/hazard_*`、HazardTest。重跑結果看 `.autotest/onelife-rules/m_haz.log`，0 失敗就提交。之前 6 項失敗是撞到別人存檔，不是壞掉
+- 機關：已提交，HazardTest 36 項全過
 - **敵人與瘋牛**（子代理還在做）：`scripts/run/kinds/`、`scripts/run/team_turns.gd`（同隊輪流出手）、`game_manager.gd` 一行、KindTest。最後可能還在調難度；看檔案與 `.autotest/onelife-rules/k*.log`
 - 共用：`run_test.gd`、`tools/run_all_tests.sh`（最後一起提交）
 
