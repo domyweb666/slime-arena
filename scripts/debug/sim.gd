@@ -1331,7 +1331,7 @@ func _career_record(won: bool) -> Dictionary:
 		return {}
 	return {
 		"stage": _career_index + 1, "owned": _career.owned, "levels": _career.levels, "won": won,
-		"takedowns": _chars[0].takedowns, "loot": _career_loot + (CareerData.LOOT_WIN if won else 0),
+		"takedowns": _chars[0].takedowns, "loot": maxi(_career_loot + (CareerData.LOOT_WIN if won else 0), CareerData.LOOT_LEAST),
 	}
 
 

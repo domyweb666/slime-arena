@@ -12,6 +12,8 @@ var stage := 0
 ## 打倒人拿到幾個、贏了多拿幾個。
 var takedown_loot := 0
 var win_loot := 0
+## 拿太少時補幾個（CareerData.LOOT_LEAST）。
+var extra_loot := 0
 var recorded := false
 
 var _player: SlimeCharacter
@@ -28,7 +30,7 @@ func setup(match_manager: MatchManager, player: SlimeCharacter, career: CareerPr
 
 
 func loot() -> int:
-	return takedown_loot + win_loot
+	return takedown_loot + win_loot + extra_loot
 
 
 func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, _eliminated: bool) -> void:
@@ -46,4 +48,7 @@ func _record(winner: SlimeCharacter) -> void:
 	if winner == _player:
 		win_loot = CareerData.LOOT_WIN
 		loot_gained.emit(win_loot, null)
+	extra_loot = maxi(CareerData.LOOT_LEAST - loot(), 0)
+	if extra_loot > 0:
+		loot_gained.emit(extra_loot, null)
 	progress.record_match(loot(), winner == _player)

@@ -7,6 +7,8 @@ extends RefCounted
 const LOOT_NORMAL := 1
 const LOOT_ELITE := 3
 const LOOT_WIN := 2
+## 打完一場至少拿幾個（不夠就補到這麼多）：剛開始就輸的人也買得起最便宜的東西。
+const LOOT_LEAST := 2
 
 const ARENA_NAME := "沙坑"
 const ARENA_DIAMETER := 16.0
@@ -23,7 +25,7 @@ const STAGES: Array[Dictionary] = [
 enum Kind { SKILL, BOOK, GEAR, ABILITY }
 
 ## 招式多少錢。招式表多了新的、這裡還沒寫，就用 SKILL_PRICE_DEFAULT。
-const SKILL_PRICES: Dictionary[String, int] = {"whirl": 4, "shield": 5, "spear": 6}
+const SKILL_PRICES: Dictionary[String, int] = {"whirl": 4, "spear": 5, "shield": 6}
 const SKILL_PRICE_DEFAULT := 6
 ## 會改變跳斬的三張卡（LeagueData.CARDS 的 id），買了就一直有效。
 const BOOK_PRICES: Dictionary[String, int] = {"shock": 7, "chain": 8, "double": 10}

@@ -195,15 +195,15 @@ func _test_full_run() -> void:
 	_take_down(gm, gm.characters[1], gm.player)
 	await _lose(gm)
 	var progress := CareerProgress.current()
-	_check(progress.helmets == CareerData.LOOT_NORMAL and progress.stage == 0 and progress.fights == 1, "輸了：打倒的那 %d 個留著，還是第一關" % CareerData.LOOT_NORMAL)
+	_check(progress.helmets == CareerData.LOOT_LEAST and progress.stage == 0 and progress.fights == 1, "輸了：打倒一個，補到最少的 %d 個，還是第一關" % CareerData.LOOT_LEAST)
 	_check(CareerProgress.load_saved().helmets == progress.helmets, "輸了：存好了")
-	var shop := await _to_shop(gm, 1, "輸了")
+	var shop := await _to_shop(gm, CareerData.LOOT_LEAST, "輸了")
 	_check(shop.stage_label.text == "沙坑 第 1 關／共 5 關" and shop.fight_button.text == "開打", "輸了：商店寫重打第一關")
 	_check(shop.tab == CareerShop.Tab.SKILL and shop.cards.size() == PlayerSkill.SKILLS.size() + CareerData.BOOK_PRICES.size(), "商店：先看到招式這一頁")
 
 	# 買不起：按了不會買。
 	await _press(shop.cards["whirl"].button, "買不起的旋風斬")
-	_check(progress.owned.is_empty() and progress.helmets == CareerData.LOOT_NORMAL, "買不起：按了不會扣也不會拿到")
+	_check(progress.owned.is_empty() and progress.helmets == CareerData.LOOT_LEAST, "買不起：按了不會扣也不會拿到")
 	await _press(shop.fight_button, "「開打」")
 	gm = await _match()
 

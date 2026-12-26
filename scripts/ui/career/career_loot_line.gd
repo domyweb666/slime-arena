@@ -23,6 +23,8 @@ func _init(loot: CareerMatch) -> void:
 	var how := "打倒對手 +%d" % loot.takedown_loot
 	if loot.win_loot > 0:
 		how += "，贏了 +%d" % loot.win_loot
+	if loot.extra_loot > 0:
+		how += "，上場 +%d" % loot.extra_loot
 	words.add_child(_outlined(how, WORDS_SIZE, ResultSkin.current().text))
 	words.add_child(_outlined(_next_words(loot), WORDS_SIZE, ResultSkin.current().text))
 
