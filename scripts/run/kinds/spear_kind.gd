@@ -1,3 +1,19 @@
-extends EnemyKind
-## 獵人（第二段，還沒做：現在什麼都沒改，照新兵打）。第 8 站的頭目。規格第三節「獵人」。招式現在是舊聯賽的（spear_move.gd），要照 bull_kind.gd 的做法換成頭目版。
-## 血量、名字在 RunData.KINDS；怎麼接、哪些檔不准碰看 docs/第二段-接點說明.md。
+extends "res://scripts/run/kinds/boss_kind.gd"
+## 獵人（頭目）：丟矛把人拉到面前，矛要自己去撿，撿回來之前不能跳斬也不能再丟。矛射得中他自己的小兵。
+## 血剩一半往地上一砸，之後帶兩支矛，一次連丟兩支。
+
+const Throw := preload("res://scripts/run/kinds/spear_throw.gd")
+## 頭目版改的參數，其他照 EliteData 的獵人。他有兩個幫手，所以矛比較不痛。
+const CHANGES := {"damage": 25}
+
+
+func _move_script() -> GDScript:
+	return Throw
+
+
+func _changes() -> Dictionary:
+	return CHANGES
+
+
+func _on_changed() -> void:
+	(move as Throw).mad = true

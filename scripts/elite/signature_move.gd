@@ -32,6 +32,8 @@ var target: SlimeCharacter
 var dizzy := false
 ## 出過幾次招（電腦用它分辨是不是同一次）。
 var casts := 0
+## 頭目換招的那一下（roar）：原地停著、打不斷、地上沒有紅區。聯賽的菁英不會用到。
+var roaring := false
 ## 電腦給：把落點拉回安全區裡（point -> point）。沒給就不管。
 var keep_safe := Callable()
 
@@ -89,7 +91,7 @@ func progress() -> float:
 
 ## 出招中挨打不會被打斷（照樣扣血）。預設只有警示的時候打得斷。
 func is_armored() -> bool:
-	return phase == Phase.ACTIVE
+	return phase == Phase.ACTIVE or roaring
 
 
 func is_airborne() -> bool:
@@ -154,6 +156,25 @@ func start(at: SlimeCharacter = null) -> bool:
 	return true
 
 
+## 頭目換招的那一下：原地停 seconds 秒，停完照平常繼續打（冷卻最多剩 next_wait 秒）。不算一次出招，冷卻不重算。
+## 現在不能動、或別人正在出招，就回傳 false，下一幀再叫。
+func roar(seconds: float, next_wait: float) -> bool:
+	if phase != Phase.NONE or not _character.can_act() or _character.is_invulnerable() or _someone_else_casting():
+		return false
+	roaring = true
+	cooldown_left = minf(cooldown_left, next_wait)
+	casts += 1
+	_start_frame = Engine.get_process_frames()
+	target = null
+	direction = _character.facing
+	_character.slash.interrupt()
+	_character.velocity = Vector3.ZERO
+	_character.state = SlimeCharacter.State.SKILL
+	_enter(Phase.WARN, seconds)
+	GameEvents.move_started.emit(_character)
+	return true
+
+
 # ---------- 角色每幀呼叫 ----------
 
 func tick(delta: float) -> void:
@@ -169,6 +190,11 @@ func update_cast(delta: float) -> void:
 		finish()
 		return
 	phase_time += delta
+	if roaring:
+		_character.velocity = Vector3.ZERO
+		if phase_time >= phase_length:
+			finish()
+		return
 	match phase:
 		Phase.WARN:
 			_update_warn(delta)
@@ -207,6 +233,7 @@ func _clean() -> void:
 	area = null
 	target = null
 	dizzy = false
+	roaring = false
 	_character.visual_height = 0.0 if is_airborne() else _character.visual_height
 	_dealt.clear()
 	_touched.clear()

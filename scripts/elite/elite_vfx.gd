@@ -102,7 +102,7 @@ func _draw_action() -> void:
 						var a := here + Vector3(cos(turn - i * 0.2), 0.0, sin(turn - i * 0.2)) * wide + Vector3.UP * (0.35 + 0.65 * level)
 						var b := here + Vector3(cos(turn - i * 0.2 - 0.2), 0.0, sin(turn - i * 0.2 - 0.2)) * wide + Vector3.UP * (0.35 + 0.65 * level)
 						_line(a, b, 0.34 - i * 0.03, Color(IRON, 0.75 - i * 0.08))
-		"wall":
+		"wall" when not _move.roaring:
 			var half := deg_to_rad(float(_move.data["angle"]) * 0.5)
 			var flash := clampf(1.0 - float(_move.get(&"since_block")) / BLOCK_FLASH, 0.0, 1.0)
 			for i in 10:

@@ -1,3 +1,25 @@
-extends EnemyKind
-## 鐵牆（第二段，還沒做：現在什麼都沒改，照新兵打）。第 8 站的頭目。規格第三節「鐵牆」。招式現在是舊聯賽的（guard_move.gd），要照 bull_kind.gd 的做法換成頭目版。
-## 血量、名字在 RunData.KINDS；怎麼接、哪些檔不准碰看 docs/第二段-接點說明.md。
+extends "res://scripts/run/kinds/boss_kind.gd"
+## 鐵牆（頭目）：舉盾慢慢逼近，正面砸他會被彈開，要砸背後或兩側；舉完往前撞。
+## 血剩一半把盾往地上一砸，之後盾擊變成一整圈、盾舉得比較短（撞得更勤）。
+
+const Guard := preload("res://scripts/run/kinds/wall_guard.gd")
+## 頭目版改的參數，其他照 EliteData 的鐵牆。他有兩個幫手，所以盾擊比較不痛；紅色最少亮 0.6 秒。
+const CHANGES := {"damage": 20, "red": 0.6}
+## 換招之後：盾最多舉 2 秒，舉滿 1 秒有人貼到面前就撞。
+const LATE_CHANGES := {"warn": 2.0, "hold_min": 1.0}
+
+
+func _move_script() -> GDScript:
+	return Guard
+
+
+func _changes() -> Dictionary:
+	return CHANGES
+
+
+func _late_changes() -> Dictionary:
+	return LATE_CHANGES
+
+
+func _on_changed() -> void:
+	(move as Guard).mad = true

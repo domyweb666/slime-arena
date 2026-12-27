@@ -1,3 +1,23 @@
-extends EnemyKind
-## 冠軍（第二段，還沒做：現在什麼都沒改，照新兵打）。第 8 站的頭目。規格第三節「冠軍」。招式現在是舊聯賽的（champion_move.gd），要照 bull_kind.gd 的做法換成頭目版。
-## 血量、名字在 RunData.KINDS；怎麼接、哪些檔不准碰看 docs/第二段-接點說明.md。
+extends "res://scripts/run/kinds/boss_kind.gd"
+## 冠軍（頭目）：連跳三次，第三次落地放一圈往外擴的震波，跳起來就過得去。
+## 血剩一半往地上一砸，之後更常出招（EliteData 的 hurt_wait），震波連放兩圈。
+
+const Leap := preload("res://scripts/run/kinds/champion_leap.gd")
+## 頭目版改的參數，其他照 EliteData 的冠軍。他有兩個幫手，所以每一下比較不痛；第一個紅圈最少亮 0.6 秒。
+## wave_gap 是換招後兩圈震波中間預告幾秒。
+const CHANGES := {"damage": 20, "wave_damage": 15, "warn": 0.6, "wave_gap": 0.7}
+
+
+func _move_script() -> GDScript:
+	return Leap
+
+
+func _changes() -> Dictionary:
+	return CHANGES
+
+
+func _on_changed() -> void:
+	var leap := move as Leap
+	leap.mad = true
+	# 停著的那一下演砸地的動作（造型看 jump 決定演起跳還是砸地）。
+	leap.jump = int(leap.data["jumps"])

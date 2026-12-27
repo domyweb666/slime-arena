@@ -35,4 +35,5 @@ one crowd 400 --headless --fixed-fps 60 res://scenes/debug/CrowdTest.tscn -- --a
 one kind 300 --headless --fixed-fps 60 res://scenes/debug/KindTest.tscn -- --autotest-kind
 one rule2 400 --headless --fixed-fps 60 res://scenes/debug/Rule2Test.tscn -- --autotest-rule2
 one boon 300 --headless --fixed-fps 60 res://scenes/debug/BoonTest.tscn -- --autotest-run
+one boss 400 --headless --fixed-fps 60 res://scenes/debug/BossTest.tscn -- --autotest-boss
 echo ALLDONE
