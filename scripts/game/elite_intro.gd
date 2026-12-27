@@ -189,7 +189,7 @@ func _build_plate() -> void:
 	_plate = PanelContainer.new()
 	_plate.name = "Plate"
 	_plate.custom_minimum_size.x = PLATE_WIDTH
-	_plate.add_theme_stylebox_override(&"panel", UiStyle.panel(PLATE_PAD.x, PLATE_PAD.y))
+	_plate.add_theme_stylebox_override(&"panel", Kit.box(KitColors.Tone.DARK, Kit.BIG_RADIUS, Kit.BIG_DEPTH, Kit.BIG_LIP, Kit.BIG_BORDER, PLATE_PAD))
 	column.add_child(_plate)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", GAP)
@@ -203,25 +203,22 @@ func _build_plate() -> void:
 	words.alignment = BoxContainer.ALIGNMENT_CENTER
 	words.add_theme_constant_override(&"separation", GAP_SMALL)
 	row.add_child(words)
-	_name_label = _add_label(words, NAME_FONT_SIZE, UiStyle.text())
+	_name_label = _add_label(words, NAME_FONT_SIZE, KitColors.BOSS_NAME)
 	_name_label.name = "Name"
-	_name_label.add_theme_font_override(&"font", LeagueStyle.TITLE_FONT)
-	_line_label = _add_label(words, LINE_FONT_SIZE, UiStyle.text())
+	_line_label = _add_label(words, LINE_FONT_SIZE, KitColors.WHITE)
 	_line_label.name = "Line"
 
-	var hint := _add_label(column, SKIP_FONT_SIZE, UiStyle.chip_text())
+	var hint := Kit.plate(SKIP_TEXT, KitColors.Tone.DARK, SKIP_FONT_SIZE)
 	hint.name = "SkipHint"
-	hint.text = SKIP_TEXT
 	hint.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	hint.add_theme_stylebox_override(&"normal", UiStyle.capsule())
+	column.add_child(hint)
 	SafeArea.changed.connect(_apply_safe_area)
 	_apply_safe_area()
 
 
 func _add_label(parent: Control, font_size: int, color: Color) -> Label:
 	var label := Label.new()
-	label.add_theme_font_size_override(&"font_size", font_size)
-	UiStyle.plain_text(label, color)
+	Kit.style_text(label, font_size, color)
 	parent.add_child(label)
 	return label
 
