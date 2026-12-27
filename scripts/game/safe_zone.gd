@@ -64,6 +64,8 @@ var _started_rounds := 0
 var _announce_at: Array[float] = []
 var _shrink_at: Array[float] = []
 var _shrink_end_at: Array[float] = []
+## 小擂台（hold_at）：圈固定是場地的幾倍；0 是照時刻表縮。
+var _held_ratio := 0.0
 
 
 func setup(match_manager: MatchManager) -> void:
@@ -103,6 +105,13 @@ func _process(delta: float) -> void:
 		burn_outsiders(delta)
 
 
+## 小擂台：圈從現在起固定是場地的 ratio 倍、圓心在場地中心，馬上畫出來，之後不預告也不再縮。圈外照平常扣血。
+func hold_at(ratio: float) -> void:
+	assert(ratio > 0.0 and ratio <= 1.0, "固定的圈要比場地小：%.2f" % ratio)
+	_held_ratio = ratio
+	_update_circle(_elapsed())
+
+
 ## 重新抽每一圈的圓心。開場呼叫一次；測試也會呼叫，多抽幾次檢查每次都合規矩。
 func plan_rounds() -> void:
 	_round_centers.clear()
@@ -128,6 +137,8 @@ func round_center(k: int) -> Vector3:
 
 ## 對戰過了 elapsed 秒時，安全區半徑應該是多少。
 func radius_at(elapsed: float) -> float:
+	if _held_ratio > 0.0:
+		return ArenaBounds.radius * _held_ratio
 	var started := _rounds_reached(_shrink_at, elapsed)
 	if started == 0:
 		return _full_radius()
@@ -137,6 +148,8 @@ func radius_at(elapsed: float) -> float:
 
 ## 對戰過了 elapsed 秒時，安全區圓心在哪（世界座標）。
 func center_at(elapsed: float) -> Vector3:
+	if _held_ratio > 0.0:
+		return global_position
 	var started := _rounds_reached(_shrink_at, elapsed)
 	if started == 0:
 		return global_position
@@ -258,14 +271,14 @@ func _pick_round_center(previous_center: Vector3, reach: float, round_radius: fl
 func _update_circle(elapsed: float) -> void:
 	radius = radius_at(elapsed)
 	center = center_at(elapsed)
-	Knockback.zone_shrinking = _rounds_reached(_shrink_at, elapsed) > 0
+	Knockback.zone_shrinking = _held_ratio > 0.0 or _rounds_reached(_shrink_at, elapsed) > 0
 	var pending := _pending_round(elapsed)
 	has_next = pending >= 0
 	if has_next:
 		next_radius = radius_of_round(pending)
 		next_center = round_center(pending)
 	# 第一次預告之前整個場地都安全，圈不用畫出來。
-	_plane.visible = _rounds_reached(_announce_at, elapsed) > 0
+	_plane.visible = _held_ratio > 0.0 or _rounds_reached(_announce_at, elapsed) > 0
 	var local_center := center - global_position
 	var local_next := next_center - global_position
 	_material.set_shader_parameter(&"zone_center", Vector2(local_center.x, local_center.z))
@@ -279,6 +292,8 @@ func _update_circle(elapsed: float) -> void:
 
 ## 已經預告、還沒縮完的那一圈；沒有就回傳 -1。
 func _pending_round(elapsed: float) -> int:
+	if _held_ratio > 0.0:
+		return -1
 	for k in round_count():
 		if elapsed >= _announce_at[k] and elapsed < _shrink_end_at[k]:
 			return k
@@ -286,6 +301,8 @@ func _pending_round(elapsed: float) -> int:
 
 
 func _emit_round_signals(elapsed: float) -> void:
+	if _held_ratio > 0.0:
+		return
 	var announced := _rounds_reached(_announce_at, elapsed)
 	var started := _rounds_reached(_shrink_at, elapsed)
 	# 時間往回調（只有測試會這樣做）就直接對齊，不發訊號。
