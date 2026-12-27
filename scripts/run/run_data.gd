@@ -176,14 +176,16 @@ const PERKS: Array[Dictionary] = [
 	{"id": &"risk_giant", "name": "超大一跳", "line": "砸的圈兩倍大，只能存一跳", "school": &"risk", "rarity": Rarity.LEGEND, "ready": false, "not_with": [&"combo_store", &"combo_four"]},
 ]
 
-## 跳斬的強化：就是原本的五本技能書（SkillBook，效果在 JumpSlash 與 DamageSystem）。打贏瘋牛後抽三個擺出來選一個，這一趟帶著，一次只帶一個。
-## 名字與說明照 SkillBook；怎麼套到玩家身上在 Boons.apply。
+## 跳斬的強化：就是原本的五本技能書（SkillBook），打贏瘋牛後抽三個擺出來選一個，這一趟帶著，一次只帶一個。
+## 名字照 SkillBook；line 是選強化那一頁的一句說明；怎麼套到玩家身上在 Boons.apply，一場裡的效果在 BoonEffect。
+## 現在的跳斬是存兩格、砸中還一格，二段、致命、連鎖照原本的書會沒感覺或太強，各多一個數字：
+## second_radius 二段送的那一跳圈大幾倍；big_hit 致命砸到頭目、帶隊的人時改扣多少血；fast_jumps 連鎖打倒人之後接下來幾跳是瞬發。
 const BOONS: Array[Dictionary] = [
-	{"id": &"boon_instant", "book": SkillBook.Type.INSTANT},
-	{"id": &"boon_double", "book": SkillBook.Type.DOUBLE},
-	{"id": &"boon_shock", "book": SkillBook.Type.SHOCK},
-	{"id": &"boon_lethal", "book": SkillBook.Type.LETHAL},
-	{"id": &"boon_chain", "book": SkillBook.Type.CHAIN},
+	{"id": &"boon_instant", "book": SkillBook.Type.INSTANT, "line": "一按就到，對手來不及躲"},
+	{"id": &"boon_double", "book": SkillBook.Type.DOUBLE, "line": "跳完馬上能再跳一下，這一下圈更大", "second_radius": 1.4},
+	{"id": &"boon_shock", "book": SkillBook.Type.SHOCK, "line": "被你砸中的人，落地會暈住"},
+	{"id": &"boon_lethal", "book": SkillBook.Type.LETHAL, "line": "每站第一下砸中的小兵直接倒下，頭目扣一大段血", "big_hit": 150},
+	{"id": &"boon_chain", "book": SkillBook.Type.CHAIN, "line": "打倒人就補滿，下一跳一按就到", "fast_jumps": 1},
 ]
 
 ## 對手：hp 是 0 就用那一站的 opponent_hp（帶隊的人再乘 EliteData 的倍率）。行為腳本在 EnemyKind.BEHAVIORS。boss 是頭目。
