@@ -76,7 +76,7 @@ func _test_table() -> void:
 	var first := RunData.STATIONS.slice(0, 6)
 	_check(first.map(func(e: Dictionary) -> StringName: return e["id"]) == [&"sand", &"spikes", &"pit", &"hard", &"rest", &"boss"] and first.map(func(e: Dictionary) -> int: return e.get("opponent_hp", 0)) == [100, 110, 110, 110, 0, 90] and first.map(func(e: Dictionary) -> float: return e.get("zone_pace", 0.0)) == [0.4, 0.3, 0.3, 0.3, 0.0, 0.6] and RunData.kind(&"bull")["hp"] == 420, "前四站的數字沒動")
 	_check(RunData.BOONS.map(func(e: Dictionary) -> SkillBook.Type: return e["book"]) == Array(SkillBook.all_types()), "強化就是五本技能書")
-	_check(RunData.PERKS.size() == 20 and RunData.open_perks([]).size() == 8 and RunData.PERKS.filter(func(e: Dictionary) -> bool: return e["name"] == "待定").size() == 2, "牌 20 格：做好的 8 張抽得到，兩格待定")
+	_check(RunData.PERKS.size() == 20 and RunData.open_perks([]).size() == 20 and RunData.PERKS.filter(func(e: Dictionary) -> bool: return e["name"] == "待定").size() == 0, "牌 20 張都做好了，抽得到，沒有待定")
 	_check(RunData.FINAL_BOSSES.all(RunData.is_boss_kind) and RunData.is_boss_kind(&"bull") and not RunData.is_boss_kind(&"triple") and not RunData.is_boss_kind(&"recruit"), "頭目是瘋牛、鐵牆、獵人、冠軍；帶隊的人不算")
 
 
@@ -298,12 +298,14 @@ func _test_offers() -> void:
 	rng.seed = 11
 	var owned: Array[StringName] = []
 	var sizes: Array[int] = []
-	for i in 9:
+	for i in 24:
 		var offer := RunData.draw_offer(rng, owned)
 		sizes.append(offer.size())
 		if not offer.is_empty():
 			owned.append(offer[0])
-	_check(sizes == [3, 3, 3, 3, 3, 3, 2, 1, 0], "牌快抽完：有幾張給幾張，不會當掉 %s" % [sizes])
+	# 20 張裡「超大一跳」跟「多存一跳」「存四跳」只能拿一邊，所以拿得完的是 18 或 19 張。
+	var last := sizes.find(0)
+	_check(last == owned.size() and owned.size() in [18, 19] and sizes.slice(0, 14).all(func(size: int) -> bool: return size == 3) and sizes.slice(0, last).all(func(size: int) -> bool: return size >= 1) and RunData.open_perks(owned).is_empty(), "牌快抽完：有幾張給幾張，不會當掉 %s" % [sizes])
 	_clean()
 	var run := RunProgress.load_saved()
 	for entry in RunData.open_perks([]):
@@ -495,6 +497,9 @@ func _write(text: String) -> void:
 func _take_down(victim: SlimeCharacter, by: SlimeCharacter) -> void:
 	victim.invuln_left = 0.0
 	victim.receive_hit(by, victim.health.max_hp, Vector3.RIGHT)
+	# 手上有「擋下致命一擊」的人第一下不算，再補一下。
+	if victim.is_alive():
+		victim.receive_hit(by, victim.health.max_hp, Vector3.RIGHT)
 
 
 func _win(gm: GameManager) -> RunScreen:

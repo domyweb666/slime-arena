@@ -677,6 +677,9 @@ func _settle(characters: Array[SlimeCharacter]) -> void:
 func _take_down(victim: SlimeCharacter, by: SlimeCharacter) -> void:
 	victim.invuln_left = 0.0
 	victim.receive_hit(by, victim.health.max_hp, Vector3.RIGHT)
+	# 手上有「擋下致命一擊」的人第一下不算，再補一下。
+	if victim.is_alive():
+		victim.receive_hit(by, victim.health.max_hp, Vector3.RIGHT)
 
 
 func _win(gm: GameManager) -> RunScreen:
