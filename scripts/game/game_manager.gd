@@ -256,6 +256,8 @@ func _ready() -> void:
 	pause_menu.restart_requested.connect(_restart)
 	pause_menu.home_requested.connect(_go_home)
 	add_child(pause_menu)
+	if run != null:
+		pause_menu.use_run_labels()
 	if career != null:
 		hud.add_child(CareerHud.new(self))
 	# 畫面外的對手、縮圈往哪走的箭頭掛在 HUD 底下。
@@ -449,11 +451,21 @@ func _release_held_mouse() -> void:
 	get_viewport().push_input(event, true)
 
 
+## 「打進羅馬」一條命，不能用進場前的血重打同一站：整趟從第 1 站重來，這一場打倒人的頭盔不算，也不算倒下一次。
+## 勝負已經記了就不清，直接回路線圖。其他玩法照舊重打同一場。
 func _restart() -> void:
+	if run != null:
+		if not run_match.recorded:
+			run.start_again()
+		_go_run()
+		return
 	_leave(get_tree().reload_current_scene)
 
 
+## 「打進羅馬」打到一半回主畫面就是放棄這一趟：照倒下記（勝負已經記了就不會再記）。
 func _go_home() -> void:
+	if run_match != null:
+		run_match.give_up()
 	_leave(get_tree().change_scene_to_file.bind(START_SCENE_PATH))
 
 

@@ -1,7 +1,8 @@
 class_name RunProgress
 extends RefCounted
 ## 「打進羅馬」這一趟走到哪：走過的站、現在的血、手上的牌、待選的三張、頭盔。存在 user://run.cfg，讀寫只在這支。
-## 每走一步就存。打到一半關掉或離開：存的還是進場前的血，回來只能重打那一場。
+## 每走一步就存。打到一半把 App 整個關掉：存的還是進場前的血，回來只能重打那一場。
+## 從暫停選單走不會這樣：「整趟重來」是 start_again()，「放棄這趟」照倒下記（GameManager、RunMatch.give_up）。
 ## 存檔壞掉的處理跟 CareerProgress 一樣：大聲報錯、壞的那份另外留著、從頭開始；搬不走就不再存。
 
 ## MAP 看路線圖選站；FIGHT 正在打（或打到一半離開，要重打 station）；PICK 贏了還沒選牌；RESULT 這一趟結束。

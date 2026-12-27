@@ -1,5 +1,5 @@
 extends Node
-## 「打進羅馬」的測試（正常遊玩不會載入）：資料表、抽牌規則、存檔與壞檔、從開始畫面走完一趟、中途離開重打、
+## 「打進羅馬」的測試（正常遊玩不會載入）：資料表、抽牌規則、存檔與壞檔、從開始畫面走完一趟、暫停選單的整趟重來與放棄這趟、
 ## 分隊、一對一、沒隊伍時照舊、不出問號箱那些、牌的鉤子有沒有接到、機關的避開與通知、每一種對手。
 ## 用法：godot --headless --path . res://scenes/debug/RunTest.tscn -- --autotest-run
 
@@ -81,6 +81,7 @@ func _run() -> void:
 	_clean()
 	RunProgress.forget()
 	await _test_full_run()
+	await _test_pause_menu()
 	await _test_teams()
 	await _test_duel()
 	await _test_no_team()
@@ -235,19 +236,6 @@ func _test_full_run() -> void:
 	_check(gm.player.health.max_hp == run.max_hp() and gm.characters[1].health.max_hp == 100 and gm.characters[1].kind.id == &"recruit" and gm.player.kind == null, "血量照資料表，對手有種類、玩家沒有")
 	_check(not gm.book_spawner.is_processing() and not gm.item_spawner.is_processing() and not gm.finisher_director.is_processing() and not gm.hud.item_button.visible, "不出問號箱、技能書、必殺球，道具鈕藏起來")
 
-	# 打到一半離開。
-	gm.player.health.hp = 33
-	_take_down(gm.characters[1], gm.player)
-	gm.pause_match()
-	gm.pause_menu.home_requested.emit()
-	await _until(func() -> bool: return get_tree().current_scene is StartScreen and get_tree().current_scene.is_node_ready())
-	_check(run.state == RunProgress.State.FIGHT and run.hp == run.max_hp() and run.helmets == 0, "暫停選單離開：那場沒記，血是進場前的")
-	await _press((get_tree().current_scene as StartScreen).run_button, "再進「打進羅馬」")
-	screen = await _screen()
-	await _go(screen, &"sand", "重打沙坑")
-	gm = await _match()
-	_check(gm.player.health.hp == run.max_hp() and gm.match_manager.survivors().size() == 3, "重打：從頭打")
-
 	gm.player.health.hp = 70
 	screen = await _win(gm)
 	_check(run.hp == 70 + roundi(run.max_hp() * 0.15) and run.helmets == 2 and screen.page is RunPick, "贏了：不走舊的結算頁，直接到選牌；剩的血帶著")
@@ -280,6 +268,95 @@ func _test_full_run() -> void:
 	await _press((screen.page as RunResult).home_button, "「回主畫面」")
 	await _until(func() -> bool: return get_tree().current_scene is StartScreen)
 	_check(get_tree().current_scene is StartScreen, "回得到主畫面")
+
+
+# ---------- 暫停選單：一條命，不能重打同一站 ----------
+
+## 贏過沙坑、拿了一張牌，尖刺牆打到一半（血剩 5、打倒一個人）按暫停。
+func _pause_mid_fight() -> GameManager:
+	_clean()
+	RunProgress.forget()
+	var run := RunProgress.current()
+	run.enter(&"sand")
+	run.finish_fight(true, 60, 2, 2)
+	run.pick(run.offer[0])
+	run.enter(&"spikes")
+	await _open(MATCH)
+	var gm := await _match()
+	gm.player.health.hp = 5
+	_take_down(gm.characters[1], gm.player)
+	gm.pause_match()
+	await get_tree().process_frame
+	_check(get_tree().paused and gm.pause_menu.visible and gm.run == run and gm.run_match.loot > 0, "尖刺牆打到一半暫停得了")
+	return gm
+
+
+## 等到換成別的場景（不管換到哪一個）。
+func _next_scene(old_id: int) -> Node:
+	await _until(func() -> bool:
+		var scene := get_tree().current_scene
+		return scene != null and scene.get_instance_id() != old_id and scene.is_node_ready()
+	)
+	return get_tree().current_scene
+
+
+func _test_pause_menu() -> void:
+	# 整趟重來。
+	var gm := await _pause_mid_fight()
+	var run := RunProgress.current()
+	var menu := gm.pause_menu
+	_check(menu.restart_button.text == "整趟重來" and menu.home_button.text == "放棄這趟", "打進羅馬的暫停選單寫「整趟重來」「放棄這趟」（現在是「%s」「%s」）" % [menu.restart_button.text, menu.home_button.text])
+	var old_id := gm.get_instance_id()
+	await _press(menu.restart_button, "「整趟重來」")
+	var scene := await _next_scene(old_id)
+	var replay := scene as GameManager
+	_check(replay == null, "整趟重來：不會重打同一站" + ("" if replay == null else "（重打了%s，血從 5 變回 %d）" % [replay.station["name"], replay.player.health.hp]))
+	var screen := scene as RunScreen
+	_check(screen != null and screen.page is RunMap and (screen.page as RunMap).buttons.keys() == [&"sand"], "整趟重來：回路線圖，只有第 1 站能按")
+	_check(run.state == RunProgress.State.MAP and run.step() == 1 and run.perks.is_empty() and run.hp == run.max_hp() and run.helmets == 0, "整趟重來：牌、血、進度都清掉（第 %d 站、%d 張牌、血 %d）" % [run.step(), run.perks.size(), run.hp])
+	_check(run.runs == 0 and run.helmets_total == 2, "整趟重來：不算倒下一次，這一場打倒人的頭盔不算（%d 趟、頭盔共 %d）" % [run.runs, run.helmets_total])
+	var saved := RunProgress.load_saved()
+	_check(saved.state == RunProgress.State.MAP and saved.path.is_empty() and saved.perks.is_empty() and saved.hp == saved.max_hp(), "整趟重來：存檔也是從第 1 站開始")
+	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, 1.0), "整趟重來：沒暫停、速度 1")
+	if screen != null:
+		await _go(screen, &"sand", "重來後的沙坑")
+		gm = await _match()
+		_check(gm.station["id"] == &"sand" and gm.player.health.hp == run.max_hp() and gm.player.perks.owned.is_empty(), "整趟重來：第 1 站滿血、沒有牌進場")
+
+	# 放棄這趟。
+	gm = await _pause_mid_fight()
+	run = RunProgress.current()
+	var loot := gm.run_match.loot
+	await _press(gm.pause_menu.home_button, "「放棄這趟」")
+	await _until(func() -> bool: return get_tree().current_scene is StartScreen and get_tree().current_scene.is_node_ready())
+	_check(run.state == RunProgress.State.RESULT and not run.won and run.runs == 1 and run.helmets_total == 2 + loot, "放棄這趟：照倒下記，這一趟結束，打倒人的頭盔留著（狀態 %d、%d 趟、血 %d）" % [run.state, run.runs, run.hp])
+	saved = RunProgress.load_saved()
+	_check(saved.state == RunProgress.State.RESULT and saved.choices().is_empty() and not saved.enter(&"spikes") and not saved.enter(&"sand"), "放棄這趟：存檔也是結束，哪一站都進不去")
+	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, 1.0), "放棄這趟：沒暫停、速度 1")
+	await _press((get_tree().current_scene as StartScreen).run_button, "放棄後再進「打進羅馬」")
+	screen = await _screen()
+	_check(screen.page is RunResult, "放棄這趟：回來是結算，不能接著打（現在能去：%s，血 %d）" % [run.choices().map(func(e: Dictionary) -> StringName: return e["id"]), run.hp])
+	if screen.page is RunResult:
+		await _press((screen.page as RunResult).again_button, "放棄後的「再來一趟」")
+		_check(screen.page is RunMap and run.step() == 1 and run.perks.is_empty() and run.hp == run.max_hp(), "放棄後再來一趟：第 1 站、滿血、沒有牌")
+
+	# 不是「打進羅馬」：照舊。
+	var state_before := run.state
+	var runs_before := run.runs
+	gm = await _open_match(_rules(4))
+	_check(gm.run == null and gm.pause_menu.restart_button.text == "重新開始" and gm.pause_menu.home_button.text == "回主畫面", "其他模式的暫停選單：字照舊")
+	gm.player.health.hp = 5
+	_take_down(gm.characters[1], gm.player)
+	gm.pause_match()
+	old_id = gm.get_instance_id()
+	await _press(gm.pause_menu.restart_button, "其他模式的「重新開始」")
+	await _next_scene(old_id)
+	gm = await _match()
+	_check(gm.run == null and gm.match_manager.is_running() and gm.match_manager.survivors().size() == 4 and gm.player.health.hp == gm.player.health.max_hp, "其他模式的重新開始：照舊重打同一場")
+	gm.pause_match()
+	await _press(gm.pause_menu.home_button, "其他模式的「回主畫面」")
+	await _until(func() -> bool: return get_tree().current_scene is StartScreen and get_tree().current_scene.is_node_ready())
+	_check(get_tree().current_scene is StartScreen and run.state == state_before and run.runs == runs_before, "其他模式的回主畫面：照舊，沒動到「打進羅馬」的進度")
 
 
 # ---------- 規則 ----------

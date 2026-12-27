@@ -1,7 +1,7 @@
 class_name RunMatch
 extends Node
 ## 「打進羅馬」的一場：數玩家打倒人拿到幾個頭盔，分出勝負的那一刻把輸贏、剩幾滴血寫回 RunProgress。
-## 只聽 MatchManager，不改任何規則。打到一半離開，這個節點跟著場景一起不見，什麼都不記。
+## 只聽 MatchManager，不改任何規則。打到一半從暫停選單回主畫面是放棄（give_up，照倒下記）；App 被整個關掉才什麼都不記。
 
 ## 多拿了 gained 個。from 是被打倒的那個人；贏了站上多給的是 null。
 signal loot_gained(gained: int, from: SlimeCharacter)
@@ -26,6 +26,11 @@ func setup(match_manager: MatchManager, player: SlimeCharacter, progress: RunPro
 	# 勝負一定就記，不等決勝特寫播完：這時關掉遊戲也算數。
 	match_manager.decisive_kill.connect(func(_victim, _killer, winner: SlimeCharacter) -> void: _record(winner))
 	match_manager.match_ended.connect(_record)
+
+
+## 打到一半放棄這一趟：照倒下記，這一趟結束，打倒人的頭盔留著。勝負已經記了就不動。
+func give_up() -> void:
+	_record(null)
 
 
 func _on_death_resolved(victim: SlimeCharacter, killer: SlimeCharacter, _eliminated: bool) -> void:

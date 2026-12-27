@@ -3,6 +3,7 @@ extends CanvasLayer
 ## 暫停選單（GameManager 建、開、關）：畫面壓暗，中間一條「暫停」的標題緞帶，下面三顆大按鈕：繼續／重新開始／回主畫面。
 ## 停不停住遊戲是 GameManager 的事，這裡只發訊號。
 ## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：只有「繼續」是綠的，另外兩顆是白的。
+## 「打進羅馬」一條命、不能重打同一站：GameManager 會叫 use_run_labels()，後兩顆的字換成「整趟重來」「放棄這趟」。
 
 signal resume_requested
 signal restart_requested
@@ -11,6 +12,8 @@ signal home_requested
 ## 蓋在 HUD（1）與決勝特寫（2）上面。
 const LAYER := 3
 const TITLE_TEXT := "暫停"
+const RUN_RESTART_TEXT := "整趟重來"
+const RUN_HOME_TEXT := "放棄這趟"
 const TITLE_FONT_SIZE := 49
 ## 按鈕多大（含底下的厚度）、主要那顆與其他兩顆的字多大、按鈕彼此隔多遠、標題跟第一顆隔多遠。
 const BUTTON_SIZE := Vector2(340.0, 92.0)
@@ -61,6 +64,12 @@ func open() -> void:
 
 func close() -> void:
 	hide()
+
+
+## 「打進羅馬」的對戰：只換後兩顆的字，按下去發的訊號一樣，做什麼由 GameManager 決定。
+func use_run_labels() -> void:
+	restart_button.text = RUN_RESTART_TEXT
+	home_button.text = RUN_HOME_TEXT
 
 
 func _apply_safe_area() -> void:
