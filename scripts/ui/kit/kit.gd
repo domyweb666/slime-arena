@@ -14,6 +14,7 @@ extends RefCounted
 ##   頁面底色 add_child(Kit.backdrop())                             # 蓋在場地上用 Kit.backdrop(false)
 ##   面板     panel.add_theme_stylebox_override(&"panel", Kit.box(T.CREAM))
 ##   場地上的字 var label := Kit.label("第 1 站", 23)               # 白字加深色描邊
+##   輸入框   Kit.style_field(line_edit)                            # 白色色塊、深色字
 ## 自己在 _draw 裡畫：Kit.draw_ball()（圓鈕）、Kit.draw_text()（描邊字）、Kit.draw_bar()（血條）。
 ## 色塊（KitBox）的厚度畫在方框裡面最下面那一截，排版時不用另外留位置。
 
@@ -102,6 +103,17 @@ static func style_text(control: Control, font_size: int, color := KitColors.WHIT
 	control.add_theme_color_override(&"font_color", color)
 	control.add_theme_color_override(&"font_outline_color", KitColors.OUTLINE)
 	control.add_theme_constant_override(&"outline_size", outline_for(font_size) if outline < 0 else outline)
+
+
+## 把輸入框（LineEdit）設成新介面的樣子：白色的色塊、深色粗描邊、深色字。
+static func style_field(edit: LineEdit, font_size := 28) -> void:
+	for state: StringName in [&"normal", &"focus", &"read_only"]:
+		edit.add_theme_stylebox_override(state, box(Tone.WHITE, RADIUS, DEPTH, 0.0, BORDER, Vector2(12.0, 0.0)))
+	edit.add_theme_font_size_override(&"font_size", font_size)
+	edit.add_theme_color_override(&"font_color", KitColors.OUTLINE)
+	edit.add_theme_color_override(&"caret_color", KitColors.OUTLINE)
+	edit.add_theme_color_override(&"font_selected_color", KitColors.OUTLINE)
+	edit.add_theme_color_override(&"selection_color", KitColors.FIELD_SELECTION)
 
 
 ## 直接壓在場地或深色底上的字：白字加深色描邊。

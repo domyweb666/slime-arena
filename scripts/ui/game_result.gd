@@ -1,11 +1,12 @@
 class_name GameResult
 extends Control
 ## 對戰結束畫面「場上慶祝」：鏡頭推近真的場地，前幾名在上面慶祝或難過（ResultStage），字與按鈕疊在兩邊。
-## 外觀是聯賽那一套（LeagueStyle）：紅布標題、木板右欄。聯賽的場次左邊多一行「還要贏幾場」，
-## 贏了大按鈕是去選卡，輸了是再打一次、旁邊可以回聯賽。試玩版「打上去」那一塊是拿到幾個頭盔（CareerLootLine），輸贏大按鈕都是去商店。
-## 左上大字「你贏了！」或「第 N 名」加一句怎麼贏的、倒下時還剩幾人；每隻腳下一塊名牌（名字、擊殺數）；
-## 右邊木板：這場的名次表、這局拿到的成就（沒有就放一個快拿到的），高度跟著內容走；下面是「再來一局」「成就」「回主畫面」。
-## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。版面照設計稿 .uiux/風格與結算-2026-12-24/results.py。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：左上一條標題緞帶、右邊一塊米白面板、下面一顆綠色大按鈕與兩顆白色小按鈕。
+## 聯賽的場次左邊多一行「還要贏幾場」，贏了大按鈕是去選卡，輸了是再打一次、旁邊可以回聯賽。
+## 試玩版「打上去」那一塊是拿到幾個頭盔（CareerLootLine），輸贏大按鈕都是去商店。這兩塊是舊模式的，圖還是舊的。
+## 左上緞帶「你贏了！」或「第 N 名」加一句怎麼贏的、倒下時還剩幾人；每隻腳下一塊名牌（名字、擊殺數）；
+## 右邊面板：這場的名次表、這局拿到的成就（沒有就放一個快拿到的），高度跟著內容走；下面是「再來一局」「成就」「回主畫面」。
+## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。
 
 signal restart_requested
 signal home_requested
@@ -15,29 +16,30 @@ const KILL_ICON_PATH := "ui/icon_kill.png"
 
 ## 離畫面邊多遠（有瀏海的那邊讓開瀏海）。
 const SIDE_MARGIN := 36.0
-const TITLE_Y := 26.0
-const TITLE_SIZE := 64
-## 窄螢幕（16:9）：大字小一點、左邊壓暗淡一點，左邊那隻才不會被蓋住。
+const TITLE_Y := 22.0
+const TITLE_SIZE := 52
+const TITLE_TILT := -2.0
+## 窄螢幕（16:9）：左邊壓暗淡一點，左邊那隻才不會被蓋住。
 const NARROW_WIDTH := 1400.0
-const TITLE_SIZE_NARROW := 54
 const SHADE_NARROW := 0.55
 ## 標題、一句話、聯賽那一行，上下隔多遠。
 const LINE_GAP := 12.0
 const WIN_SIDE := 36.0
-## 右欄後面的木板比字往外多少。
-const BOARD_PAD := Vector2(26.0, 28.0)
+## 右欄後面的面板比字往外多少。
+const BOARD_PAD := Vector2(24.0, 22.0)
+const BOARD_RADIUS := 22.0
 const REASON_SIZE := 26
 const TEXT_OUTLINE := 8
-## 右欄：寬、木板離畫面上緣至少多遠；小標題與內文多大。
+## 右欄：寬、面板離畫面上緣至少多遠；小標題與內文多大。
 const COLUMN_WIDTH := 386.0
-const BOARD_TOP := 18.0
+const BOARD_TOP := 14.0
 const COLUMN_GAP := 12
 const SECTION_GAP := 16.0
 const HEAD_SIZE := 22
 const GOT_NAME_SIZE := 24
-const GOT_BADGE_SIDE := 64.0
-const NEXT_BADGE_SIDE := 60.0
-const BAR_HEIGHT := 14.0
+const GOT_BADGE_SIDE := 60.0
+const NEXT_BADGE_SIDE := 56.0
+const BAR_HEIGHT := 20.0
 ## 一次最多列幾個新成就。
 const MAX_GOT := 2
 ## 名次表：一行多高、最多幾行（人多時前幾名，自己沒排進去就佔最後一行；有新成就要列時少兩行）、數字那兩欄多寬。
@@ -45,9 +47,17 @@ const PLACE_ROW_HEIGHT := 34.0
 const PLACE_ROWS := 6
 const PLACE_ROWS_WITH_GOT := 4
 const PLACE_COUNT_WIDTH := 56.0
-const AGAIN_HEIGHT := 80.0
-const SMALL_HEIGHT := 60.0
-const SMALL_GAP := 16.0
+## 自己那一列底下的亮色塊：比那一列左右多出多少、圓角、描邊。
+const OWN_ROW_GROW := 8.0
+const OWN_ROW_RADIUS := 10.0
+const OWN_ROW_BORDER := 3.0
+## 大按鈕、兩顆小按鈕多高（含底下的厚度）、字多大、彼此隔多遠。
+const AGAIN_HEIGHT := 84.0
+const AGAIN_FONT_SIZE := 38
+const SMALL_HEIGHT := 64.0
+const SMALL_FONT_SIZE := 25
+const SMALL_GAP := 14.0
+const BUTTON_GAP := 16.0
 ## 左右壓暗：左邊從邊緣往右淡掉多寬；右邊從右欄往左多寬開始變暗。
 const LEFT_SHADE := 470.0
 const RIGHT_SHADE_LEAD := 173.0
@@ -76,7 +86,7 @@ var tags: Array[PanelContainer] = []
 
 var _game: GameManager
 var _ui: Control
-var _title: Label
+var _title: KitRibbon
 var _reason: Label
 ## 聯賽那一行：贏了幾場的圓牌＋一句話（不是聯賽就收起來）。
 var _league_line: HBoxContainer
@@ -103,17 +113,16 @@ static func is_narrow() -> bool:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_left_shade = _make_shade(PackedFloat32Array([0.0, 1.0]), PackedFloat32Array([0.88, 0.0]))
-	_right_shade = _make_shade(PackedFloat32Array([0.0, 0.3, 1.0]), PackedFloat32Array([0.0, 0.88, 0.95]))
+	_left_shade = _make_shade(PackedFloat32Array([0.0, 1.0]), PackedFloat32Array([0.8, 0.0]))
+	_right_shade = _make_shade(PackedFloat32Array([0.0, 0.3, 1.0]), PackedFloat32Array([0.0, 0.7, 0.82]))
 	_ui = Control.new()
 	_ui.name = "Ui"
 	_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_ui)
-	_title = _make_label("", TITLE_SIZE, ResultSkin.current().win)
+	_title = Kit.ribbon("", KitColors.Tone.RED, TITLE_SIZE)
 	_title.name = "Title"
-	_title.add_theme_font_override(&"font", LeagueStyle.TITLE_FONT)
-	_title.add_theme_stylebox_override(&"normal", LeagueStyle.banner("").get_theme_stylebox(&"normal"))
+	_title.tilt = TITLE_TILT
 	_ui.add_child(_title)
 	_reason = _make_label("", REASON_SIZE, ResultSkin.current().text)
 	_reason.name = "Reason"
@@ -126,7 +135,7 @@ func _ready() -> void:
 	_board = Panel.new()
 	_board.name = "Board"
 	_board.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_board.add_theme_stylebox_override(&"panel", LeagueStyle.board())
+	_board.add_theme_stylebox_override(&"panel", Kit.box(KitColors.Tone.CREAM, BOARD_RADIUS))
 	_ui.add_child(_board)
 	_column = VBoxContainer.new()
 	_column.name = "Column"
@@ -135,14 +144,17 @@ func _ready() -> void:
 	_ui.add_child(_column)
 
 	var small := Vector2((COLUMN_WIDTH - SMALL_GAP) * 0.5, SMALL_HEIGHT)
-	again_button = _make_button("再來一局", TouchButton.Look.PRIMARY, Vector2(COLUMN_WIDTH, AGAIN_HEIGHT), 34, "AgainButton")
+	again_button = Kit.button("再來一局", KitColors.Tone.GREEN, Vector2(COLUMN_WIDTH, AGAIN_HEIGHT), AGAIN_FONT_SIZE)
+	_add_button(again_button, "AgainButton")
 	again_button.pressed.connect(func() -> void: (league_requested if _league_won() or _game.career != null else restart_requested).emit())
-	achievements_button = _make_button("成就", TouchButton.Look.NORMAL, small, 24, "AchievementsButton")
+	achievements_button = Kit.small_button("成就", KitColors.Tone.WHITE, small, SMALL_FONT_SIZE)
+	_add_button(achievements_button, "AchievementsButton")
 	achievements_button.pressed.connect(_open_page)
-	home_button = _make_button("回主畫面", TouchButton.Look.NORMAL, small, 24, "HomeButton")
+	home_button = Kit.small_button("回主畫面", KitColors.Tone.WHITE, small, SMALL_FONT_SIZE)
+	_add_button(home_button, "HomeButton")
 	home_button.pressed.connect(func() -> void: (league_requested if _game.league != null and not _league_won() else home_requested).emit())
 	SafeArea.changed.connect(_on_area_changed)
-	# 成就說明折成兩行時內容會變高，木板跟著變。
+	# 成就說明折成兩行時內容會變高，面板跟著變。
 	_column.minimum_size_changed.connect(func() -> void:
 		if _game != null:
 			_place()
@@ -167,7 +179,7 @@ func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[Slime
 	var skin := ResultSkin.current()
 	var won := winner == game.player
 	_title.text = "你贏了！" if won else "第 %d 名" % (ranking.find(game.player) + 1)
-	_title.add_theme_color_override(&"font_color", skin.win if won else skin.text)
+	_title.set_tone(KitColors.Tone.RED if won else KitColors.Tone.NAVY)
 	_reason.text = _reason_text(winner)
 	if won and game.career != null and game.career_match.stage == CareerData.STAGES.size() - 1:
 		_title.text = "%s打通了！" % CareerData.ARENA_NAME
@@ -318,40 +330,41 @@ func _add_places(most: int, at: float) -> void:
 	table.add_theme_constant_override(&"separation", 0)
 	_add_row(table, at)
 	var head := _make_place_row(null, false)
-	head.add_child(_place_words("這場名次", HEAD_SIZE, ResultSkin.current().head, 0.0))
+	head.add_child(_place_words("這場名次", HEAD_SIZE, KitColors.CARD_TEXT, 0.0))
 	var with_deaths := _game.match_manager.max_lives() > 1
 	for words: String in ["打倒", "倒下"] if with_deaths else ["打倒"]:
-		head.add_child(_place_words(words, HEAD_SIZE, ResultSkin.current().head, PLACE_COUNT_WIDTH))
+		head.add_child(_place_words(words, HEAD_SIZE, KitColors.CARD_TEXT, PLACE_COUNT_WIDTH))
 	table.add_child(head)
 	var shown := _ranking.slice(0, most)
 	if not shown.has(_game.player):
 		shown[most - 1] = _game.player
 	for character: SlimeCharacter in shown:
 		var own := character == _game.player
-		var color := UiStyle.row_text() if own else ResultSkin.current().text
 		var row := _make_place_row(character, own)
-		row.add_child(_place_words(str(_ranking.find(character) + 1), HEAD_SIZE, color, 26.0))
+		row.add_child(_place_words(str(_ranking.find(character) + 1), HEAD_SIZE, KitColors.OUTLINE, 26.0))
 		row.add_child(LeagueStyle.picture(avatar_of(character), Vector2.ONE * 28.0))
-		row.add_child(_place_words(character.display_name, HEAD_SIZE, color, 0.0))
+		row.add_child(_place_words(character.display_name, HEAD_SIZE, KitColors.OUTLINE, 0.0))
 		var shown_kills := _game.match_manager.shown_kills(character)
 		for count: int in [shown_kills, character.deaths] if with_deaths else [shown_kills]:
-			row.add_child(_place_words(str(count), HEAD_SIZE, color, PLACE_COUNT_WIDTH))
+			row.add_child(_place_words(str(count), HEAD_SIZE, KitColors.OUTLINE, PLACE_COUNT_WIDTH))
 		table.add_child(row)
 
 
+## 名次表的一列。自己那一列底下墊一塊亮黃的色塊。
 func _make_place_row(character: SlimeCharacter, own: bool) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.name = "Place_%s" % ("head" if character == null else character.name)
 	row.custom_minimum_size.y = PLACE_ROW_HEIGHT
 	row.add_theme_constant_override(&"separation", LeagueStyle.GAP_SMALL)
 	if own:
-		row.draw.connect(func() -> void: row.draw_style_box(UiStyle.own_row(), Rect2(Vector2(-6.0, 0.0), row.size + Vector2(12.0, 0.0))))
+		var back := Kit.flat_box(KitColors.PIP, OWN_ROW_RADIUS, OWN_ROW_BORDER)
+		row.draw.connect(func() -> void: row.draw_style_box(back, Rect2(Vector2(-OWN_ROW_GROW, 0.0), row.size + Vector2(OWN_ROW_GROW * 2.0, 0.0))))
 	return row
 
 
 ## 名次表的一格字；width 是 0 就把剩下的寬度佔滿、靠左，太長就切掉。
 func _place_words(text: String, font_size: int, color: Color, width: float) -> Label:
-	var label := _make_label(text, font_size, color)
+	var label := _make_ink(text, font_size, color)
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	label.custom_minimum_size.x = width
 	if width > 0.0:
@@ -383,12 +396,11 @@ func _add_row(row: Control, at: float, sound := &"") -> void:
 
 
 func _make_head(text: String) -> Label:
-	return _make_label(text, HEAD_SIZE, ResultSkin.current().head)
+	return _make_ink(text, HEAD_SIZE, KitColors.CARD_TEXT)
 
 
 ## 圖、名字、怎麼拿的。
 func _make_badge_row(entry: Dictionary, lit: bool) -> HBoxContainer:
-	var skin := ResultSkin.current()
 	var row := HBoxContainer.new()
 	row.name = "Got_%s" % entry["id"]
 	row.add_theme_constant_override(&"separation", 14)
@@ -398,8 +410,8 @@ func _make_badge_row(entry: Dictionary, lit: bool) -> HBoxContainer:
 	words.add_theme_constant_override(&"separation", 0)
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(words)
-	words.add_child(_make_label(entry["name"], GOT_NAME_SIZE, skin.gold if lit else skin.text))
-	var desc := _make_label(entry["desc"], HEAD_SIZE, skin.text)
+	words.add_child(_make_ink(entry["name"], GOT_NAME_SIZE, KitColors.OUTLINE))
+	var desc := _make_ink(entry["desc"], HEAD_SIZE, KitColors.CARD_TEXT)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	words.add_child(desc)
 	return row
@@ -407,7 +419,6 @@ func _make_badge_row(entry: Dictionary, lit: bool) -> HBoxContainer:
 
 ## 圖、名字、幾分之幾、進度條。
 func _make_next_row(entry: Dictionary) -> HBoxContainer:
-	var skin := ResultSkin.current()
 	var amount := Achievements.amount(_progress(), entry)
 	var row := HBoxContainer.new()
 	row.name = "Next_%s" % entry["id"]
@@ -420,33 +431,28 @@ func _make_next_row(entry: Dictionary) -> HBoxContainer:
 	row.add_child(words)
 	var line := HBoxContainer.new()
 	words.add_child(line)
-	var entry_name := _make_label(entry["name"], HEAD_SIZE, skin.text)
+	var entry_name := _make_ink(entry["name"], HEAD_SIZE, KitColors.OUTLINE)
 	entry_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	line.add_child(entry_name)
-	line.add_child(_make_label("%d / %d" % [amount, entry["goal"]], HEAD_SIZE, skin.text))
-	var bar := Panel.new()
+	line.add_child(_make_ink("%d / %d" % [amount, entry["goal"]], HEAD_SIZE, KitColors.OUTLINE))
+	var bar := Kit.bar(Vector2(0.0, BAR_HEIGHT), KitColors.face(KitColors.Tone.YELLOW))
 	bar.name = "Bar"
-	bar.custom_minimum_size.y = BAR_HEIGHT
-	bar.add_theme_stylebox_override(&"panel", UiStyle.flat(skin.bar_back, 7))
+	bar.ratio = float(amount) / float(entry["goal"])
 	words.add_child(bar)
-	var fill := Panel.new()
-	fill.add_theme_stylebox_override(&"panel", UiStyle.flat(skin.bar, 7))
-	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	fill.anchor_right = float(amount) / float(entry["goal"])
-	bar.add_child(fill)
 	return row
 
 
 # ---------- 名牌 ----------
 
+## 腳下的名牌：一塊深色小牌，名字、擊殺的圖、幾個。自己那塊的字是淺綠的。
 func _make_tag(character: SlimeCharacter) -> PanelContainer:
 	var tag := PanelContainer.new()
 	tag.name = "Tag"
-	tag.add_theme_stylebox_override(&"panel", UiStyle.capsule())
+	tag.add_theme_stylebox_override(&"panel", Kit.box(KitColors.Tone.DARK, 12.0, 4.0, 4.0, 3.7, Vector2(12.0, 1.0)))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", 8)
 	tag.add_child(row)
-	var color := ResultSkin.current().own if character == _game.player else UiStyle.skin().count_text
+	var color := ResultSkin.current().own if character == _game.player else KitColors.WHITE
 	row.add_child(_make_plain(character.display_name, color))
 	var icon := TextureRect.new()
 	icon.texture = Art.tex(KILL_ICON_PATH)
@@ -462,7 +468,7 @@ func _make_tag(character: SlimeCharacter) -> PanelContainer:
 func _place_tags() -> void:
 	var camera := _game.camera_rig.camera
 	var left := maxf(SafeArea.left, 0.0) + TAG_GAP
-	var right := _column.position.x - TAG_GAP * 2.0
+	var right := _board.position.x - TAG_GAP * 2.0
 	var placed: Array[Rect2] = []
 	for i in tags.size():
 		var tag := tags[i]
@@ -551,22 +557,21 @@ func _place() -> void:
 	var canvas := SafeArea.canvas_size
 	var left := SafeArea.margin_left(SIDE_MARGIN)
 	var column_x := canvas.x - SafeArea.margin_right(SIDE_MARGIN) - COLUMN_WIDTH
-	_title.add_theme_font_size_override(&"font_size", TITLE_SIZE_NARROW if is_narrow() else TITLE_SIZE)
 	_title.position = Vector2(left, TITLE_Y)
 	_title.reset_size()
 	_reason.reset_size()
 	_reason.position = Vector2(left + 4.0, _title.position.y + _title.size.y + LINE_GAP)
 	_league_line.position = Vector2(left + 4.0, _reason.position.y + _reason.size.y + LINE_GAP)
-	# 木板跟著內容長高，連同下面的按鈕整疊放在畫面中間。
+	# 面板跟著內容長高（最下面多一截自己的厚度），連同下面的按鈕整疊放在畫面中間。
 	_column.size = Vector2(COLUMN_WIDTH, 0.0)
-	var board_height := _column.get_combined_minimum_size().y + BOARD_PAD.y * 2.0
-	var buttons_height := AGAIN_HEIGHT + LeagueStyle.GAP_LARGE + SMALL_HEIGHT
-	var top := maxf((canvas.y - board_height - LeagueStyle.GAP_LARGE - buttons_height) * 0.5, BOARD_TOP)
+	var board_height := _column.get_combined_minimum_size().y + BOARD_PAD.y * 2.0 + Kit.LIP + Kit.DEPTH
+	var buttons_height := AGAIN_HEIGHT + BUTTON_GAP + SMALL_HEIGHT
+	var top := maxf((canvas.y - board_height - BUTTON_GAP - buttons_height) * 0.5, BOARD_TOP)
 	_board.position = Vector2(column_x - BOARD_PAD.x, top)
 	_board.size = Vector2(COLUMN_WIDTH + BOARD_PAD.x * 2.0, board_height)
 	_column.position = Vector2(column_x, top + BOARD_PAD.y)
-	var again_y := top + board_height + LeagueStyle.GAP_LARGE
-	var small_y := again_y + AGAIN_HEIGHT + LeagueStyle.GAP_LARGE
+	var again_y := top + board_height + BUTTON_GAP
+	var small_y := again_y + AGAIN_HEIGHT + BUTTON_GAP
 	again_button.position = Vector2(column_x, again_y)
 	achievements_button.position = Vector2(column_x, small_y)
 	home_button.position = Vector2(column_x + (COLUMN_WIDTH + SMALL_GAP) * 0.5, small_y)
@@ -596,29 +601,31 @@ func _make_shade(offsets: PackedFloat32Array, alphas: PackedFloat32Array) -> Tex
 	return shade
 
 
-func _make_button(label: String, look: TouchButton.Look, button_size: Vector2, font_size: int, button_name: String) -> TouchButton:
-	var button := TouchButton.create(label, look, button_size, font_size)
+func _add_button(button: TouchButton, button_name: String) -> void:
 	button.name = button_name
-	LeagueStyle.dress_button(button, look == TouchButton.Look.PRIMARY)
-	button.size = button_size
+	button.size = button.custom_minimum_size
 	_ui.add_child(button)
-	return button
 
 
+## 壓在場地上的字：白字（或別的亮色）加深色描邊。
 func _make_label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override(&"font_size", font_size)
-	UiStyle.plain_text(label, color)
-	# 壓在場地上，描一圈跟壓暗同色的邊才看得清楚。
-	label.add_theme_constant_override(&"outline_size", TEXT_OUTLINE)
-	label.add_theme_color_override(&"font_outline_color", ResultSkin.current().shade)
+	Kit.style_text(label, font_size, color)
 	return label
 
 
+## 米白面板上的字：深色、不描邊。
+func _make_ink(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	Kit.style_text(label, font_size, color, 0)
+	return label
+
+
+## 名牌（深色小牌）上的字。
 func _make_plain(text: String, color: Color) -> Label:
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override(&"font_size", TAG_SIZE)
-	UiStyle.plain_text(label, color)
+	Kit.style_text(label, TAG_SIZE, color)
 	return label

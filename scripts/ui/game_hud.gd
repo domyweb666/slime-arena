@@ -193,6 +193,7 @@ func _ready() -> void:
 	_build_sticks()
 	_build_books()
 	_build_pause_button()
+	_overlay.corner_plates = [_left_plate, pause_button]
 	_apply_safe_area()
 	SafeArea.changed.connect(_apply_safe_area)
 

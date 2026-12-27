@@ -1,15 +1,17 @@
 class_name AchievementBadge
 extends Control
-## 一個成就的圖：底座是琥珀圓牌，圖案是一張白色的再染色。
-## 圖由 tools/art/style2/8_icons.py 產生。當成 Control 擺，或在別人的 _draw 裡直接叫 AchievementBadge.paint()。
+## 一個成就的圖：底座是一顆有厚度的圓牌（拿到了是黃的、還沒拿到是灰的，Kit.draw_ball），圖案是一張白色的圖染成深色。
+## 圖案由 tools/art/style2/8_icons.py 產生。當成 Control 擺，或在別人的 _draw 裡直接叫 AchievementBadge.paint()。
 
 const DIR := "res://assets/achievements/"
-## 底座的圖蓋住幾單位、圖案的圖蓋住幾單位；side 是底座本身的寬（108 單位）。
-const BASE_UNITS := 120.0
-const ICON_UNITS := 64.0
-const SIDE_UNITS := 108.0
+## side 是整顆圓牌的寬。圖案占圓牌的幾成；底下的厚度、面下緣那條、描邊各是 side 的幾成。
+const ICON_RATIO := 0.56
+const DEPTH_RATIO := 0.07
+const LIP_RATIO := 0.09
+const BORDER_RATIO := 0.045
+const MIN_BORDER := 3.0
 const DOT_RADIUS := 10.0
-const DOT_COLOR := Color("ff6b70")
+const DOT_EDGE := 3.0
 
 var entry: Dictionary
 var lit := true
@@ -33,19 +35,22 @@ func _draw() -> void:
 	paint(self, size * 0.5, minf(size.x, size.y), entry["icon"], lit)
 
 
+## center 是整顆（含底下的厚度）的中心。
 static func paint(canvas: CanvasItem, center: Vector2, side: float, icon: String, is_lit: bool) -> void:
 	var skin := ResultSkin.current()
-	var unit := side / SIDE_UNITS
-	var base := _picture("base_classic_on" if is_lit else "base_classic_off")
-	canvas.draw_texture_rect(base, _square(center, BASE_UNITS * unit * 0.5), false)
-	var picture := _picture("icon_" + icon)
-	canvas.draw_texture_rect(picture, _square(center, ICON_UNITS * unit * 0.5), false, skin.icon_on if is_lit else skin.icon_off)
+	var depth := side * DEPTH_RATIO
+	var radius := (side - depth) * 0.5
+	var tone := KitColors.Tone.YELLOW if is_lit else KitColors.Tone.GRAY
+	var face := Kit.draw_ball(
+		canvas, center - Vector2(0.0, depth * 0.5), radius, tone, 0.0, depth, side * LIP_RATIO, maxf(side * BORDER_RATIO, MIN_BORDER),
+	)
+	canvas.draw_texture_rect(_picture("icon_" + icon), _square(face, side * ICON_RATIO * 0.5), false, skin.icon_on if is_lit else skin.icon_off)
 
 
 ## 還沒看過的小紅點。
 static func paint_dot(canvas: CanvasItem, center: Vector2) -> void:
-	canvas.draw_circle(center, DOT_RADIUS + 1.5, Color.WHITE, true, -1.0, true)
-	canvas.draw_circle(center, DOT_RADIUS - 1.5, DOT_COLOR, true, -1.0, true)
+	canvas.draw_circle(center, DOT_RADIUS + DOT_EDGE * 0.5, KitColors.OUTLINE, true, -1.0, true)
+	canvas.draw_circle(center, DOT_RADIUS - DOT_EDGE * 0.5, KitColors.face(KitColors.Tone.RED), true, -1.0, true)
 
 
 ## 掛在按鈕右上角的小紅點（「成就」鈕：裡面有還沒看過的）。
@@ -54,7 +59,7 @@ static func add_dot(button: Control) -> Control:
 	dot.name = "Dot"
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dot.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	dot.draw.connect(func() -> void: paint_dot(dot, Vector2(-10.0, 8.0)))
+	dot.draw.connect(func() -> void: paint_dot(dot, Vector2(-8.0, 6.0)))
 	button.add_child(dot)
 	return dot
 
@@ -68,4 +73,3 @@ static func _picture(picture_name: String) -> Texture2D:
 
 static func _square(center: Vector2, half: float) -> Rect2:
 	return Rect2(center - Vector2.ONE * half, Vector2.ONE * half * 2.0)
-

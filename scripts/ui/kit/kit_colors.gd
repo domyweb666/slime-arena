@@ -96,6 +96,13 @@ const COOLDOWN := Color(OUTLINE, 0.62)
 const PAGE_CENTER := Color(58.0 / 255.0, 44.0 / 255.0, 150.0 / 255.0, 0.72)
 const PAGE_CORNER := Color(22.0 / 255.0, 14.0 / 255.0, 60.0 / 255.0, 0.9)
 const PAGE_BASE := Color("28203c")
+## 開始畫面蓋在場地上的那一層：比暫停、選牌淡很多，場地與站在上面的角色都還看得清楚（樣張沒有）。
+const START_DIM := Color(22.0 / 255.0, 14.0 / 255.0, 60.0 / 255.0, 0.38)
+## 開始畫面的遊戲名：面、下緣那條（樣張沒有，跟跳斬鈕同一個黃）。
+const TITLE_FACE := Color("ffd21f")
+const TITLE_SHADE := Color("f08a00")
+## 輸入框選起來的字底下那一塊。
+const FIELD_SELECTION := Color("9fd0ff")
 
 
 static func face(tone: Tone) -> Color:

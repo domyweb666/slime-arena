@@ -1,5 +1,6 @@
 extends Node
 ## 選單流程測試（正常遊玩不會載入）：開始畫面、暫停、結算、瀏海避讓、手指壓著搖桿時暫停。
+## 開始畫面 2026-12-27 起只有「打進羅馬」一顆，舊的三個入口藏起來了；暫停與結算要一場對戰才測得到，這裡從藏起來的「單場練習」進去（_open_practice）。
 ## 結算是場上慶祝（ResultStage），成就頁從開始畫面與結算都進得去，改名在開始畫面。
 ## 用法：godot --path . --resolution 1559x720 -- --menutest --art=flat --safe-area=108,0,108,38
 ##       godot --path . --resolution 1280x720 -- --menutest --art=flat
@@ -65,7 +66,7 @@ func _test_license_page() -> void:
 	var opened_at := Time.get_ticks_msec()
 	await _tap(start.license_button)
 	print("[menutest] 授權頁打開花了 %d 毫秒" % (Time.get_ticks_msec() - opened_at))
-	_check(page.visible and not start.league_button.is_visible_in_tree(), "點「授權」打開授權頁，選單收起來")
+	_check(page.visible and not start.run_button.is_visible_in_tree(), "點「授權」打開授權頁，選單收起來")
 	_check_layout("授權頁")
 	var text := ""
 	for node in page.scroll.find_children("*", "", true, false):
@@ -90,14 +91,38 @@ func _test_license_page() -> void:
 	_check(page.scroll.scroll_vertical > 100, "授權頁用手指捲得動（捲了 %d）" % page.scroll.scroll_vertical)
 	await _shot("0b_license_scrolled")
 	await _tap(page.back_button)
-	_check(not page.visible and start.league_button.is_visible_in_tree(), "授權頁點「返回」回到開始畫面")
+	_check(not page.visible and start.run_button.is_visible_in_tree(), "授權頁點「返回」回到開始畫面")
 
 
 func _test_start_screen() -> void:
 	var start := await _wait_start()
-	# 先選簡單，等一下改成困難，才看得出真的有存。
 	await _shot("1_start")
-	await _tap(start.practice_button)
+	_check(start.run_button.is_visible_in_tree() and start.run_button.text == "打進羅馬", "開始畫面：主按鈕是「打進羅馬」")
+	var old_shown := PackedStringArray()
+	for button: TouchButton in [start.career_button, start.league_button, start.practice_button]:
+		if button.is_visible_in_tree():
+			old_shown.append(button.text)
+	_check(old_shown.is_empty(), "開始畫面：只有「打進羅馬」一個入口，舊的三個不顯示 %s" % "、".join(old_shown))
+	# 手指壓在藏起來的按鈕原本的位置：它不能收到。放開當成取消，免得那個位置剛好有別的按鈕。
+	var held := false
+	for button: TouchButton in [start.career_button, start.league_button, start.practice_button]:
+		var at := _center(button)
+		_touch(TAP_FINGER, at, true)
+		await _frames(2)
+		held = held or button.is_held()
+		var up := InputEventScreenTouch.new()
+		up.index = TAP_FINGER
+		up.position = get_viewport().get_final_transform() * at
+		up.pressed = false
+		up.canceled = true
+		Input.parse_input_event(up)
+		await _frames(2)
+	_check(not held and get_tree().current_scene == start and not start._practice_page.visible, "開始畫面：藏起來的舊入口手指點不到")
+	_check_layout("開始畫面")
+	await _test_rename(start)
+	await _test_page_from_start(start)
+	# 單場練習那一頁（入口藏起來了，程式還在）。先選簡單，等一下改成困難，才看得出真的有存。
+	await _open_practice(start)
 	await _tap(start.difficulty_buttons[MatchSetup.Difficulty.EASY])
 	_check(MatchSetup.load_difficulty() == MatchSetup.Difficulty.EASY, "開始畫面：點「簡單」有存")
 	await _tap(start.difficulty_buttons[MatchSetup.Difficulty.HARD])
@@ -106,10 +131,8 @@ func _test_start_screen() -> void:
 	_check(not MatchSetup.load_elites() and MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD, "開始畫面：菁英選「沒有」有存，難度還在")
 	await _tap(start.elite_buttons[true])
 	_check(MatchSetup.load_elites(), "開始畫面：菁英改回「有」有存")
-	_check_layout("開始畫面")
+	_check_layout("單場練習")
 	await _shot("1b_practice")
-	await _test_rename(start)
-	await _test_page_from_start(start)
 	# 按下去之後滑出按鈕才放開＝取消。
 	var from := _center(start.start_button)
 	_touch(TAP_FINGER, from, true)
@@ -237,7 +260,7 @@ func _test_pause_to_home() -> void:
 		MatchSetup.load_difficulty() == MatchSetup.Difficulty.HARD and start._difficulty == MatchSetup.Difficulty.HARD,
 		"回主畫面：難度還是選在困難",
 	)
-	await _tap(start.practice_button)
+	await _open_practice(start)
 	await _tap(start.start_button)
 
 
@@ -269,7 +292,7 @@ func _test_leave_before_result() -> void:
 	var start := await _wait_start()
 	await _wait(GameHUD.RESULT_DELAY + 0.5)
 	_check(get_tree().current_scene == start, "結算跳出來之前離開：停在開始畫面、沒有報錯")
-	await _tap(start.practice_button)
+	await _open_practice(start)
 	await _tap(start.start_button)
 
 
@@ -440,12 +463,12 @@ func _test_page_from_start(start: StartScreen) -> void:
 	_check(dot.is_visible_in_tree(), "開始畫面：有還沒看過的成就，「成就」鈕上有紅點")
 	await _tap(start.achievements_button)
 	var page := start.achievement_page
-	_check(page.visible and not start.start_button.is_visible_in_tree(), "開始畫面點「成就」打開成就頁，選單收起來")
+	_check(page.visible and not start.run_button.is_visible_in_tree(), "開始畫面點「成就」打開成就頁，選單收起來")
 	_check(page.dots.has("clock") and page.dots.size() == 1, "成就頁：新拿到的有小紅點，看過的沒有")
 	await _check_page(page)
 	await _shot("1b_achievements")
 	await _tap(page.back_button)
-	_check(not page.visible and start.start_button.is_visible_in_tree(), "成就頁點「返回」回到開始畫面")
+	_check(not page.visible and start.run_button.is_visible_in_tree(), "成就頁點「返回」回到開始畫面")
 	_check(not dot.is_visible_in_tree(), "看過成就頁，「成就」鈕上的紅點消失")
 	await _tap(start.achievements_button)
 	_check(page.dots.is_empty() and not AchievementProgress.load_saved().has_unseen(), "再打開一次：小紅點沒了，有存起來")
@@ -541,6 +564,13 @@ func _add_fake_keyboard() -> CanvasLayer:
 
 
 # ---------- 工具 ----------
+
+## 打開「單場練習」那一頁：入口藏起來了（StartScreen.OLD_MODES_SHOWN），直接叫那顆按鈕原本接的動作。
+func _open_practice(start: StartScreen) -> void:
+	start.practice_button.pressed.emit()
+	await _frames(3)
+	_check(start._practice_page.visible and start.start_button.is_visible_in_tree(), "（從藏起來的入口打開單場練習）")
+
 
 ## 現在畫面上看得到的字、按鈕、搖桿都要在安全區裡，按鈕的點擊範圍至少 88、彼此的本體不重疊。
 func _check_layout(where: String) -> void:

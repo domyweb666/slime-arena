@@ -4,19 +4,22 @@ extends CanvasLayer
 ## 清單照 docs/素材授權清單.md 裡「要標的」那幾項；素材有增減，那份跟這裡要一起改。
 ## Godot 與它用到的第三方元件的聲明直接跟引擎拿，換引擎版本會自己跟著變。
 ## 內容很長，第一次打開才建。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：場地壓暗，中間一塊米白面板、深色字，左上白色的「返回」與標題緞帶。
 
 signal closed
 
 const LAYER := 2
 const TITLE_TEXT := "授權"
-const TITLE_FONT_SIZE := 40
+const TITLE_FONT_SIZE := 36
+const TITLE_TILT := -1.5
 const HEADER_FONT_SIZE := 28
 const BODY_FONT_SIZE := 22
 const LEGAL_FONT_SIZE := 18
 const BACK_SIZE := Vector2(140.0, 64.0)
-## 面板離安全區多遠、內容離面板外緣多遠。
+## 面板離安全區多遠、內容離面板的描邊多遠、面板的圓角。
 const SCREEN_MARGIN := 12.0
-const PANEL_PAD := Vector2(48.0, 40.0)
+const PANEL_PAD := Vector2(40.0, 26.0)
+const PANEL_RADIUS := 24.0
 const ITEM_GAP := 8.0
 const SECTION_GAP := 20.0
 ## 網址那一行的高度（要點得到）。
@@ -49,14 +52,10 @@ var _list: VBoxContainer
 
 func _ready() -> void:
 	layer = LAYER
-	var dim := ColorRect.new()
-	dim.color = UiStyle.dim()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
-	var panel_style := UiStyle.panel(PANEL_PAD.x, PANEL_PAD.y)
+	add_child(Kit.backdrop(false))
 	_safe = PanelContainer.new()
 	_safe.name = "LicensePanel"
-	_safe.add_theme_stylebox_override(&"panel", panel_style)
+	_safe.add_theme_stylebox_override(&"panel", Kit.box(KitColors.Tone.CREAM, PANEL_RADIUS, Kit.DEPTH, Kit.LIP, Kit.BORDER, PANEL_PAD))
 	add_child(_safe)
 	SafeArea.changed.connect(_apply_safe_area)
 	_apply_safe_area()
@@ -67,11 +66,14 @@ func _ready() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override(&"separation", int(SECTION_GAP))
 	column.add_child(header)
-	back_button = TouchButton.create("返回", TouchButton.Look.NORMAL, BACK_SIZE, HEADER_FONT_SIZE)
+	back_button = Kit.small_button("返回", KitColors.Tone.WHITE, BACK_SIZE, HEADER_FONT_SIZE)
 	back_button.name = "BackButton"
 	back_button.pressed.connect(close)
 	header.add_child(back_button)
-	header.add_child(_make_label(TITLE_TEXT, TITLE_FONT_SIZE, UiStyle.text()))
+	var title := Kit.ribbon(TITLE_TEXT, KitColors.Tone.RED, TITLE_FONT_SIZE)
+	title.tilt = TITLE_TILT
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(title)
 
 	scroll = ScrollContainer.new()
 	scroll.name = "Scroll"
@@ -141,7 +143,7 @@ func _add_section(title: String, body: String, links: Array) -> void:
 		space.mouse_filter = Control.MOUSE_FILTER_PASS
 		space.custom_minimum_size.y = SECTION_GAP - ITEM_GAP
 		_list.add_child(space)
-	_list.add_child(_make_label(title, HEADER_FONT_SIZE, UiStyle.text()))
+	_list.add_child(_make_label(title, HEADER_FONT_SIZE, KitColors.OUTLINE))
 	if body != "":
 		_list.add_child(_make_wrapped(body, BODY_FONT_SIZE))
 	for link: String in links:
@@ -154,7 +156,8 @@ func _add_section(title: String, body: String, links: Array) -> void:
 		button.custom_minimum_size.y = LINK_HEIGHT
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		button.add_theme_font_size_override(&"font_size", BODY_FONT_SIZE)
-		button.add_theme_color_override(&"font_color", UiStyle.link())
+		for state: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color"]:
+			button.add_theme_color_override(state, KitColors.face(KitColors.Tone.NAVY))
 		_list.add_child(button)
 
 
@@ -163,7 +166,7 @@ func _add_legal(text: String) -> void:
 
 
 func _make_wrapped(text: String, font_size: int) -> Label:
-	var label := _make_label(text, font_size, UiStyle.text())
+	var label := _make_label(text, font_size, KitColors.CARD_TEXT)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	return label
@@ -173,6 +176,5 @@ func _make_label(text: String, font_size: int, color: Color) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.mouse_filter = Control.MOUSE_FILTER_PASS
-	label.add_theme_font_size_override(&"font_size", font_size)
-	label.add_theme_color_override(&"font_color", color)
+	Kit.style_text(label, font_size, color, 0)
 	return label

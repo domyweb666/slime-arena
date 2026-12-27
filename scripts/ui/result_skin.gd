@@ -1,23 +1,21 @@
 class_name ResultSkin
 extends RefCounted
-## 結算「場上慶祝」與成就頁自己的顏色。其他（按鈕、膠囊、字型）照舊問 UiStyle。底都壓暗，所以字一律是淺色。
+## 結算「場上慶祝」與成就頁壓在深色底上的字與圖的顏色，照新介面（KitColors，2026-12-27 B 粗描邊卡通）。
+## 結算右邊那塊米白面板上的字是深色的，直接用 KitColors.OUTLINE、KitColors.CARD_TEXT，不在這裡。
 
-## 左右兩邊壓暗的顏色。
-var shade := Color("1d1009")
-## 贏的大字、一般的字、小標題、強調的字（成就名）。
-var win := Color("ffd98a")
-var text := Color("fbeccb")
-var head := Color("dcc096")
-var gold := Color("ffd98a")
+## 左右兩邊壓暗的顏色、壓在場地上的字的描邊。
+var shade := Color(KitColors.PAGE_CORNER, 1.0)
+## 贏的大字、一般的字、小標題、強調的字（成就名、沒贏時的那一句話）。
+var win := KitColors.WHITE
+var text := KitColors.WHITE
+var head := KitColors.SUB_TEXT
+var gold := KitColors.NUMBER
 ## 自己那塊名牌的字。
-var own := Color("ffd98a")
-## 進度條：滿的、底。
-var bar := Color("d8912c")
-var bar_back := Color("fbeccb", 0.2)
+var own := KitColors.OWN_NAME
 ## 成就圖案亮著、還沒亮的顏色；沒亮的名字。
-var icon_on := Color("fff4d2")
-var icon_off := Color("8f96ab")
-var name_off := Color("cbb38c")
+var icon_on := KitColors.OUTLINE
+var icon_off := Color(KitColors.OUTLINE, 0.55)
+var name_off := Color("a79fd6")
 
 static var _current: ResultSkin
 

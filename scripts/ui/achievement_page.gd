@@ -2,6 +2,8 @@ class_name AchievementPage
 extends CanvasLayer
 ## 成就頁：一排 5 個，點一個在最下面看怎麼拿；一場一場累積的還會寫現在幾分之幾。
 ## 新拿到的右上角有小紅點，打開過這一頁就算看過，下次就沒有了。開始畫面與結算都能進來，返回發 closed，由叫它的人接回去。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：深紫的頁面底色、上面一條標題緞帶、左上白色的「返回」、
+## 選到的那一格墊一塊有亮邊的深色塊、最下面一塊米白的牌子寫怎麼拿。
 
 signal closed
 
@@ -10,16 +12,27 @@ const LAYER := 4
 const COLUMNS := 5
 const CELL := Vector2(259.0, 172.0)
 const FIRST_ROW_Y := 176.0
-const BADGE_SIDE := 100.0
-const NAME_DROP := 84.0
+const BADGE_SIDE := 96.0
+## 圓牌的中心比那一格的中心高多少；名字的中心低多少。
+const BADGE_LIFT := 6.0
+const NAME_DROP := 80.0
 const NAME_SIZE := 23
-## 選到的那一格的框（從底座中心量）。
+## 選到的那一格的框（從那一格的中心量）；框外面的亮邊、亮邊外的深色邊多粗。
 const FRAME := Rect2(-98.0, -62.0, 196.0, 166.0)
-const TITLE_Y := 52.0
-const TITLE_SIZE := 40
-const DETAIL_Y := 662.0
-const DETAIL_SIZE := 26
-const BACK_SIZE := Vector2(132.0, 60.0)
+const FRAME_RADIUS := 20.0
+const FRAME_RING := 4.0
+const FRAME_RING_EDGE := 3.0
+## 標題緞帶的上緣離畫面上緣多遠、字多大、斜幾度。
+const TITLE_TOP := 8.0
+const TITLE_SIZE := 38
+const TITLE_TILT := -1.5
+## 最下面那塊說明：中心多高、整塊多高、字多大、字離左右描邊多遠。
+const DETAIL_Y := 655.0
+const DETAIL_HEIGHT := 46.0
+const DETAIL_SIZE := 24
+const DETAIL_PAD := 22.0
+const BACK_SIZE := Vector2(132.0, 64.0)
+const BACK_FONT_SIZE := 26
 const MARGIN := Vector2(28.0, 18.0)
 
 var progress: AchievementProgress
@@ -29,20 +42,28 @@ var picked := 0
 var dots: Dictionary[String, bool] = {}
 
 var _board: Control
+var _title: KitRibbon
+var _frame: KitBox
+var _detail: KitBox
 
 
 func _ready() -> void:
 	layer = LAYER
-	var back := Panel.new()
-	back.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	back.add_theme_stylebox_override(&"panel", LeagueStyle.board())
-	add_child(back)
+	add_child(Kit.backdrop())
+	_frame = Kit.box(KitColors.Tone.DARK, FRAME_RADIUS, Kit.DEPTH, 0.0)
+	_frame.ring = FRAME_RING
+	_frame.ring_edge = FRAME_RING_EDGE
+	_detail = Kit.box(KitColors.Tone.CREAM, 14.0, 4.0, 4.0, 3.7)
 	_board = Control.new()
 	_board.name = "Board"
 	_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_board.draw.connect(_paint)
 	add_child(_board)
-	back_button = TouchButton.create("返回", TouchButton.Look.NORMAL, BACK_SIZE, 26)
+	_title = Kit.ribbon("成就", KitColors.Tone.RED, TITLE_SIZE)
+	_title.name = "Title"
+	_title.tilt = TITLE_TILT
+	add_child(_title)
+	back_button = Kit.small_button("返回", KitColors.Tone.WHITE, BACK_SIZE, BACK_FONT_SIZE)
 	back_button.name = "BackButton"
 	back_button.pressed.connect(close)
 	add_child(back_button)
@@ -69,7 +90,8 @@ func open(save: AchievementProgress) -> void:
 	if progress.has_unseen():
 		progress.mark_all_seen()
 		progress.save()
-	_board.queue_redraw()
+	_title.text = "成就　%d / %d" % [progress.got_count(), Achievements.LIST.size()]
+	_place()
 	show()
 
 
@@ -95,6 +117,8 @@ func detail_text() -> String:
 
 func _place() -> void:
 	back_button.position = Vector2(SafeArea.margin_left(MARGIN.x), SafeArea.margin_top(MARGIN.y))
+	_title.reset_size()
+	_title.position = Vector2(SafeArea.rect().get_center().x - _title.size.x * 0.5, SafeArea.margin_top(TITLE_TOP))
 	_board.queue_redraw()
 
 
@@ -117,23 +141,20 @@ func _paint() -> void:
 	if progress == null:
 		return
 	var skin := ResultSkin.current()
-	var middle := SafeArea.rect().get_center().x
-	_text("成就　%d / %d" % [progress.got_count(), Achievements.LIST.size()], Vector2(middle, TITLE_Y), TITLE_SIZE, skin.win)
+	var font := _board.get_theme_default_font()
 	for i in Achievements.LIST.size():
 		var entry := Achievements.LIST[i]
 		var got := progress.has(entry["id"])
 		var center := cell_center(i)
 		if i == picked:
-			var frame := UiStyle.flat(Color(skin.bar, 0.17), 24)
-			frame.border_color = skin.gold
-			frame.set_border_width_all(3)
-			_board.draw_style_box(frame, Rect2(center + FRAME.position, FRAME.size))
-		AchievementBadge.paint(_board, center, BADGE_SIDE, entry["icon"], got)
+			_board.draw_style_box(_frame, Rect2(center + FRAME.position, FRAME.size))
+		AchievementBadge.paint(_board, center - Vector2(0.0, BADGE_LIFT), BADGE_SIDE, entry["icon"], got)
 		if dots.has(entry["id"]):
-			AchievementBadge.paint_dot(_board, center + Vector2(42.0, -40.0))
-		_text(entry["name"], center + Vector2(0.0, NAME_DROP), NAME_SIZE, skin.text if got else skin.name_off)
-	_text(detail_text(), Vector2(middle, DETAIL_Y), DETAIL_SIZE, skin.gold)
-
-
-func _text(text: String, center: Vector2, font_size: int, color: Color) -> void:
-	UiStyle.draw_centered_text(_board, _board.get_theme_default_font(), center, text, font_size, color, 6)
+			AchievementBadge.paint_dot(_board, center + Vector2(40.0, -44.0))
+		Kit.draw_text(_board, font, center + Vector2(0.0, NAME_DROP), entry["name"], NAME_SIZE, skin.text if got else skin.name_off)
+	# 最下面：一塊米白的牌子，深色字寫選到的那一個怎麼拿。
+	var words := detail_text()
+	var width := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, DETAIL_SIZE).x + (DETAIL_PAD + _detail.border) * 2.0
+	var plate := Rect2(SafeArea.rect().get_center().x - width * 0.5, DETAIL_Y - DETAIL_HEIGHT * 0.5, width, DETAIL_HEIGHT)
+	_board.draw_style_box(_detail, plate)
+	Kit.draw_text(_board, font, _detail.face_rect(plate).get_center(), words, DETAIL_SIZE, KitColors.OUTLINE, 0)

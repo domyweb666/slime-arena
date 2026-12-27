@@ -36,6 +36,12 @@ static func make(title: String, tone: KitColors.Tone, font_size: int) -> KitRibb
 	return made
 
 
+## 換顏色（結算：贏是紅的、沒贏是深藍的）。
+func set_tone(tone: KitColors.Tone) -> void:
+	_panel.add_theme_stylebox_override(&"panel", Kit.box(tone, 17.0, 6.8, 8.6, Kit.BIG_BORDER, PAD))
+	Kit.style_text(_label, _label.get_theme_font_size(&"font_size"), KitColors.ink(tone), 0 if KitColors.is_light(tone) else -1)
+
+
 ## 進了場景樹才量得到字多大。
 func _ready() -> void:
 	update_minimum_size()

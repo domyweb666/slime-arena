@@ -7,13 +7,15 @@ extends Control
 ## 掛在 GameHUD 底下，由 GameManager 建立。
 
 const MAX_ARROWS := 4
-## 箭頭中心離螢幕邊（或瀏海）多遠、箭頭多大（從中心到尖端，像素）、描邊多粗。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：亮色的面、一圈深色粗描邊、底下露出一截厚度。
+## 箭頭中心離螢幕邊（或瀏海）多遠、箭頭多大（從中心到尖端，像素）、描邊多粗、底下的厚度。
 const EDGE_INSET := 34.0
 const ARROW_SIZE := 17.0
-const OUTLINE := 3.5
+const OUTLINE := Kit.BORDER
+const DEPTH := 4.0
 ## 一個箭頭占的方塊邊長：跟別的東西至少隔開這麼多。
 const ARROW_BOX := 44.0
-## 離按鈕、搖桿和牌子再多留的空：鐵框會往外長 4，其餘是看得出來的間隔（像素）。
+## 離按鈕、搖桿和牌子再多留的空（像素）。
 const HUD_GAP := 12.0
 ## 兩個箭頭之間再多留的空（像素）。
 const ARROW_GAP := 8.0
@@ -78,7 +80,7 @@ func _draw() -> void:
 		_draw_arrow(arrow["at"], arrow["angle"], ARROW_SIZE, character.body_color)
 	if zone_direction != Vector2.ZERO:
 		var at := _camera.unproject_position(_player.visual.middle_point()) + zone_direction * ZONE_ARROW_DISTANCE
-		var color := FlatPalette.CREAM if _zone.is_inside(_player.global_position) else FlatPalette.FX_RED
+		var color := KitColors.WHITE if _zone.is_inside(_player.global_position) else KitColors.face(KitColors.Tone.RED)
 		_draw_arrow(at, zone_direction.angle(), ZONE_ARROW_SIZE, color)
 		_draw_arrow(at - zone_direction * ZONE_ARROW_SIZE * 0.9, zone_direction.angle(), ZONE_ARROW_SIZE * 0.8, color)
 
@@ -196,7 +198,7 @@ func _aim_at_zone() -> void:
 	zone_direction = (on_screen - _camera.unproject_position(here)).normalized()
 
 
-## 一個箭頭：center 是中心、angle 是往哪指。深色描邊，內側帶一個缺口，看得出方向。
+## 一個箭頭：center 是中心、angle 是往哪指。內側帶一個缺口，看得出方向。
 func _draw_arrow(center: Vector2, angle: float, arrow_size: float, color: Color) -> void:
 	var points := PackedVector2Array()
 	for corner: Vector2 in [Vector2(1.0, 0.0), Vector2(-0.8, 0.85), Vector2(-0.4, 0.0), Vector2(-0.8, -0.85)]:
@@ -204,7 +206,9 @@ func _draw_arrow(center: Vector2, angle: float, arrow_size: float, color: Color)
 	var loop := points.duplicate()
 	loop.append(points[0])
 	loop.append(points[1])
-	# 最外面一圈淺色：深色的對手在深色地方也看得到。
-	draw_polyline(loop, Color(FlatPalette.CREAM, 0.85), OUTLINE * 3.2)
-	draw_polyline(loop, UiStyle.halo(), OUTLINE * 2.0)
+	# 先畫往下錯開的一份深色（厚度），再畫描邊與面。
+	var drop := Transform2D(0.0, Vector2(0.0, DEPTH))
+	draw_polyline(drop * loop, KitColors.OUTLINE, OUTLINE * 2.0, true)
+	draw_colored_polygon(drop * points, KitColors.OUTLINE)
+	draw_polyline(loop, KitColors.OUTLINE, OUTLINE * 2.0, true)
 	draw_colored_polygon(points, color)

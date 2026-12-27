@@ -69,6 +69,8 @@ const STUN_FONT_SIZE := 24
 
 ## 畫面上緣中間的時間牌（GameHUD 給）：站在場地上緣時，名牌讓到它下面。
 var top_plate: Control
+## 右上角的牌子（「還剩 N 人」、暫停鈕，GameHUD 給）：站在它們底下的人，名牌一樣往下讓，牌子不動。
+var corner_plates: Array[Control] = []
 ## 時間下面那行提示現在占的一塊（GameHUD 每幀給，沒有就是空的）：別人的名牌先往旁邊讓，讓不開就收起名字，字才不會疊在一起。
 var notice_area := Rect2()
 ## 畫面中間的大橫幅現在占的一塊（SuddenDeathHud 給）：底下的人把名字收起來，才不會只露出半截字。
@@ -232,14 +234,28 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	# 頭目的條與名字大一號，往下多讓那麼多。
 	var bigger := _bar_size(character).y - BAR_SIZE.y + _name_size(character) - NAME_FONT_SIZE
 	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + _mark_room(character) + bigger)
-	if top_plate != null and top_plate.is_visible_in_tree():
-		var plate := top_plate.get_global_rect()
-		var tag := _tag_rect_at(character, anchor)
+	# 上緣的牌子（時間、還剩幾人、暫停鈕）：名牌橫向靠近哪一塊，就往下讓到那一塊的下面；同時靠近好幾塊時讓最多的那一個。
+	var tag := _tag_rect_at(character, anchor)
+	var push := 0.0
+	for control in _plates():
+		var plate := control.get_global_rect()
 		var gap := maxf(plate.position.x - tag.end.x, tag.position.x - plate.end.x)
 		var covered := plate.end.y + PLATE_GAP - tag.position.y
 		if covered > 0.0:
-			anchor.y += covered * clampf(1.0 - gap / PLATE_APPROACH, 0.0, 1.0)
+			push = maxf(push, covered * clampf(1.0 - gap / PLATE_APPROACH, 0.0, 1.0))
+	anchor.y += push
 	return anchor
+
+
+## 現在畫面上緣看得到的牌子：時間牌與右上角那幾塊。
+func _plates() -> Array[Control]:
+	var shown: Array[Control] = []
+	if top_plate != null and top_plate.is_visible_in_tree():
+		shown.append(top_plate)
+	for control in corner_plates:
+		if control.is_visible_in_tree():
+			shown.append(control)
+	return shown
 
 
 ## 身體中心在不在畫面裡（離邊不到 VIEW_MARGIN 像素就算看不到了）。

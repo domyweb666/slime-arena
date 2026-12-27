@@ -168,7 +168,7 @@ func _test_saves() -> void:
 
 func _test_full_run() -> void:
 	await _open(START)
-	await _press((get_tree().current_scene as StartScreen).career_button, "開始畫面的「新玩法：打上去」")
+	await _press_hidden((get_tree().current_scene as StartScreen).career_button, "開始畫面的「新玩法：打上去」")
 	var gm := await _match()
 	_check(gm.career != null and gm.league == null, "第一次玩：直接開打第一關，不先逛商店")
 	_check_match(gm)
@@ -180,7 +180,7 @@ func _test_full_run() -> void:
 	gm.pause_menu.home_requested.emit()
 	await _until(func() -> bool: return get_tree().current_scene is StartScreen)
 	_check(CareerProgress.current().helmets == 0 and CareerProgress.current().fights == 0 and _bytes(CareerProgress.TEST_PATH).is_empty(), "打到一半離開：一個都不給，也不算打過")
-	await _press((get_tree().current_scene as StartScreen).career_button, "再進一次")
+	await _press_hidden((get_tree().current_scene as StartScreen).career_button, "再進一次")
 	gm = await _match()
 
 	# 重新開始也一樣不給。
@@ -353,7 +353,7 @@ func _test_others_untouched() -> void:
 	progress.start_match()
 	await _open(START)
 	var start := get_tree().current_scene as StartScreen
-	await _press(start.practice_button, "「單場練習」")
+	await _press_hidden(start.practice_button, "「單場練習」")
 	await _press(start.start_button, "練習的「開始」")
 	var gm := await _match()
 	_check(gm.career == null and gm.career_match == null and gm.player.health.max_hp == Cfg.data.one_life_max_hp and gm.player.inventory.list().is_empty(), "單場練習：沒吃到試玩版買的東西")
@@ -408,6 +408,15 @@ func _match(old_id := 0) -> GameManager:
 
 
 ## 按之前先確認這顆按鈕真的看得到、在安全區裡、夠高。
+## 舊模式的入口 2026-12-27 起藏起來了（StartScreen.OLD_MODES_SHOWN）：確認畫面上真的看不到，再直接叫它原本接的動作進去，後面照舊測。
+func _press_hidden(button: TouchButton, what: String) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(not button.is_visible_in_tree(), "開始畫面看不到%s（舊入口藏起來了）" % what)
+	button.pressed.emit()
+	await get_tree().process_frame
+
+
 func _press(button: TouchButton, what: String) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame

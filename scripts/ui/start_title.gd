@@ -1,68 +1,61 @@
 class_name StartTitle
 extends Control
-## 開始畫面的門面：青銅鑄的「跳斬大戰」四個字（自己），與站在旁邊的大劍客（make_hero）。
+## 開始畫面的門面：大大的「跳斬大戰」四個字（自己，用 make_title() 建），與站在旁邊的大劍客（make_hero）。
+## 字是新介面的樣子（2026-12-27 B 粗描邊卡通）：亮黃的面、下緣一條橘、一圈深色粗描邊、底下露出一截厚度，整塊斜一點。
 ## 大劍客是真的模型即時擺姿勢，模型、隊伍色改了這裡會跟著變。
 
 const TEXT := "跳斬大戰"
-const SHADER := preload("res://shaders/title_bronze.gdshader")
-const FONT_SIZE := 160
-## 字跟字中心隔多遠、整塊多高、字的中心在哪。
-const SPACING := 174.0
+const FONT_SIZE := 150
+## 字跟字中心隔多遠、整塊多高、字的中心在哪、整塊斜幾度。
+const SPACING := 162.0
 const HEIGHT := 208.0
 const CENTER_Y := 98.0
-## 由底到面一層一層疊：[往右下錯開多少, 描邊多粗, 字的顏色, 描邊的顏色, 是不是青銅面]。
+const TILT := -3.0
+## 描邊多粗（引擎的 outline_size）、底下的厚度、面下緣那條多高。
+const OUTLINE := 36
+const DEPTH := 13.0
+const LIP := 7.0
+## 由底到面一層一層疊：[往下錯開多少, 描邊多粗, 顏色]。
 const LAYERS: Array[Array] = [
-	[Vector2(5.0, 14.0), 26, Color("150b06"), Color("150b06"), false],
-	[Vector2(0.0, 0.0), 26, Color("2a180e"), Color("2a180e"), false],
-	[Vector2(0.0, 7.0), 8, Color("6b3a18"), Color("6b3a18"), false],
-	[Vector2(0.0, 3.0), 8, Color("8a5223"), Color("8a5223"), false],
-	[Vector2(-1.0, -2.0), 6, Color("ffe7a6"), Color("ffe7a6"), false],
-	[Vector2.ZERO, 0, Color.WHITE, Color.WHITE, true],
+	[DEPTH, OUTLINE, KitColors.OUTLINE],
+	[0.0, OUTLINE, KitColors.OUTLINE],
+	[0.0, 0, KitColors.TITLE_SHADE],
+	[-LIP, 0, KitColors.TITLE_FACE],
 ]
 ## 大劍客那一塊多大；畫的時候多畫幾倍，手機上才不會糊。
 const HERO_SIZE := Vector2(430.0, 560.0)
 const HERO_OVERSAMPLE := 2
 const HERO_YAW_DEG := 25.0
 
-var _metal: ShaderMaterial
+
+## 排版用的那一格（放進容器的是它），遊戲名在裡面斜著放：容器會把直接放進去的東西轉回正的。
+static func make_title() -> Control:
+	var slot := Control.new()
+	slot.name = "TitleSlot"
+	slot.mouse_filter = MOUSE_FILTER_IGNORE
+	slot.custom_minimum_size = Vector2(SPACING * TEXT.length(), HEIGHT)
+	slot.size_flags_horizontal = SIZE_SHRINK_CENTER
+	var title := StartTitle.new()
+	title.name = "Title"
+	title.size = slot.custom_minimum_size
+	title.pivot_offset = title.size * 0.5
+	title.rotation_degrees = TILT
+	slot.add_child(title)
+	return slot
 
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
-	custom_minimum_size = Vector2(SPACING * TEXT.length(), HEIGHT)
-	size_flags_horizontal = SIZE_SHRINK_CENTER
-	_metal = ShaderMaterial.new()
-	_metal.shader = SHADER
 	for layer in LAYERS:
 		for i in TEXT.length():
 			_add_letter(i, layer)
-	set_notify_transform(true)
-	_fit_metal.call_deferred()
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_TRANSFORM_CHANGED:
-		_fit_metal()
-
-
-## 青銅的明暗是照字在畫面上的高度畫的。
-func _fit_metal() -> void:
-	var middle := global_position.y + CENTER_Y
-	_metal.set_shader_parameter(&"top", middle - FONT_SIZE * 0.47)
-	_metal.set_shader_parameter(&"bottom", middle + FONT_SIZE * 0.47)
 
 
 func _add_letter(index: int, layer: Array) -> void:
-	var letter := LeagueStyle.label(TEXT[index], FONT_SIZE, layer[2], true)
-	letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	letter.add_theme_constant_override(&"outline_size", layer[1])
-	letter.add_theme_color_override(&"font_outline_color", layer[3])
-	if layer[4]:
-		letter.material = _metal
+	var letter := Kit.label(TEXT[index], FONT_SIZE, layer[2], layer[1])
 	add_child(letter)
 	letter.size = Vector2(SPACING, FONT_SIZE * 1.6)
-	letter.position = Vector2(SPACING * (index + 0.5), CENTER_Y) + layer[0] - letter.size * 0.5
+	letter.position = Vector2(SPACING * (index + 0.5), CENTER_Y + layer[0]) - letter.size * 0.5
 
 
 ## 站著的大劍客（有呼吸的動作），畫在自己的小世界裡，背景是透明的。
@@ -106,7 +99,7 @@ static func make_hero() -> TextureRect:
 ## 腳下一塊淡影子，人才不會像飄著。
 static func _make_hero_shadow() -> TextureRect:
 	var gradient := Gradient.new()
-	gradient.colors = PackedColorArray([Color(LeagueStyle.INK, 0.75), Color(LeagueStyle.INK, 0.0)])
+	gradient.colors = PackedColorArray([Color(KitColors.OUTLINE, 0.75), Color(KitColors.OUTLINE, 0.0)])
 	var texture := GradientTexture2D.new()
 	texture.gradient = gradient
 	texture.fill = GradientTexture2D.FILL_RADIAL

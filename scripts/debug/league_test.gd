@@ -280,7 +280,7 @@ func _test_full_run() -> void:
 	LeagueProgress.forget()
 	await _open(START_SCENE_PATH)
 	var start := get_tree().current_scene as StartScreen
-	await _press(start.league_button, "開始畫面的「進聯賽」")
+	await _press_hidden(start.league_button, "開始畫面的「進聯賽」")
 	var matches := 0
 	for venue_index in LeagueData.VENUES.size():
 		var venue := LeagueData.VENUES[venue_index]
@@ -374,7 +374,7 @@ func _leave_midway(gm: GameManager) -> GameManager:
 	gm.pause_menu.home_requested.emit()
 	await _until(func() -> bool: return get_tree().current_scene is StartScreen)
 	_check(FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH) == before, "打到一半離開：進度檔沒變，不算輸也不算贏，打倒的菁英也不算")
-	await _press((get_tree().current_scene as StartScreen).league_button, "離開後再進聯賽")
+	await _press_hidden((get_tree().current_scene as StartScreen).league_button, "離開後再進聯賽")
 	var screen := await _league()
 	_check(screen.page is LeagueMap, "離開後再進來：直接到場地圖，故事不重播")
 	await _press((screen.page as LeagueMap).fight_button, "重新「開打」")
@@ -504,7 +504,7 @@ func _win(gm: GameManager, venue_index: int, win: int, tag: String) -> void:
 		LeagueProgress.forget()
 		await _press(result.home_button, "贏了之後先「回主畫面」")
 		await _until(func() -> bool: return get_tree().current_scene is StartScreen)
-		await _press((get_tree().current_scene as StartScreen).league_button, "再進聯賽")
+		await _press_hidden((get_tree().current_scene as StartScreen).league_button, "再進聯賽")
 	else:
 		await _press(result.again_button, "贏了之後的大按鈕")
 	if is_final:
@@ -611,7 +611,7 @@ func _test_practice() -> void:
 		await _open(START_SCENE_PATH)
 		var before := FileAccess.get_file_as_bytes(LeagueProgress.TEST_PATH)
 		var start := get_tree().current_scene as StartScreen
-		await _press(start.practice_button, "「單場練習」")
+		await _press_hidden(start.practice_button, "「單場練習」")
 		await _press(start.fighter_buttons[venue["fighters"]], "%d 人" % venue["fighters"])
 		await _press(start.start_button, "練習的「開始」")
 		var gm := await _match()
@@ -653,7 +653,7 @@ func _test_practice_elites() -> void:
 	for venue in LeagueData.VENUES:
 		await _open(START_SCENE_PATH)
 		var start := get_tree().current_scene as StartScreen
-		await _press(start.practice_button, "「單場練習」")
+		await _press_hidden(start.practice_button, "「單場練習」")
 		_check(start._elites == (venue == LeagueData.VENUES[0]), "練習的菁英選項：%s" % ("一開始是有" if venue == LeagueData.VENUES[0] else "重開畫面還是上次選的沒有"))
 		if venue == LeagueData.VENUES[0]:
 			await _press(start.elite_buttons[false], "菁英「沒有」")
@@ -669,7 +669,7 @@ func _test_practice_elites() -> void:
 	_check(_elite_ids(await _match()) == _ids(LeagueProgress.current().venue_data()["elites"]), "練習關掉菁英，聯賽照樣有")
 	await _open(START_SCENE_PATH)
 	var again := get_tree().current_scene as StartScreen
-	await _press(again.practice_button, "「單場練習」")
+	await _press_hidden(again.practice_button, "「單場練習」")
 	await _press(again.elite_buttons[true], "菁英「有」")
 	await _press(again.start_button, "練習的「開始」")
 	_check(MatchSetup.load_elites() and _elite_ids(await _match()) == _ids(["bull"]), "練習：改回「有」，菁英就回來")
@@ -716,6 +716,15 @@ func _match(old_id := 0) -> GameManager:
 
 
 ## 按之前先確認這顆按鈕真的看得到、在安全區裡、夠高（2532×1170 的 88 像素 = 畫布 54.2）。
+## 舊模式的入口 2026-12-27 起藏起來了（StartScreen.OLD_MODES_SHOWN）：確認畫面上真的看不到，再直接叫它原本接的動作進去，後面照舊測。
+func _press_hidden(button: TouchButton, what: String) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(not button.is_visible_in_tree(), "開始畫面看不到%s（舊入口藏起來了）" % what)
+	button.pressed.emit()
+	await get_tree().process_frame
+
+
 func _press(button: TouchButton, what: String) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
