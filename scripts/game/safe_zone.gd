@@ -1,6 +1,6 @@
 class_name SafeZone
 extends Node3D
-## 安全區（縮圈，像 Apex）：照 GameConfig 的縮圈時刻表一圈一圈縮。圈外是一層半透明的毒霧，圈邊一道霧浪。每一圈先預告（地上畫出下一圈的白線），
+## 安全區（縮圈，像 Apex）：照 GameConfig 的縮圈時刻表一圈一圈縮。圈外是一層半透明的毒霧，從圈邊往外漸漸變濃。每一圈先預告（地上畫出下一圈的白線），
 ## 時間到了，圈就從現在的位置與大小一路移動並縮成下一圈。下一圈的圓心每場隨機，
 ## 整圈落在上一圈裡、也整圈落在場地地板上。
 ## 圈外持續扣血：落地的人在圈外（包含被縮進來的圈邊掃到）每隔一段時間扣一次血，圈不認復活無敵；人在空中不扣。
@@ -19,11 +19,10 @@ const ZONE_SHADER := preload("res://shaders/zone.gdshader")
 const LINES_SHADER := preload("res://shaders/zone_lines.gdshader")
 ## 毒霧平面的高度。畫的順序排在影子與地面標記前面，圈外的落點圈、招式警示都看得到。
 const PLANE_HEIGHT := 0.1
-## 圈邊霧浪與下一圈白線的平面，比毒霧再高一點點。
+## 下一圈白線的平面，比毒霧再高一點點。
 const LINES_LIFT := 0.005
-## 毒霧與圈邊霧浪的顏色，要換到 FlatPalette 改。
+## 毒霧的顏色，要換到 FlatPalette 改。
 const OUTSIDE_COLOR := FlatPalette.ZONE_OUTSIDE
-const EDGE_COLOR := FlatPalette.ZONE_EDGE
 ## 全域 shader 參數（project.godot 的 shader_globals）：立著的木箱照它裁掉圈外的部分（shaders/zone_clip.gdshaderinc）。
 const CLIP_GLOBAL := &"zone_clip"
 ## 圈的橫、直半徑是換算半徑的幾倍（圓形場地是 1、1）。
@@ -271,8 +270,6 @@ func _update_circle(elapsed: float) -> void:
 	var local_next := next_center - global_position
 	_material.set_shader_parameter(&"zone_center", Vector2(local_center.x, local_center.z))
 	_material.set_shader_parameter(&"zone_radius", radius)
-	_lines_material.set_shader_parameter(&"zone_center", Vector2(local_center.x, local_center.z))
-	_lines_material.set_shader_parameter(&"zone_radius", radius)
 	_lines_material.set_shader_parameter(&"next_center", Vector2(local_next.x, local_next.z))
 	_lines_material.set_shader_parameter(&"next_radius", next_radius if has_next else -1.0)
 	# 立著的木箱：有在畫毒圈時，圈外的部分不畫。
@@ -374,16 +371,15 @@ func _build_plane() -> void:
 	_plane.name = "ZonePlane"
 	_plane.mesh = mesh
 	_plane.material_override = _material
-	# 先畫霧、再畫圈邊的線（-1），影子與地上的標記最後畫。
+	# 先畫霧、再畫下一圈的白線（-1），影子與地上的標記最後畫。
 	_material.render_priority = -2
 	_plane.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_plane.position.y = PLANE_HEIGHT
 	_plane.visible = false
 	add_child(_plane)
-	# 圈邊霧浪、下一圈白線：掛在毒圈平面底下（一起顯示、一起藏），半透明。
+	# 下一圈白線：掛在毒圈平面底下（一起顯示、一起藏），半透明。
 	_lines_material = ShaderMaterial.new()
 	_lines_material.shader = LINES_SHADER
-	_lines_material.set_shader_parameter(&"edge_color", EDGE_COLOR)
 	_lines_material.set_shader_parameter(&"stretch", ArenaBounds.axes_of(1.0))
 	# 比影子、瞄準圈、落點圈都先畫，圈內的那些標記才會蓋在線上面。
 	_lines_material.render_priority = -1

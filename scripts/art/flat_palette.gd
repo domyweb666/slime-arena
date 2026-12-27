@@ -29,7 +29,7 @@ const FX_RED := Color("df3e23")
 const WARN_RED := Color("ff2214")
 const GOLD := Color("ffbe32")
 const ARCANE := Color("38b8ff")
-## 縮圈：圈外的毒霧、圈邊的霧浪與死在圈外的溶解色。
+## 縮圈：圈外的毒霧（ZONE_OUTSIDE）；死在圈外的溶解色與圈外扣血的數字（ZONE_EDGE）。
 ## 多米 2026-12-26 說純色深紅跟畫風不合：改成暗紫紅的霧，紅色留給「要躲」的警示。
 const ZONE_OUTSIDE := Color("54264f")
 const ZONE_EDGE := Color("b45c9c")
