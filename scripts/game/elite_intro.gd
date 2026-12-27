@@ -65,9 +65,10 @@ func setup(characters: Array[SlimeCharacter], back_camera: Camera3D, match_key: 
 	_characters = characters
 	_back_camera = back_camera
 	for character in characters:
-		if not character.elite_id.is_empty():
+		# 身體藏著的人（圍攻還沒進場的那幾波）不拍。
+		if not character.elite_id.is_empty() and character.visual.visible:
 			elites.append(character)
-	assert(not elites.is_empty(), "這場沒有菁英，不用放出場")
+	assert(characters.any(func(character: SlimeCharacter) -> bool: return not character.elite_id.is_empty()), "這場沒有菁英，不用放出場")
 	is_short = match_key == _last_match
 	_last_match = match_key
 	_times = SHORT if is_short else FULL
@@ -79,6 +80,10 @@ func total_time() -> float:
 
 func _ready() -> void:
 	name = "EliteIntro"
+	# 菁英都還沒進場（圍攻）：沒有人可以拍，不放，直接開打。
+	if elites.is_empty():
+		_finish()
+		return
 	layer = LAYER
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_plate()

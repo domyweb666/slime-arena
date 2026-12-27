@@ -299,6 +299,12 @@ func _test_siege() -> void:
 	_check(waves[0].all(func(foe: SlimeCharacter) -> bool:
 		return not siege.is_waiting(foe) and foe.is_in_group(SlimeCharacter.GROUP) and foe.visual.visible and ArenaBounds.contains(foe.global_position)
 	), "第一波開場就在場上")
+	# 開打前的介紹：帶隊的人還沒進場，不拍他，直接開打。
+	var intro := EliteIntro.new()
+	intro.setup(gm.characters, gm.camera_rig.camera, "rule2test 圍攻")
+	gm.add_child(intro)
+	_check(intro.elites.is_empty() and intro.is_queued_for_deletion() and not get_tree().paused and get_viewport().get_camera_3d() == gm.camera_rig.camera, "開打前的介紹不拍還沒進場的帶隊者：不放，直接開打")
+	await _frames(2)
 	_check(gm.match_manager.survivors().size() == entry["fighters"], "「還剩幾人」把還沒進場的算進去（%d 人）" % gm.match_manager.survivors().size())
 	var plain := LeagueData.opponent_stats(entry).slash_damage
 	var leader: SlimeCharacter = foes[0]
@@ -411,13 +417,17 @@ func _shot_pen() -> void:
 	await _until(func() -> bool: return pen.phase == 1, 2.0)
 	var lane: MoveArea = pen._lane
 	var side := lane.direction.rotated(Vector3.UP, PI * 0.5)
+	# 影子往畫面右下伸：自己站在另一邊，牛的影子才不會被自己擋住。
+	if side.dot(DropShadow.DIRECTION) > 0.0:
+		side = -side
 	# 自己站在門前面的紅條旁邊：門、紅條、牛跟人一起入鏡，比得出大小。
 	_place(gm.player, lane.origin + lane.direction * 5.0 + side * 2.2)
 	_place(gm.characters[1], lane.origin + lane.direction * 8.0 - side * 2.4)
 	gm.camera_rig.snap_to_target()
 	await _wait(float(data["warn"]) * 0.6)
 	await _snap("牛欄-預告")
-	await _until(func() -> bool: return pen.phase == 2 and pen._along > 4.0, 4.0)
+	# 牛剛出門就拍：離自己還有幾公尺，不會疊在一起。
+	await _until(func() -> bool: return pen.phase == 2 and pen._along > 2.0, 4.0)
 	await _snap("牛欄")
 
 

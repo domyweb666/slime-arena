@@ -3,7 +3,7 @@ extends Hazard
 ## 人在空中（跳斬、被打飛）就過得去；站在長條裡被撞到扣血、撞飛。一趟每個人最多撞到一下，電腦對手也一樣。
 ## 剛被人打飛、落在長條裡被撞到的，算打飛他的人的（跟掉出圈外同一個算法）。
 ## 電腦會算好時間跳（sweep_reaches_in）。數字在 RunData.HAZARDS 的 pen。
-## 牛用瘋牛的模型（assets/foes/bull.glb）在這裡蓋一層深色的材質，不動造型檔；門用程式拼（HazardMesh）。
+## 牛用瘋牛的模型（assets/foes/bull.glb）在這裡整頭蓋一層深色，不動造型檔；腳下的影子跟角色同一種（DropShadow）；門用程式拼（HazardMesh）。
 
 const HazardMesh := preload("res://scripts/arena/hazards/hazard_mesh.gd")
 const HazardMarks := preload("res://scripts/arena/hazards/hazard_marks.gd")
@@ -23,6 +23,10 @@ const ARROW_GAP := 3.6
 ## 牛的模型站直、連牛角頭盔多高（公尺）。衝的時候整個人往前壓低，看起來矮很多：4.4 大約是一般對手的 1.3 倍大（比瘋牛的 1.22 倍再大一點）。
 const BULL_HEIGHT := 4.4
 const BULL_COLOR := Color("2b1d18")
+## 整頭牛再蓋一層這麼濃的 BULL_COLOR：隊伍色只染得到布料那幾塊，身體還是瘋牛原本的顏色，跟對手瘋牛分不出來。
+const BULL_SHADE := 0.8
+## 牛腳下的影子是一般角色的幾倍大（跟身高一樣）。
+const BULL_SHADOW := 1.3
 const POST := Color("5a3a26")
 const POST_CUT := Color("c49a68")
 const PAINT := Color(0.58, 0.14, 0.11, 0.3)
@@ -42,6 +46,8 @@ var _lane: MoveArea
 var _along := 0.0
 var _struck: Array[SlimeCharacter] = []
 var _bull: Node3D
+## 牛的模型（跟著衝的方向轉；_bull 自己不轉，底下的影子才不會跟著轉）。
+var _bull_model: Node3D
 var _marks: MeshInstance3D
 
 
@@ -155,7 +161,7 @@ func _strike(character: SlimeCharacter) -> void:
 func _place_bull() -> void:
 	var way := _lane.direction
 	_bull.position = to_local(_lane.origin + way * _along)
-	_bull.rotation.y = atan2(way.x, way.z)
+	_bull_model.rotation.y = atan2(way.x, way.z)
 
 
 # ---------- 樣子 ----------
@@ -192,7 +198,7 @@ func _build_gates() -> void:
 	add_child(made.instance("Gates"))
 
 
-## 牛：瘋牛的模型換一層深色的材質，照衝刺的動作一直跑。只是外觀，不是角色。
+## 牛：瘋牛的模型整頭蓋深、腳下加影子，照衝刺的動作一直跑。只是外觀，不是角色。
 func _build_bull() -> void:
 	_bull = Node3D.new()
 	_bull.name = "Bull"
@@ -202,11 +208,20 @@ func _build_bull() -> void:
 	assert(scene != null, "牛欄：讀不到牛的模型 %s" % BULL_MODEL)
 	var model := scene.instantiate() as Node3D
 	_bull.add_child(model)
+	_bull_model = model
+	var radius := Cfg.data.body_radius * BULL_SHADOW
+	_bull.add_child(DropShadow.create(radius * GladiatorVisual.SHADOW_SCALE, radius * GladiatorVisual.SHADOW_REACH_RATIO))
 	var material := GladiatorVisual.elite_material(BULL_COLOR)
+	var shade := StandardMaterial3D.new()
+	shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shade.cull_mode = BaseMaterial3D.CULL_DISABLED
+	shade.albedo_color = Color(BULL_COLOR, BULL_SHADE)
 	var box := AABB()
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var part := node as MeshInstance3D
 		part.material_override = material
+		part.material_overlay = shade
 		part.layers = FighterLight.LAYER
 		box = part.get_aabb() if box.size == Vector3.ZERO else box.merge(part.get_aabb())
 	# 不管模型本來多大，一律縮放成 BULL_HEIGHT 公尺高。

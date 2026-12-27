@@ -42,8 +42,6 @@ var _clock := 0.0
 var _warn_left := 0.0
 ## 還沒進場的人原本的 process_mode。
 var _modes: Dictionary[SlimeCharacter, Node.ProcessMode] = {}
-## 開打第一幀才藏起來的人（帶隊的人：開打前的介紹要拍得到他）。
-var _hide_late: Array[SlimeCharacter] = []
 ## 剛進場、還沒走進圈裡的人還剩幾秒不被圈扣血。
 var _walking: Dictionary[SlimeCharacter, float] = {}
 var _marks: MeshInstance3D
@@ -80,13 +78,11 @@ func setup(gm: GameManager) -> void:
 		if foe.signature != null:
 			foe.signature.data = foe.signature.data.duplicate()
 			foe.signature.data["damage"] = roundi(foe.signature.data["damage"] * scale)
+	# 帶隊的人也是一開始就藏好：開打前的介紹（EliteIntro）不拍藏著的人，不然會拍到他站在場上、介紹完人卻不見了。
 	for wave in waves.slice(1):
 		for foe: SlimeCharacter in wave:
 			_stash(foe)
-			if foe.elite_id.is_empty():
-				_hide(foe)
-			else:
-				_hide_late.append(foe)
+			_hide(foe)
 
 
 ## 這個人進場了沒（還在等的人打不到、看不到）。
@@ -102,9 +98,6 @@ func waiting_count() -> int:
 func _process(delta: float) -> void:
 	if _gm == null:
 		return
-	for foe in _hide_late:
-		_hide(foe)
-	_hide_late.clear()
 	var running := _gm.match_manager.is_running() and not SuddenDeath.is_truce(get_tree())
 	if running:
 		_keep_from_zone(delta)
