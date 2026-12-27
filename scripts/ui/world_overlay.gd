@@ -15,6 +15,8 @@ const NAME_GAP := 7.0
 const BAR_LIFT := 0.6
 ## 頭頂的配件（小芽、王冠）占掉的高度（公尺，跟著「變大」一起放大），血條與名字再往上讓這麼多才不會壓到。
 const ACCESSORY_ROOM := 0.7
+## 自己（新主角）的羽冠比別人高，名牌再往上讓這麼多（公尺，一樣跟著「變大」放大）。只有自己。
+const OWN_CREST_ROOM := 0.4
 ## 名字：手機上 22 大約是 12 點字，看得清楚。
 const NAME_FONT_SIZE := 22
 const BOSS_NAME_FONT_SIZE := 27
@@ -248,7 +250,8 @@ func _draw() -> void:
 func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
-	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM) * character.visual.grow_scale() + BAR_LIFT
+	var crest := OWN_CREST_ROOM if character.is_local_player else 0.0
+	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM + crest) * character.visual.grow_scale() + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
 	# 頭目的條與名字大一號，往下多讓那麼多。
 	var bigger := _bar_size(character).y - BAR_SIZE.y + _name_size(character) - NAME_FONT_SIZE
