@@ -20,11 +20,16 @@ func _ready() -> void:
 func _run() -> void:
 	_check(RunProgress.path_for_run() == RunProgress.TEST_PATH, "用的是測試專用的存檔")
 	seed(20261228)
+	if "--rule2-shot" in OS.get_cmdline_user_args():
+		await _shot_pen()
+		get_tree().quit()
+		return
 	await _test_fire()
 	await _test_brazier()
 	await _test_log()
 	await _test_ring()
 	await _test_bounty()
+	await _test_pen()
 	print("[rule2test] ===== %d 過、%d 沒過 =====" % [_passes, _failures.size()])
 	for failure in _failures:
 		print("[rule2test] 沒過：%s" % failure)
@@ -216,6 +221,71 @@ func _test_bounty() -> void:
 	first.die_in_zone()
 	await _frames(3)
 	_check(bounty.wearer != null and bounty.wearer != first and bounty.wearer != gm.player and bounty.wearer.is_alive() and bounty.paid == 0, "沒有人打倒他（死在圈外）：金冠換給另一個對手")
+
+
+# ---------- 牛欄 ----------
+
+func _test_pen() -> void:
+	var data := RunData.hazard(&"pen")
+	for diameter: float in [WOOD, STONE]:
+		var gm := await _open([&"pen"], 4, diameter)
+		var pen := gm.hazards[0]
+		_check(pen.phase == 0 and pen.sweep_reaches_in(Vector3.ZERO) == INF and not (pen.get_node(^"Bull") as Node3D).visible, "直徑 %d：開場沒有牛" % diameter)
+		pen._clock = float(data["every"]) - float(data["warn"]) - 0.05
+		await _until(func() -> bool: return pen.phase == 1, 1.0)
+		var lane: MoveArea = pen._lane
+		var way := lane.direction
+		var side := way.rotated(Vector3.UP, PI * 0.5)
+		var reach: float = pen.sweep_reaches_in(Vector3.ZERO)
+		var expected := float(data["warn"]) + (diameter * 0.5 - 0.8) / float(data["speed"])
+		_check(pen.runs == 1 and is_equal_approx(lane.length, diameter) and is_equal_approx(lane.half_width * 2.0, data["width"]) and absf(reach - expected) < 0.15, "直徑 %d：先亮一條貫穿全場、寬 %.0f 公尺的紅條 %.0f 秒（%.2f 秒後到場中間，應該 %.2f）" % [diameter, data["width"], data["warn"], reach, expected])
+		_check(pen.sweep_reaches_in(side * 3.0) == INF, "直徑 %d：站在紅條外面不會被撞" % diameter)
+		var foe := gm.characters[1]
+		_place(foe, side * 0.4)
+		_place(gm.characters[2], side * 3.0)
+		_place(gm.characters[3], side * -4.0)
+		_place(gm.player, lane.origin + way * 4.0)
+		var full := foe.health.hp
+		var own := gm.player.health.hp
+		var jumped := false
+		while pen.phase != 0:
+			if not jumped and pen.sweep_reaches_in(gm.player.global_position) < 0.25:
+				jumped = gm.player.slash.release_toward(way * 0.6)
+			await get_tree().process_frame
+		await _until(func() -> bool: return foe.state == SlimeCharacter.State.FREE, 2.0)
+		_check(full - foe.health.hp == data["damage"] and absf(side.dot(foe.global_position)) > 1.5, "直徑 %d：站在紅條裡被牛撞到扣 %d、往旁邊撞飛" % [diameter, data["damage"]])
+		_check(jumped and gm.player.health.hp == own, "直徑 %d：跳起來就過得去" % diameter)
+		_check(pen.strikes == 1 and gm.characters[2].health.hp == gm.characters[2].health.max_hp, "直徑 %d：紅條外面的人沒事" % diameter)
+
+	# 電腦會躲：三個電腦每趟都被擺在紅條上，放四趟，至少躲掉一半。
+	var gm := await _open([&"pen"], 4, WOOD)
+	var pen := gm.hazards[0]
+	for character in gm.characters.slice(1):
+		var ai := _ai_of(character)
+		ai.process_mode = Node.PROCESS_MODE_INHERIT
+		ai._profile.dodge_chance = 1.0
+	gm.player.invuln_left = 999.0
+	for i in 4:
+		pen._clock = float(data["every"]) - float(data["warn"]) - 0.05
+		await _until(func() -> bool: return pen.phase == 1, 3.0)
+		for k in 3:
+			gm.characters[k + 1].health.reset()
+			_place(gm.characters[k + 1], pen._lane.origin + pen._lane.direction * (5.0 + 4.0 * k))
+		await _until(func() -> bool: return pen.phase == 0, 6.0)
+	_check(pen.strikes <= 6, "電腦會躲牛（12 人次被撞到 %d 次）" % pen.strikes)
+
+
+func _shot_pen() -> void:
+	var gm := await _open([&"pen"], 4, WOOD)
+	var pen := gm.hazards[0]
+	_place(gm.player, Vector3(2.5, 0, 2.0))
+	gm.camera_rig.snap_to_target()
+	pen._clock = float(RunData.hazard(&"pen")["every"]) - 0.02
+	await _until(func() -> bool: return pen.phase == 2 and pen._along > pen._lane.length * 0.42, 4.0)
+	Engine.time_scale = 0.02
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(ProjectSettings.globalize_path("res://.autotest/onelife-rules/pen_shot.png"))
+	Engine.time_scale = 1.0
 
 
 # ---------- 工具 ----------
