@@ -290,7 +290,12 @@ func _test_monkey_pairs() -> void:
 	var ai := _controller_of(_monkey)
 	ai.process_mode = Node.PROCESS_MODE_INHERIT
 	_landings.clear()
-	await _until(func() -> bool: return _landings.size() >= 6, 30.0)
+	# 玩家關著不會自己走，被打飛到圈外就回不來，瘦猴不出圈也就打不到他：站定了就放回場中央。
+	await _until(func() -> bool:
+		if _me.state == SlimeCharacter.State.FREE:
+			_place(_me, Vector3.ZERO)
+		return _landings.size() >= 6
+	, 30.0)
 	ai.process_mode = Node.PROCESS_MODE_DISABLED
 	var gaps: Array[float] = []
 	for i in range(1, _landings.size()):
