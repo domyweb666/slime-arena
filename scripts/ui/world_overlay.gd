@@ -2,28 +2,35 @@ class_name WorldOverlay
 extends Control
 ## 跟著 3D 角色走的 2D 資訊：頭頂血條、名字、自己名字上方的小箭頭、持有的技能書色點、「暈」、跳出來的傷害數字。
 ## 用鏡頭把世界座標投影到畫面上再畫，字才清楚。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：白字粗描邊，血條是深色的槽加粗描邊；
+## 自己是綠條、淺綠名字、頭上一個箭頭；頭目（菁英）是橘條、黃名字，條與字都大一號，名字上方一頂金冠。
 
-const BAR_SIZE := Vector2(70.0, 10.0)
-const BAR_BORDER := 2.0
+## 血條裡面那一段多大、外面的描邊多粗（底下另外有 Kit.BAR_DEPTH 的厚度）。頭目的大一號。
+const BAR_SIZE := Vector2(89.0, 10.0)
+const BOSS_BAR_SIZE := Vector2(147.0, 15.0)
+const BAR_BORDER := Kit.BAR_BORDER
+## 名字的底線離血條裡面那一段的上緣多遠。
+const NAME_GAP := 7.0
 ## 血條在頭頂上方幾公尺。
 const BAR_LIFT := 0.6
 ## 頭頂的配件（小芽、王冠）占掉的高度（公尺，跟著「變大」一起放大），血條與名字再往上讓這麼多才不會壓到。
 const ACCESSORY_ROOM := 0.7
 ## 名字：手機上 22 大約是 12 點字，看得清楚。
 const NAME_FONT_SIZE := 22
+const BOSS_NAME_FONT_SIZE := 27
 ## 站在場地最上緣時，血條往下讓到離畫面上緣至少這麼遠，上面的名字才不會被切掉。
 const BAR_MIN_BOTTOM := 44.0
 ## 自己名字上方朝下的小箭頭（2026-12-22 多米：擠在一起時找不到自己）：奶油白加深色描邊，只有自己有。
 ## 尖端離名字多遠、多高、半寬、描邊多粗。
 const OWN_ARROW_GAP := 4.0
-const OWN_ARROW_HEIGHT := 16.0
-const OWN_ARROW_HALF_WIDTH := 13.0
+const OWN_ARROW_HEIGHT := 18.0
+const OWN_ARROW_HALF_WIDTH := 14.0
 const OWN_ARROW_OUTLINE := 3.0
 ## 箭頭在名字上方占掉的高度：自己的技能書色點、「暈」往上讓這麼多；在場地最上緣時血條也多往下讓這麼多。
 const OWN_ARROW_ROOM := OWN_ARROW_GAP + OWN_ARROW_HEIGHT + OWN_ARROW_OUTLINE + 1.0
 ## 菁英名字上方的小金冠：平底，不是箭頭，也比自己的箭頭小。底離名字多遠、多寬、多高、描邊多粗。
 const ELITE_MARK_GAP := 4.0
-const ELITE_MARK_SIZE := Vector2(20.0, 13.0)
+const ELITE_MARK_SIZE := Vector2(24.0, 14.0)
 const ELITE_MARK_OUTLINE := 2.5
 const ELITE_MARK_ROOM := ELITE_MARK_GAP + ELITE_MARK_SIZE.y + ELITE_MARK_OUTLINE + 1.0
 ## 金冠的形狀，(0, 0) 是底邊中點，寬高各當 1。
@@ -51,19 +58,14 @@ const CROWD_BAR_ALPHA := 0.45
 ## 名字淡出淡回每秒多少；收起來的名字旁邊要多空幾像素才放回來，不會一直閃。
 const NAME_FADE_SPEED := 7.0
 const NAME_CLEARANCE := 8.0
-const PLAYER_BAR_COLOR := Color(0.35, 0.95, 0.45)
-const ENEMY_BAR_COLOR := Color(1.0, 0.35, 0.3)
-const DAMAGE_COLOR := Color(1.0, 0.92, 0.3)
 ## 技能書色點：一本書一顆，排在名字上方。
 const BOOK_DOT_RADIUS := 6.0
 const BOOK_DOT_SPACING := 17.0
 const BOOK_DOT_LIFT := 40.0
-const BOOK_DOT_BORDER := Color(0.05, 0.05, 0.08)
 ## 眩暈剩超過這麼久才在頭上寫「暈」（一般被打落地那一下很短，不寫）。
 const STUN_TEXT_MIN_TIME := 0.3
 const STUN_TEXT := "暈"
 const STUN_FONT_SIZE := 24
-const STUN_COLOR := Color(1.0, 0.9, 0.35)
 
 ## 畫面上緣中間的時間牌（GameHUD 給）：站在場地上緣時，名牌讓到它下面。
 var top_plate: Control
@@ -134,7 +136,7 @@ func _lay_out_tags(delta: float) -> void:
 	if _characters.has(_player) and _player.is_alive():
 		taken.append(tag_rect(_player))
 	for character in shown:
-		var bar := _bar_rect(bar_anchor(character))
+		var bar := _bar_rect(bar_anchor(character), character)
 		var wanted := 0.0
 		var free := false
 		for lift in CROWD_LIFTS:
@@ -161,12 +163,27 @@ func _lay_out_tags(delta: float) -> void:
 ## 別人的名字（含菁英的金冠）現在在畫面上占的一塊，不含血條。
 func name_rect(character: SlimeCharacter) -> Rect2:
 	var words := _tag_rect_at(character, bar_anchor(character) + Vector2(0.0, _tag_lifts[character]))
-	words.size.y -= BAR_SIZE.y + BAR_BORDER * 2.0 + 1.0
+	words.size.y -= _bar_size(character).y + BAR_BORDER * 2.0 + 1.0
 	return words
 
 
-func _bar_rect(anchor: Vector2) -> Rect2:
-	return Rect2(anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y), BAR_SIZE).grow(BAR_BORDER)
+## 血條（含描邊）占的一塊，anchor 是裡面那一段的底邊中點。character 沒給就當一般的對手。
+func _bar_rect(anchor: Vector2, character: SlimeCharacter = null) -> Rect2:
+	var bar := _bar_size(character)
+	return Rect2(anchor - Vector2(bar.x * 0.5, bar.y), bar).grow(BAR_BORDER)
+
+
+## 這個人的血條裡面那一段多大、名字多大：頭目（菁英）大一號。
+func _bar_size(character: SlimeCharacter) -> Vector2:
+	return BOSS_BAR_SIZE if _is_boss(character) else BAR_SIZE
+
+
+func _name_size(character: SlimeCharacter) -> int:
+	return BOSS_NAME_FONT_SIZE if _is_boss(character) else NAME_FONT_SIZE
+
+
+func _is_boss(character: SlimeCharacter) -> bool:
+	return character != null and not character.is_local_player and not character.elite_id.is_empty()
 
 
 func _hits_any(rect: Rect2, taken: Array[Rect2]) -> bool:
@@ -212,7 +229,9 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
 	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM) * character.visual.grow_scale() + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
-	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + _mark_room(character))
+	# 頭目的條與名字大一號，往下多讓那麼多。
+	var bigger := _bar_size(character).y - BAR_SIZE.y + _name_size(character) - NAME_FONT_SIZE
+	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + _mark_room(character) + bigger)
 	if top_plate != null and top_plate.is_visible_in_tree():
 		var plate := top_plate.get_global_rect()
 		var tag := _tag_rect_at(character, anchor)
@@ -234,9 +253,10 @@ func tag_rect(character: SlimeCharacter) -> Rect2:
 
 
 func _tag_rect_at(character: SlimeCharacter, anchor: Vector2) -> Rect2:
-	var name_width := get_theme_default_font().get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, NAME_FONT_SIZE).x
-	var side := maxf(name_width, BAR_SIZE.x + BAR_BORDER * 2.0) * 0.5
-	var above := BAR_SIZE.y + 6.0 + NAME_FONT_SIZE + _mark_room(character)
+	var bar := _bar_size(character)
+	var name_width := get_theme_default_font().get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _name_size(character)).x
+	var side := maxf(name_width, bar.x + BAR_BORDER * 2.0) * 0.5
+	var above := bar.y + NAME_GAP + _name_size(character) + _mark_room(character)
 	return Rect2(anchor.x - side, anchor.y - above, side * 2.0, above + BAR_BORDER)
 
 
@@ -259,54 +279,49 @@ func own_rects() -> Array[Rect2]:
 
 
 func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
-	var look := UiStyle.skin()
-	var bar_alpha := 1.0 if character == _player else _bar_alphas.get(character, 1.0) as float
-	var name_alpha := 1.0 if character == _player else _name_alphas.get(character, 1.0) as float
-	var anchor := bar_anchor(character) + Vector2(0.0, 0.0 if character == _player else _tag_lifts.get(character, 0.0) as float)
-	var top_left := anchor - Vector2(BAR_SIZE.x * 0.5, BAR_SIZE.y)
-	var border := Vector2.ONE * BAR_BORDER
-	draw_rect(Rect2(top_left - border, BAR_SIZE + border * 2.0), Color(look.bar_back if Art.is_flat() else Color(0.05, 0.05, 0.08), 0.9 * bar_alpha))
-	var fill_color := PLAYER_BAR_COLOR if character.is_local_player else ENEMY_BAR_COLOR
-	if Art.is_flat():
-		# 平塗：自己用玩家綠本色、敵人用特效紅（AAP-64 色盤）。
-		fill_color = look.bar_own if character.is_local_player else look.bar_enemy
-	var fill_size := Vector2(BAR_SIZE.x * character.health.ratio(), BAR_SIZE.y)
-	# 突然死亡（一擊就倒）：血條留一小段看得到，顏色閃奶油白。
+	var own := character == _player
+	var boss := _is_boss(character)
+	var bar_alpha := 1.0 if own else _bar_alphas.get(character, 1.0) as float
+	var name_alpha := 1.0 if own else _name_alphas.get(character, 1.0) as float
+	var anchor := bar_anchor(character) + Vector2(0.0, 0.0 if own else _tag_lifts.get(character, 0.0) as float)
+	var bar := _bar_size(character)
+	var top_left := anchor - Vector2(bar.x * 0.5, bar.y)
+	var fill_color := KitColors.OWN_BAR if character.is_local_player else (KitColors.BOSS_BAR if boss else KitColors.FOE_BAR)
+	var ratio := character.health.ratio()
+	# 突然死亡（一擊就倒）：血條留一小段看得到，顏色閃白。
 	if character.health.one_hit:
-		fill_size.x = maxf(fill_size.x, BAR_SIZE.x * HealthComponent.ONE_HIT_BAR_RATIO)
-		fill_color = fill_color.lerp(FlatPalette.CREAM, HealthComponent.one_hit_blink())
-	draw_rect(Rect2(top_left, fill_size), Color(fill_color, fill_color.a * bar_alpha))
+		ratio = maxf(ratio, HealthComponent.ONE_HIT_BAR_RATIO)
+		fill_color = fill_color.lerp(KitColors.WHITE, HealthComponent.one_hit_blink())
+	var outer := Rect2(top_left, bar).grow(BAR_BORDER)
+	outer.size.y += Kit.BAR_DEPTH
+	Kit.draw_bar(self, outer, ratio, fill_color, bar_alpha)
+	var name_size := _name_size(character)
+	var top_center := top_left + Vector2(bar.x * 0.5, 0.0)
 	if name_alpha > 0.0:
-		_draw_outlined_text(
-			font, top_left + Vector2(BAR_SIZE.x * 0.5, -6.0), character.display_name,
-			NAME_FONT_SIZE, Color(look.field_text if character.elite_id.is_empty() else EliteVfx.GOLD, name_alpha)
-		)
+		var name_color := KitColors.OWN_NAME if character.is_local_player else (KitColors.BOSS_NAME if boss else KitColors.WHITE)
+		_draw_outlined_text(font, top_center + Vector2(0.0, -NAME_GAP), character.display_name, name_size, Color(name_color, name_alpha))
 	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」。自己的先畫箭頭、菁英先畫金冠，其他的往上讓。
-	var top_center := top_left + Vector2(BAR_SIZE.x * 0.5, 0.0)
 	if character.is_local_player:
-		_draw_own_arrow(top_center - Vector2(0.0, 6.0 + NAME_FONT_SIZE + OWN_ARROW_GAP))
-	elif not character.elite_id.is_empty() and name_alpha > 0.0:
-		_draw_elite_mark(top_center - Vector2(0.0, 6.0 + NAME_FONT_SIZE + ELITE_MARK_GAP), name_alpha)
-	top_center.y -= _mark_room(character)
+		_draw_own_arrow(top_center - Vector2(0.0, NAME_GAP + name_size + OWN_ARROW_GAP))
+	elif boss and name_alpha > 0.0:
+		_draw_elite_mark(top_center - Vector2(0.0, NAME_GAP + name_size + ELITE_MARK_GAP), name_alpha)
+	top_center.y -= _mark_room(character) + name_size - NAME_FONT_SIZE
 	var books := character.inventory.list()
 	var stun_lift := BOOK_DOT_LIFT - BOOK_DOT_RADIUS
 	if not books.is_empty():
 		_draw_book_dots(top_center - Vector2(0.0, BOOK_DOT_LIFT), books)
 		stun_lift = BOOK_DOT_LIFT + BOOK_DOT_RADIUS + 6.0
 	if character.stun_left() > STUN_TEXT_MIN_TIME:
-		_draw_outlined_text(
-			font, top_center - Vector2(0.0, stun_lift), STUN_TEXT, STUN_FONT_SIZE,
-			look.pop_text if Art.is_flat() else STUN_COLOR
-		)
+		_draw_outlined_text(font, top_center - Vector2(0.0, stun_lift), STUN_TEXT, STUN_FONT_SIZE, KitColors.NUMBER)
 
 
 ## 自己名字上方的小箭頭：朝下的三角形，tip 是尖端。
 func _draw_own_arrow(tip: Vector2) -> void:
 	var left := tip + Vector2(-OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
 	var right := tip + Vector2(OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
-	# 描邊：沿三邊畫一圈粗線（多繞一段，起點那個角才接得起來），再蓋上奶油白的三角形。
-	draw_polyline(PackedVector2Array([tip, left, right, tip, left]), UiStyle.skin().own_arrow_halo, OWN_ARROW_OUTLINE * 2.0)
-	draw_colored_polygon(PackedVector2Array([tip, left, right]), UiStyle.skin().own_arrow)
+	# 描邊：沿三邊畫一圈粗線（多繞一段，起點那個角才接得起來），再蓋上淺綠的三角形。
+	draw_polyline(PackedVector2Array([tip, left, right, tip, left]), KitColors.OUTLINE, OWN_ARROW_OUTLINE * 2.0, true)
+	draw_colored_polygon(PackedVector2Array([tip, left, right]), KitColors.OWN_NAME)
 
 
 ## 菁英名字上方的小金冠，bottom 是底邊中點。跟名字一起淡掉，擠在一起時才不會壓到別人的名牌。
@@ -316,8 +331,8 @@ func _draw_elite_mark(bottom: Vector2, alpha: float) -> void:
 		points.append(bottom + corner * ELITE_MARK_SIZE)
 	var edge := points.duplicate()
 	edge.append_array([points[0], points[1]])
-	draw_polyline(edge, Color(UiStyle.skin().own_arrow_halo, alpha), ELITE_MARK_OUTLINE * 2.0)
-	draw_colored_polygon(points, Color(EliteVfx.GOLD, alpha))
+	draw_polyline(edge, Color(KitColors.OUTLINE, alpha), ELITE_MARK_OUTLINE * 2.0, true)
+	draw_colored_polygon(points, Color(KitColors.BOSS_NAME, alpha))
 
 
 ## 以 center 為中心橫排畫一列色點。
@@ -325,7 +340,7 @@ func _draw_book_dots(center: Vector2, books: Array[SkillBook.Type]) -> void:
 	var start_x := center.x - BOOK_DOT_SPACING * (books.size() - 1) * 0.5
 	for i in books.size():
 		var dot := Vector2(start_x + BOOK_DOT_SPACING * i, center.y)
-		draw_circle(dot, BOOK_DOT_RADIUS + 2.0, UiStyle.halo() if Art.is_flat() else BOOK_DOT_BORDER)
+		draw_circle(dot, BOOK_DOT_RADIUS + 2.5, KitColors.OUTLINE)
 		draw_circle(dot, BOOK_DOT_RADIUS, SkillBook.color(books[i]))
 
 
@@ -347,9 +362,7 @@ func _draw_outlined_text(
 ) -> void:
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
 	var origin := center_bottom - Vector2(text_size.x * 0.5, 0.0)
-	var look := UiStyle.skin()
-	var outline := Color(look.field_halo, color.a)
-	draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, look.field_outline, outline)
+	draw_string_outline(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, Kit.outline_for(font_size), Color(KitColors.OUTLINE, color.a))
 	draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
 
 
@@ -357,7 +370,7 @@ func _on_character_hit(
 	victim: SlimeCharacter, attacker: SlimeCharacter, damage: int, _lethal: bool
 ) -> void:
 	var own := victim == _player or attacker == _player
-	_add_damage_text(victim, damage, UiStyle.skin().pop_text if Art.is_flat() else DAMAGE_COLOR, own)
+	_add_damage_text(victim, damage, KitColors.NUMBER, own)
 
 
 func _on_zone_burned(victim: SlimeCharacter, damage: int) -> void:

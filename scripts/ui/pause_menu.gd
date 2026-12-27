@@ -1,7 +1,8 @@
 class_name PauseMenu
 extends CanvasLayer
-## 暫停選單（GameManager 建、開、關）：畫面壓暗，中間一塊面板，繼續／重新開始／回主畫面。
+## 暫停選單（GameManager 建、開、關）：畫面壓暗，中間一條「暫停」的標題緞帶，下面三顆大按鈕：繼續／重新開始／回主畫面。
 ## 停不停住遊戲是 GameManager 的事，這裡只發訊號。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：只有「繼續」是綠的，另外兩顆是白的。
 
 signal resume_requested
 signal restart_requested
@@ -10,15 +11,13 @@ signal home_requested
 ## 蓋在 HUD（1）與決勝特寫（2）上面。
 const LAYER := 3
 const TITLE_TEXT := "暫停"
-const TITLE_FONT_SIZE := 50
-const BUTTON_SIZE := Vector2(340.0, 84.0)
+const TITLE_FONT_SIZE := 49
+## 按鈕多大（含底下的厚度）、主要那顆與其他兩顆的字多大、按鈕彼此隔多遠、標題跟第一顆隔多遠。
+const BUTTON_SIZE := Vector2(340.0, 92.0)
+const MAIN_FONT_SIZE := 40
 const BUTTON_FONT_SIZE := 32
-const BUTTON_GAP := 12.0
-const TITLE_GAP := 20.0
-## 按鈕離面板左右外緣多遠；標題、最後一顆按鈕離面板上下外緣多遠。
-const PANEL_PAD_X := 60.0
-const PANEL_PAD_TOP := 40.0
-const PANEL_PAD_BOTTOM := 56.0
+const BUTTON_GAP := 14.0
+const TITLE_GAP := 26.0
 
 var resume_button: TouchButton
 var restart_button: TouchButton
@@ -31,36 +30,25 @@ func _ready() -> void:
 	layer = LAYER
 	# 整棵樹停住時，選單自己要能按。
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var dim := ColorRect.new()
-	dim.color = UiStyle.dim()
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(dim)
+	add_child(Kit.backdrop(false))
 	_safe = CenterContainer.new()
 	add_child(_safe)
 
-	var panel := PanelContainer.new()
-	panel.name = "PausePanel"
-	var panel_style := UiStyle.panel(PANEL_PAD_X, PANEL_PAD_TOP)
-	panel_style.content_margin_bottom = PANEL_PAD_BOTTOM
-	panel.add_theme_stylebox_override(&"panel", panel_style)
-	_safe.add_child(panel)
 	var column := VBoxContainer.new()
+	column.name = "PausePanel"
 	column.add_theme_constant_override(&"separation", int(TITLE_GAP))
-	panel.add_child(column)
+	_safe.add_child(column)
 
-	var title := Label.new()
-	title.text = TITLE_TEXT
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override(&"font_size", TITLE_FONT_SIZE)
-	title.add_theme_color_override(&"font_color", UiStyle.text())
+	var title := Kit.ribbon(TITLE_TEXT, KitColors.Tone.RED, TITLE_FONT_SIZE)
+	title.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(title)
 
 	var buttons := VBoxContainer.new()
 	buttons.add_theme_constant_override(&"separation", int(BUTTON_GAP))
 	column.add_child(buttons)
-	resume_button = _add_button(buttons, "ResumeButton", "繼續", TouchButton.Look.PRIMARY, resume_requested)
-	restart_button = _add_button(buttons, "RestartButton", "重新開始", TouchButton.Look.NORMAL, restart_requested)
-	home_button = _add_button(buttons, "HomeButton", "回主畫面", TouchButton.Look.NORMAL, home_requested)
+	resume_button = _add_button(buttons, "ResumeButton", "繼續", KitColors.Tone.GREEN, MAIN_FONT_SIZE, resume_requested)
+	restart_button = _add_button(buttons, "RestartButton", "重新開始", KitColors.Tone.WHITE, BUTTON_FONT_SIZE, restart_requested)
+	home_button = _add_button(buttons, "HomeButton", "回主畫面", KitColors.Tone.WHITE, BUTTON_FONT_SIZE, home_requested)
 
 	SafeArea.changed.connect(_apply_safe_area)
 	_apply_safe_area()
@@ -80,9 +68,9 @@ func _apply_safe_area() -> void:
 
 
 func _add_button(
-	parent: Control, node_name: String, label: String, look: TouchButton.Look, request: Signal
+	parent: Control, node_name: String, label: String, tone: KitColors.Tone, font_size: int, request: Signal
 ) -> TouchButton:
-	var button := TouchButton.create(label, look, BUTTON_SIZE, BUTTON_FONT_SIZE)
+	var button := Kit.button(label, tone, BUTTON_SIZE, font_size)
 	button.name = node_name
 	button.pressed.connect(func() -> void: request.emit())
 	parent.add_child(button)

@@ -1,10 +1,14 @@
 class_name SkillButton
 extends Control
 ## 招式鈕：畫著身上那一招的圖案，點一下就放；冷卻中蓋一塊深色扇形加秒數。沒有招式就不出現。
+## 樣子是新介面的圓鈕（Kit.draw_ball，青綠色），按下去面往下沉。
 ## 只告訴別人「有沒有點」（take_tap），放不放得出來由 PlayerSkill 決定。
 
 const ACTIVATION_SCALE := 1.15
-const PRESS_SHRINK := 0.92
+## 底下的厚度、面下緣那條深色、壓到底還露出多少厚度。
+const DEPTH := 6.2
+const LIP := 8.6
+const PRESSED_DEPTH := 2.0
 const IDLE_ALPHA := 0.9
 const FADE_TIME := 0.1
 const POP_SCALE := 1.25
@@ -78,27 +82,28 @@ func pop() -> void:
 
 
 func _draw() -> void:
-	var look := UiStyle.skin()
-	var center := size * 0.5
-	var r := radius * (PRESS_SHRINK if is_pressed else 1.0)
-	UiStyle.draw_round_button(self, center, r, look.skill, look.skill_shade, look.skill_edge, 1.0, look.round_depth)
-	draw_set_transform(center, 0.0, Vector2.ONE * r)
+	var tone := KitColors.Tone.TEAL
+	var sink := DEPTH - PRESSED_DEPTH if is_pressed else 0.0
+	var center := size * 0.5 - Vector2(0.0, DEPTH * 0.5)
+	var face := Kit.draw_ball(self, center, radius, tone, sink, DEPTH, LIP)
+	draw_set_transform(face, 0.0, Vector2.ONE * (radius - Kit.BORDER))
 	match skill_id:
 		"whirl":
-			_draw_whirl(look.skill_text)
+			_draw_whirl(KitColors.WHITE)
 		"spear":
-			_draw_spear(look.skill_text)
+			_draw_spear(KitColors.WHITE)
 		"shield":
-			_draw_shield(look.skill_text, look.skill)
+			_draw_shield(KitColors.WHITE, KitColors.face(tone))
 	draw_set_transform(Vector2.ZERO)
 	# 扇形太細、或剛好繞滿一圈頭尾疊在一起，引擎都畫不出來會報錯：太細不畫，滿的留一條縫。
 	if cooldown_ratio <= 0.005:
 		return
-	var points := PackedVector2Array([center])
+	var middle := center + Vector2(0.0, sink)
+	var points := PackedVector2Array([middle])
 	for i in 33:
-		points.append(center + Vector2.from_angle(-PI * 0.5 + TAU * minf(cooldown_ratio, 0.995) * i / 32.0) * (r - look.round_border))
-	draw_colored_polygon(points, Color(look.chip_fill, SHADE_ALPHA))
-	UiStyle.draw_centered_text(self, get_theme_default_font(), center, "%.1f" % cooldown_seconds, 26, Color.WHITE, 8)
+		points.append(middle + Vector2.from_angle(-PI * 0.5 + TAU * minf(cooldown_ratio, 0.995) * i / 32.0) * (radius - Kit.BORDER))
+	draw_colored_polygon(points, KitColors.COOLDOWN)
+	Kit.draw_text(self, get_theme_default_font(), middle, "%.1f" % cooldown_seconds, 26)
 
 
 ## 兩道追著轉的彎箭頭。

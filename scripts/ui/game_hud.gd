@@ -6,8 +6,9 @@ extends CanvasLayer
 ## （排名板照擊殺排，不再代表誰領先；測試的多命模式還會讀它們）。
 ## 下方：左移動搖桿、右跳斬搖桿（上面顯示 CD，再上面一排是持有的技能書）、跳斬搖桿左下方的道具鈕。
 ## 對戰結束後換成結算畫面。
-## 樣式都從 UiStyle 拿（2026-12-22 美術升級 B 版）：排名板、時間牌、右上兩顆膠囊、暫停鈕、技能書的底
-## 都是米色石板加深色描邊與厚度、深色字；時間下面的小字是深色膠囊配淺色字。
+## 樣子是新介面（Kit，2026-12-27 多米選的 B 粗描邊卡通，樣張 .uiux/介面重做-2026-12-27/B-戰鬥.png）：
+## 時間是從畫面上緣垂下來的深藍牌子，「還剩 N 人」是紅牌子加黃色大數字，暫停鈕是白色方鈕，
+## 搖桿頭是藍色圓鈕、跳斬是黃色大圓鈕，最下面那行提示是深色小牌白字。顏色在 KitColors。
 ## 畫面中間不放任何字（2026-12-22 多米：不要出現干擾對戰的畫面提示）：以前的緞帶大橫幅與圈外警告都拿掉了。
 ## 擊殺看右上的數字與特效；開場的勝利條件、縮圈、不再復活、必殺球、撿到的東西有什麼用，
 ## 寫在時間下面那一行小字，死掉等復活時也寫在那裡。
@@ -28,13 +29,17 @@ const RESULT_SCENE := preload("res://scenes/ui/GameResult.tscn")
 
 ## 兩支搖桿與道具鈕的位置比照荒野亂鬥（2026-12-19 多米）：中心在畫面寬、高的幾成；大小是畫面高的幾成。
 ## 移動搖桿在左下；跳斬搖桿在右邊、比移動搖桿高（拇指自然放的位置）；道具鈕在跳斬搖桿的左下方。
-const MOVE_STICK_CENTER := Vector2(0.145, 0.77)
-const AIM_STICK_CENTER := Vector2(0.845, 0.635)
-const ITEM_BUTTON_CENTER := Vector2(0.72, 0.745)
-## 搖桿底盤（外圈）半徑、移動搖桿中心鈕半徑、跳斬鈕半徑、道具鈕半徑。
-const STICK_BASE_RADIUS_RATIO := 0.13
-const MOVE_KNOB_RADIUS_RATIO := 0.058
-const AIM_KNOB_RADIUS_RATIO := 0.07
+## 2026-12-27 照新介面的樣張改：跳斬鈕大很多（最常按的一顆），兩支搖桿的位置照樣張。
+const MOVE_STICK_CENTER := Vector2(0.166, 0.752)
+const AIM_STICK_CENTER := Vector2(0.841, 0.635)
+const ITEM_BUTTON_CENTER := Vector2(0.705, 0.745)
+## 沒帶招式時跳斬搖桿的中心在畫面高的幾成（樣張的位置）。
+const AIM_REST_Y := 0.731
+## 移動搖桿的底盤半徑、跳斬搖桿外圈的半徑、移動搖桿中心鈕半徑、跳斬鈕半徑、道具鈕半徑。
+const STICK_BASE_RADIUS_RATIO := 0.137
+const AIM_BASE_RADIUS_RATIO := 0.147
+const MOVE_KNOB_RADIUS_RATIO := 0.066
+const AIM_KNOB_RADIUS_RATIO := 0.1085
 const ITEM_BUTTON_RADIUS_RATIO := 0.065
 ## 招式鈕：在跳斬搖桿正下方偏左（拇指往下一勾就到），離跳斬搖桿的外圈幾像素。身上沒有招式就不出現。
 const SKILL_BUTTON_RADIUS_RATIO := 0.066
@@ -43,14 +48,15 @@ const SKILL_BUTTON_GAP := 14.0
 ## 手指推多遠算推到底（畫面高的幾成）：移動小、換方向快；瞄準大、落點抓得準（原本兩支都是 0.13）。
 const MOVE_TRAVEL_RATIO := 0.085
 const AIM_TRAVEL_RATIO := 0.18
-const TOP_MARGIN := 12.0
+const TOP_MARGIN := 9.0
 const SIDE_MARGIN := 28.0
-## 暫停鈕（圓的）多大、跟自己的成績隔多遠。
-const PAUSE_BUTTON_SIZE := 64.0
-const PAUSE_BUTTON_GAP := 28.0
-## 暫停圖示：兩條直線的寬、高、中間空多少。
-const PAUSE_BAR_SIZE := Vector2(8.0, 26.0)
-const PAUSE_BAR_GAP := 9.0
+## 暫停鈕（白色方鈕）多大（含底下的厚度）、跟「還剩 N 人」隔多遠。
+const PAUSE_BUTTON_SIZE := Vector2(81.0, 82.0)
+const PAUSE_BUTTON_GAP := 20.0
+## 暫停圖示：兩條直線的寬、高、圓角、中間空多少。
+const PAUSE_BAR_SIZE := Vector2(12.0, 33.0)
+const PAUSE_BAR_CORNER := 3.5
+const PAUSE_BAR_GAP := 11.0
 ## 畫面最下面那一行小字：字多大、停幾秒、開場的勝利條件停幾秒。
 const NOTICE_FONT_SIZE := 22
 ## 時間下面那行提示蓋到自己時淡到多透明、淡出淡回各花幾秒。2026-12-24：鏡頭會跟著走，站到上緣時會被它蓋住。
@@ -86,11 +92,11 @@ const SCORE_ICON_SIZE := 42.0
 const SCORE_FONT_SIZE := 34
 const SCORE_PAD := 12.0
 const SCORE_GAP := 12.0
+## 「還剩 N 人」那個只給別人讀、不畫出來的 Label 用的字級（小一點，才不會比牌子寬）。
+const LEFT_HIDDEN_FONT_SIZE := 16
 ## 左上排名板：一行多寬多高、板子四邊留多少、字與頭像多大、名字最多佔多寬（太長就縮小字）。
 const RANK_ROW_SIZE := Vector2(196.0, 28.0)
 const RANK_PADDING := 4.0
-## 鐵框上下比左右厚：上下再多留這麼多，最後一行的字才不會壓到框。
-const RANK_FRAME_ROOM := Vector2(3.0, 6.0)
 const RANK_FONT_SIZE := 20
 const RANK_NAME_MIN_FONT_SIZE := 15
 const RANK_AVATAR_SIZE := 24.0
@@ -101,11 +107,15 @@ const RANK_TOP_ROWS := 3
 const RANK_MAX_ROWS := RANK_TOP_ROWS + 1
 const RANK_OVERLAP_ALPHA := 0.35
 const RANK_OUT_ALPHA := 0.45
-## 時間的底板多大、字多大。
-const TIMER_SIZE := Vector2(130.0, 46.0)
-const TIMER_FONT_SIZE := 34
-## 時間牌與下面那行小字隔多遠（要讓開時間牌的厚度）、小字那一行多高。
-const NOTICE_LINE_HEIGHT := 38.0
+## 時間牌多大（含底下的厚度；上緣貼著畫面上緣，再往上的那一截在畫面外）、字多大。
+const TIMER_SIZE := Vector2(126.0, 67.0)
+const TIMER_FONT_SIZE := 38
+## 時間牌的字下面留多少（牌子的下緣、厚度，再加一點）：字才會在面的中間偏下，跟樣張一樣。
+const TIMER_TEXT_BOTTOM := 13.0
+## 時間牌往畫面上緣外面多畫多少。
+const TIMER_GROW_TOP := 60.0
+## 最下面那行小字的牌子多高。
+const NOTICE_LINE_HEIGHT := 46.0
 ## 技能書圖示：多大、離跳斬搖桿上緣多遠、後面那塊石板底比圖示每邊大多少。
 const BOOK_ICON_SIZE := 52.0
 const BOOK_ICON_GAP := 12.0
@@ -137,6 +147,8 @@ var _timer_label: Label
 var _kills_label: Label
 var _lives_label: Label
 var _left_label: Label
+## 畫出來的「還剩 N 人」牌子（_left_label 只留字給別人讀，不畫）。
+var _left_plate: KitCount
 var _book_row: HBoxContainer
 var _book_icons: Array[TextureRect] = []
 var _rank_rows: Array[RankRow] = []
@@ -205,7 +217,7 @@ func setup(
 	_player = player
 	_zone = safe_zone
 	_overlay.setup(camera, characters, player)
-	_show_notice(GOAL_TEXT, UiStyle.chip_text(), GOAL_TIME)
+	_show_notice(GOAL_TEXT, KitColors.WHITE, GOAL_TIME)
 	_match.match_ended.connect(_on_match_ended)
 	_zone.shrink_started.connect(_on_zone_shrink_started)
 	_zone.next_zone_announced.connect(_on_next_zone_announced)
@@ -256,7 +268,10 @@ func _update_player_info() -> void:
 	_lives_label.text = str(lives)
 	# 剩最後一條命變紅。
 	_lives_label.add_theme_color_override(&"font_color", UiStyle.text() if lives > 1 else UiStyle.danger())
-	_left_label.text = LEFT_TEXT % _match.survivors().size()
+	var left := _match.survivors().size()
+	_left_label.text = LEFT_TEXT % left
+	var words := LEFT_TEXT.split("%d")
+	_left_plate.set_parts(words[0].strip_edges(), str(left), words[1].strip_edges())
 	_update_books()
 
 
@@ -426,15 +441,15 @@ func _on_item_acquired(character: SlimeCharacter, item_type: int) -> void:
 func _show_pickup_notice(text: String) -> void:
 	if _notice_left > 0.0 and not _notice_is_pickup:
 		return
-	_show_notice(text, UiStyle.chip_text())
+	_show_notice(text, KitColors.WHITE)
 	_notice_is_pickup = true
 
 
 func _on_zone_shrink_started() -> void:
 	if not _match.respawn_open():
-		_show_notice(RESPAWN_CLOSED_TEXT, UiStyle.chip_danger())
+		_show_notice(RESPAWN_CLOSED_TEXT, KitColors.DANGER_TEXT)
 		return
-	_show_notice(ZONE_SHRINK_TEXT, UiStyle.skin().chip_zone)
+	_show_notice(ZONE_SHRINK_TEXT, KitColors.SUB_TEXT)
 
 
 func _on_next_zone_announced(seconds: float) -> void:
@@ -442,7 +457,7 @@ func _on_next_zone_announced(seconds: float) -> void:
 
 
 func _on_respawn_closed() -> void:
-	_show_notice(RESPAWN_CLOSED_TEXT, UiStyle.chip_danger())
+	_show_notice(RESPAWN_CLOSED_TEXT, KitColors.DANGER_TEXT)
 
 
 ## 放掉手上壓著的搖桿與道具鈕（暫停、對戰結束時）：停住的期間收不到「手指放開」，不放掉會卡在那個方向。
@@ -496,18 +511,16 @@ func _build_top_center() -> void:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(column)
 	_top_center = column
-	_timer_label = _make_label(TIMER_FONT_SIZE, UiStyle.text())
-	_timer_label.text = "3:00"
-	_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# 時間：從畫面上緣垂下來的一塊深藍牌子，上面兩個角是方的、藏在畫面外。
+	_timer_label = Kit.label("3:00", TIMER_FONT_SIZE)
 	_timer_label.custom_minimum_size = TIMER_SIZE
 	_timer_label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var chip := UiStyle.slab()
-	chip.content_margin_left = 14.0
-	chip.content_margin_right = 14.0
-	# 上下不另外留邊（字的行高本來就比字高），時間牌才不會變高。
-	chip.content_margin_top = 0.0
-	chip.content_margin_bottom = 0.0
-	_timer_label.add_theme_stylebox_override(&"normal", chip)
+	var plate := Kit.box(KitColors.Tone.NAVY, 18.5)
+	plate.round_top = false
+	plate.grow_top = TIMER_GROW_TOP
+	plate.content_margin_top = 0.0
+	plate.content_margin_bottom = TIMER_TEXT_BOTTOM
+	_timer_label.add_theme_stylebox_override(&"normal", plate)
 	column.add_child(_timer_label)
 	var line := Control.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -516,14 +529,13 @@ func _build_top_center() -> void:
 	line.offset_top = -NOTICE_LINE_HEIGHT
 	_safe.add_child(line)
 	_notice_line = line
-	_notice = _make_label(NOTICE_FONT_SIZE, UiStyle.chip_text())
+	# 深色小牌配白字（顏色由 _show_notice 換）。
+	_notice = Kit.plate("", KitColors.Tone.DARK, NOTICE_FONT_SIZE)
 	_notice.name = "Notice"
-	_respawn_label = _make_label(NOTICE_FONT_SIZE, UiStyle.chip_text())
+	_respawn_label = Kit.plate("", KitColors.Tone.DARK, NOTICE_FONT_SIZE)
 	_respawn_label.name = "RespawnLabel"
 	for label: Label in [_notice, _respawn_label]:
 		label.hide()
-		# 深色膠囊配淺色字。
-		label.add_theme_stylebox_override(&"normal", UiStyle.capsule())
 		label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 		label.grow_horizontal = Control.GROW_DIRECTION_BOTH
 		line.add_child(label)
@@ -537,11 +549,7 @@ func _build_ranking() -> void:
 	# 一條命、活到最後一個贏：照擊殺排的名次會讓人以為在比擊殺，不顯示（內容照樣更新）。
 	panel.hide()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var style := UiStyle.slab()
-	style.set_content_margin_all(RANK_PADDING + UiStyle.skin().panel_border)
-	style.content_margin_top += RANK_FRAME_ROOM.x
-	style.content_margin_bottom += RANK_FRAME_ROOM.y
-	panel.add_theme_stylebox_override(&"panel", style)
+	panel.add_theme_stylebox_override(&"panel", Kit.box(KitColors.Tone.DARK, Kit.RADIUS, Kit.DEPTH, 0.0, Kit.BORDER, Vector2.ONE * RANK_PADDING))
 	_safe.add_child(panel)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -556,7 +564,7 @@ func _build_ranking() -> void:
 		_shown_ranks.append("")
 
 
-## 右上：「還剩 N 人」一顆石板膠囊，排在暫停鈕左邊。
+## 右上：「還剩 N 人」一塊紅牌子（數字是黃色大字），排在暫停鈕左邊。
 ## 自己的擊殺／目標、剩幾條命那兩顆還在（內容照樣更新）但不顯示。
 func _build_score() -> void:
 	var row := HBoxContainer.new()
@@ -566,10 +574,10 @@ func _build_score() -> void:
 	_safe.add_child(row)
 	row.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	row.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	row.offset_right = -PAUSE_BUTTON_SIZE - PAUSE_BUTTON_GAP
+	row.offset_right = -PAUSE_BUTTON_SIZE.x - PAUSE_BUTTON_GAP
 	row.offset_left = row.offset_right
 	row.offset_top = 0.0
-	row.offset_bottom = PAUSE_BUTTON_SIZE
+	row.offset_bottom = PAUSE_BUTTON_SIZE.y
 	_kills_label = _make_label(SCORE_FONT_SIZE, UiStyle.text())
 	_kills_label.name = "KillsLabel"
 	_lives_label = _make_label(SCORE_FONT_SIZE, UiStyle.text())
@@ -580,25 +588,24 @@ func _build_score() -> void:
 	]:
 		chip.hide()
 		row.add_child(chip)
-	_left_label = _make_label(SCORE_FONT_SIZE, UiStyle.text())
+	_left_plate = Kit.count_plate(KitColors.Tone.RED)
+	_left_plate.name = "LeftPlate"
+	_left_plate.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(_left_plate)
+	# 整句字留在這個 Label 上給別人讀（測試），畫是 _left_plate 分三段畫的，所以這個 Label 的字是透明的。
+	_left_label = _make_label(LEFT_HIDDEN_FONT_SIZE, Color.TRANSPARENT)
 	_left_label.name = "LeftLabel"
-	_left_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var left_style := UiStyle.slab()
-	left_style.content_margin_left = SCORE_PAD
-	left_style.content_margin_right = SCORE_PAD
-	_left_label.add_theme_stylebox_override(&"normal", left_style)
-	row.add_child(_left_label)
+	_left_label.clip_text = true
+	_left_plate.add_child(_left_label)
+	_left_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 
-## 右上的一顆石板膠囊：圖示加數字。
+## 右上的一顆深色牌子：圖示加數字。
 func _make_score_chip(icon: Control, label: Label) -> PanelContainer:
 	var chip := PanelContainer.new()
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var style := UiStyle.slab()
-	style.content_margin_left = SCORE_PAD
-	style.content_margin_right = SCORE_PAD + 2.0
-	chip.add_theme_stylebox_override(&"panel", style)
+	chip.add_theme_stylebox_override(&"panel", Kit.box(KitColors.Tone.DARK, Kit.RADIUS, Kit.DEPTH, 0.0, Kit.BORDER, Vector2(SCORE_PAD, 2.0)))
 	var parts := HBoxContainer.new()
 	parts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parts.add_theme_constant_override(&"separation", UiStyle.skin().score_icon_gap)
@@ -620,11 +627,11 @@ func _build_books() -> void:
 	for type in SkillBook.all_types():
 		var icon := _make_picture(null, BOOK_ICON_SIZE)
 		icon.hide()
-		# 圖示後面墊一塊小石板（畫在圖示底下，跟著圖示一起顯示、收起）。
+		# 圖示後面墊一塊深色小牌（畫在圖示底下，跟著圖示一起顯示、收起）。
 		var back := Panel.new()
 		back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		back.show_behind_parent = true
-		back.add_theme_stylebox_override(&"panel", UiStyle.slab(12))
+		back.add_theme_stylebox_override(&"panel", Kit.flat_box(KitColors.SLOT, 12.0, 3.7, Vector2.ZERO))
 		icon.add_child(back)
 		back.set_anchors_preset(Control.PRESET_FULL_RECT)
 		back.offset_left = -BOOK_BACK_GROW
@@ -646,10 +653,9 @@ func _place_books() -> void:
 func _build_sticks() -> void:
 	# 大小照畫面高度算（專案的縮放模式是 canvas_items＋expand，手機橫向時這個高度固定是 720）。
 	var screen_height := get_viewport().get_visible_rect().size.y
-	var base_radius := screen_height * STICK_BASE_RADIUS_RATIO
 	move_stick = JOYSTICK_SCENE.instantiate() as TouchStick
 	move_stick.name = "MoveStick"
-	move_stick.base_radius = base_radius
+	move_stick.base_radius = screen_height * STICK_BASE_RADIUS_RATIO
 	move_stick.knob_radius = screen_height * MOVE_KNOB_RADIUS_RATIO
 	_root.add_child(move_stick)
 	# 浮動搖桿：左半邊螢幕按哪裡，移動搖桿就在哪裡；右半邊是跳斬。
@@ -663,7 +669,7 @@ func _build_sticks() -> void:
 	aim_stick.caption = "跳斬"
 	aim_stick.jump_knob = true
 	aim_stick.travel = screen_height * AIM_TRAVEL_RATIO
-	aim_stick.base_radius = base_radius
+	aim_stick.base_radius = screen_height * AIM_BASE_RADIUS_RATIO
 	aim_stick.knob_radius = screen_height * AIM_KNOB_RADIUS_RATIO
 	_root.add_child(aim_stick)
 
@@ -685,37 +691,35 @@ func _build_sticks() -> void:
 	skill_blocked = BlockedMark.attach(skill_button, skill_button.radius)
 
 
-## 右上角的暫停鈕：石板色的圓形按鈕（深色描邊、底下一彎厚度）、兩條深色直線。
+## 右上角的暫停鈕：白色的方鈕（深色描邊、底下一截厚度），上面兩條深色直線。
 func _build_pause_button() -> void:
-	pause_button = TouchButton.create("", TouchButton.Look.BARE, Vector2.ONE * PAUSE_BUTTON_SIZE, 24)
+	pause_button = Kit.small_button("", KitColors.Tone.WHITE, PAUSE_BUTTON_SIZE, 24)
 	pause_button.name = "PauseButton"
 	pause_button.draw.connect(_draw_pause_button)
 	pause_button.pressed.connect(func() -> void: pause_requested.emit())
 	_safe.add_child(pause_button)
 	pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	pause_button.offset_left = -PAUSE_BUTTON_SIZE
+	pause_button.offset_left = -PAUSE_BUTTON_SIZE.x
 	pause_button.offset_right = 0.0
 	pause_button.offset_top = 0.0
-	pause_button.offset_bottom = PAUSE_BUTTON_SIZE
+	pause_button.offset_bottom = PAUSE_BUTTON_SIZE.y
 
 
 func _draw_pause_button() -> void:
-	var center := pause_button.size * 0.5
-	var radius := PAUSE_BUTTON_SIZE * 0.5
-	var look := UiStyle.skin()
-	UiStyle.draw_round_button(pause_button, center, radius, look.panel_fill, look.panel_shade, look.panel_edge, 1.0, look.panel_depth)
+	var center := (pause_button as KitButton).face_rect().get_center()
 	for side: float in [-1.0, 1.0]:
 		var bar_center := center + Vector2(side * (PAUSE_BAR_GAP + PAUSE_BAR_SIZE.x) * 0.5, 0.0)
-		pause_button.draw_rect(Rect2(bar_center - PAUSE_BAR_SIZE * 0.5, PAUSE_BAR_SIZE), look.text)
+		Kit.fill_round(pause_button, Rect2(bar_center - PAUSE_BAR_SIZE * 0.5, PAUSE_BAR_SIZE), KitColors.OUTLINE, PAUSE_BAR_CORNER)
 
 
 ## 照現在的安全區把貼邊的東西重擺一次（開場、視窗大小變、手機轉向）。
 func _apply_safe_area() -> void:
 	SafeArea.inset(_safe, Vector2(SIDE_MARGIN, TOP_MARGIN))
-	_top_center.offset_top = SafeArea.margin_top(TOP_MARGIN)
+	# 時間牌貼著畫面上緣（有瀏海就貼著瀏海下面）。
+	_top_center.offset_top = SafeArea.margin_top(0.0)
 	_place_centered(move_stick, MOVE_STICK_CENTER, move_stick.base_radius)
 	# 跳斬搖桿被推開多少，道具鈕就跟著挪多少，兩顆的相對位置不變、不會疊在一起。
-	# 沒帶招式就沒有招式鈕：兩顆往下放到跟左邊搖桿一樣高，下面才不會空一塊。
+	# 沒帶招式就沒有招式鈕：兩顆往下放到 AIM_REST_Y，下面才不會空一塊。
 	var aim_push := _place_centered(aim_stick, AIM_STICK_CENTER, aim_stick.base_radius, Vector2.DOWN * _aim_drop())
 	_place_centered(item_button, ITEM_BUTTON_CENTER, item_button.radius, aim_push)
 	var below := Vector2.from_angle(deg_to_rad(SKILL_BUTTON_ANGLE_DEG)) * (aim_stick.base_radius + SKILL_BUTTON_GAP + skill_button.radius)
@@ -727,7 +731,7 @@ func _apply_safe_area() -> void:
 
 ## 跳斬搖桿比 AIM_STICK_CENTER 往下多少。
 func _aim_drop() -> float:
-	return 0.0 if _has_skill else (MOVE_STICK_CENTER.y - AIM_STICK_CENTER.y) * SafeArea.canvas_size.y
+	return 0.0 if _has_skill else (AIM_REST_Y - AIM_STICK_CENTER.y) * SafeArea.canvas_size.y
 
 
 ## 把已經在樹裡的圓形控制項放到畫面的 center_ratio（寬、高的幾成）：錨點釘在那一點，四邊各往外 radius。
@@ -790,7 +794,7 @@ func setup_finisher(director: FinisherOrbDirector) -> void:
 	director.orb_warned.connect(func(_point: Vector3) -> void: _show_notice(ORB_WARNING_TEXT, _orb_color()))
 	_finisher_label = _make_label(FINISHER_FONT_SIZE, _finisher_color())
 	# 這行字沒有底板，直接壓在場地上：淺色字加深色描邊。
-	UiStyle.outlined_text(_finisher_label, _finisher_color(), 8)
+	Kit.style_text(_finisher_label, FINISHER_FONT_SIZE, _finisher_color())
 	_finisher_label.name = "FinisherLabel"
 	_finisher_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_finisher_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
@@ -852,7 +856,7 @@ var _bomb_victim: SlimeCharacter
 func _update_one_hit() -> void:
 	var one_hit := _player.health.one_hit and _player.is_alive()
 	if one_hit and not _was_one_hit:
-		_show_notice(ONE_HIT_TEXT, UiStyle.chip_danger())
+		_show_notice(ONE_HIT_TEXT, KitColors.DANGER_TEXT)
 	_was_one_hit = one_hit
 
 

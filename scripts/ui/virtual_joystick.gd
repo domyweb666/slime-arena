@@ -11,10 +11,9 @@ signal pressed
 ## 放開時送出放開前最後的搖桿值（長度 0～1，未套死區）。
 signal released(final_value: Vector2)
 
-## 虛化（2026-12-19 多米：比照荒野亂鬥）：平常半透明、手指按住或拖動時變實，不擋場上的東西。
-## 平常的透明度在 LookSkin.knob_idle_alpha（2026-12-22 美術升級 B 版：按鈕是實心的，從 0.45 調到 0.8）；
-## 底盤平常淡到原本的幾成在 LookSkin.stick_idle_scale（B 版從 0.5 調到 0.75）。
-## 虛、實之間漸變幾秒。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：底盤是半透明的深色圓加一圈描邊，搖桿頭是一顆有厚度的實心圓鈕
+## （移動是藍的、跳斬是黃的），手指壓著時整顆往下沉。
+## 壓下去、放開之間漸變幾秒。
 const FADE_TIME := 0.1
 ## 手指推不到螢幕最邊邊，留這麼多；靠邊按時推到底至少也要推這麼遠。
 const EDGE_GAP := 20.0
@@ -22,13 +21,29 @@ const MIN_REACH := 45.0
 
 ## 排除的按鈕範圍往外多留幾像素（要蓋得住道具鈕自己的觸控圓：半徑 × 1.2）。
 const EXCLUDED_GROW := 14.0
-## 跳斬存格的圓點（實驗規則）：半徑（不含描邊）、兩顆的間距、離搖桿頭上緣多高。
-## 有格是琥珀、空格是石板的厚度色、正在回的那一格裡面一顆越長越大的奶油白點。
-const CHARGE_DOT_RADIUS := 9.0
-const CHARGE_GAP := 30.0
-const CHARGE_RISE := 18.0
-## 冷卻中蓋在搖桿頭上的扇形。
-const COOLDOWN_SHADE_ALPHA := 0.62
+## 底盤的描邊多粗、移動搖桿裡面那圈白線多粗。
+const BASE_EDGE := 4.3
+const BASE_RING := 3.7
+## 搖桿頭底下的厚度、面下緣那條深色：移動、跳斬各一組；壓到底還露出多少厚度。
+const MOVE_DEPTH := 6.2
+const MOVE_LIP := 8.6
+const JUMP_DEPTH := 7.4
+const JUMP_LIP := 12.3
+const PRESSED_DEPTH := 2.0
+## 搖桿頭上的字（跳斬）、冷卻秒數多大。
+const CAPTION_FONT_SIZE := 50
+const COOLDOWN_FONT_SIZE := 38
+## 跳斬存格：搖桿頭正上方一條電池，一格一塊。整條多高、描邊、底下的厚度、圓角、格子離邊與彼此隔多少、
+## 一格多寬（兩格以內、三格以上）、中心在搖桿頭上緣上面多高。
+const CHARGE_HEIGHT := 32.0
+const CHARGE_EDGE := 4.3
+const CHARGE_DEPTH := 4.3
+const CHARGE_RADIUS := 11.0
+const CHARGE_PAD := 3.0
+const CHARGE_GAP := 3.7
+const CHARGE_CELL_WIDTH := 40.0
+const CHARGE_CELL_WIDTH_MANY := 24.0
+const CHARGE_RISE := 32.0
 
 @export var base_radius := 95.0
 @export var knob_radius := 42.0
@@ -41,7 +56,7 @@ const COOLDOWN_SHADE_ALPHA := 0.62
 @export var activation_scale := 1.5
 ## 畫在搖桿頭上的字（瞄準搖桿用）。
 @export var caption := ""
-## 跳斬搖桿：搖桿頭是琥珀色（其他是石色）。
+## 跳斬搖桿：搖桿頭是黃色、上面寫字（移動搖桿是藍色）。
 @export var jump_knob := false
 ## 浮動範圍：螢幕寬的哪一段（0～1，左緣到右緣）。左搖桿 0～0.5、右搖桿 0.5～1。兩個都 0 = 不浮動。
 @export var float_from := 0.0
@@ -171,32 +186,26 @@ func _update_value(point: Vector2) -> void:
 
 
 func _draw() -> void:
-	var look := UiStyle.skin()
 	var center := size * 0.5 + _drawn_center() - _home_center()
-	# 底盤：半透明深色底、淺色邊，平常再淡一點（stick_idle_scale）。
-	var base_scale := lerpf(look.stick_idle_scale, 1.0, _presence)
-	var edge := look.stick_edge_width
-	draw_circle(center, base_radius - edge, _faded(look.stick_fill, base_scale), true, -1.0, true)
-	draw_arc(center, base_radius - edge * 0.5, 0.0, TAU, 64, _faded(look.stick_edge, base_scale), edge, true)
+	# 底盤：半透明深色底加一圈描邊；移動搖桿裡面多一圈白線。
+	draw_circle(center, base_radius - BASE_EDGE, KitColors.AIM_FILL if jump_knob else KitColors.STICK_FILL, true, -1.0, true)
+	draw_arc(center, base_radius - BASE_EDGE * 0.5, 0.0, TAU, 64, KitColors.AIM_EDGE if jump_knob else KitColors.STICK_EDGE, BASE_EDGE, true)
+	if not jump_knob:
+		draw_arc(center, base_radius - BASE_EDGE - BASE_RING * 0.5, 0.0, TAU, 64, KitColors.STICK_RING, BASE_RING, true)
 	var knob := center + raw_value * (base_radius - knob_radius * 0.4)
-	var knob_alpha := lerpf(look.knob_idle_alpha, 1.0, _presence)
-	var radius := knob_radius
-	if jump_knob:
-		UiStyle.draw_round_button(self, knob, radius, look.primary, look.primary_shade, look.primary_edge, knob_alpha, look.round_depth)
-	else:
-		UiStyle.draw_round_button(self, knob, radius, look.knob, look.knob_shade, look.knob_edge, knob_alpha, look.knob_depth)
+	var depth := JUMP_DEPTH if jump_knob else MOVE_DEPTH
+	var lip := JUMP_LIP if jump_knob else MOVE_LIP
+	var sink := (depth - PRESSED_DEPTH) * _presence
+	var tone := KitColors.Tone.YELLOW if jump_knob else KitColors.Tone.BLUE
+	var face := Kit.draw_ball(self, knob, knob_radius, tone, sink, depth, lip)
 
 	var font := get_theme_default_font()
 	if cooldown_ratio > 0.0:
-		_draw_cooldown(knob, radius, font)
+		_draw_cooldown(knob + Vector2(0.0, sink), knob_radius - Kit.BORDER, font)
 	elif caption != "":
-		UiStyle.draw_centered_text(self, font, knob, caption, 24, Color(look.primary_text if jump_knob else look.text, knob_alpha))
+		Kit.draw_text(self, font, face, caption, CAPTION_FONT_SIZE)
 	if charge_slots > 1:
-		_draw_charges(knob, radius)
-
-
-func _faded(color: Color, amount: float) -> Color:
-	return Color(color, color.a * amount)
+		_draw_charges(knob, knob_radius)
 
 
 ## 往某一邊推到底要多遠：按下去的地方離螢幕邊太近、手指推不了那麼遠時，就用剩下的距離（最少留 MIN_REACH）。
@@ -210,27 +219,37 @@ func _square(center: Vector2, r: float) -> Rect2:
 	return Rect2(center - Vector2.ONE * r, Vector2.ONE * r * 2.0)
 
 
-## 冷卻中：搖桿頭的面蓋上一塊深色扇形（越轉越小，不蓋到描邊），中間寫剩餘秒數。
-func _draw_cooldown(knob: Vector2, radius: float, font: Font) -> void:
-	var points := PackedVector2Array([knob])
+## 冷卻中：搖桿頭的面蓋上一塊深色扇形（越轉越小，不蓋到描邊），中間寫剩餘秒數。center、radius 是描邊以內那個圓。
+func _draw_cooldown(center: Vector2, radius: float, font: Font) -> void:
+	var points := PackedVector2Array([center])
 	var steps := 32
-	var face_radius := radius - UiStyle.skin().round_border
 	for i in steps + 1:
-		var angle := -PI * 0.5 + TAU * cooldown_ratio * float(i) / float(steps)
-		points.append(knob + Vector2(cos(angle), sin(angle)) * face_radius)
-	if points.size() >= 3:
-		draw_colored_polygon(points, Color(UiStyle.skin().chip_fill, COOLDOWN_SHADE_ALPHA))
-	UiStyle.draw_centered_text(self, font, knob, "%.1f" % cooldown_seconds, 28, Color.WHITE, 8)
+		var angle := -PI * 0.5 + TAU * minf(cooldown_ratio, 0.995) * float(i) / float(steps)
+		points.append(center + Vector2(cos(angle), sin(angle)) * radius)
+	# 扇形太細引擎畫不出來會報錯。
+	if cooldown_ratio > 0.005:
+		draw_colored_polygon(points, KitColors.COOLDOWN)
+	Kit.draw_text(self, font, center, "%.1f" % cooldown_seconds, COOLDOWN_FONT_SIZE)
 
 
-## 存格：搖桿頭上方一排圓點（深色描邊），有的那幾格琥珀，正在回的那一格裡面一顆越長越大的白點，還沒輪到的是空格。
+## 存格：搖桿頭正上方一條電池。有的那幾格亮黃，正在回的那一格從左邊慢慢長滿（暗一點），還沒輪到的是空的。
 func _draw_charges(knob: Vector2, radius: float) -> void:
-	var look := UiStyle.skin()
-	var start := knob + Vector2(-CHARGE_GAP * float(charge_slots - 1) * 0.5, -radius - CHARGE_RISE)
+	var cell_width := CHARGE_CELL_WIDTH if charge_slots <= 2 else CHARGE_CELL_WIDTH_MANY
+	var inside := Vector2(cell_width * charge_slots + CHARGE_GAP * (charge_slots - 1), CHARGE_HEIGHT - (CHARGE_EDGE + CHARGE_PAD) * 2.0)
+	var box := Vector2(inside.x + (CHARGE_EDGE + CHARGE_PAD) * 2.0, CHARGE_HEIGHT)
+	var top_left := knob + Vector2(-box.x * 0.5, -radius - CHARGE_RISE - box.y * 0.5)
+	Kit.fill_round(self, Rect2(top_left, box + Vector2(0.0, CHARGE_DEPTH)), KitColors.OUTLINE, CHARGE_RADIUS)
+	Kit.fill_round(self, Rect2(top_left, box).grow(-CHARGE_EDGE), KitColors.SLOT, CHARGE_RADIUS - CHARGE_EDGE)
+	var corner := CHARGE_RADIUS - CHARGE_EDGE - CHARGE_PAD
 	for i in charge_slots:
-		var at := start + Vector2(CHARGE_GAP * float(i), 0.0)
 		var fill := 1.0 if i < charges else (charge_progress if i == charges else 0.0)
-		draw_circle(at, CHARGE_DOT_RADIUS + UiStyle.BORDER, look.chip_fill, true, -1.0, true)
-		draw_circle(at, CHARGE_DOT_RADIUS, look.primary if fill >= 1.0 else look.primary_shade.darkened(0.35), true, -1.0, true)
-		if fill > 0.0 and fill < 1.0:
-			draw_circle(at, CHARGE_DOT_RADIUS * sqrt(fill), FlatPalette.CREAM, true, -1.0, true)
+		if fill <= 0.0:
+			continue
+		var cell := Rect2(top_left + Vector2(CHARGE_EDGE + CHARGE_PAD + (cell_width + CHARGE_GAP) * i, CHARGE_EDGE + CHARGE_PAD), Vector2(cell_width, inside.y))
+		if fill < 1.0:
+			# 還在回：從左邊長出來，顏色暗一點，滿了才亮。
+			cell.size.x = maxf(cell_width * fill, corner * 2.0)
+			Kit.fill_round(self, cell, KitColors.PIP_SHADE.darkened(0.25), corner)
+			continue
+		Kit.fill_round(self, cell, KitColors.PIP_SHADE, corner)
+		Kit.fill_round(self, Rect2(cell.position, cell.size - Vector2(0.0, CHARGE_DEPTH)), KitColors.PIP, corner)

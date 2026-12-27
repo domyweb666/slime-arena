@@ -7,7 +7,7 @@ enum Reason { NONE, NET, STUN }
 const GRAY_SHADER := preload("res://shaders/ui_blocked.gdshader")
 ## 小圖示的圓多大、描邊多粗；放在按鈕圓心往右上「按鈕面半徑 × 這個比例」。
 const BADGE_RADIUS := 17.0
-const BADGE_EDGE := 3.0
+const BADGE_EDGE := 3.7
 const BADGE_AT := Vector2(0.72, -0.72)
 const LINE := 2.5
 ## 漩渦轉幾圈、一秒轉幾圈。
@@ -50,14 +50,13 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var look := UiStyle.skin()
 	var at := size * 0.5 + BADGE_AT * _face_radius
-	draw_circle(at, BADGE_RADIUS + BADGE_EDGE, look.field_text, true, -1.0, true)
-	draw_circle(at, BADGE_RADIUS, look.chip_fill, true, -1.0, true)
+	draw_circle(at, BADGE_RADIUS + BADGE_EDGE, KitColors.OUTLINE, true, -1.0, true)
+	draw_circle(at, BADGE_RADIUS, KitColors.WHITE, true, -1.0, true)
 	if reason == Reason.NET:
-		_draw_net(at, look.field_text)
+		_draw_net(at, KitColors.OUTLINE)
 	elif reason == Reason.STUN:
-		_draw_swirl(at, look.field_text)
+		_draw_swirl(at, KitColors.OUTLINE)
 
 
 ## 網子：斜的格線，剪在圓裡。

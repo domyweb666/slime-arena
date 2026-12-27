@@ -1,7 +1,7 @@
 class_name ItemButton
 extends Control
 ## 道具鈕：跳斬搖桿左下方的圓形按鈕，點一下就用掉身上的道具（不用瞄準）。
-## 樣式從 UiStyle 拿：紫色實心的圓、深色描邊、底下一彎厚度。
+## 樣子是新介面的圓鈕（Kit.draw_ball，紫色），按下去面往下沉。
 ## 沒道具時面上寫「道具」；有道具時面換成那個道具的圓形圖示，下緣寫上道具短名。
 ## 跟搖桿一樣只認「在自己範圍內按下的那根手指」，所以可以一邊推搖桿一邊按（多點觸控）。
 ## 電腦上因為專案開了「滑鼠模擬觸控」，用滑鼠左鍵點也可以；鍵盤是 Q（在 PlayerController）。
@@ -11,9 +11,8 @@ signal tapped
 
 const EMPTY_TEXT := "道具"
 const FONT_SIZE := 24
-## 字一律奶油白加深色描邊：壓在紫色面或道具圖示上都看得清楚。
+## 字一律白色加深色描邊：壓在紫色面或道具圖示上都看得清楚。
 const NAME_FONT_SIZE := 18
-const NAME_OUTLINE_SIZE := 6
 ## 短名的中心放在圓心往下「半徑 × 這個比例」的地方。
 const NAME_DROP_RATIO := 0.62
 const POP_SCALE := 1.35
@@ -22,6 +21,10 @@ const POP_TIME := 0.25
 ## 2026-12-22 美術升級 B 版：目標畫面的道具鈕是實心的紫色，沒道具時從 0.4 調到 0.65。
 ## 這兩個數在 LookSkin.item_empty_alpha、item_held_alpha。
 const PRESSED_OPACITY := 1.0
+## 底下的厚度、面下緣那條深色、壓到底還露出多少厚度。
+const DEPTH := 6.2
+const LIP := 8.6
+const PRESSED_DEPTH := 2.0
 const FADE_TIME := 0.1
 
 @export var radius := 46.0
@@ -89,21 +92,18 @@ func _is_in_zone(point: Vector2) -> bool:
 
 
 func _draw() -> void:
-	var center := size * 0.5
 	var font := get_theme_default_font()
 	var has_item := item_type != ItemSlot.NONE
-	var press_shrink := 0.92 if is_pressed else 1.0
-	var r := radius * press_shrink
-	var look := UiStyle.skin()
+	var sink := DEPTH - PRESSED_DEPTH if is_pressed else 0.0
+	var center := size * 0.5 - Vector2(0.0, DEPTH * 0.5)
 	if not has_item:
-		UiStyle.draw_round_button(self, center, r, look.item, look.item_shade, look.item_edge, 1.0, look.round_depth)
-		UiStyle.draw_centered_text(self, font, center, EMPTY_TEXT, FONT_SIZE, look.item_text, NAME_OUTLINE_SIZE)
+		var face := Kit.draw_ball(self, center, radius, KitColors.Tone.PURPLE, sink, DEPTH, LIP)
+		Kit.draw_text(self, font, face, EMPTY_TEXT, FONT_SIZE)
 		return
 	var type := item_type as PowerItem.Type
-	# 圖示都是「圓填滿整張圖」而且自己有描邊，直接當按鈕的面，畫在圓的外接正方形裡；底下補同一彎厚度。
-	UiStyle.draw_round_depth(self, center, r, look.item_shade)
-	draw_texture_rect(PowerItem.icon(type), Rect2(center - Vector2.ONE * r, Vector2.ONE * r * 2.0), false)
-	var name_center := center + Vector2(0.0, r * NAME_DROP_RATIO)
-	UiStyle.draw_centered_text(
-		self, font, name_center, PowerItem.short_name(type), NAME_FONT_SIZE, look.item_text, NAME_OUTLINE_SIZE
-	)
+	# 圖示都是「圓填滿整張圖」而且自己有描邊，直接當按鈕的面，畫在圓的外接正方形裡；底下補同一截厚度。
+	var top := center + Vector2(0.0, sink)
+	draw_circle(center + Vector2(0.0, DEPTH), radius, KitColors.OUTLINE, true, -1.0, true)
+	draw_rect(Rect2(center.x - radius, top.y, radius * 2.0, center.y + DEPTH - top.y), KitColors.OUTLINE)
+	draw_texture_rect(PowerItem.icon(type), Rect2(top - Vector2.ONE * radius, Vector2.ONE * radius * 2.0), false)
+	Kit.draw_text(self, font, top + Vector2(0.0, radius * NAME_DROP_RATIO), PowerItem.short_name(type), NAME_FONT_SIZE)
