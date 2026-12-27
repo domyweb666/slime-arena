@@ -1,0 +1,3 @@
+#!/bin/bash
+# 三個版本疊著看（上到下：現在、大一點、很誇張；各一列俯角一列側面）。sheet.sh 輸出資料夾 動作…
+O=$1; shift; for c in "$@"; do python "$(dirname "$0")/preview.py" "$O/n_$c.png" $c --n=${N:-9} --high=${HIGH:-3.7} --size=${SIZE:-200} --view="${VIEW:-25,42;90,3}" --in="$(dirname "$0")/../../../assets/foes/hero_v2.glb,hero_v2_大一點,hero_v2_很誇張" & done; wait
