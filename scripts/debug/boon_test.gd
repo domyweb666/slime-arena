@@ -184,6 +184,17 @@ func _test_shock() -> void:
 	var stun := await _jump_on(foe, Vector3(4, 0, 0))
 	_check(_lost(foe) == _me.stats.slash_damage and stun > float(RunData.boon(&"boon_shock")["stun"]) - 0.1 and float(RunData.boon(&"boon_shock")["stun"]) >= Cfg.data.shock_stun_time, "震盪：被砸中的人落地暈 %.1f 秒（暈了 %.2f）" % [float(RunData.boon(&"boon_shock")["stun"]), stun])
 	_check(_books() == ([Book.SHOCK] as Array[SkillBook.Type]), "震盪：書整場都在")
+	# 剛醒的人馬上再砸一下：不會再暈住（不能把同一個人一路暈到倒）。醒來超過 1 秒再砸，又會暈。
+	_me.stand_at(foe.global_position + Vector3(-3, 0, 0), foe.global_position)
+	_me.slash.cooldown_left = 0.0
+	var again := await _jump_on(foe, Vector3(3, 0, 0))
+	_check(again >= 0.0 and again < 0.5 and _lost(foe) == _me.stats.slash_damage * 2, "震盪：剛醒的人馬上再被砸，照樣扣血，但不會再暈住（暈了 %.2f 秒）" % again)
+	await get_tree().create_timer(1.5).timeout
+	_me.stand_at(foe.global_position + Vector3(-3, 0, 0), foe.global_position)
+	_me.slash.cooldown_left = 0.0
+	var later := await _jump_on(foe, Vector3(3, 0, 0))
+	_check(later > float(RunData.boon(&"boon_shock")["stun"]) - 0.1, "震盪：醒來超過 1 秒再被砸，又會暈住（暈了 %.2f 秒）" % later)
+	_check(_books() == ([Book.SHOCK] as Array[SkillBook.Type]), "震盪：砸完書還在身上")
 
 
 # ---------- 致命 ----------

@@ -182,11 +182,13 @@ const PERKS: Array[Dictionary] = [
 ## 跳斬的強化：就是原本的五本技能書（SkillBook），打贏瘋牛後抽三個擺出來選一個，這一趟帶著，一次只帶一個。
 ## 名字照 SkillBook；line 是選強化那一頁的一句說明；怎麼套到玩家身上在 Boons.apply，一場裡的效果在 BoonEffect。
 ## 現在的跳斬是存兩格、砸中還一格，二段、致命、連鎖照原本的書會沒感覺或太強，各多一個數字：
-## every 瞬發每隔幾秒才有一跳；stun 震盪讓人落地暈幾秒；second_radius 二段送的那一跳圈大幾倍；big_hit 致命砸到頭目、帶隊的人時改扣多少血；fast_jumps 連鎖打倒人之後接下來幾跳是瞬發。
+## every 瞬發每隔幾秒才有一跳；stun 震盪讓人落地暈幾秒（同一個人正暈著、剛醒 1 秒內不會再暈）；second_radius 二段送的那一跳圈大幾倍；big_hit 致命砸到頭目、帶隊的人時改扣多少血；fast_jumps 連鎖打倒人之後接下來幾跳是瞬發。
+## 代打帶三張普通牌量的（滾木站沒帶 59%、瘋牛站七成血沒帶 45%，各 80 場）：震盪 1.6 秒是 65%、50%（多 6、多 5）；1.2 秒量不出差別，2 秒沒有保護時瘋牛站多 22。
+## 致命一站一次是 52%、48%（少 7、多 3），改成一站兩次是 54%、45%，沒有比較好，維持一次。
 const BOONS: Array[Dictionary] = [
 	{"id": &"boon_instant", "book": SkillBook.Type.INSTANT, "line": "每隔 5 秒，下一跳一按就到", "every": 5.0},
 	{"id": &"boon_double", "book": SkillBook.Type.DOUBLE, "line": "跳完馬上能再跳一下，這一下圈更大", "second_radius": 1.4},
-	{"id": &"boon_shock", "book": SkillBook.Type.SHOCK, "line": "被你砸中的人，落地會暈住", "stun": 1.2},
+	{"id": &"boon_shock", "book": SkillBook.Type.SHOCK, "line": "被你砸中的人，落地會暈住", "stun": 1.6},
 	{"id": &"boon_lethal", "book": SkillBook.Type.LETHAL, "line": "每站第一下砸中就倒，頭目改成扣一大段血", "big_hit": 150},
 	{"id": &"boon_chain", "book": SkillBook.Type.CHAIN, "line": "打倒人就補滿，下一跳一按就到", "fast_jumps": 1},
 ]

@@ -9,7 +9,9 @@ extends Node
 ##   連鎖：書照舊（落地打倒人補滿）。多的：算在自己頭上的打倒（撞牆、出圈、掉洞也算）都補滿，而且接下來 fast_jumps 跳是瞬發。
 ##   瞬發：書照舊（一按就到）。少的：每隔 every 秒書才回到身上一次，跳掉一次瞬發就重新等。
 ##         整場都有、或「存滿才有」（砸中會還格子，等於一直有）的話對手完全躲不掉，代打量出來 60 場贏 57、58 場。
-##   震盪：書照舊（落地多暈一段）。多的：暈的秒數可以比書長（stun；書是 GameConfig.shock_stun_time，舊模式在用，不動）。
+##   震盪：落地多暈 stun 秒，一個人一個人算，跟牌、招式的震暈用同一個限制（StatusLimits.DAZED）：正暈著、剛醒 1 秒內的人不會再被暈。
+##         書自己那一份是每一下都暈、沒有限制（GameConfig.shock_stun_time，舊模式在用，不動），真人可以把同一個人一路暈到倒，
+##         所以落地那一幀先把書收起來不讓它算，算完再放回身上。
 ## 身上的書就是「下一跳有沒有強化」：HUD 的書單、頭上的色點都看身上的書；這裡再加腳下一圈強化的顏色，強化發動的那一跳落地多一圈。
 ## 沒帶強化的人身上沒有這個節點，跳斬跟原本一模一樣。
 
@@ -98,6 +100,9 @@ func _process(delta: float) -> void:
 	# 落地那一幀（角色已經落地、傷害還沒算）：致命要先看圈裡有沒有頭目。
 	if _lethal_left and state == SlimeCharacter.State.RECOVERY and _last_state == SlimeCharacter.State.AIRBORNE:
 		_soften_for_big_foe()
+	# 震盪也在這一幀把書先收起來：暈不暈改由 _on_slash_landed 一個一個看。
+	if book == SkillBook.Type.SHOCK and state == SlimeCharacter.State.RECOVERY and _last_state == SlimeCharacter.State.AIRBORNE:
+		_hold(false)
 	_last_state = state
 	if book == SkillBook.Type.INSTANT:
 		_instant_wait = maxf(_instant_wait - delta, 0.0)
@@ -136,11 +141,13 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 	if book == SkillBook.Type.DOUBLE and _radius_before < 0.0 and _character.slash.has_followup():
 		_radius_before = _character.stats.slash_radius
 		_character.stats.slash_radius = _radius_before * float(_data["second_radius"])
-	# 震盪：書已經讓他們多暈 shock_stun_time，這裡補到 stun 那麼久（取長的）。
+	# 震盪：被砸中沒倒的人落地多暈 stun 秒；正暈著、剛醒的人不算（限制從現在數到他暈完）。書放回身上。
 	if book == SkillBook.Type.SHOCK:
+		var stun := float(_data["stun"])
 		for victim: SlimeCharacter in victims:
-			if victim.is_alive():
-				victim.add_knockback_stun(float(_data["stun"]))
+			if victim.is_alive() and victim.limits.add(StatusLimits.Kind.DAZED, Cfg.data.knockback_time + stun):
+				victim.add_knockback_stun(stun)
+		_hold(true)
 	# 震盪、致命要砸中人才算發動，其他的落地就算。
 	var needs_hit := book == SkillBook.Type.SHOCK or book == SkillBook.Type.LETHAL
 	if _show_landing and not (needs_hit and victims.is_empty()):
