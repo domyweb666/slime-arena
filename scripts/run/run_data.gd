@@ -184,7 +184,7 @@ const BOONS: Array[Dictionary] = [
 	{"id": &"boon_instant", "book": SkillBook.Type.INSTANT, "line": "一按就到，對手來不及躲"},
 	{"id": &"boon_double", "book": SkillBook.Type.DOUBLE, "line": "跳完馬上能再跳一下，這一下圈更大", "second_radius": 1.4},
 	{"id": &"boon_shock", "book": SkillBook.Type.SHOCK, "line": "被你砸中的人，落地會暈住"},
-	{"id": &"boon_lethal", "book": SkillBook.Type.LETHAL, "line": "每站第一下砸中的小兵直接倒下，頭目扣一大段血", "big_hit": 150},
+	{"id": &"boon_lethal", "book": SkillBook.Type.LETHAL, "line": "每站第一下砸中就倒，頭目改成扣一大段血", "big_hit": 150},
 	{"id": &"boon_chain", "book": SkillBook.Type.CHAIN, "line": "打倒人就補滿，下一跳一按就到", "fast_jumps": 1},
 ]
 
