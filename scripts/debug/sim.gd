@@ -22,6 +22,12 @@ extends Node
 ## --sim-run-kinds=big,recruit,recruit 換掉那一站的對手（RunData.KINDS 的 id），寫幾個就幾個對手，其他照那一站。
 ## --sim-run-move=damage=28,wait=10:14 只在這次模擬改那一站帶隊的人或頭目的招式參數（EliteData 那一招本來就有的名字；兩個數字的用冒號隔開）。
 ## 開場都算完之後才蓋上去，所以圍攻那一站的打折不會再套一次，給的就是最後的數字。
+## --sim-run-difficulty=easy|normal|hard|final 只在這次模擬改那一站電腦的強度（不寫就照那一站）。
+## --sim-tour=趟數 整趟連著打（不用寫 --sim-matches）：代打玩家從第 1 站打到第 8 站，倒下就換下一趟。照 RunProgress 的規則走：
+## 血帶到下一站、打贏補血、休息補血、每站打贏三選一隨機拿一張、打贏瘋牛隨機拿一個強化；第 8 站的頭目三個照種子抽一個。
+## --sim-tour-path=random|fight|rest 有兩條路時怎麼選：隨機（預設）、能打就打、有不用打的路就走。
+## 商人：買得起就依序買稀有牌、普通牌、雞腿（血不滿才買），頭盔只算這一趟賺的；怪事：貴族的禮物拿雞腿，其他一律選第二個（不要）。戰鼓不拿。
+## 彙總的 tour 有通關率、倒在第幾站、通關時平均剩幾滴血、每一站打了幾場贏幾場與進場時平均幾滴血；run_rows 是每一趟。
 ## 每場多 run 一欄：哪一站、有沒有贏、剩幾滴血、打倒幾個、拿到幾個頭盔；彙總的 run 有贏的比例、贏的場平均剩血、一場幾秒。
 ## run 另外記代打玩家「連著挨打」最長幾秒：held_longest 是連續被打飛、暈著或被網住（跳不起來）的最長一段，
 ## held_locked_longest 只算被打飛與暈著（完全不能動），held_net_longest 是有被網住的那幾段裡最長的；彙總給最大值與平均。
@@ -58,7 +64,14 @@ const RUN_HP_FLAG := "--sim-run-hp"
 const RUN_KINDS_FLAG := "--sim-run-kinds"
 const RUN_BOON_FLAG := "--sim-run-boon"
 const RUN_MOVE_FLAG := "--sim-run-move"
-const VALUE_FLAGS: Array[String] = [RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, RUN_KINDS_FLAG, RUN_BOON_FLAG, RUN_MOVE_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
+const RUN_DIFFICULTY_FLAG := "--sim-run-difficulty"
+const TOUR_FLAG := "--sim-tour"
+const TOUR_PATH_FLAG := "--sim-tour-path"
+const TOUR_PATHS: Array[String] = ["random", "fight", "rest"]
+## 整趟模擬自己的進度檔（不碰玩家的存檔）；最多幾趟。
+const TOUR_SAVE := "user://sim_tour.cfg"
+const TOUR_MAX := 1000
+const VALUE_FLAGS: Array[String] = [RUN_DIFFICULTY_FLAG, TOUR_FLAG, TOUR_PATH_FLAG, RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, RUN_KINDS_FLAG, RUN_BOON_FLAG, RUN_MOVE_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
 const AUTOTEST_FLAG := "--autotest"
 ## 代打玩家：固定的打法，四個場地都一樣，拿來比難度。middle 是中等玩家，rookie 是第一次玩的人。只是近似，沒有拿真人比過。
 const PROXY := {
@@ -146,6 +159,12 @@ static var _run_boon := &""
 ## --sim-run-move：帶隊的人或頭目的招式要改的參數（空的是不改）、命令列原本怎麼寫的。
 static var _run_move := {}
 static var _run_move_text := ""
+## --sim-tour：整趟連著打的進度（null 就不是）、要跑幾趟、有兩條路時怎麼選、跑完的每一趟、打過的每一場。
+static var _tour: RunProgress
+static var _tour_total := 0
+static var _tour_path := "random"
+static var _tour_runs: Array[Dictionary] = []
+static var _tour_fights: Array[Dictionary] = []
 ## --sim-kit 指定的卡片與裝備；沒指定就每場照 VENUE_KIT 抽。
 static var _fixed_kit: PackedStringArray = []
 static var _tuning := {}
@@ -195,6 +214,8 @@ var _gear: Array[String] = []
 ## 試玩版：代打玩家這場打倒人拿到幾個頭盔。
 var _career_loot := 0
 var _run_loot := 0
+## 突然死亡把血改成一擊就倒之前，代打玩家剩幾滴（沒進突然死亡是 -1）；整趟模擬帶到下一站的是這個數字（跟 RunMatch 一樣）。
+var _hp_before_sudden := -1
 ## 打進羅馬：代打玩家連著挨打（被打飛、暈著、被網住）到現在幾秒、這一段有沒有被網住、只算不能動的到現在幾秒，與各自最長的一段。
 var _held_run := 0.0
 var _held_netted := false
@@ -291,6 +312,8 @@ func prepare_match() -> bool:
 		_run_started_ms = Time.get_ticks_msec()
 	_index += 1
 	seed(_match_seed())
+	if _tour != null:
+		_tour_enter_fight()
 	if not _venue.is_empty():
 		_prepare_venue()
 	elif _career != null:
@@ -482,6 +505,16 @@ func _parse_arguments() -> bool:
 		if values.has(flag):
 			return _reject("%s 給了不只一次" % flag)
 		values[flag] = argument.trim_prefix(flag + "=")
+	if values.has(TOUR_PATH_FLAG) and not values.has(TOUR_FLAG):
+		return _reject("--sim-tour-path 要跟 --sim-tour 一起用")
+	if values.has(TOUR_FLAG):
+		var tour_problem := _read_tour(values)
+		if tour_problem != "":
+			return _reject(tour_problem)
+		# 一趟最多打 8 場；跑滿趟數就停（_next_match）。
+		values[MATCHES_FLAG] = str(_tour_total * RunData.STEPS)
+	if values.has(RUN_DIFFICULTY_FLAG) and not values.has(RUN_FLAG):
+		return _reject("--sim-run-difficulty 要跟 --sim-run 一起用")
 	if not values.has(MATCHES_FLAG):
 		return _reject("模擬要指定場數：--sim-matches=N")
 	var count_text: String = values[MATCHES_FLAG]
@@ -543,6 +576,12 @@ func _parse_arguments() -> bool:
 			if values.has(other):
 				return _reject("--sim-run 不能跟 %s 一起用" % other)
 		var run_problem := _read_run(values[RUN_FLAG], values.get(RUN_CARDS_FLAG, ""), values.get(RUN_HP_FLAG, ""))
+		if run_problem == "" and values.has(RUN_DIFFICULTY_FLAG):
+			var level: Variant = MatchSetup.DIFFICULTY_IDS.find_key(values[RUN_DIFFICULTY_FLAG])
+			if level == null:
+				run_problem = "--sim-run-difficulty 要是 easy、normal、hard 或 final，收到：%s" % values[RUN_DIFFICULTY_FLAG]
+			else:
+				_tuning = AIProfile.DIFFICULTY_TUNING[level].duplicate()
 		if run_problem == "" and values.has(RUN_KINDS_FLAG):
 			run_problem = _read_run_kinds(values[RUN_KINDS_FLAG])
 		if run_problem == "" and values.has(RUN_BOON_FLAG):
@@ -739,7 +778,10 @@ func _ready() -> void:
 	)
 	# 模擬沒有自己的成就，結算畫面算不出來，也不用看：不讓 HUD 跳結算。
 	_match.match_ended.disconnect(_gm.hud._on_match_ended)
-	_match.sudden_death_started.connect(func(_fighters: Array[SlimeCharacter]) -> void: _overtime = true)
+	_match.sudden_death_started.connect(func(_fighters: Array[SlimeCharacter]) -> void:
+		_overtime = true
+		_hp_before_sudden = _chars[0].health.hp
+	)
 	var director := _gm.finisher_director
 	director.orb_warned.connect(_on_orb_warned)
 	director.orb_spawned.connect(_on_orb_spawned)
@@ -1222,6 +1264,8 @@ func _finish_match() -> void:
 			push_error("[sim] 第 %d 場 %s 擊殺數對不上：事件數 %d，角色身上 %d" % [_index, _chars[i].display_name, _kills[i], _chars[i].kills])
 	var record := _build_record()
 	_results.append(record)
+	if _tour != null:
+		_tour_after_fight(record)
 	print("[sim] 第 %d 場結束：%.1f 秒，冠軍 %s %d 殺，時間到=%s，真實耗時 %.2f 秒" % [
 		_index, _duration, record["winner_name"], record["winner_kills"], record["time_up"],
 		record["real_seconds"],
@@ -1229,7 +1273,7 @@ func _finish_match() -> void:
 
 
 func _next_match() -> void:
-	if _index < _total:
+	if _index < _total and (_tour == null or _tour_runs.size() < _tour_total):
 		get_tree().reload_current_scene()
 		return
 	_write_results()
@@ -1568,7 +1612,12 @@ func _summarize() -> Dictionary:
 			"no_loot_ratio": career_rows.filter(func(row: Dictionary) -> bool: return row["loot"] == 0).size() / n,
 		}
 		print("[sim] 試玩版 %s，平均 %.1f 秒" % [summary["career"], summary["duration"]["mean"]])
-	if not _run_station.is_empty():
+	if _tour != null:
+		summary["tour"] = _tour_summary()
+		var brief: Dictionary = summary["tour"].duplicate()
+		brief.erase("run_rows")
+		print("[sim] 整趟 %s" % brief)
+	elif not _run_station.is_empty():
 		var rows: Array = _results.map(func(record: Dictionary) -> Dictionary: return record["run"])
 		var wins := rows.filter(func(row: Dictionary) -> bool: return row["won"])
 		summary["run"] = {
@@ -1593,6 +1642,127 @@ func _run_triggers(rows: Array) -> Dictionary:
 		for what: StringName in row["triggers"]:
 			total[what] = total.get(what, 0.0) + float(row["triggers"][what]) / rows.size()
 	return total
+
+
+# ---------- 整趟連著打 ----------
+
+## 讀 --sim-tour 與 --sim-tour-path。沒問題回傳空字串，有問題回傳說明。
+func _read_tour(values: Dictionary) -> String:
+	for other: String in VALUE_FLAGS:
+		if values.has(other) and other not in [TOUR_FLAG, TOUR_PATH_FLAG, SEED_FLAG, OUT_FLAG, PROXY_FLAG]:
+			return "--sim-tour 不能跟 %s 一起用" % other
+	var text: String = values[TOUR_FLAG]
+	if not text.is_valid_int() or text.to_int() < 1 or text.to_int() > TOUR_MAX:
+		return "--sim-tour 要是 1～%d 的整數，收到：%s" % [TOUR_MAX, text]
+	_tour_total = text.to_int()
+	_tour_path = values.get(TOUR_PATH_FLAG, _tour_path)
+	if not _tour_path in TOUR_PATHS:
+		return "--sim-tour-path 要是 %s，收到：%s" % ["、".join(TOUR_PATHS), _tour_path]
+	_tour = RunProgress.load_saved(TOUR_SAVE)
+	# 進度檔裡不管留著什麼，第一場開打前都從頭開一趟。
+	_tour.state = RunProgress.State.RESULT
+	return ""
+
+
+## 走到下一場要打的站：上一趟結束了就開新的一趟，路上不用打的站（休息、商人、怪事）當場走完。
+## 走到之後把這一場要用的站、牌、血、強化、電腦強度換好，後面照 --sim-run 的路開場。
+func _tour_enter_fight() -> void:
+	if _tour.state == RunProgress.State.RESULT:
+		# 第 8 站的頭目三個照種子抽（沒打倒過的本來會固定先出鐵牆）；頭盔只算這一趟賺的。
+		_tour.bosses_beaten.assign(RunData.FINAL_BOSSES)
+		_tour.helmets_total = 0
+		_tour.start_again()
+	while _tour.state != RunProgress.State.FIGHT:
+		assert(_tour.state == RunProgress.State.MAP, "整趟模擬：走到不該停的狀態 %d" % _tour.state)
+		var entered := _tour.enter(_tour_choice()["id"])
+		assert(entered, "整趟模擬：進不了站")
+		if _tour.state == RunProgress.State.SHOP:
+			_tour_shop()
+		elif _tour.state == RunProgress.State.EVENT:
+			_tour_event()
+	# enter 會把這一場記成正式的「打進羅馬」；模擬不走那條路（GameManager 看到模擬就不讀進度）。
+	RunProgress.playing = false
+	_run_station = RunData.station(_tour.station)
+	_run_cards = _tour.perks.duplicate()
+	_run_hp = _tour.hp
+	_run_boon = _tour.boon
+	_tuning = AIProfile.DIFFICULTY_TUNING[_run_station["difficulty"]].duplicate()
+
+
+## 這一站走哪一條路。
+func _tour_choice() -> Dictionary:
+	var open := _tour.choices()
+	var wanted := open
+	if _tour_path == "fight":
+		wanted = open.filter(func(entry: Dictionary) -> bool: return RunData.is_fight(entry))
+	elif _tour_path == "rest":
+		wanted = open.filter(func(entry: Dictionary) -> bool: return not RunData.is_fight(entry))
+	if wanted.is_empty():
+		wanted = open
+	return wanted[randi() % wanted.size()]
+
+
+## 商人：買得起就依序買稀有牌、普通牌、雞腿（血不滿才買），買完就走。買不起那一樣就跳過。
+func _tour_shop() -> void:
+	for id: StringName in [&"card_rare", &"card_common", &"chicken"]:
+		if id != &"chicken" or _tour.hp < _tour.max_hp():
+			_tour.buy(id)
+	_tour.leave_shop()
+
+
+## 怪事：貴族的禮物拿雞腿，其他一律選第二個（不要）。
+func _tour_event() -> void:
+	var chose := _tour.choose_event(0 if _tour.event()["id"] == &"gift" else 1)
+	assert(chose, "整趟模擬：怪事選不了")
+
+
+## 這一場打完：記一筆、寫回進度、隨機拿一張牌或一個強化；這一趟結束（倒下或走完）就記一趟。
+func _tour_after_fight(record: Dictionary) -> void:
+	var won: bool = record["player_won"]
+	var step := _tour.step()
+	var hp_left := maxi(_chars[0].health.hp, _hp_before_sudden)
+	_tour_fights.append({
+		"step": step, "station": _run_station["id"], "won": won, "hp_in": _run_hp, "hp_out": hp_left if won else 0,
+		"cards": _run_cards.size(), "seconds": _duration,
+	})
+	_tour.finish_fight(won, hp_left, _run_loot, _chars[0].takedowns)
+	match _tour.state:
+		RunProgress.State.PICK:
+			_tour.pick(_tour.offer[randi() % _tour.offer.size()])
+		RunProgress.State.BOON:
+			var boons := _tour.boon_offer()
+			_tour.pick_boon(boons[randi() % boons.size()])
+		RunProgress.State.RESULT:
+			_tour_runs.append({
+				"won": _tour.won, "step": step, "station": _run_station["id"], "hp_left": hp_left if _tour.won else 0,
+				"cards": _tour.perks.duplicate(), "boon": _tour.boon, "boss": _tour.final_boss, "helmets": _tour.helmets,
+			})
+			print("[sim] 第 %d 趟：%s（第 %d 站 %s）" % [_tour_runs.size(), "通關" if _tour.won else "倒下", step, _run_station["id"]])
+
+
+## 整趟的彙總：通關率、倒在第幾站、通關時剩幾滴血、每一站打了幾場贏幾場。
+func _tour_summary() -> Dictionary:
+	var cleared := _tour_runs.filter(func(row: Dictionary) -> bool: return row["won"])
+	var fell := {}
+	for row in _tour_runs:
+		if not row["won"]:
+			fell[row["step"]] = fell.get(row["step"], 0) + 1
+	var stations := {}
+	for fight in _tour_fights:
+		var row: Dictionary = stations.get_or_add(fight["station"], {"step": fight["step"], "fights": 0, "wins": 0, "hp_in": 0.0, "seconds": 0.0})
+		row["fights"] += 1
+		row["wins"] += int(fight["won"])
+		row["hp_in"] += fight["hp_in"]
+		row["seconds"] += fight["seconds"]
+	for id: StringName in stations:
+		stations[id]["hp_in"] /= stations[id]["fights"]
+		stations[id]["seconds"] /= stations[id]["fights"]
+	return {
+		"runs": _tour_runs.size(), "path": _tour_path, "clear_ratio": cleared.size() / float(maxi(_tour_runs.size(), 1)), "fell_at_step": fell,
+		"hp_left_when_cleared": _mean(cleared.map(func(row: Dictionary) -> int: return row["hp_left"])),
+		"cards_when_cleared": _mean(cleared.map(func(row: Dictionary) -> int: return (row["cards"] as Array).size())),
+		"stations": stations, "run_rows": _tour_runs,
+	}
 
 
 # ---------- 小工具 ----------
