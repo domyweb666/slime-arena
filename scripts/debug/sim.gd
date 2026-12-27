@@ -20,7 +20,11 @@ extends Node
 ## --sim-run-cards=wall_hurt,crash_far 他手上的牌；--sim-run-hp=數字 他進場時剩幾滴血（不寫就是滿的）。
 ## --sim-run-boon=boon_chain 他帶的跳斬強化（RunData.BOONS 的 id）；不寫就是沒帶。
 ## --sim-run-kinds=big,recruit,recruit 換掉那一站的對手（RunData.KINDS 的 id），寫幾個就幾個對手，其他照那一站。
+## --sim-run-move=damage=28,wait=10:14 只在這次模擬改那一站帶隊的人或頭目的招式參數（EliteData 那一招本來就有的名字；兩個數字的用冒號隔開）。
+## 開場都算完之後才蓋上去，所以圍攻那一站的打折不會再套一次，給的就是最後的數字。
 ## 每場多 run 一欄：哪一站、有沒有贏、剩幾滴血、打倒幾個、拿到幾個頭盔；彙總的 run 有贏的比例、贏的場平均剩血、一場幾秒。
+## run 另外記代打玩家「連著挨打」最長幾秒：held_longest 是連續被打飛、暈著或被網住（跳不起來）的最長一段，
+## held_locked_longest 只算被打飛與暈著（完全不能動），held_net_longest 是有被網住的那幾段裡最長的；彙總給最大值與平均。
 ## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}, "elite": {"bull": {"damage": 35, "wait": [8, 12]}}}）。
 ## --sim-play-on=1 只給量測用：代打玩家倒下後不結束，其他人繼續打到剩一個（量「打到剩一人」的全長）。這時 ended_by 一律不是 player_down，
 ## 代打玩家活幾秒看 player_down_at（沒倒下是 -1），名次與 player_won 照樣算。
@@ -53,7 +57,8 @@ const RUN_CARDS_FLAG := "--sim-run-cards"
 const RUN_HP_FLAG := "--sim-run-hp"
 const RUN_KINDS_FLAG := "--sim-run-kinds"
 const RUN_BOON_FLAG := "--sim-run-boon"
-const VALUE_FLAGS: Array[String] = [RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, RUN_KINDS_FLAG, RUN_BOON_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
+const RUN_MOVE_FLAG := "--sim-run-move"
+const VALUE_FLAGS: Array[String] = [RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, RUN_KINDS_FLAG, RUN_BOON_FLAG, RUN_MOVE_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
 const AUTOTEST_FLAG := "--autotest"
 ## 代打玩家：固定的打法，四個場地都一樣，拿來比難度。middle 是中等玩家，rookie 是第一次玩的人。只是近似，沒有拿真人比過。
 const PROXY := {
@@ -138,6 +143,9 @@ static var _run_cards: Array[StringName] = []
 static var _run_hp := 0
 ## --sim-run-boon：代打玩家帶的跳斬強化（空的是沒帶）。
 static var _run_boon := &""
+## --sim-run-move：帶隊的人或頭目的招式要改的參數（空的是不改）、命令列原本怎麼寫的。
+static var _run_move := {}
+static var _run_move_text := ""
 ## --sim-kit 指定的卡片與裝備；沒指定就每場照 VENUE_KIT 抽。
 static var _fixed_kit: PackedStringArray = []
 static var _tuning := {}
@@ -187,6 +195,13 @@ var _gear: Array[String] = []
 ## 試玩版：代打玩家這場打倒人拿到幾個頭盔。
 var _career_loot := 0
 var _run_loot := 0
+## 打進羅馬：代打玩家連著挨打（被打飛、暈著、被網住）到現在幾秒、這一段有沒有被網住、只算不能動的到現在幾秒，與各自最長的一段。
+var _held_run := 0.0
+var _held_netted := false
+var _locked_run := 0.0
+var _held_longest := 0.0
+var _held_net_longest := 0.0
+var _held_locked_longest := 0.0
 ## 每一格：活著時有幾隻電腦盯著他（人 × 秒）、最多同時幾隻；全場最擠的一團有幾個人（人 × 秒）。
 var _watched_sum: Array[float] = []
 var _watched_max: Array[int] = []
@@ -374,6 +389,30 @@ func _read_run_kinds(text: String) -> String:
 	return ""
 
 
+## 讀 --sim-run-move，記下帶隊的人或頭目的招式要改的參數。沒問題回傳空字串，有問題回傳說明。
+func _read_run_move(text: String) -> String:
+	var elites: Array = _run_station["elites"]
+	if elites.is_empty():
+		return "--sim-run-move：這一站沒有帶隊的人或頭目"
+	var base: Dictionary = EliteData.entry(elites[0])["move"]
+	for part in text.split(","):
+		var pair := part.split("=")
+		if pair.size() != 2 or not base.has(pair[0]):
+			return "--sim-run-move：%s 的招式沒有這個參數，或寫法不對：%s" % [elites[0], part]
+		var old: Variant = base[pair[0]]
+		var ends := pair[1].split(":")
+		if old is Vector2 and ends.size() == 2 and ends[0].is_valid_float() and ends[1].is_valid_float():
+			_run_move[pair[0]] = Vector2(ends[0].to_float(), ends[1].to_float())
+		elif old is int and pair[1].is_valid_int():
+			_run_move[pair[0]] = pair[1].to_int()
+		elif old is float and pair[1].is_valid_float():
+			_run_move[pair[0]] = pair[1].to_float()
+		else:
+			return "--sim-run-move：%s 的寫法不對（原本是 %s）：%s" % [pair[0], old, pair[1]]
+	_run_move_text = text
+	return ""
+
+
 ## 讀 --sim-override，改這次模擬用的數字。沒問題回傳空字串，有問題回傳說明。
 func _apply_overrides(path: String) -> String:
 	var root: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
@@ -497,8 +536,8 @@ func _parse_arguments() -> bool:
 		var career_problem := _read_career(values[CAREER_FLAG], values.get(CAREER_OWNED_FLAG, ""))
 		if career_problem != "":
 			return _reject(career_problem)
-	if not values.has(RUN_FLAG) and (values.has(RUN_CARDS_FLAG) or values.has(RUN_HP_FLAG) or values.has(RUN_KINDS_FLAG) or values.has(RUN_BOON_FLAG)):
-		return _reject("--sim-run-cards、--sim-run-hp、--sim-run-kinds、--sim-run-boon 要跟 --sim-run 一起用")
+	if not values.has(RUN_FLAG) and (values.has(RUN_CARDS_FLAG) or values.has(RUN_HP_FLAG) or values.has(RUN_KINDS_FLAG) or values.has(RUN_BOON_FLAG) or values.has(RUN_MOVE_FLAG)):
+		return _reject("--sim-run-cards、--sim-run-hp、--sim-run-kinds、--sim-run-boon、--sim-run-move 要跟 --sim-run 一起用")
 	if values.has(RUN_FLAG):
 		for other: String in [VENUE_FLAG, PROFILES_FLAG, DIFFICULTY_FLAG, KIT_FLAG, CAREER_FLAG]:
 			if values.has(other):
@@ -510,6 +549,8 @@ func _parse_arguments() -> bool:
 			if not Boons.is_known(values[RUN_BOON_FLAG]):
 				run_problem = "--sim-run-boon 沒有這個強化：%s" % values[RUN_BOON_FLAG]
 			_run_boon = StringName(values[RUN_BOON_FLAG])
+		if run_problem == "" and values.has(RUN_MOVE_FLAG):
+			run_problem = _read_run_move(values[RUN_MOVE_FLAG])
 		if run_problem != "":
 			return _reject(run_problem)
 	if values.has(OVERRIDE_FLAG):
@@ -641,6 +682,9 @@ func _ready() -> void:
 			Boons.apply(character, _run_boon)
 			if _run_hp > 0:
 				character.health.hp = _run_hp
+		if not _run_move.is_empty() and not character.elite_id.is_empty():
+			character.signature.data = character.signature.data.duplicate()
+			character.signature.data.merge(_run_move, true)
 		_prev_hp.append(character.health.ratio())
 		_kills.append(0)
 		_deaths.append(0)
@@ -763,6 +807,8 @@ func _process(delta: float) -> void:
 		_prev_hp[i] = character.health.ratio()
 	_track_pickups_on_field()
 	_track_clump(delta)
+	if not _run_station.is_empty():
+		_track_held(delta)
 	if _windowed and _clock >= _next_shot:
 		_shoot(int(round(_next_shot)))
 		_next_shot += SHOT_INTERVAL
@@ -1092,6 +1138,24 @@ func _track_style(i: int, character: SlimeCharacter, delta: float) -> void:
 		_gang_run[i] = 0.0
 
 
+## 代打玩家連著挨打：被打飛、暈著（完全不能動），或被網住（跳不起來）。中間只要有一幀能自由動就算斷掉。
+func _track_held(delta: float) -> void:
+	var me := _chars[0]
+	var locked := me.is_alive() and me.state in [SlimeCharacter.State.KNOCKBACK, SlimeCharacter.State.STUNNED]
+	var netted := me.is_alive() and me.limits.has(StatusLimits.Kind.NETTED)
+	_locked_run = _locked_run + delta if locked else 0.0
+	_held_locked_longest = maxf(_held_locked_longest, _locked_run)
+	if not locked and not netted:
+		_held_run = 0.0
+		_held_netted = false
+		return
+	_held_run += delta
+	_held_netted = _held_netted or netted
+	_held_longest = maxf(_held_longest, _held_run)
+	if _held_netted:
+		_held_net_longest = maxf(_held_net_longest, _held_run)
+
+
 func _track_stuck(i: int, character: SlimeCharacter, delta: float) -> void:
 	var moved := character.global_position - _prev_pos[i]
 	moved.y = 0.0
@@ -1411,6 +1475,7 @@ func _run_record(victory: bool) -> Dictionary:
 	return {
 		"station": _run_station["id"], "cards": _run_cards, "boon": _run_boon, "won": victory, "hp_left": _chars[0].health.hp,
 		"takedowns": _chars[0].takedowns, "triggers": _chars[0].perks.triggers.duplicate(), "loot": _run_loot + (_run_station["helmets"] as int if victory else 0),
+		"held_longest": _held_longest, "held_locked_longest": _held_locked_longest, "held_net_longest": _held_net_longest,
 	}
 
 
@@ -1507,13 +1572,16 @@ func _summarize() -> Dictionary:
 		var rows: Array = _results.map(func(record: Dictionary) -> Dictionary: return record["run"])
 		var wins := rows.filter(func(row: Dictionary) -> bool: return row["won"])
 		summary["run"] = {
-			"station": _run_station["id"], "cards": _run_cards, "boon": _run_boon, "win_ratio": wins.size() / n,
+			"station": _run_station["id"], "cards": _run_cards, "boon": _run_boon, "move_changes": _run_move_text, "win_ratio": wins.size() / n,
 			"hp_left_when_won": _mean(wins.map(func(row: Dictionary) -> int: return row["hp_left"])),
 			"takedowns": _mean(rows.map(func(row: Dictionary) -> int: return row["takedowns"])),
 			"loot": _mean(rows.map(func(row: Dictionary) -> int: return row["loot"])),
 			"triggers_per_match": _run_triggers(rows),
 			"seconds": summary["duration"]["mean"],
 		}
+		for key: String in ["held_longest", "held_locked_longest", "held_net_longest"]:
+			var held: Array = rows.map(func(row: Dictionary) -> float: return row[key])
+			summary["run"][key] = {"max": _max(held), "mean": _mean(held)}
 		print("[sim] 打進羅馬 %s" % summary["run"])
 	return summary
 
