@@ -396,7 +396,7 @@ func _check_stone_hazards(gm: GameManager) -> void:
 	foe.receive_hit(gm.player, 1, Vector3.RIGHT)
 	await _until(func() -> bool: return foe.state == SlimeCharacter.State.FREE or not foe.is_alive(), 6.0)
 	_check(foe.health.hp <= before - 1 - int(RunData.hazard(&"spikes")["damage"]), "石造場的尖刺牆：砸上牆多扣 30 血（%d → %d）" % [before, foe.health.hp])
-	foe = gm.characters[4]
+	foe = gm.characters[3]
 	foe.global_position = Vector3(0.3, 0, 0)
 	foe.velocity = Vector3.ZERO
 	await _until(func() -> bool: return not foe.is_alive(), 6.0)
