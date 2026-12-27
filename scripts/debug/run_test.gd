@@ -574,6 +574,8 @@ func _test_hazards() -> void:
 		character.health.reset()
 		_ai_of(character).process_mode = Node.PROCESS_MODE_INHERIT
 	_place(gm.player, Vector3(7, 0, 0))
+	# 這 12 秒玩家站著不動：先讓電腦打不到他，不然被砸進洞這場就結束，後面的檢查會跟著失敗（2026-12-28 整套跑到過一次）。
+	gm.player.invuln_left = 60.0
 	var bad := [0, 0]
 	var on_start := func(_who: SlimeCharacter, at: Vector3) -> void: bad[1] += int(spy.is_deadly_at(at, 0.0))
 	GameEvents.slash_started.connect(on_start)
@@ -584,6 +586,7 @@ func _test_hazards() -> void:
 			if character.state == SlimeCharacter.State.FREE and character.knockback.flight == 0:
 				bad[0] += int(spy.is_deadly_at(character.global_position, 0.0))
 	GameEvents.slash_started.disconnect(on_start)
+	gm.player.invuln_left = 0.0
 	_check(bad == [0, 0], "電腦走路與跳斬落點都沒進洞 %s" % [bad])
 
 	for character in gm.characters:
