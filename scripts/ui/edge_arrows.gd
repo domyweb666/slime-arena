@@ -109,7 +109,8 @@ func _place_arrows() -> void:
 		if control.is_visible_in_tree():
 			taken.append(control.get_global_rect().grow(HUD_GAP))
 	for character in _characters:
-		if not character.is_alive():
+		# 身體藏著的人（圍攻還沒進場的）不指。
+		if not character.is_alive() or not character.visual.visible:
 			continue
 		if _overlay.is_on_screen(character):
 			taken.append(_overlay.tag_rect(character))

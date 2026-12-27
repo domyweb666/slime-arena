@@ -20,7 +20,8 @@ const SIDE_SHARE := 0.7
 const AI_MARGIN := 0.3
 const ARROW_SIZE := 1.4
 const ARROW_GAP := 3.6
-const BULL_HEIGHT := 2.5
+## 牛的模型站直、連牛角頭盔多高（公尺）。衝的時候整個人往前壓低，看起來矮很多：4.4 大約是一般對手的 1.3 倍大（比瘋牛的 1.22 倍再大一點）。
+const BULL_HEIGHT := 4.4
 const BULL_COLOR := Color("2b1d18")
 const POST := Color("5a3a26")
 const POST_CUT := Color("c49a68")

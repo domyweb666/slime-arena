@@ -120,8 +120,8 @@ func _process(delta: float) -> void:
 func _shown_others() -> Array[SlimeCharacter]:
 	var shown: Array[SlimeCharacter] = []
 	for character in _characters:
-		# 身體在畫面外的人不畫（邊緣箭頭會指他），不然名字會卡在畫面上緣。
-		if character != _player and character.is_alive() and is_on_screen(character):
+		# 身體在畫面外的人不畫（邊緣箭頭會指他），不然名字會卡在畫面上緣。身體藏著的人（圍攻還沒進場的）也不畫。
+		if character != _player and character.is_alive() and character.visual.visible and is_on_screen(character):
 			shown.append(character)
 	shown.sort_custom(func(a: SlimeCharacter, b: SlimeCharacter) -> bool:
 		return _player.flat_distance_to(a.global_position) < _player.flat_distance_to(b.global_position)
