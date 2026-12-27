@@ -32,7 +32,7 @@ const BIG_RADIUS := 21.0
 const BIG_DEPTH := 8.0
 const BIG_LIP := 11.0
 ## 字的描邊：引擎的 outline_size 大約是看得到的寬度的幾倍。
-const OUTLINE_SCALE := 2.0
+const OUTLINE_SCALE := 2.8
 ## 圓鈕左上的亮點：中心在圓心的哪裡、長短半徑（都是半徑的幾倍）、斜幾度。
 const SHINE_AT := Vector2(-0.18, -0.52)
 const SHINE_SIZE := Vector2(0.40, 0.17)

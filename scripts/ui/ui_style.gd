@@ -1,6 +1,8 @@
 class_name UiStyle
 extends RefCounted
 ## 介面共用樣式：對戰 HUD、結算、開始、暫停、授權頁的面板、按鈕、膠囊底、圓形按鈕都從這裡拿，別的檔不要自己另寫一份。
+## 2026-12-27 起介面改新風格（B 粗描邊卡通）：新畫面一律用 scripts/ui/kit 的 Kit 與 KitColors，不要再從這裡拿。
+## 對戰 HUD 與暫停選單已經換過去；這裡剩下還沒換的畫面（結算、開始、聯賽、打上去、授權頁）在用。
 ## 石牌、鐵框、亮銅內線（圖在 assets/ui/style2/ 與 assets/league/，tools/art/style2/ 畫的）。顏色與尺寸在 LookSkin。
 ##
 ## 用法：
