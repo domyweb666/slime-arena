@@ -352,6 +352,9 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 
 ## 自己名字上方的小箭頭：朝下的三角形，tip 是尖端。
 func _draw_own_arrow(tip: Vector2) -> void:
+	# 決勝特寫把鏡頭推到被打倒的人身上，自己剛好落在鏡頭腳下時，算出來的位置在畫面外幾萬像素：數字大到引擎切不出三角形，每幀報一次「triangulation failed」。畫面外的本來就看不到，不畫。
+	if not tip.is_finite() or not get_viewport_rect().grow(OWN_ARROW_ROOM + OWN_ARROW_HALF_WIDTH).has_point(tip):
+		return
 	var left := tip + Vector2(-OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
 	var right := tip + Vector2(OWN_ARROW_HALF_WIDTH, -OWN_ARROW_HEIGHT)
 	# 描邊：沿三邊畫一圈粗線（多繞一段，起點那個角才接得起來），再蓋上淺綠的三角形。
