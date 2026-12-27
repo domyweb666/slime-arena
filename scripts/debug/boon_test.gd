@@ -107,7 +107,7 @@ func _test_table() -> void:
 			worded = worded and part.length() <= 11
 	_check(books.size() == 5 and worded, "五個強化各是一本不同的書，名字、說明、圖示都有，說明一行放得下")
 	_check(Boons.is_known(&"boon_chain") and not Boons.is_known(&"boon_fly") and not Boons.is_known(&""), "不認得的強化認得出來")
-	_check(float(RunData.boon(&"boon_double")["second_radius"]) > 1.0 and int(RunData.boon(&"boon_lethal")["big_hit"]) > Cfg.data.slash_damage and int(RunData.boon(&"boon_chain")["fast_jumps"]) >= 1, "二段、致命、連鎖多出來的數字合理")
+	_check(float(RunData.boon(&"boon_double")["second_radius"]) > 1.0 and int(RunData.boon(&"boon_lethal")["big_hit"]) > Cfg.data.slash_damage and int(RunData.boon(&"boon_chain")["fast_jumps"]) >= 1 and float(RunData.boon(&"boon_instant")["every"]) > 0.0, "瞬發、二段、致命、連鎖多出來的數字合理")
 	for id in RunData.FINAL_BOSSES + ([&"bull"] as Array[StringName]):
 		_check(int(RunData.boon(&"boon_lethal")["big_hit"]) * 2 < int(RunData.kind(id)["hp"]), "致命對頭目扣不到一半血：%s" % RunData.kind(id)["name"])
 
@@ -133,21 +133,27 @@ func _test_instant() -> void:
 	await _new_match(&"boon_instant")
 	var effect := Boons.of(_me)
 	var only: Array[SkillBook.Type] = [Book.INSTANT]
-	_check(effect != null and _books() == only and effect.next_jump_boosted(), "瞬發：跳斬存滿，書在身上")
+	_check(effect != null and _books() == only and effect.next_jump_boosted(), "瞬發：開場就有，書在身上")
 	_check(_me.slash.lead_time_for(5.0) < 0.25, "瞬發：跳 5 公尺不到 0.25 秒就落地")
 	_me.slash.release_toward(Vector3(4, 0, 0))
 	_check(_me.slash.is_instant_cast(), "瞬發：跳出去的是瞬發那一種")
 	await _land()
-	_check(_books().is_empty() and not effect.next_jump_boosted() and _me.slash.lead_time_for(5.0) > 0.4 and _me.slash.is_ready(), "瞬發：打空少一格，還沒存滿，下一跳是原本的快慢")
+	_check(_books().is_empty() and not effect.next_jump_boosted() and _me.slash.lead_time_for(5.0) > 0.4 and _me.slash.is_ready(), "瞬發：跳掉就要等，這段時間是原本的快慢")
+	_me.slash.release_toward(Vector3(-2, 0, 0))
+	_check(not _me.slash.is_instant_cast(), "瞬發：還在等的時候跳出去是原本的")
+	await _land()
+	_check(effect._instant_wait > float(RunData.boon(&"boon_instant")["every"]) - 2.5 and _books().is_empty(), "瞬發：要等 %.0f 秒，原本的跳斬不會讓它重等" % float(RunData.boon(&"boon_instant")["every"]))
+	effect._instant_wait = 0.02
 	_me.slash.cooldown_left = 0.0
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(_books() == only and effect.next_jump_boosted(), "瞬發：存滿了又有")
+	await get_tree().process_frame
+	_check(_books() == only and effect.next_jump_boosted(), "瞬發：等到了又有")
 	_gm.characters[1].stand_at(_me.global_position + Vector3(-4, 0, 0), Vector3.ZERO)
 	_me.slash.release_toward(Vector3(-4, 0, 0))
-	_check(_me.slash.is_instant_cast(), "瞬發：存滿的這一跳又是瞬發")
+	_check(_me.slash.is_instant_cast(), "瞬發：等到的這一跳又是瞬發")
 	await _land()
-	_check(_lost(_gm.characters[1]) == _me.stats.slash_damage and _books() == only and not _gm.characters[1].inventory.has_book(Book.INSTANT), "瞬發：砸中還一格，馬上又存滿；別人沒有")
+	_check(_lost(_gm.characters[1]) == _me.stats.slash_damage and _books().is_empty() and not _gm.characters[1].inventory.has_book(Book.INSTANT), "瞬發：砸中也一樣要重新等；別人沒有")
 
 
 # ---------- 二段 ----------
@@ -176,7 +182,7 @@ func _test_shock() -> void:
 	var foe := _gm.characters[1]
 	foe.stand_at(Vector3(1, 0, 2), Vector3.ZERO)
 	var stun := await _jump_on(foe, Vector3(4, 0, 0))
-	_check(_lost(foe) == _me.stats.slash_damage and stun > Cfg.data.shock_stun_time - 0.1, "震盪：被砸中的人落地暈 %.1f 秒（暈了 %.2f）" % [Cfg.data.shock_stun_time, stun])
+	_check(_lost(foe) == _me.stats.slash_damage and stun > float(RunData.boon(&"boon_shock")["stun"]) - 0.1 and float(RunData.boon(&"boon_shock")["stun"]) >= Cfg.data.shock_stun_time, "震盪：被砸中的人落地暈 %.1f 秒（暈了 %.2f）" % [float(RunData.boon(&"boon_shock")["stun"]), stun])
 	_check(_books() == ([Book.SHOCK] as Array[SkillBook.Type]), "震盪：書整場都在")
 
 

@@ -7,8 +7,9 @@ extends Node
 ##   致命：這一場第一下砸中人的跳斬，圈裡的小兵直接倒下（書的效果），用掉就沒了。
 ##         圈裡有頭目或帶隊的人時，那一下把書收起來、改成扣 big_hit 的血（頭目不會一下就倒）。
 ##   連鎖：書照舊（落地打倒人補滿）。多的：算在自己頭上的打倒（撞牆、出圈、掉洞也算）都補滿，而且接下來 fast_jumps 跳是瞬發。
-##   瞬發：書照舊（一按就到）。少的：跳斬存滿的時候書才在身上（when_full）；整場都有的話對手完全躲不掉，量出來幾乎不會輸。
-## 震盪就是書，整場放在身上。
+##   瞬發：書照舊（一按就到）。少的：每隔 every 秒書才回到身上一次，跳掉一次瞬發就重新等。
+##         整場都有、或「存滿才有」（砸中會還格子，等於一直有）的話對手完全躲不掉，代打量出來 60 場贏 57、58 場。
+##   震盪：書照舊（落地多暈一段）。多的：暈的秒數可以比書長（stun；書是 GameConfig.shock_stun_time，舊模式在用，不動）。
 ## 身上的書就是「下一跳有沒有強化」：HUD 的書單、頭上的色點都看身上的書；這裡再加腳下一圈強化的顏色，強化發動的那一跳落地多一圈。
 ## 沒帶強化的人身上沒有這個節點，跳斬跟原本一模一樣。
 
@@ -45,6 +46,8 @@ var _lethal_left := false
 var _damage_before := -1
 ## 連鎖：接下來還有幾跳是瞬發。
 var _fast_left := 0
+## 瞬發：還要等幾秒才又有。
+var _instant_wait := 0.0
 
 
 static func attach(character: SlimeCharacter, data: Dictionary) -> BoonEffect:
@@ -71,7 +74,7 @@ func _ready() -> void:
 	GameEvents.character_died.connect(_on_character_died)
 
 
-## 下一跳有強化（腳下那一圈亮不亮）：震盪每一跳都有；瞬發是存滿的時候；二段是手上有送的那一跳；致命是還沒用掉；連鎖是打倒人之後的那幾跳。
+## 下一跳有強化（腳下那一圈亮不亮）：震盪每一跳都有；瞬發是等到了的時候；二段是手上有送的那一跳；致命是還沒用掉；連鎖是打倒人之後的那幾跳。
 func next_jump_boosted() -> bool:
 	match book:
 		SkillBook.Type.INSTANT:
@@ -90,14 +93,16 @@ func lethal_left() -> bool:
 	return _lethal_left
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var state := _character.state
 	# 落地那一幀（角色已經落地、傷害還沒算）：致命要先看圈裡有沒有頭目。
 	if _lethal_left and state == SlimeCharacter.State.RECOVERY and _last_state == SlimeCharacter.State.AIRBORNE:
 		_soften_for_big_foe()
 	_last_state = state
-	if book == SkillBook.Type.INSTANT and _instant_ready() != _character.inventory.has_book(book):
-		_hold(_instant_ready())
+	if book == SkillBook.Type.INSTANT:
+		_instant_wait = maxf(_instant_wait - delta, 0.0)
+		if _instant_ready() != _character.inventory.has_book(book):
+			_hold(_instant_ready())
 	_foot.visible = _character.is_alive() and next_jump_boosted()
 
 
@@ -109,6 +114,8 @@ func _on_slash_started(character: SlimeCharacter, _target: Vector3) -> void:
 	if _radius_before >= 0.0 and not _character.slash.has_followup():
 		_character.stats.slash_radius = _radius_before
 		_radius_before = -1.0
+	if book == SkillBook.Type.INSTANT and _character.slash.is_instant_cast():
+		_instant_wait = float(_data["every"])
 	if _fast_left > 0:
 		_fast_left -= 1
 		if _fast_left == 0:
@@ -129,6 +136,11 @@ func _on_slash_landed(attacker: SlimeCharacter, center: Vector3, victims: Array,
 	if book == SkillBook.Type.DOUBLE and _radius_before < 0.0 and _character.slash.has_followup():
 		_radius_before = _character.stats.slash_radius
 		_character.stats.slash_radius = _radius_before * float(_data["second_radius"])
+	# 震盪：書已經讓他們多暈 shock_stun_time，這裡補到 stun 那麼久（取長的）。
+	if book == SkillBook.Type.SHOCK:
+		for victim: SlimeCharacter in victims:
+			if victim.is_alive():
+				victim.add_knockback_stun(float(_data["stun"]))
 	# 震盪、致命要砸中人才算發動，其他的落地就算。
 	var needs_hit := book == SkillBook.Type.SHOCK or book == SkillBook.Type.LETHAL
 	if _show_landing and not (needs_hit and victims.is_empty()):
@@ -145,9 +157,9 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 	_pulse(_character.global_position, _character.slash_radius() * 0.7)
 
 
-## 瞬發這一刻在不在：只看存滿才有（when_full）的話，要跳斬每一格都回來了才算。
+## 瞬發這一刻在不在。
 func _instant_ready() -> bool:
-	return not _data.get("when_full", false) or _character.slash.cooldown_left <= 0.0
+	return _instant_wait <= 0.0
 
 
 ## 致命那一下的圈裡有頭目或帶隊的人：書先收起來（不然 DamageSystem 會照血量上限扣，一下就倒），這一下改成扣 big_hit。
