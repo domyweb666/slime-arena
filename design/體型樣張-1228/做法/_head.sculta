@@ -1,0 +1,13 @@
+# 頭髮、鬍子、眉毛。長度單位＝光頭身高（1.0），Z 朝上、-Y 是正面、+X 是角色的左手邊。做在素體站姿的位置上，掛 Head 骨。
+def cd(a) = cos(a*pi/180)
+def sd(a) = sin(a*pi/180)
+# 一撮毛：沿著曲線，頭粗尾尖。w 是 up 那個方向的半寬、t 是另一個方向
+def lock(p, w, t, s, n=6, up=(0,0,1)) = sweep(ellipse2d(t, w, segs=6), bezier(p, segs=n), scales=s, up=up)
+def tuft(p, w, t, n=5, up=(1,0,0)) = lock(p, w, t, [0.75,1.0,0.8,0.05], n, up)
+# 繞頭一圈的方向，貼著頭的毛用這個當寬
+def rim(a) = (cd(a), sd(a), 0)
+
+# 眼皮一圈：蓋住眼珠跟臉接起來的縫。數字從 眼眶.json 來（rims.py 會接在這個檔案後面）
+def lidh(i, h, s) = h - 0.13*s*cd(i*24)
+def lidk(h) = 1.03*sqrt(1-h*h)
+def lid(x, y, z, a, b, c, t, s, h, r) = tube([(x+a*lidk(lidh(i,h,s))*cd(i*24)*cd(t)+b*lidh(i,h,s)*sd(t), y+a*lidk(lidh(i,h,s))*cd(i*24)*sd(t)-b*lidh(i,h,s)*cd(t), z+c*lidk(lidh(i,h,s))*sd(i*24)) for i in range(15)], r=r, segs=5, closed=true)
