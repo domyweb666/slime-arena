@@ -686,6 +686,11 @@ func _win(gm: GameManager) -> RunScreen:
 	for foe in gm.characters.slice(1):
 		if foe.is_alive():
 			_take_down(foe, gm.player)
+	# 打贏頭目站先放場上慶祝，按「繼續」才回路線圖那邊。
+	if GameHUD.celebrates(gm, gm.player):
+		var result: GameResult = gm.hud._result
+		await _until(func() -> bool: return result.visible and result.again_button.visible)
+		result.again_button.pressed.emit()
 	return await _screen()
 
 

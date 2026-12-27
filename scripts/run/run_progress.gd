@@ -123,6 +123,17 @@ func route() -> Array[Array]:
 	return _route
 
 
+## 這個頭目（RunData.KINDS 的 id：bull、wall、spear、champion）以前打倒過沒有。跨趟留著、存在存檔裡；
+## 打贏頭目站的那一刻記（finish_fight）。路線圖頭像上的勾問這個。
+func has_beaten(boss: StringName) -> bool:
+	return boss in bosses_beaten
+
+
+## 打倒過幾個不一樣的頭目（成就「四個都打倒」）。
+func beaten_count() -> int:
+	return bosses_beaten.size()
+
+
 ## 這一趟第 which 站（1 起算）可以選哪幾個。
 func lineup(which: int) -> Array[Dictionary]:
 	var open: Array[Dictionary] = []

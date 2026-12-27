@@ -7,10 +7,14 @@ extends Control
 ## 左上緞帶「你贏了！」或「第 N 名」加一句怎麼贏的、倒下時還剩幾人；每隻腳下一塊名牌（名字、擊殺數）；
 ## 右邊面板：這場的名次表、這局拿到的成就（沒有就放一個快拿到的），高度跟著內容走；下面是「再來一局」「成就」「回主畫面」。
 ## 東西照 _clock 一個一個出來，點一下畫面就跳到最後。
+## 「打進羅馬」只有打贏頭目站（第 4、第 8 站）才會走到這一頁（GameHUD.celebrates）：右邊面板換成「打倒了誰」、這場拿到幾個頭盔、
+## 這一場拿到的成就，下面只有一顆「繼續」（發 run_requested，回路線圖那邊選強化或看結算）；看台上的觀眾一直歡呼到離開這一頁。
 
 signal restart_requested
 signal home_requested
 signal league_requested
+## 「打進羅馬」頭目站的慶祝看完了，按了「繼續」。
+signal run_requested
 
 const KILL_ICON_PATH := "ui/icon_kill.png"
 
@@ -66,6 +70,13 @@ const OWN_TAG_DROP := 26.0
 const TAG_DROP := 16.0
 const TAG_GAP := 4.0
 const TAG_SIZE := 22
+## 「打進羅馬」頭目站：面板上「打倒了誰」那行字多大、頭盔圖多大、大按鈕的字。
+const ROAD_HEAD_SIZE := 34
+const ROAD_HELMET_SIDE := 40.0
+const ROAD_BEAT_TEXT := "打倒了%s"
+const ROAD_LOOT_TEXT := "拿到 %d 個頭盔"
+const ROAD_AGAIN_TEXT := "繼續"
+const HELMET := preload("res://assets/league/helmet_loot.png")
 
 ## 出場的時間表（秒）。按鈕出來以前不收手指：對戰最後還在連點的手指就在同一個地方，會不小心按到「再來一局」。
 const TITLE_AT := 0.35
@@ -146,7 +157,7 @@ func _ready() -> void:
 	var small := Vector2((COLUMN_WIDTH - SMALL_GAP) * 0.5, SMALL_HEIGHT)
 	again_button = Kit.button("再來一局", KitColors.Tone.GREEN, Vector2(COLUMN_WIDTH, AGAIN_HEIGHT), AGAIN_FONT_SIZE)
 	_add_button(again_button, "AgainButton")
-	again_button.pressed.connect(func() -> void: (league_requested if _league_won() or _game.career != null else restart_requested).emit())
+	again_button.pressed.connect(_on_again_pressed)
 	achievements_button = Kit.small_button("成就", KitColors.Tone.WHITE, small, SMALL_FONT_SIZE)
 	_add_button(achievements_button, "AchievementsButton")
 	achievements_button.pressed.connect(_open_page)
@@ -192,7 +203,15 @@ func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[Slime
 	_add_step(_reason, REASON_AT)
 	_add_step(_league_line, REASON_AT)
 	_add_step(_board, BUTTONS_AT)
-	for button: TouchButton in [again_button, achievements_button, home_button]:
+	# 「打進羅馬」只有一顆「繼續」：另外兩顆收著，也不排進出場的時間表（排進去時間到會被叫出來）。
+	var buttons: Array[TouchButton] = [again_button]
+	for button: TouchButton in [achievements_button, home_button]:
+		button.visible = not _on_road()
+		if not _on_road():
+			buttons.append(button)
+	if _on_road():
+		again_button.text = ROAD_AGAIN_TEXT
+	for button in buttons:
 		_add_step(button, BUTTONS_AT)
 	_fill_column()
 	stage = ResultStage.new()
@@ -206,10 +225,11 @@ func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[Slime
 		tags.append(tag)
 		_ui.add_child(tag)
 		_add_step(tag, TAGS_AT)
-	if _dot == null and _progress().has_unseen():
+	if _dot == null and _progress().has_unseen() and not _on_road():
 		_dot = AchievementBadge.add_dot(achievements_button)
 	_apply_steps()
 	show()
+	_cheer()
 
 
 ## 全部都出來了。
@@ -226,6 +246,28 @@ func skip() -> void:
 
 func _progress() -> AchievementProgress:
 	return _game.achievements.progress
+
+
+## 這一場是不是「打進羅馬」（走到這一頁就是打贏了頭目站）。
+func _on_road() -> bool:
+	return _game.run != null
+
+
+func _on_again_pressed() -> void:
+	if _on_road():
+		run_requested.emit()
+	elif _league_won() or _game.career != null:
+		league_requested.emit()
+	else:
+		restart_requested.emit()
+
+
+## 「打進羅馬」頭目站：看台上的觀眾歡呼（CrowdStands 現成的），跳完一輪再叫一輪，一直到離開這一頁。
+func _cheer() -> void:
+	if not _on_road() or _game.crowd == null:
+		return
+	if _game.crowd.stands.strength() <= 0.0:
+		_game.crowd.stands.cheer()
 
 
 # ---------- 那一句話 ----------
@@ -292,7 +334,14 @@ func _fill_column() -> void:
 		child.queue_free()
 	var fresh := _game.achievements.fresh
 	var at := COLUMN_AT
-	_add_places(PLACE_ROWS if fresh.is_empty() else PLACE_ROWS_WITH_GOT, at)
+	if _on_road():
+		_add_road_lines(at)
+		at += COLUMN_EVERY
+		# 頭目站只列這一場拿到的成就；沒拿到就不放「快拿到了」那些，面板短短的就好。
+		if fresh.is_empty():
+			return
+	else:
+		_add_places(PLACE_ROWS if fresh.is_empty() else PLACE_ROWS_WITH_GOT, at)
 	at += COLUMN_EVERY
 	var gap := Control.new()
 	gap.custom_minimum_size.y = maxf(SECTION_GAP - COLUMN_GAP, 0.0)
@@ -321,6 +370,24 @@ func _fill_column() -> void:
 	else:
 		_add_row(_make_head("下次試試看"), at)
 		_add_row(_make_badge_row(idea, false), at)
+
+
+## 「打進羅馬」頭目站：「打倒了瘋牛」一行大字，下面頭盔圖加這一場拿到幾個（打倒人拿的加上這一站多給的）。
+func _add_road_lines(at: float) -> void:
+	var boss := RunData.kind(_game.station["kinds"][0])
+	assert(not boss.is_empty(), "頭目站的第一個對手查不到：%s" % _game.station["id"])
+	var head := _make_ink(ROAD_BEAT_TEXT % boss["name"], ROAD_HEAD_SIZE, KitColors.OUTLINE)
+	head.name = "Beat"
+	_add_row(head, at)
+	var loot := HBoxContainer.new()
+	loot.name = "Loot"
+	loot.add_theme_constant_override(&"separation", 10)
+	loot.add_child(LeagueStyle.picture(HELMET, Vector2.ONE * ROAD_HELMET_SIDE))
+	var count: int = _game.run_match.loot + (_game.station["helmets"] as int)
+	var words := _make_ink(ROAD_LOOT_TEXT % count, GOT_NAME_SIZE, KitColors.CARD_TEXT)
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	loot.add_child(words)
+	_add_row(loot, at + COLUMN_EVERY)
 
 
 ## 名次表：第幾名、頭像、名字、打倒幾個。倒下幾次只有每人不只一條命（測試）才列：一條命時不是 0 就是 1，沒資訊。
@@ -505,6 +572,7 @@ func _process(delta: float) -> void:
 			Sfx.play(step["sound"], -3.0)
 	_apply_steps()
 	_place_tags()
+	_cheer()
 
 
 func _apply_steps() -> void:
@@ -565,7 +633,7 @@ func _place() -> void:
 	# 面板跟著內容長高（最下面多一截自己的厚度），連同下面的按鈕整疊放在畫面中間。
 	_column.size = Vector2(COLUMN_WIDTH, 0.0)
 	var board_height := _column.get_combined_minimum_size().y + BOARD_PAD.y * 2.0 + Kit.LIP + Kit.DEPTH
-	var buttons_height := AGAIN_HEIGHT + BUTTON_GAP + SMALL_HEIGHT
+	var buttons_height := AGAIN_HEIGHT if _on_road() else AGAIN_HEIGHT + BUTTON_GAP + SMALL_HEIGHT
 	var top := maxf((canvas.y - board_height - BUTTON_GAP - buttons_height) * 0.5, BOARD_TOP)
 	_board.position = Vector2(column_x - BOARD_PAD.x, top)
 	_board.size = Vector2(COLUMN_WIDTH + BOARD_PAD.x * 2.0, board_height)

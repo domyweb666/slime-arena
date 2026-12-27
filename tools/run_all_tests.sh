@@ -36,4 +36,6 @@ one kind 300 --headless --fixed-fps 60 res://scenes/debug/KindTest.tscn -- --aut
 one rule2 400 --headless --fixed-fps 60 res://scenes/debug/Rule2Test.tscn -- --autotest-rule2
 one boon 300 --headless --fixed-fps 60 res://scenes/debug/BoonTest.tscn -- --autotest-run
 one boss 400 --headless --fixed-fps 60 res://scenes/debug/BossTest.tscn -- --autotest-boss
+one roadwrap 300 --headless res://scenes/debug/RoadWrapTest.tscn -- --autotest-roadwrap
+one leader 400 --headless --fixed-fps 60 res://scenes/debug/LeaderTest.tscn -- --autotest-leader
 echo ALLDONE

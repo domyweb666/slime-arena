@@ -9,17 +9,17 @@ const FILE := "user://achievement_test.cfg"
 ## 每個成就：剛好拿得到的那一場、差一點拿不到的那一場（跟 BASE 不同的欄位）。數字寫死在這裡，門檻被改到就會抓到。
 const BASE := {
 	"won": false, "time_left": 30.0, "deaths": 3, "slashes": 9, "hits": 0, "best_hit": 1, "crashes": 0,
-	"flight": 0.0, "best_streak": 0,
+	"flight": 0.0, "best_streak": 0, "reached_rome": false, "freed": false, "bosses": 0,
 }
-## "before" 是這一場之前的累積（plays、win_streak）。
+## "before" 是這一場之前的累積（plays、win_streak、bosses）。
 const CASES := {
 	"hold": [{"won": true}, {"won": false}],
 	"three": [{"won": true, "before": {"win_streak": 2}}, {"won": true, "before": {"win_streak": 1}}],
-	"clock": [{"won": true, "time_left": 9.9}, {"won": true, "time_left": 10.0}],
-	"alive": [{"won": true, "deaths": 0}, {"won": true, "deaths": 1}],
+	"rome": [{"reached_rome": true}, {"won": true}],
+	"free": [{"won": true, "reached_rome": true, "freed": true}, {"won": true, "reached_rome": true}],
 	"two": [{"best_hit": 2}, {"best_hit": 1}],
 	"crash": [{"crashes": 1}, {"crashes": 0}],
-	"five": [{"best_streak": 5}, {"best_streak": 4}],
+	"four": [{"won": true, "bosses": 4}, {"won": true, "bosses": 3}],
 	"fly": [{"flight": 80.0}, {"flight": 79.9}],
 	"miss": [{"slashes": 10}, {"slashes": 10, "hits": 1}],
 	"again": [{"before": {"plays": 49}}, {"before": {"plays": 48}}],
@@ -76,6 +76,18 @@ func _test_rules() -> void:
 	_check("three" in _play_all([{"won": true}, {"won": true}, {"won": true}]), "連贏三場真的打三場拿得到")
 	for losing: Dictionary in [{"time_left": 5.0}, {"deaths": 0}]:
 		_check(_play(AchievementProgress.new(), losing).is_empty(), "輸的時候不發要贏才有的：%s" % losing)
+	# 拿掉的三個（壓線、一次都沒死、五連殺）：清單裡沒有，條件到了也不發。
+	var old_ids := ["clock", "alive", "five"]
+	_check(old_ids.all(func(id: String) -> bool: return Achievements.find(id).is_empty()), "壓線、一次都沒死、五連殺不在清單裡了")
+	var old_run := _play(AchievementProgress.new(), {"won": true, "time_left": 3.0, "deaths": 0, "best_streak": 5})
+	_check(old_run == ["hold"], "舊三個的條件到了也不發，只發「撐住了」（%s）" % [old_run])
+	# 四個都打倒：一個一個累積，只會變多；成就頁寫得出幾個／4。
+	var hunter := AchievementProgress.new()
+	_play(hunter, {"won": true, "bosses": 2})
+	_play(hunter, {"bosses": 0})
+	var four := Achievements.find("four")
+	_check(hunter.bosses == 2 and Achievements.shows_progress(hunter, four) and Achievements.amount(hunter, four) == 2, "四個都打倒：打倒過 2 個記著，別的玩法打一場不會歸零，進度是 2／4")
+	_check("four" in _play(hunter, {"won": true, "bosses": 4}) and not Achievements.shows_progress(hunter, four), "四個都打倒：第 4 個打倒就拿到")
 
 
 func _test_nearest() -> void:
@@ -125,6 +137,14 @@ func _test_save() -> void:
 		again.plays == 1 and again.win_streak == 1 and again.has("hold") and again.is_unseen("hold"),
 		"存了再讀回來一樣",
 	)
+	again.bosses = 3
+	again.save()
+	_check(AchievementProgress.load_saved(FILE).bosses == 3, "打倒過幾個頭目存得住")
+	# 舊版的存檔：沒有 bosses 那一欄，還留著拿掉的三個成就。
+	_write('[totals]\nplays=7\nwin_streak=2\n[got]\nhold=true\nclock=true\nalive=true\nfive=true\n[unseen]\nalive=true\n')
+	var old := AchievementProgress.load_saved(FILE)
+	_check(old.plays == 7 and old.win_streak == 2 and old.bosses == 0 and old.has("hold") and old.got_count() == 1 and not old.has_unseen(), "舊存檔：場數與連贏留著，沒有的欄位當 0，拿掉的三個成就跳過不算")
+	_check(old.save() and AchievementProgress.load_saved(FILE).plays == 7, "舊存檔讀進來之後照常能存")
 	again.mark_all_seen()
 	again.save()
 	_check(not AchievementProgress.load_saved(FILE).has_unseen(), "看過的小紅點存得住")
@@ -222,7 +242,7 @@ func _test_one_life() -> void:
 	gm.player.receive_hit(gm.characters[1], gm.player.health.max_hp, Vector3.RIGHT)
 	var progress := gm.achievements.progress
 	_check(not gm.match_manager.is_running() and progress.plays == before + 1 and progress.win_streak == 0, "一條命：自己倒下的那一刻就算打完一場，沒贏、連贏中斷")
-	_check(not "hold" in _ids(gm.achievements.fresh) and not "alive" in _ids(gm.achievements.fresh), "一條命：輸了不發要贏才有的成就")
+	_check(not "hold" in _ids(gm.achievements.fresh), "一條命：輸了不發要贏才有的成就")
 	var saved := AchievementProgress.load_saved()
 	_check(saved.plays == before + 1 and saved.win_streak == 0, "一條命：輸的那一場馬上存好")
 
@@ -237,7 +257,8 @@ func _test_one_life() -> void:
 	_check(gm.match_manager.winner == gm.player and gm.achievements.fresh.is_empty(), "一條命：只剩自己就贏，決勝特寫播完才算一場")
 	await _until(func() -> bool: return gm.achievements.progress.plays > before + 1)
 	saved = AchievementProgress.load_saved()
-	_check(saved.plays == before + 2 and saved.win_streak == 1 and saved.has("hold") and saved.has("alive"), "一條命：贏了算一場、連贏 1，「撐住了」「一次都沒死」都有")
+	_check(saved.plays == before + 2 and saved.win_streak == 1 and saved.has("hold"), "一條命：贏了算一場、連贏 1，「撐住了」有拿到")
+	_check(not saved.has("rome") and not saved.has("free") and saved.bosses == 0, "不是「打進羅馬」的場次：到羅馬了、自由了不會發，頭目數不動")
 
 
 ## 全部站好、滿血、不無敵，可以馬上再打。

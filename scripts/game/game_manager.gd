@@ -232,7 +232,7 @@ func _ready() -> void:
 	if sim == null:
 		achievements = AchievementTracker.new()
 		achievements.name = "AchievementTracker"
-		achievements.setup(match_manager, achievement_stats, player)
+		achievements.setup(match_manager, achievement_stats, player, run_match)
 		add_child(achievements)
 
 	if rules.crowd_drops:
@@ -258,6 +258,7 @@ func _ready() -> void:
 	add_child(pause_menu)
 	if run != null:
 		pause_menu.use_run_labels()
+		pause_menu.show_hand(run.perks, run.boon)
 	if career != null:
 		hud.add_child(CareerHud.new(self))
 	# 畫面外的對手、縮圈往哪走的箭頭掛在 HUD 底下。

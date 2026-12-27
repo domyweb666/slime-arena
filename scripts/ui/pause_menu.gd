@@ -3,12 +3,14 @@ extends CanvasLayer
 ## 暫停選單（GameManager 建、開、關）：畫面壓暗，中間一條「暫停」的標題緞帶，下面三顆大按鈕：繼續／重新開始／回主畫面。
 ## 停不停住遊戲是 GameManager 的事，這裡只發訊號。
 ## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：只有「繼續」是綠的，另外兩顆是白的。
-## 「打進羅馬」一條命、不能重打同一站：GameManager 會叫 use_run_labels()，後兩顆的字換成「整趟重來」「放棄這趟」。
+## 「打進羅馬」一條命、不能重打同一站：GameManager 會叫 use_run_labels()，後兩顆的字換成「整趟重來」「放棄這趟」；
+## 再叫 show_hand()，按鈕左邊多一塊米白面板列出這一趟帶著的牌與強化（名字加一句說明，HandStrip.list）。舊模式沒有這一塊。
 
 signal resume_requested
 signal restart_requested
 signal home_requested
 
+const HandStrip := preload("res://scripts/ui/hand_strip.gd")
 ## 蓋在 HUD（1）與決勝特寫（2）上面。
 const LAYER := 3
 const TITLE_TEXT := "暫停"
@@ -21,12 +23,18 @@ const MAIN_FONT_SIZE := 40
 const BUTTON_FONT_SIZE := 32
 const BUTTON_GAP := 14.0
 const TITLE_GAP := 26.0
+## 「這一趟帶著的牌」那一塊跟按鈕隔多遠。
+const HAND_GAP := 40.0
 
 var resume_button: TouchButton
 var restart_button: TouchButton
 var home_button: TouchButton
+## 「打進羅馬」這一趟帶著的牌與強化那一塊；別的玩法、手上什麼都沒有時是 null。
+var hand_list: PanelContainer
 
 var _safe: Control
+## 左邊「帶著的牌」、右邊標題與按鈕，整排放在畫面中間。
+var _row: HBoxContainer
 
 
 func _ready() -> void:
@@ -36,11 +44,15 @@ func _ready() -> void:
 	add_child(Kit.backdrop(false))
 	_safe = CenterContainer.new()
 	add_child(_safe)
+	_row = HBoxContainer.new()
+	_row.add_theme_constant_override(&"separation", int(HAND_GAP))
+	_safe.add_child(_row)
 
 	var column := VBoxContainer.new()
 	column.name = "PausePanel"
+	column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	column.add_theme_constant_override(&"separation", int(TITLE_GAP))
-	_safe.add_child(column)
+	_row.add_child(column)
 
 	var title := Kit.ribbon(TITLE_TEXT, KitColors.Tone.RED, TITLE_FONT_SIZE)
 	title.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -70,6 +82,16 @@ func close() -> void:
 func use_run_labels() -> void:
 	restart_button.text = RUN_RESTART_TEXT
 	home_button.text = RUN_HOME_TEXT
+
+
+## 「打進羅馬」的對戰：按鈕左邊列出這一趟帶著的牌與強化。一張牌、一個強化都沒有（第 1 站）就不放。
+func show_hand(perks: Array[StringName], boon: StringName) -> void:
+	assert(hand_list == null, "帶著的牌那一塊只放一次")
+	hand_list = HandStrip.list(perks, boon)
+	if hand_list == null:
+		return
+	_row.add_child(hand_list)
+	_row.move_child(hand_list, 0)
 
 
 func _apply_safe_area() -> void:

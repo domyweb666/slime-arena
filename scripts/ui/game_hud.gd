@@ -15,6 +15,8 @@ extends CanvasLayer
 ## 道具鈕只在撿取模式有道具時出現（GameConfig.pickup_mode）。
 ## 右上角是暫停鈕（對戰進行中才有），自己的成績排在它左邊。
 ## 有瀏海的手機照 SafeArea 往內讓，轉向後重擺一次（_apply_safe_area）。
+## 「打進羅馬」左上多一列小圖：這一趟帶著的牌與強化（HandStrip.row，2026-12-28）；名字與說明在暫停選單。舊模式沒有。
+## 「打進羅馬」打完不跳結算，直接回路線圖那邊；只有打贏頭目站（第 4、第 8 站）先放場上慶祝（GameResult），按「繼續」才回去。
 
 signal restart_requested
 signal home_requested
@@ -25,6 +27,7 @@ signal run_requested
 signal pause_requested
 
 const JOYSTICK_SCENE := preload("res://scenes/ui/VirtualJoystick.tscn")
+const HandStrip := preload("res://scripts/ui/hand_strip.gd")
 const RESULT_SCENE := preload("res://scenes/ui/GameResult.tscn")
 
 ## 兩支搖桿與道具鈕的位置比照荒野亂鬥（2026-12-19 多米）：中心在畫面寬、高的幾成；大小是畫面高的幾成。
@@ -120,6 +123,8 @@ const NOTICE_LINE_HEIGHT := 46.0
 const BOOK_ICON_SIZE := 52.0
 const BOOK_ICON_GAP := 12.0
 const BOOK_BACK_GROW := 3.0
+## 左上那一列牌的右緣離時間牌至少多遠（時間牌寫「突然死亡」時會變寬，留寬一點才不會碰到）。
+const HAND_TIMER_GAP := 46.0
 
 var move_stick: TouchStick
 var aim_stick: TouchStick
@@ -150,6 +155,10 @@ var _left_label: Label
 ## 畫出來的「還剩 N 人」牌子（_left_label 只留字給別人讀，不畫）。
 var _left_plate: KitCount
 var _book_row: HBoxContainer
+## 「打進羅馬」這一趟帶著的牌與強化那一列小圖；別的玩法、手上什麼都沒有時是 null。
+var hand_row: HBoxContainer
+var _hand_perks: Array[StringName] = []
+var _hand_boon := &""
 var _book_icons: Array[TextureRect] = []
 var _rank_rows: Array[RankRow] = []
 var _rank_board: PanelContainer
@@ -201,6 +210,7 @@ func _ready() -> void:
 	_result.restart_requested.connect(func() -> void: restart_requested.emit())
 	_result.home_requested.connect(func() -> void: home_requested.emit())
 	_result.league_requested.connect(func() -> void: league_requested.emit())
+	_result.run_requested.connect(func() -> void: run_requested.emit())
 	_root.add_child(_result)
 
 
@@ -227,6 +237,11 @@ func setup(
 	GameEvents.book_acquired.connect(_on_book_acquired)
 	GameEvents.item_acquired.connect(_on_item_acquired)
 	GameEvents.bomb_damaged.connect(_on_bomb_damaged)
+	var run := (get_parent() as GameManager).run
+	if run != null:
+		_hand_perks = run.perks.duplicate()
+		_hand_boon = run.boon
+		_place_hand()
 	var crowd := (get_parent() as GameManager).crowd
 	if crowd != null:
 		var meter := CrowdMeter.create(crowd, _timer_label, _overlay, aim_stick, _player, _match)
@@ -243,6 +258,7 @@ func _process(delta: float) -> void:
 	_update_player_info()
 	_update_ranking()
 	_fade_ranking(delta)
+	_update_hand(delta)
 	_update_cooldown()
 	_update_blocked()
 	_update_skill_button()
@@ -320,6 +336,15 @@ func _update_ranking() -> void:
 func _fade_ranking(delta: float) -> void:
 	var wanted := RANK_OVERLAP_ALPHA if _overlay.covers_someone(_rank_board.get_global_rect()) else 1.0
 	_rank_board.modulate.a = move_toward(_rank_board.modulate.a, wanted, delta * (1.0 - RANK_OVERLAP_ALPHA) / NOTICE_FADE_TIME)
+
+
+## 左上那一列牌：對戰中才有；有人走到底下就變淡（跟排名板一樣）。
+func _update_hand(delta: float) -> void:
+	if hand_row == null:
+		return
+	hand_row.visible = _match.is_running()
+	var wanted := RANK_OVERLAP_ALPHA if _overlay.covers_someone(hand_row.get_global_rect()) else 1.0
+	hand_row.modulate.a = move_toward(hand_row.modulate.a, wanted, delta * (1.0 - RANK_OVERLAP_ALPHA) / NOTICE_FADE_TIME)
 
 
 func _update_cooldown() -> void:
@@ -487,7 +512,9 @@ func _on_match_ended(winner: SlimeCharacter) -> void:
 
 func _show_result(winner: SlimeCharacter) -> void:
 	# 「打進羅馬」不走這個結算頁：贏了選牌、輸了結算都在路線圖那邊（RunScreen）。
-	if (get_parent() as GameManager).run != null:
+	# 只有打贏頭目站先放場上慶祝，按「繼續」（GameResult 發 run_requested）才過去。
+	var game := get_parent() as GameManager
+	if game.run != null and not celebrates(game, winner):
 		run_requested.emit()
 		return
 	# 結算是場上慶祝，對戰的介面全部收起來。
@@ -495,6 +522,13 @@ func _show_result(winner: SlimeCharacter) -> void:
 		if child is CanvasItem and child != _root and child != _result:
 			child.hide()
 	_result.show_result(get_parent() as GameManager, winner, _match.get_ranking())
+
+
+## 這一場打完要不要放場上慶祝：「打進羅馬」只有打贏頭目站（第 4 站瘋牛、第 8 站頭目）才放；其他玩法每一場都放。
+static func celebrates(game: GameManager, winner: SlimeCharacter) -> bool:
+	if game.run == null:
+		return true
+	return game.station["kind"] == RunData.StationKind.BOSS and winner == game.player
 
 
 ## 畫面最下面那一行小字換一句，停 seconds 秒。
@@ -643,6 +677,21 @@ func _build_books() -> void:
 		_book_icons.append(icon)
 
 
+## 左上「這一趟帶著的牌與強化」：貼著安全區的左上角，最寬排到時間牌左邊，放不下整列一起縮小（HandStrip.row）。
+## 安全區變了（轉向）就照新的寬度重排一次。名牌走到它底下會往下讓（跟右上角的牌子一樣）。
+func _place_hand() -> void:
+	if hand_row != null:
+		_overlay.corner_plates.erase(hand_row)
+		_safe.remove_child(hand_row)
+		hand_row.queue_free()
+	var room := SafeArea.canvas_size.x * 0.5 - TIMER_SIZE.x * 0.5 - HAND_TIMER_GAP - SafeArea.margin_left(SIDE_MARGIN)
+	hand_row = HandStrip.row(_hand_perks, _hand_boon, room)
+	if hand_row == null:
+		return
+	_safe.add_child(hand_row)
+	_overlay.corner_plates.append(hand_row)
+
+
 func _place_books() -> void:
 	var stick := Rect2(aim_stick.position, aim_stick.size)
 	var right := minf(stick.end.x, SafeArea.canvas_size.x - SafeArea.margin_right(SIDE_MARGIN))
@@ -726,6 +775,7 @@ func _apply_safe_area() -> void:
 	var below := Vector2.from_angle(deg_to_rad(SKILL_BUTTON_ANGLE_DEG)) * (aim_stick.base_radius + SKILL_BUTTON_GAP + skill_button.radius)
 	_place_centered(skill_button, AIM_STICK_CENTER, skill_button.radius, aim_push + below)
 	_place_books()
+	_place_hand()
 	if _finisher_label != null:
 		_place_finisher_label()
 
