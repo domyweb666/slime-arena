@@ -122,17 +122,17 @@ const STATIONS: Array[Dictionary] = [
 	{
 		"id": &"boss_wall", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "鐵牆", "line": "正面砸會被彈開，跳到他背後砸",
 		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"wall", &"bomber", &"recruit"], "elites": ["wall"], "allied": true,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.42, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
 		"id": &"boss_spear", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "獵人", "line": "矛丟出來就閃，他去撿矛時砸他",
 		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"spear", &"monkey", &"recruit"], "elites": ["spear"], "allied": true,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.42, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
 		"id": &"boss_champion", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "冠軍", "line": "震波來了就跳起來",
 		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"champion", &"recruit", &"recruit"], "elites": ["champion"], "allied": true,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.42, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 ]
 ## 第 8 站的頭目（KINDS 的 id），照這個順序出：還沒打倒過的先出，都打倒過就照種子抽。
@@ -204,7 +204,7 @@ const KINDS: Array[Dictionary] = [
 	{"id": &"triple", "name": "三連跳", "line": "第三次落地再打", "hp": 0},
 	{"id": &"wall", "name": "鐵牆", "line": "正面砸會被彈開，砸他背後", "hp": 420, "boss": true},
 	{"id": &"spear", "name": "獵人", "line": "他去撿矛的時候砸他", "hp": 420, "boss": true},
-	{"id": &"champion", "name": "冠軍", "line": "震波來了就跳起來", "hp": 480, "boss": true},
+	{"id": &"champion", "name": "冠軍", "line": "震波來了就跳起來", "hp": 400, "boss": true},
 ]
 
 ## 觀眾丟的東西。
