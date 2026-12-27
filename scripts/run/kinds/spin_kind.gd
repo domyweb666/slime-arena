@@ -1,3 +1,3 @@
-extends EnemyKind
-## 陀螺（第二段，還沒做：現在什麼都沒改，照新兵打）。第 6 站牛欄那一組帶隊的人。規格第四節。招式現在是舊聯賽的（MatchRules.elites 給的 spin_move.gd），血是同場新兵的 1.3 倍。
-## 血量、名字在 RunData.KINDS；怎麼接、哪些檔不准碰看 docs/第二段-接點說明.md。
+extends "res://scripts/run/kinds/leader_kind.gd"
+## 陀螺（第 6 站牛欄那一組帶隊的人）：先亮紅圈 0.7 秒跳過來砸，落地帶著旋風轉 1.8 秒、慢慢往人靠，轉完自己頭暈 1.5 秒。
+## 看到紅圈先跑開，等他頭暈再砸。數字照舊聯賽的陀螺（EliteData），血是同場新兵的 1.3 倍。

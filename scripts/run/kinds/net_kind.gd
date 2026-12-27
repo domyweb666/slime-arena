@@ -1,3 +1,34 @@
 extends EnemyKind
-## 網手（第二段，還沒做：現在什麼都沒改，照新兵打）。小兵。只丟網、不跳斬，網到第一個碰到的人（自己人也算）。規格第四節「網手」。舊聯賽的漁夫招式在 scripts/elite/moves/net_move.gd。
-## 血量、名字在 RunData.KINDS；怎麼接、哪些檔不准碰看 docs/第二段-接點說明.md。
+## 網手（小兵，由舊聯賽的漁夫改）：不跳斬，只丟網。先亮一條紅條 0.6 秒，網往前飛 7 公尺，網住第一個碰到的人（自己人也算）：
+## 1 秒不能跳斬、跑速剩 75%，還是可以跑。丟完站著收網 1 秒。躲法：看到紅條往旁邊跑，或躲到別的對手後面。
+## 血量、名字在 RunData.KINDS。造型先用一般大劍客頂著，靠顏色與名字認（正式造型另外做）。
+
+const Throw := preload("res://scripts/run/kinds/net_throw.gd")
+## 小兵版改的參數，其他（紅條 0.6 秒、網住 1 秒、跑速 75%、射程 7 公尺、收網 1 秒）照 EliteData 的漁夫。
+## 網只是讓人跳不起來，不太痛；丟得比漁夫勤，不然一場丟不到兩次。
+const CHANGES := {"damage": 10, "wait": Vector2(5.0, 7.0)}
+## 青色：TeamPalette 裡五種有造型的對手都沒用到的顏色。
+const COLOR_INDEX := 7
+
+var move: SignatureMove
+
+
+## 角色進場景那一刻（他自己還沒建好）：名字、顏色要在造型建起來之前定。
+func _enter_tree() -> void:
+	character.display_name = RunData.kind(id)["name"]
+	character.body_color = TeamPalette.COLORS[COLOR_INDEX]
+
+
+func begin() -> void:
+	assert(character.signature == null, "網手是小兵，不要排進這一站的 elites")
+	var data: Dictionary = EliteData.entry("net")["move"].duplicate()
+	data.merge(CHANGES, true)
+	data["script"] = Throw
+	move = SignatureMove.create("net", data)
+	character.signature = move
+	character.add_child(move)
+
+
+## 他不跳斬（閃躲時還是會跳）。
+func ready_to_attack() -> bool:
+	return false
