@@ -78,8 +78,9 @@ const STATIONS: Array[Dictionary] = [
 	},
 	{
 		"id": &"log", "step": 5, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "滾木", "line": "大木頭滾過來就跳起來",
+		# 代打（3 張牌加二段、滿血）：電腦普通是 78～82%；改困難是 66%（80 場，一場 20 秒）。
 		"fighters": 5, "opponent_hp": 110, "hazards": [&"log"], "kinds": [&"big", &"monkey", &"shield", &"recruit"], "elites": [], "allied": false,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
 		"id": &"ring", "step": 5, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "小擂台", "line": "圈一開始就很小，牆很遠",
@@ -113,8 +114,9 @@ const STATIONS: Array[Dictionary] = [
 	},
 	{
 		"id": &"spikepit", "step": 7, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "刺牆深坑", "line": "有尖刺牆，中間還有洞",
-		"fighters": 5, "opponent_hp": 120, "hazards": [&"spikes", &"pit"], "kinds": [&"triple", &"big", &"bomber", &"shield"], "elites": ["triple"], "allied": false,
-		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.34, "difficulty": MatchSetup.Difficulty.HARD,
+		# 代打（5 張牌加二段、血 105）：電腦困難、4 個對手是 27.5%；改普通 35%；普通再拿掉炸彈兵（剩 3 個對手）是 52.5%（80 場，一場 16 秒）。
+		"fighters": 4, "opponent_hp": 120, "hazards": [&"spikes", &"pit"], "kinds": [&"triple", &"big", &"shield"], "elites": ["triple"], "allied": false,
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.34, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
 		"id": &"rest_stone", "step": 7, "lane": 1, "venue": &"stone", "kind": StationKind.REST, "name": "休息", "line": "不用打，補一大口血",
