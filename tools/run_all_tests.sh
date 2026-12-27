@@ -33,4 +33,6 @@ one perk 400 --headless --fixed-fps 60 res://scenes/debug/PerkTest.tscn -- --aut
 one hazard 500 --headless --fixed-fps 60 res://scenes/debug/HazardTest.tscn -- --autotest-hazard
 one crowd 400 --headless --fixed-fps 60 res://scenes/debug/CrowdTest.tscn -- --autotest-crowd
 one kind 300 --headless --fixed-fps 60 res://scenes/debug/KindTest.tscn -- --autotest-kind
+one rule2 400 --headless --fixed-fps 60 res://scenes/debug/Rule2Test.tscn -- --autotest-rule2
+one boon 300 --headless --fixed-fps 60 res://scenes/debug/BoonTest.tscn -- --autotest-run
 echo ALLDONE
