@@ -66,11 +66,14 @@ static func make_hero() -> TextureRect:
 	viewport.own_world_3d = true
 	viewport.transparent_bg = true
 	viewport.msaa_3d = Viewport.MSAA_4X
-	var model := FoeLook.model(FoeLook.HERO).instantiate() as Node3D
+	var model := FoeLook.model(FoeLook.hero_id()).instantiate() as Node3D
 	model.rotation_degrees.y = HERO_YAW_DEG
 	viewport.add_child(model)
+	var material := GladiatorVisual.team_material(TeamPalette.player_color())
+	if FoeLook.hero_id() == FoeLook.HERO_V2:
+		FoeLook.paint_new_body(material)
 	for node in model.find_children("*", "MeshInstance3D", true, false):
-		(node as MeshInstance3D).material_override = GladiatorVisual.team_material(TeamPalette.player_color())
+		(node as MeshInstance3D).material_override = material
 		(node as MeshInstance3D).layers = FighterLight.LAYER
 	var player := model.get_node(GladiatorVisual.ANIMATION_PLAYER_PATH) as AnimationPlayer
 	player.get_animation(&"idle").loop_mode = Animation.LOOP_LINEAR
