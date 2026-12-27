@@ -42,12 +42,15 @@ const FOUR_PANT_TIME := 1.0
 ## 越砸越痛：連續砸中，每一下多扣幾滴、最多疊幾層；打空歸零。
 const STREAK_STEP := 15
 const STREAK_MOST := 3
-## 再震一次：落地幾秒後、扣幾滴、打飛的距離是平常的幾成。圈跟那一跳一樣大。
+## 再震一次：落地幾秒後、扣幾滴、打飛的距離是平常的幾成、圈是那一跳的幾成。
+## 代打在滾木站單帶（不帶 58%）：圈跟那一跳一樣大時扣 25 是 75%、扣 15 是 82%，扣幾滴沒差，強在把靠過來的人震開；圈縮成七成是 68%（多 10）。
 const ECHO_DELAY := 1.0
 const ECHO_DAMAGE := 25
 const ECHO_KNOCK_RATIO := 0.5
+const ECHO_RADIUS_RATIO := 0.7
 ## 留個假人：站幾秒；起跳點離落點不到這麼遠就不留（原地跳留了也沒用）。
-const DECOY_TIME := 1.5
+## 假人在的時候電腦一律瞄假人。代打在滾木站單帶（不帶 58%）：1.5 秒 75%（多 15），0.8 秒 68%、1 秒 52%（各 40 場，合起來 60%）。
+const DECOY_TIME := 1.0
 const DECOY_MIN_JUMP := 1.0
 ## 吸過來：打空幾秒後、拉幾公尺內的人、拉到離落點多遠、拉的過程幾秒。
 const PULL_DELAY := 0.5
@@ -67,8 +70,10 @@ const FEAST_HEAL := 15
 ## 擋下致命一擊：把幾公尺內的對手震開幾公尺。
 const LAST_PUSH_RADIUS := 3.5
 const LAST_PUSH := 4.0
-## 超大一跳：圈是幾倍、只能存幾格。
-const GIANT_RADIUS_SCALE := 1.5
+## 超大一跳：圈是幾倍、只能存幾格；砸中人不還格子（refunds_hit）。
+## 代打在滾木站單帶（不帶 58%）：1.5 倍、砸中照還 88%（多 30）；1.5 倍、不還 80%（多 22）；1.35 倍、不還 68%（多 10）。
+## 電腦只有一格時不會拿跳斬去閃，反而比較少挨打（圈不放大、只存一格就有 68%），真人拿到會比這裡量的弱。
+const GIANT_RADIUS_SCALE := 1.35
 const GIANT_CHARGES := 1
 ## 會改 stats 的牌。
 const STAT_CARDS: Array[StringName] = [&"combo_quick", &"combo_store", &"combo_four", &"risk_giant"]
@@ -306,6 +311,11 @@ func crash_push(flyer: SlimeCharacter, victim: SlimeCharacter, push: Vector3) ->
 	return _toward_foe(victim, push, [flyer]) if has(&"crash_chain") else push
 
 
+## 花了一格的跳斬砸中人，那一格要不要還回來（JumpSlash 問）。拿了「超大一跳」的不還。
+func refunds_hit() -> bool:
+	return not has(&"risk_giant")
+
+
 ## 一次擊飛最多算幾次撞牆（on_wall_bounce、尖刺看 Hazard 自己）。超過的照樣彈，只是不算。
 func wall_bounce_limit() -> int:
 	return WALL_TRIPLE_BOUNCES if has(&"wall_triple") else 1
@@ -330,7 +340,7 @@ func _land_cards(center: Vector3, victims: Array[SlimeCharacter]) -> void:
 		_light_path(_fire_from, center)
 	_fire_from = Vector3.INF
 	if has(&"trap_echo"):
-		var radius := _character.slash.cast_radius()
+		var radius := _character.slash.cast_radius() * ECHO_RADIUS_RATIO
 		_echoes.append({"at": center, "radius": radius, "left": ECHO_DELAY})
 		PerkVfx.echo_mark(_character.get_parent(), center, radius, ECHO_DELAY)
 	if has(&"trap_pull") and missed:

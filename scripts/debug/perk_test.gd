@@ -418,8 +418,8 @@ func _test_stat_cards() -> void:
 		_check([foe.stats.slash_charges, foe.stats.slash_charge_time, foe.stats.slash_radius] == base, "%s：對手的跳斬沒變" % [cards])
 	var want := {
 		"[]": [base[0], 100, 100, base[0]], str([&"combo_quick"]): [base[0], 65, 100, base[0]], str([&"combo_store"]): [base[0] + 1, 100, 100, base[0] + 1],
-		str([&"combo_four"]): [4, 100, 100, 4], str([&"combo_store", &"combo_four"]): [5, 100, 100, 5], str([&"risk_giant"]): [1, 100, 150, 1],
-		str([&"combo_quick", &"risk_giant"]): [1, 65, 150, 1],
+		str([&"combo_four"]): [4, 100, 100, 4], str([&"combo_store", &"combo_four"]): [5, 100, 100, 5], str([&"risk_giant"]): [1, 100, 135, 1],
+		str([&"combo_quick", &"risk_giant"]): [1, 65, 135, 1],
 	}
 	for key: String in want:
 		_check(rows[key] == want[key], "%s：存幾跳、回多快（％）、圈多大（％）、手上幾格 %s" % [key, rows[key]])
@@ -431,6 +431,15 @@ func _test_stat_cards() -> void:
 		await _until(func() -> bool: return own.state == SlimeCharacter.State.RECOVERY or own.state == SlimeCharacter.State.FREE)
 		await get_tree().process_frame
 		_check((_lost(foe) > 0) == giant, "超大一跳、%s：2.5 公尺外的人%s" % ["有拿" if giant else "沒拿", "被砸到" if giant else "沒事"])
+		await _watch()
+	# 砸中人：沒牌的那一格馬上還回來，超大一跳不還。
+	for giant in [false, true]:
+		_setup(own, [&"risk_giant"] if giant else [], {own: Vector3(-3, 0, 0), foe: Vector3(-2, 0, 0)})
+		own.slash.cooldown_left = 0.0
+		own.slash.release_toward(Vector3(0.6, 0, 0))
+		await _until(func() -> bool: return own.state == SlimeCharacter.State.RECOVERY or own.state == SlimeCharacter.State.FREE)
+		await get_tree().process_frame
+		_check(_lost(foe) > 0 and (own.slash.cooldown_left > 0.0) == giant, "砸中人、%s：那一格%s（還要等 %.2f 秒）" % ["超大一跳" if giant else "沒牌", "不還" if giant else "還回來", own.slash.cooldown_left])
 		await _watch()
 	var waits: Array[float] = []
 	for quick in [false, true]:
@@ -486,12 +495,14 @@ func _test_echo() -> void:
 	var center := Vector3(-4, 0, 0)
 	var spot := Vector3(-3.5, 0, 0)
 	# 平常被砸一下飛多遠，拿來比。
+	# 再震的圈是那一跳的七成（1.8 公尺的跳斬震 1.26 公尺）：c[3] 站在 2.1 公尺外，一樣大的圈震得到、七成的震不到。
+	var edge := center + Vector3(0, 0, 2.1)
 	_setup(c[0], [], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5)})
 	c[1].receive_hit(c[0], 25, Vector3.RIGHT)
 	await _watch()
 	var full := c[1].global_position.distance_to(spot)
 	for how in 3:
-		_setup(c[0], [&"trap_echo"] if how == 1 else [], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5)})
+		_setup(c[0], [&"trap_echo"] if how == 1 else [], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5), c[3]: edge})
 		if how == 2:
 			c[1].perks.add(&"trap_echo")
 		c[0].slash.show_landing(1.8)
@@ -500,8 +511,8 @@ func _test_echo() -> void:
 		var early := _lost(c[1])
 		await get_tree().create_timer(0.4).timeout
 		await _watch()
-		var row := [early, _lost(c[1]), _lost(c[2]), _lost(c[0])]
-		_check(row == ([0, 25, 0, 0] if how == 1 else [0, 0, 0, 0]), "再震一次、%s：0.8 秒還沒震，1 秒後圈裡的人扣 25，遠的與自己不扣 %s" % [_who_has()[how], row])
+		var row := [early, _lost(c[1]), _lost(c[2]), _lost(c[0]), _lost(c[3])]
+		_check(row == ([0, 25, 0, 0, 0] if how == 1 else [0, 0, 0, 0, 0]), "再震一次、%s：0.8 秒還沒震，1 秒後圈裡的人扣 25，遠的、自己、站在七成圈外的不扣 %s" % [_who_has()[how], row])
 		if how == 1:
 			var moved := c[1].global_position.distance_to(spot)
 			_check(absf(moved / full - 0.5) < 0.12, "再震一次：打飛的距離是平常的一半（%.1f、平常 %.1f 公尺）" % [moved, full])
@@ -568,7 +579,7 @@ func _test_jump_cards() -> void:
 		_check(fires.size() == (3 if how == 1 else 0) and fires.all(func(fire) -> bool: return fire.by == own and fire.spares_owner and fire.damage == 8 and fire.tick == 0.5 and fire.global_position.x <= 1.01), "一路放火、%s：跳 4 公尺放 %d 片，都在跳過的路上、算自己的" % [_who_has()[how], fires.size()])
 		_check((own.lure_point == from) == (how == 1), "留個假人：自己落地不會砸碎自己的假人")
 		await get_tree().create_timer(3.6).timeout
-		_check(own.lure_point == Vector3.INF and _decoys() == 0 and _fires().is_empty(), "%s：假人 1.5 秒、火 3 秒後都不見了" % _who_has()[how])
+		_check(own.lure_point == Vector3.INF and _decoys() == 0 and _fires().is_empty(), "%s：假人 1 秒、火 3 秒後都不見了" % _who_has()[how])
 	# 對手砸在假人上就碎。
 	_setup(own, [&"trap_decoy"], {own: from, foe: Vector3(0, 0, 6)})
 	own.slash.cooldown_left = 0.0

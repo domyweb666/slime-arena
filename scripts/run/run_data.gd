@@ -169,14 +169,14 @@ const PERKS: Array[Dictionary] = [
 	{"id": &"combo_store", "name": "多存一跳", "line": "跳斬可以多存一次", "school": &"combo", "rarity": Rarity.COMMON, "ready": true, "not_with": [&"risk_giant"]},
 	{"id": &"combo_streak", "name": "越砸越痛", "line": "連續砸中越來越痛，打空重來", "school": &"combo", "rarity": Rarity.RARE, "ready": true},
 	{"id": &"combo_four", "name": "存四跳", "line": "可以存四次，打空要喘 1 秒", "school": &"combo", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"risk_giant"]},
-	{"id": &"trap_echo", "name": "再震一次", "line": "落地 1 秒後，同一個地方再震一下", "school": &"trap", "rarity": Rarity.COMMON, "ready": true},
+	{"id": &"trap_echo", "name": "再震一次", "line": "落地 1 秒後，同一個地方再震一小圈", "school": &"trap", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"trap_decoy", "name": "留個假人", "line": "起跳的地方留個假的你，對手會去砸它", "school": &"trap", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"trap_pull", "name": "吸過來", "line": "落地沒砸到人，附近的人被吸過來", "school": &"trap", "rarity": Rarity.RARE, "ready": true},
 	{"id": &"trap_fire", "name": "一路放火", "line": "你跳過的路會燒起來", "school": &"trap", "rarity": Rarity.LEGEND, "ready": true},
 	{"id": &"risk_outside", "name": "圈外回血", "line": "站在圈外砸中人，回 15 血", "school": &"risk", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"risk_feast", "name": "打倒回血", "line": "每打倒一個人回 15 血", "school": &"risk", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"risk_last", "name": "擋下致命一擊", "line": "會倒下的那一下不算，一場一次", "school": &"risk", "rarity": Rarity.RARE, "ready": true},
-	{"id": &"risk_giant", "name": "超大一跳", "line": "砸的圈大一半，只能存一跳", "school": &"risk", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"combo_store", &"combo_four"]},
+	{"id": &"risk_giant", "name": "超大一跳", "line": "砸的圈大三成多，只存一跳，砸中不還", "school": &"risk", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"combo_store", &"combo_four"]},
 ]
 
 ## 跳斬的強化：就是原本的五本技能書（SkillBook），打贏瘋牛後抽三個擺出來選一個，這一趟帶著，一次只帶一個。
