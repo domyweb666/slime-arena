@@ -5,6 +5,9 @@ extends RefCounted
 
 const DIR := "res://assets/foes/"
 const HERO := "hero"
+## 主角的新造型（大頭卡通，tools/art/hero_v2/）。NEW_HERO 改成 false 就換回上面那個舊的，別的都不用動。
+const NEW_HERO := true
+const HERO_V2 := "hero_v2"
 ## size：模型要再縮放幾倍才是定案的大小（不受 body_scale 影響，規則的體型另外算）。body：規則的體型，碰撞與被打到的範圍。
 ## color：TeamPalette 的第幾個，看顏色就知道是哪一種。reach：握把到武器尖端幾公尺（刀光、墜落的武器用）。
 const KINDS: Dictionary[StringName, Dictionary] = {
@@ -16,6 +19,17 @@ const KINDS: Dictionary[StringName, Dictionary] = {
 }
 ## 主角自己那把大劍的長度。
 const HERO_REACH := 1.9
+
+
+## 對戰裡的主角現在用哪一個模型。
+static func hero_id() -> String:
+	return HERO_V2 if NEW_HERO else HERO
+
+
+## 新素體有自己的貼圖（裝備是頂點色，不吃貼圖）；舊模型用 GladiatorVisual.team_material 原本的就對。
+static func paint_new_body(material: ShaderMaterial) -> void:
+	material.set_shader_parameter(&"base_tex", load(DIR + "body_base.png"))
+	material.set_shader_parameter(&"mask_tex", load(DIR + "body_mask.png"))
 
 
 static func is_kind(kind: StringName) -> bool:

@@ -394,7 +394,7 @@ func _test_visual() -> void:
 	_check(visual.current_clip() == &"idle", "站著是 idle（%s）" % visual.current_clip())
 	_key(KEY_D, true)
 	await _wait(0.3)
-	_check(visual.current_clip() == &"run" and absf(visual.clip_speed() - _me.velocity.length() / GladiatorVisual.RUN_CLIP_SPEED) < 0.05, "跑步的播放速度跟著跑速（%.2f 倍）" % visual.clip_speed())
+	_check(visual.current_clip() == &"run" and absf(visual.clip_speed() - _me.velocity.length() / (GladiatorVisual.RUN_CLIP_SPEED * visual._baked_scale)) < 0.05, "跑步的播放速度跟著跑速（%.2f 倍）" % visual.clip_speed())
 	_key(KEY_D, false)
 	_reset("")
 	await _wait(0.4)

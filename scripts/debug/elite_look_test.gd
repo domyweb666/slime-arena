@@ -60,7 +60,11 @@ func _test(id: String) -> void:
 	await _wait(0.6)
 	_check(visual.is_elite_model() == (EliteData.model(id) != null), "%s：有造型檔就用（%s）" % [id, visual.is_elite_model()])
 	var head := (visual._skeleton.global_transform * visual._skeleton.get_bone_global_rest(visual._skeleton.find_bone(&"head"))).origin.y
-	var plain := (_gm.player.visual._skeleton.global_transform * _gm.player.visual._skeleton.get_bone_global_rest(_gm.player.visual._skeleton.find_bone(&"head"))).origin.y
+	# 拿一般大劍客的模型當尺：主角可以換造型，頭骨的高度跟他不一樣。
+	var ruler := GladiatorVisual.MODEL.instantiate()
+	var bones := ruler.get_node(GladiatorVisual.SKELETON_PATH) as Skeleton3D
+	var plain := bones.get_bone_global_rest(bones.find_bone(&"head")).origin.y
+	ruler.free()
 	_check(absf(head / plain - _elite.stats.body_scale) < 0.02, "%s：看起來的體型跟規則一樣（%.2f，規則 %.2f）" % [id, head / plain, _elite.stats.body_scale])
 
 	if _shots:
