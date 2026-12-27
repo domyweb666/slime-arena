@@ -36,6 +36,8 @@ const RAY_CENTER := Vector2(0.5, 0.62)
 
 ## 放圖的那一格。
 var art: Control
+## 圖要不要鋪滿整個上半塊（預設只占標籤下面中間那一格）。鋪滿時標籤疊在圖上面。要在放進場景樹之前設。
+var art_fills_hero := false
 var rarity := 0
 var selected := false:
 	set(value):
@@ -60,6 +62,11 @@ static func make(card_rarity: int, title: String, line: String, rarity_text: Str
 	made.rarity = clampi(card_rarity, 0, KitColors.RARITY.size() - 1)
 	made._build(title, line, rarity_text, school_text)
 	return made
+
+
+## 換說明那幾行的字級（預設 LINE_FONT_SIZE）：一行剛好多出一兩個點、會被拆成兩行時用。
+func set_line_font_size(font_size: int) -> void:
+	_line.add_theme_font_size_override(&"font_size", font_size)
 
 
 ## 換名字與說明。
@@ -102,6 +109,9 @@ func _ready() -> void:
 	var inner := _hero_rect()
 	art.position = inner.position + Vector2(ART_SIDE, ART_TOP)
 	art.size = inner.size - Vector2(ART_SIDE * 2.0, ART_TOP + ART_BOTTOM)
+	if art_fills_hero:
+		art.position = inner.position
+		art.size = inner.size
 	for tag: Label in [_rarity_tag, _school_tag]:
 		tag.size = Vector2(tag.get_minimum_size().x, TAG_HEIGHT)
 	_rarity_tag.position = inner.position + Vector2.ONE * TAG_INSET
@@ -109,7 +119,12 @@ func _ready() -> void:
 	_name.position = Vector2(BORDER, inner.end.y + BORDER + NAME_GAP)
 	_name.size = Vector2(CARD_SIZE.x - BORDER * 2.0, _name.get_minimum_size().y)
 	_line.position = Vector2(BORDER + LINE_SIDE, _name.position.y + _name.size.y + LINE_GAP)
-	_line.size = Vector2(CARD_SIZE.x - (BORDER + LINE_SIDE) * 2.0, CARD_SIZE.y - BORDER - _line.position.y)
+	# 設兩次：會自動換行的字還沒有寬度時以為自己要很高（一個字一行），第一次只有寬度進得去；
+	# 叫它照新的寬度重量一次，第二次高度才設得下來。不然這一格會一路長到牌的外面。
+	var line_size := Vector2(CARD_SIZE.x - (BORDER + LINE_SIDE) * 2.0, CARD_SIZE.y - BORDER - _line.position.y)
+	_line.size = line_size
+	_line.update_minimum_size()
+	_line.size = line_size
 
 
 ## 上半那一塊（描邊以內）。

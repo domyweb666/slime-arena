@@ -1,11 +1,19 @@
 class_name RunScreen
 extends Node3D
 ## 「打進羅馬」的主場景：後面是真的沙坑，前面照進度（RunProgress.state）換頁：路線圖、選牌、休息、結算。這裡只管流程與換場景。
+## 畫面是新介面（Kit，2026-12-27 B 粗描邊卡通）；最下面幾個 static 是各頁共用的小東西。
 ## 對戰打完、開始畫面按「打進羅馬」都回到這裡。
 
 const ARENA_SCENE := preload("res://scenes/arena/Arena.tscn")
 const MATCH_SCENE_PATH := "res://scenes/main/Main.tscn"
 const START_SCENE_PATH := "res://scenes/main/Start.tscn"
+## 每一頁離畫面邊緣多遠（有瀏海的那一邊會再讓開瀏海）、東西彼此隔多遠。
+const MARGIN := Vector2(28.0, 14.0)
+const GAP_SMALL := 8
+const GAP := 12
+const GAP_LARGE := 20
+## 米白面板上次要的字。
+const INK_SUB := KitColors.CARD_TEXT
 
 var progress: RunProgress
 ## 現在這一頁：RunMap、RunPick、RunRest 或 RunResult。
@@ -23,11 +31,8 @@ func _ready() -> void:
 	add_child(camera_rig)
 	_canvas = CanvasLayer.new()
 	add_child(_canvas)
-	var dim := ColorRect.new()
-	dim.color = LeagueStyle.DIM
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_canvas.add_child(dim)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# 場地上蓋一層半透明的深紫，每一頁都疊在這上面。
+	_canvas.add_child(Kit.backdrop(false))
 	show_page()
 
 
@@ -95,7 +100,8 @@ static func make_column(parent: Control) -> VBoxContainer:
 	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(safe)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override(&"separation", LeagueStyle.GAP_LARGE)
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override(&"separation", GAP_LARGE)
 	safe.add_child(column)
 	keep_safe(parent, safe)
 	return column
@@ -103,34 +109,57 @@ static func make_column(parent: Control) -> VBoxContainer:
 
 ## inside 鋪滿這一頁、避開瀏海，轉向時重擺一次。
 static func keep_safe(owner_page: Control, inside: Control) -> void:
-	var inset := func() -> void: SafeArea.inset(inside, LeagueStyle.MARGIN)
+	var inset := func() -> void: SafeArea.inset(inside, MARGIN)
 	SafeArea.changed.connect(inset)
 	owner_page.tree_exiting.connect(func() -> void: SafeArea.changed.disconnect(inset))
 	inset.call()
 
 
-## 還不能按的按鈕：樣子留著、整顆變暗。引擎預設會換成另一種底，這裡蓋掉。
-static func set_ready_look(button: TouchButton, can_press: bool) -> void:
-	button.disabled = not can_press
-	button.add_theme_stylebox_override(&"disabled", button.get_theme_stylebox(&"normal"))
-	button.add_theme_color_override(&"font_disabled_color", LeagueStyle.CREAM)
-	button.modulate = Color.WHITE if can_press else Color(0.5, 0.47, 0.46)
+## 米白的面板（上面放深色字）。pad 是裡面的東西離描邊多遠。
+static func make_panel(pad := Vector2(20.0, 16.0)) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override(&"panel", Kit.box(KitColors.Tone.CREAM, Kit.BIG_RADIUS, Kit.BIG_DEPTH, 0.0, Kit.BIG_BORDER, pad))
+	return panel
 
 
-## 頭盔圖加數字。
-static func helmet_count(count: int, side: float, font_size: int) -> HBoxContainer:
+## 米白面板上的字：深色、不描邊。
+static func ink_label(text: String, font_size: int, color := KitColors.OUTLINE) -> Label:
+	return Kit.label(text, font_size, color, 0)
+
+
+## 圖一張，照比例縮進 picture_size。
+static func picture(source: Texture2D, picture_size: Vector2) -> TextureRect:
+	var made := TextureRect.new()
+	made.texture = source
+	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	made.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	made.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	made.custom_minimum_size = picture_size
+	made.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	made.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return made
+
+
+## 頭盔圖加數字。on_light 是放在米白面板上（深色字）。
+static func helmet_count(count: int, side: float, font_size: int, on_light := false) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", LeagueStyle.GAP_SMALL)
-	row.add_child(LeagueStyle.picture(LeagueStyle.texture("helmet_loot"), Vector2.ONE * side))
-	var words := LeagueStyle.label(str(count), font_size, LeagueStyle.GOLD, true)
-	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(words)
+	row.add_theme_constant_override(&"separation", GAP_SMALL)
+	row.add_child(picture(RunTile.HELMET, Vector2.ONE * side))
+	row.add_child(ink_label(str(count), font_size) if on_light else Kit.label(str(count), font_size, KitColors.NUMBER))
 	return row
 
 
-static func add_line(column: Control, text: String, font_size := 26, color := LeagueStyle.CREAM) -> Label:
-	var line := LeagueStyle.label(text, font_size, color)
-	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+## 面板裡置中的一行深色字。
+static func add_line(column: Control, text: String, font_size := 26, color := KitColors.OUTLINE) -> Label:
+	var line := ink_label(text, font_size, color)
 	column.add_child(line)
 	return line
+
+
+## 存檔出問題時的那一行提醒：直接壓在深色底上，太長會換行。
+static func notice_label(text: String) -> Label:
+	var notice := Kit.label(text, 20, KitColors.DANGER_TEXT)
+	notice.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	return notice

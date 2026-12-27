@@ -1,28 +1,48 @@
 class_name RunMap
 extends Control
-## 路線圖：上面一排是血、頭盔、手上的牌；左邊一張地圖，四站由左到右一屏看完；右邊寫點到的那一站，下面一顆「進場」。
-## 能去的站會動，走過的路留腳印，其他變暗。還去不了的站也點得開來看，只是不能進場。
+## 路線圖：最上面一排是「回主畫面」、標題、血與頭盔；左邊是四站由左到右一屏看完，下面一列手上的牌；
+## 右邊一塊面板寫點到的那一站（對手、規則、贏了拿什麼），下面一顆「進場」。
+## 能去的站是黃的、會動；走過的是綠的、打勾，路變成實線；沒走的那條變暗。還去不了的站也點得開來看，只是不能進場。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）。
 
 signal station_chosen(id: StringName)
 signal home_requested
 
-const TOP_HEIGHT := 72.0
+const T := KitColors.Tone
+const TOP_HEIGHT := 84.0
+const HOME_SIZE := Vector2(176.0, 70.0)
+const HP_SIZE := Vector2(224.0, 38.0)
 const SIDE_WIDTH := 404.0
 const ENTER_HEIGHT := 92.0
 const NODE_SIDE := 112.0
 const BOSS_SIDE := 176.0
-const PORTRAIT_SIDE := 72.0
+const PORTRAIT_SIDE := 64.0
+const PORTRAIT_EDGE := 3.0
+const FOE_WIDTH := 78.0
 const REWARD_SIDE := 36.0
-const ROME_SIZE := Vector2(152.0, 94.0)
-## 每一站在地圖上的橫向位置，跟同一站有兩條路時上下各在哪（都是比例）。
-const COLUMNS: Array[float] = [0.19, 0.43, 0.665, 0.88]
-const ROWS: Array[float] = [0.25, 0.74]
-const MIDDLE := 0.5
-const START_AT := Vector2(0.02, 0.5)
-const FADED := Color(1.0, 1.0, 1.0, 0.42)
-const SKIPPED := Color(1.0, 1.0, 1.0, 0.2)
+const ROME_SIZE := Vector2(132.0, 80.0)
+## 要去的地方那張圖：原圖四邊有一圈舊的畫框，切掉。
+const ROME_CROP := Rect2(12.0, 12.0, 312.0, 184.0)
+const ROME_PICTURE := preload("res://assets/league/venue_rome.png")
+const WIN_PICTURE := preload("res://assets/league/win_on.png")
+const HEART_PICTURE := preload("res://assets/ui/icon_heart.png")
+## 最下面手上的牌那一列多高。
+const HAND_HEIGHT := 66.0
+## 每一站在地圖上的橫向位置，跟同一站有兩條路時上下各在哪（都是比例，地圖不含最下面那一列）。
+const COLUMNS: Array[float] = [0.17, 0.41, 0.645, 0.87]
+const ROWS: Array[float] = [0.24, 0.72]
+const MIDDLE := 0.48
+const START_AT := Vector2(0.025, 0.48)
+const NAME_GAP := 10.0
+const SKIPPED := Color(1.0, 1.0, 1.0, 0.4)
 const PULSE_SPEED := 4.0
 const PULSE_SIZE := 0.055
+## 路：線多粗、深色描邊多粗、虛線一節大約多長；還沒走到的路、沒走的那條路的顏色。
+const ROAD_WIDTH := 6.0
+const ROAD_EDGE := 3.6
+const DASH_LENGTH := 24.0
+const ROAD_LATER := Color("6a5c9c")
+const ROAD_OFF := Color("3a2f55")
 
 var progress: RunProgress
 ## 站的 id → 按鈕；只有現在能去的。
@@ -35,7 +55,7 @@ var enter_button: TouchButton
 var selected := &""
 
 var _sheet: Control
-var _rome: TextureRect
+var _rome: Control
 var _side: VBoxContainer
 var _icons: Dictionary[StringName, RunTile] = {}
 var _names: Dictionary[StringName, Label] = {}
@@ -51,14 +71,14 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	var column := VBoxContainer.new()
 	column.mouse_filter = MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override(&"separation", LeagueStyle.GAP)
+	column.add_theme_constant_override(&"separation", RunScreen.GAP)
 	add_child(column)
 	RunScreen.keep_safe(self, column)
 	column.add_child(_make_top())
 	var halves := HBoxContainer.new()
 	halves.mouse_filter = MOUSE_FILTER_IGNORE
 	halves.size_flags_vertical = SIZE_EXPAND_FILL
-	halves.add_theme_constant_override(&"separation", LeagueStyle.GAP_LARGE)
+	halves.add_theme_constant_override(&"separation", RunScreen.GAP_LARGE)
 	column.add_child(halves)
 	halves.add_child(_make_sheet())
 	halves.add_child(_make_side())
@@ -71,19 +91,20 @@ func _process(delta: float) -> void:
 	_clock += delta
 	for id in buttons:
 		_icons[id].scale = Vector2.ONE * (1.0 + sin(_clock * PULSE_SPEED) * PULSE_SIZE)
-	_sheet.queue_redraw()
 
 
 ## 右邊換成這一站；空的就請他選。
 func select(id: StringName) -> void:
 	selected = id
 	var can_go := id in buttons
-	RunScreen.set_ready_look(enter_button, can_go)
+	enter_button.disabled = not can_go
 	enter_button.text = "進場"
 	if can_go and progress.state == RunProgress.State.FIGHT:
 		enter_button.text = "重打這場"
 	elif can_go and not RunData.is_fight(RunData.station(id)):
 		enter_button.text = "休息"
+	for other in _icons:
+		_icons[other].selected = other == id
 	for child in _side.get_children():
 		_side.remove_child(child)
 		child.queue_free()
@@ -91,75 +112,117 @@ func select(id: StringName) -> void:
 		_fill_prompt()
 	else:
 		_fill_station(RunData.station(id))
-	_sheet.queue_redraw()
 
 
 # ---------- 上面一排 ----------
 
 func _make_top() -> Control:
+	var top := Control.new()
+	top.mouse_filter = MOUSE_FILTER_IGNORE
+	top.custom_minimum_size.y = TOP_HEIGHT
+	home_button = Kit.button("回主畫面", T.WHITE, HOME_SIZE, 26)
+	home_button.size_flags_vertical = SIZE_SHRINK_CENTER
+	home_button.pressed.connect(func() -> void: home_requested.emit())
+	_top_row(top, BoxContainer.ALIGNMENT_BEGIN).add_child(home_button)
+	var middle := CenterContainer.new()
+	middle.mouse_filter = MOUSE_FILTER_IGNORE
+	top.add_child(middle)
+	middle.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	middle.add_child(Kit.ribbon("打進羅馬"))
+	var right := _top_row(top, BoxContainer.ALIGNMENT_END)
+	var bar := RunHpBar.create(progress.hp, progress.max_hp(), HP_SIZE, 22)
+	bar.size_flags_vertical = SIZE_SHRINK_CENTER
+	right.add_child(bar)
+	right.add_child(RunScreen.helmet_count(progress.helmets, 46.0, 30))
+	return top
+
+
+## 鋪滿最上面那一排的一列，東西靠左或靠右。
+func _top_row(top: Control, alignment: BoxContainer.AlignmentMode) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", LeagueStyle.GAP_LARGE)
-	home_button = LeagueStyle.button("回主畫面", false, Vector2(168.0, TOP_HEIGHT), 26)
-	home_button.pressed.connect(func() -> void: home_requested.emit())
-	row.add_child(home_button)
-	var slab := PanelContainer.new()
-	slab.mouse_filter = MOUSE_FILTER_IGNORE
-	slab.size_flags_horizontal = SIZE_EXPAND_FILL
-	slab.custom_minimum_size.y = TOP_HEIGHT
-	var style := UiStyle.slab()
-	style.content_margin_left = 24.0
-	style.content_margin_right = 28.0
-	slab.add_theme_stylebox_override(&"panel", style)
-	row.add_child(slab)
-	var inside := HBoxContainer.new()
-	inside.mouse_filter = MOUSE_FILTER_IGNORE
-	inside.add_theme_constant_override(&"separation", LeagueStyle.GAP_LARGE)
-	slab.add_child(inside)
-	var bar := RunHpBar.create(progress.hp, progress.max_hp(), Vector2(250.0, 40.0), 24)
-	bar.size_flags_vertical = SIZE_SHRINK_CENTER
-	inside.add_child(bar)
-	inside.add_child(RunScreen.helmet_count(progress.helmets, 48.0, 30))
-	var cards := HBoxContainer.new()
-	cards.mouse_filter = MOUSE_FILTER_IGNORE
-	cards.size_flags_horizontal = SIZE_EXPAND_FILL
-	cards.alignment = BoxContainer.ALIGNMENT_END
-	cards.add_theme_constant_override(&"separation", LeagueStyle.GAP_LARGE)
-	inside.add_child(cards)
-	if progress.perks.is_empty():
-		cards.add_child(_middle(LeagueStyle.label("還沒有牌，打贏就能選一張", 22, LeagueStyle.SUB)))
-	for id in progress.perks:
-		cards.add_child(RunTile.named_perk(id, 52.0, 20))
+	row.alignment = alignment
+	row.add_theme_constant_override(&"separation", RunScreen.GAP_LARGE)
+	top.add_child(row)
+	row.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	return row
 
 
 # ---------- 左邊：地圖 ----------
 
 func _make_sheet() -> Control:
-	var panel := PanelContainer.new()
-	panel.mouse_filter = MOUSE_FILTER_IGNORE
-	panel.size_flags_horizontal = SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override(&"panel", LeagueStyle.stone(false, 30.0))
 	_sheet = Control.new()
 	_sheet.mouse_filter = MOUSE_FILTER_IGNORE
-	panel.add_child(_sheet)
-	_sheet.add_child(LeagueStyle.label("打進羅馬", 34, LeagueStyle.INK, true))
+	_sheet.size_flags_horizontal = SIZE_EXPAND_FILL
 	# 右上角是要去的地方。
-	_rome = LeagueStyle.picture(LeagueStyle.texture("venue_rome"), ROME_SIZE)
+	_rome = _make_rome()
 	_sheet.add_child(_rome)
 	var open := progress.choices()
 	for entry in RunData.STATIONS:
 		_add_station(entry, open.any(func(other: Dictionary) -> bool: return other["id"] == entry["id"]))
 	if not progress.notice.is_empty():
-		var notice := LeagueStyle.label(progress.notice, 20, LeagueStyle.RED)
-		notice.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
-		notice.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		var notice := RunScreen.notice_label(progress.notice)
+		notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		notice.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 		_sheet.add_child(notice)
-		notice.set_anchors_and_offsets_preset(PRESET_BOTTOM_WIDE)
-		notice.grow_vertical = GROW_DIRECTION_BEGIN
+		notice.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
+		notice.offset_right = -(ROME_SIZE.x + RunScreen.GAP_LARGE)
+	var hand := _make_hand()
+	_sheet.add_child(hand)
+	hand.set_anchors_and_offsets_preset(PRESET_BOTTOM_LEFT)
+	hand.grow_vertical = GROW_DIRECTION_BEGIN
 	_sheet.draw.connect(_draw_sheet)
 	_sheet.resized.connect(_place_stations)
-	return panel
+	return _sheet
+
+
+## 競技場的小圖，套新介面的圓角與深色描邊。
+func _make_rome() -> Control:
+	var frame := Control.new()
+	frame.mouse_filter = MOUSE_FILTER_IGNORE
+	var mask := Panel.new()
+	mask.mouse_filter = MOUSE_FILTER_IGNORE
+	mask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	mask.add_theme_stylebox_override(&"panel", Kit.flat_box(KitColors.WHITE, 14.0, 0.0))
+	frame.add_child(mask)
+	mask.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var crop := AtlasTexture.new()
+	crop.atlas = ROME_PICTURE
+	crop.region = ROME_CROP
+	var shot := TextureRect.new()
+	shot.texture = crop
+	shot.mouse_filter = MOUSE_FILTER_IGNORE
+	shot.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	mask.add_child(shot)
+	shot.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var edge := Control.new()
+	edge.mouse_filter = MOUSE_FILTER_IGNORE
+	edge.draw.connect(func() -> void:
+		var line := StyleBoxFlat.new()
+		line.draw_center = false
+		line.border_color = KitColors.OUTLINE
+		line.set_border_width_all(roundi(Kit.BORDER))
+		line.set_corner_radius_all(14)
+		edge.draw_style_box(line, Rect2(Vector2.ZERO, edge.size))
+	)
+	frame.add_child(edge)
+	edge.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	return frame
+
+
+func _make_hand() -> Control:
+	var row := HBoxContainer.new()
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.custom_minimum_size.y = HAND_HEIGHT
+	row.add_theme_constant_override(&"separation", 16)
+	if progress.perks.is_empty():
+		row.add_child(Kit.label("還沒有牌，打贏就能選一張", 22, KitColors.SUB_TEXT))
+		return row
+	row.add_child(Kit.label("手上的牌", 23, KitColors.SUB_TEXT))
+	for id in progress.perks:
+		row.add_child(RunTile.named_perk(id))
+	return row
 
 
 func _add_station(entry: Dictionary, can_go: bool) -> void:
@@ -175,18 +238,23 @@ func _add_station(entry: Dictionary, can_go: bool) -> void:
 	icon.size = Vector2.ONE * side
 	icon.pivot_offset = icon.size * 0.5
 	_icons[id] = icon
-	var words := LeagueStyle.label(entry["name"], 30 if side == BOSS_SIDE else 26, LeagueStyle.INK, true)
-	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var boss: bool = entry["kind"] == RunData.StationKind.BOSS
+	var walked: bool = id in progress.path
+	var skipped: bool = entry["step"] <= progress.path.size() and not walked
+	icon.tone = T.RED if boss else T.WHITE
+	if walked:
+		icon.tone = T.GREEN
+		icon.mark = RunTile.Mark.DONE
+	elif skipped:
+		icon.tone = T.GRAY
+	elif can_go and not boss:
+		icon.tone = T.YELLOW
+	var words := Kit.plate(entry["name"], T.WHITE if can_go else T.DARK, 24 if boss else 22)
 	_sheet.add_child(words)
 	_names[id] = words
-	var passed: bool = entry["step"] <= progress.path.size()
-	var tint := Color.WHITE
-	if passed and not id in progress.path:
-		tint = SKIPPED
-	elif not passed and not can_go:
-		tint = FADED
-	icon.modulate = tint
-	words.modulate = tint
+	if skipped:
+		icon.modulate = SKIPPED
+		words.modulate = SKIPPED
 
 
 func _place_stations() -> void:
@@ -199,68 +267,71 @@ func _place_stations() -> void:
 		button.size = Vector2.ONE * side
 		button.position = _center_of(entry) - button.size * 0.5
 		var words := _names[id]
-		words.size = Vector2(side + 40.0, 36.0)
-		words.position = _center_of(entry) + Vector2(-words.size.x * 0.5, side * 0.5 + 14.0)
+		words.reset_size()
+		words.position = _center_of(entry) + Vector2(-words.size.x * 0.5, side * 0.5 + NAME_GAP)
+	_sheet.queue_redraw()
 
 
 static func _side_of(entry: Dictionary) -> float:
 	return BOSS_SIDE if entry["kind"] == RunData.StationKind.BOSS else NODE_SIDE
 
 
+## 地圖畫站的那一塊：整格扣掉最下面手上的牌那一列。
+func _map_size() -> Vector2:
+	return Vector2(_sheet.size.x, _sheet.size.y - HAND_HEIGHT - RunScreen.GAP)
+
+
 func _center_of(entry: Dictionary) -> Vector2:
 	var step: int = entry["step"]
 	var row := RunData.choices(step).find(entry)
 	var y := MIDDLE if RunData.choices(step).size() == 1 else ROWS[row]
-	return Vector2(COLUMNS[step - 1], y) * _sheet.size
+	return Vector2(COLUMNS[step - 1], y) * _map_size()
 
 
-## 路：走過的是腳印，現在能走的是深色虛線，其他淡淡的。點到的站外面一圈。
+## 路：走過的是黃色實線，現在能走的是白色虛線，還沒走到的是紫色虛線，沒走的那條只剩淡淡的。
 func _draw_sheet() -> void:
-	var start := START_AT * _sheet.size
-	_sheet.draw_circle(start, 9.0, LeagueStyle.INK, true, -1.0, true)
-	_sheet.draw_circle(start, 4.5, LeagueStyle.CREAM, true, -1.0, true)
+	var start := START_AT * _map_size()
 	for entry in RunData.STATIONS:
 		var step: int = entry["step"]
 		if step == 1:
-			_draw_road(start, 14.0, entry, true)
+			_draw_road(start, 12.0, entry, true)
 			continue
 		for before in RunData.choices(step - 1):
 			var on_way: bool = progress.path.size() < step - 1 or progress.path[step - 2] == before["id"]
 			_draw_road(_center_of(before), _side_of(before) * 0.5, entry, on_way, before)
-	if selected != &"":
-		var entry := RunData.station(selected)
-		var radius := _side_of(entry) * 0.5 + 8.0
-		_sheet.draw_arc(_center_of(entry), radius, 0.0, TAU, 64, LeagueStyle.INK, 8.0, true)
-		_sheet.draw_arc(_center_of(entry), radius, 0.0, TAU, 64, Color("e9ae3e"), 4.0, true)
+	Kit.draw_ball(_sheet, start, 12.0, T.YELLOW, 0.0, 3.0, 3.0, 3.2)
 
 
 func _draw_road(from: Vector2, from_radius: float, entry: Dictionary, on_way: bool, before := {}) -> void:
 	var id: StringName = entry["id"]
 	var to := _center_of(entry)
 	var way := (to - from).normalized()
-	from += way * (from_radius + 12.0)
-	to -= way * (_side_of(entry) * 0.5 + 14.0)
-	var length := from.distance_to(to)
+	from += way * (from_radius + 14.0)
+	to -= way * (_side_of(entry) * 0.5 + 16.0)
 	var walked: bool = id in progress.path and (before.is_empty() or before["id"] in progress.path)
 	if walked:
-		var steps := maxi(int(length / 19.0), 2)
-		for i in steps:
-			var at := from.lerp(to, (i + 0.5) / steps) + way.orthogonal() * (6.5 if i % 2 == 0 else -6.5)
-			_draw_foot(at, way.angle())
+		_draw_piece(from, to, KitColors.NUMBER, true)
 		return
-	var next := on_way and id in buttons
-	var color := Color(LeagueStyle.RED if next else LeagueStyle.INK, 1.0 if next else (0.42 if on_way and entry["step"] > progress.path.size() else 0.13))
-	var count := maxi(int(length / 17.0), 1)
+	var color := ROAD_OFF
+	if on_way and id in buttons:
+		color = KitColors.WHITE
+	elif on_way and entry["step"] > progress.path.size():
+		color = ROAD_LATER
+	var count := maxi(int(from.distance_to(to) / DASH_LENGTH), 1)
 	for i in count:
-		_sheet.draw_line(from.lerp(to, (i + 0.2) / count), from.lerp(to, (i + 0.75) / count), color, 5.0 if next else 3.5, true)
+		_draw_piece(from.lerp(to, (i + 0.18) / count), from.lerp(to, (i + 0.72) / count), color, color != ROAD_OFF)
 
 
-func _draw_foot(at: Vector2, turn: float) -> void:
-	var color := Color(LeagueStyle.INK, 0.8)
-	_sheet.draw_set_transform(at, turn, Vector2(1.0, 0.62))
-	_sheet.draw_circle(Vector2(3.0, 0.0), 5.6, color, true, -1.0, true)
-	_sheet.draw_circle(Vector2(-6.0, 0.0), 4.2, color, true, -1.0, true)
-	_sheet.draw_set_transform(Vector2.ZERO)
+## 路的一節：圓頭的粗線，edged 是外面再包一圈深色描邊。
+func _draw_piece(from: Vector2, to: Vector2, color: Color, edged: bool) -> void:
+	if edged:
+		var wide := ROAD_WIDTH + ROAD_EDGE * 2.0
+		_sheet.draw_line(from, to, KitColors.OUTLINE, wide, true)
+		for end: Vector2 in [from, to]:
+			_sheet.draw_circle(end, wide * 0.5, KitColors.OUTLINE, true, -1.0, true)
+	_sheet.draw_line(from, to, color, ROAD_WIDTH, true)
+	for end: Vector2 in [from, to]:
+		_sheet.draw_circle(end, ROAD_WIDTH * 0.5, color, true, -1.0, true)
 
 
 # ---------- 右邊：點到的那一站 ----------
@@ -269,17 +340,15 @@ func _make_side() -> Control:
 	var column := VBoxContainer.new()
 	column.mouse_filter = MOUSE_FILTER_IGNORE
 	column.custom_minimum_size.x = SIDE_WIDTH
-	column.add_theme_constant_override(&"separation", LeagueStyle.GAP)
-	var panel := PanelContainer.new()
-	panel.mouse_filter = MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override(&"separation", RunScreen.GAP)
+	var panel := RunScreen.make_panel(Vector2(18.0, 12.0))
 	panel.size_flags_vertical = SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override(&"panel", LeagueStyle.board(30.0))
 	column.add_child(panel)
 	_side = VBoxContainer.new()
 	_side.mouse_filter = MOUSE_FILTER_IGNORE
-	_side.add_theme_constant_override(&"separation", LeagueStyle.GAP)
+	_side.add_theme_constant_override(&"separation", 9)
 	panel.add_child(_side)
-	enter_button = LeagueStyle.button("進場", true, Vector2(0.0, ENTER_HEIGHT), 44)
+	enter_button = Kit.button("進場", T.GREEN, Vector2(0.0, ENTER_HEIGHT), 44)
 	enter_button.pressed.connect(func() -> void:
 		if selected in buttons:
 			station_chosen.emit(selected)
@@ -290,63 +359,66 @@ func _make_side() -> Control:
 
 func _fill_prompt() -> void:
 	_side.alignment = BoxContainer.ALIGNMENT_CENTER
-	_add_words("要走哪一條？", 36, LeagueStyle.GOLD, true)
-	_add_words("點會動的那兩站，看看裡面有誰", 24, LeagueStyle.CREAM)
+	_add_words("要走哪一條？", 36, KitColors.OUTLINE)
+	_add_words("點會動的那兩站，看看裡面有誰", 22, RunScreen.INK_SUB)
 
 
 func _fill_station(entry: Dictionary) -> void:
 	_side.alignment = BoxContainer.ALIGNMENT_BEGIN
-	var state := "第 %d 站" % entry["step"]
+	var state := ""
 	if entry["id"] in progress.path:
-		state += "　走過了"
+		state = "走過了"
 	elif not entry["id"] in buttons:
-		state += "　沒走這條" if entry["step"] <= progress.path.size() else "　還沒走到"
+		state = "沒走這條" if entry["step"] <= progress.path.size() else "還沒走到"
 	elif progress.state == RunProgress.State.FIGHT:
-		state += "　上次打到一半"
-	var head := VBoxContainer.new()
+		state = "上次打到一半"
+	var head := HBoxContainer.new()
 	head.mouse_filter = MOUSE_FILTER_IGNORE
-	head.add_theme_constant_override(&"separation", 0)
+	head.add_theme_constant_override(&"separation", RunScreen.GAP)
 	_side.add_child(head)
-	head.add_child(LeagueStyle.label(state, 20, LeagueStyle.SUB))
-	head.add_child(LeagueStyle.label(entry["name"], 38, LeagueStyle.GOLD, true))
+	var tag := Kit.label("第 %d 站" % entry["step"], 18, KitColors.WHITE, 0)
+	tag.add_theme_stylebox_override(&"normal", Kit.flat_box(KitColors.OUTLINE))
+	head.add_child(tag)
+	head.add_child(RunScreen.ink_label(state, 20, RunScreen.INK_SUB))
+	_add_words(entry["name"], 40, KitColors.OUTLINE)
 	if not RunData.is_fight(entry):
 		_fill_rest(entry)
 		return
 	var people := "連你 %d 個人，各打各的" % entry["fighters"]
 	if entry["allied"]:
 		people = "你一個打 %d 個" % (entry["fighters"] - 1)
-	_side.add_child(LeagueStyle.label(people, 24, LeagueStyle.CREAM))
+	_add_words(people, 22, RunScreen.INK_SUB)
 	_side.add_child(_make_foes(entry["kinds"]))
-	_add_words(entry["line"], 24, LeagueStyle.CREAM)
+	_add_words(entry["line"], 22, KitColors.OUTLINE)
 	_side.add_child(_rule())
 	if entry["kind"] == RunData.StationKind.BOSS:
-		_add_reward(LeagueStyle.picture(LeagueStyle.texture("win_on"), Vector2.ONE * REWARD_SIDE), "打贏就走完這一趟")
-		_add_reward(LeagueStyle.picture(LeagueStyle.texture("helmet_loot"), Vector2.ONE * REWARD_SIDE), "打倒%s拿 %d 個頭盔" % [entry["name"], RunData.LOOT_BOSS])
+		_add_reward(RunScreen.picture(WIN_PICTURE, Vector2.ONE * REWARD_SIDE), "打贏就走完這一趟")
+		_add_reward(RunScreen.picture(RunTile.HELMET, Vector2.ONE * REWARD_SIDE), "打倒%s拿 %d 個頭盔" % [entry["name"], RunData.LOOT_BOSS])
 		return
 	_add_reward(RunTile.create(RunTile.Show.CARDS, &"", Vector2.ONE * REWARD_SIDE), "選一張牌，保證有稀有" if entry["rare"] else "三張牌選一張")
-	var row := _add_reward(LeagueStyle.picture(preload("res://assets/ui/icon_heart.png"), Vector2.ONE * REWARD_SIDE), "補 %d 滴血" % roundi(progress.max_hp() * RunData.WIN_HEAL))
+	var row := _add_reward(RunScreen.picture(HEART_PICTURE, Vector2.ONE * REWARD_SIDE), "補 %d 滴血" % roundi(progress.max_hp() * RunData.WIN_HEAL))
 	if entry["helmets"] > 0:
-		row.add_child(LeagueStyle.picture(LeagueStyle.texture("helmet_loot"), Vector2.ONE * REWARD_SIDE))
-		row.add_child(_middle(LeagueStyle.label("%d 個頭盔" % entry["helmets"], 24, LeagueStyle.GOLD)))
+		row.add_child(RunScreen.picture(RunTile.HELMET, Vector2.ONE * REWARD_SIDE))
+		row.add_child(RunScreen.ink_label("%d 個頭盔" % entry["helmets"], 22))
 
 
 func _fill_rest(entry: Dictionary) -> void:
-	_add_words(entry["line"], 24, LeagueStyle.CREAM)
+	_add_words(entry["line"], 22, KitColors.OUTLINE)
 	if not entry["id"] in buttons:
 		return
 	var gain := mini(roundi(progress.max_hp() * RunData.REST_HEAL), progress.max_hp() - progress.hp)
 	_side.add_child(_rule())
 	for row: Array in [["現在", progress.hp, progress.hp], ["休息後", progress.hp + gain, progress.hp]]:
-		_side.add_child(LeagueStyle.label(row[0], 22, LeagueStyle.SUB))
-		_side.add_child(RunHpBar.create(row[1], progress.max_hp(), Vector2(0.0, 42.0), 24, row[2]))
-	_add_words("補 %d 滴血" % gain if gain > 0 else "血是滿的，不用補", 26, LeagueStyle.GOLD)
+		_add_words(row[0], 20, RunScreen.INK_SUB)
+		_side.add_child(RunHpBar.create(row[1], progress.max_hp(), Vector2(0.0, 38.0), 22, row[2]))
+	_add_words("補 %d 滴血" % gain if gain > 0 else "血是滿的，不用補", 26, KitColors.OUTLINE)
 
 
 ## 對手的頭像排一排，同一種寫 ×幾。
 func _make_foes(kinds: Array) -> Control:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", LeagueStyle.GAP_LARGE)
+	row.add_theme_constant_override(&"separation", RunScreen.GAP)
 	var shown: Array[StringName] = []
 	for id: StringName in kinds:
 		if id in shown:
@@ -358,37 +430,31 @@ func _make_foes(kinds: Array) -> Control:
 		row.add_child(box)
 		box.add_child(_make_face(id))
 		var count := kinds.count(id)
-		var words := LeagueStyle.label(_foe_name(id) + (" ×%d" % count if count > 1 else ""), 20, LeagueStyle.CREAM)
-		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		words.custom_minimum_size.x = 84.0
+		var words := RunScreen.ink_label(_foe_name(id) + (" ×%d" % count if count > 1 else ""), 18)
+		words.custom_minimum_size.x = FOE_WIDTH
 		box.add_child(words)
 	return row
 
 
-## 頭像：頭目的圖沒有底，墊一塊圓的，跟其他人排在一起才一致。
+## 頭像：造型那邊的本來就有圓框；頭目是整個人、新兵只有頭盔，墊一塊圓的，排在一起才一致。
 static func _make_face(id: StringName) -> Control:
-	var face := LeagueStyle.picture(_foe_icon(id), Vector2.ONE * PORTRAIT_SIDE)
-	if FoeLook.icon(id) != null or EliteData.icon(id) == null:
-		return face
-	var plate := PanelContainer.new()
-	plate.mouse_filter = MOUSE_FILTER_IGNORE
-	plate.size_flags_horizontal = SIZE_SHRINK_CENTER
-	var style := UiStyle.flat(Color("8a3a2a"), int(PORTRAIT_SIDE * 0.5))
-	style.border_color = LeagueStyle.INK
-	style.set_border_width_all(3)
-	style.set_content_margin_all(6.0)
-	plate.add_theme_stylebox_override(&"panel", style)
-	face.custom_minimum_size = Vector2.ONE * (PORTRAIT_SIDE - 12.0)
-	plate.add_child(face)
-	return plate
-
-
-## 造型那邊的頭像，沒有就找頭目的，再沒有用頭盔圖。
-static func _foe_icon(id: StringName) -> Texture2D:
 	var icon := FoeLook.icon(id)
 	if icon != null:
-		return icon
-	return EliteBadge.texture_for(id) if EliteData.icon(id) != null else LeagueStyle.texture("icon_helmet")
+		return RunScreen.picture(icon, Vector2.ONE * PORTRAIT_SIDE)
+	var cutout := RunTile.foe_texture(id)
+	var face := Control.new()
+	face.mouse_filter = MOUSE_FILTER_IGNORE
+	face.custom_minimum_size = Vector2.ONE * PORTRAIT_SIDE
+	face.size_flags_horizontal = SIZE_SHRINK_CENTER
+	face.draw.connect(func() -> void:
+		var center := face.size * 0.5
+		var radius := PORTRAIT_SIDE * 0.5
+		face.draw_circle(center, radius, KitColors.OUTLINE, true, -1.0, true)
+		face.draw_circle(center, radius - PORTRAIT_EDGE, KitColors.shade(T.RED) if cutout != null else KitColors.face(T.GRAY), true, -1.0, true)
+		var shown := (radius - PORTRAIT_EDGE) * (2.0 if cutout != null else 1.5)
+		face.draw_texture_rect(cutout if cutout != null else RunTile.HELMET, Rect2(center - Vector2.ONE * shown * 0.5, Vector2.ONE * shown), false)
+	)
+	return face
 
 
 static func _foe_name(id: StringName) -> String:
@@ -399,30 +465,26 @@ static func _foe_name(id: StringName) -> String:
 func _add_reward(icon: Control, text: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", LeagueStyle.GAP)
+	row.add_theme_constant_override(&"separation", RunScreen.GAP_SMALL)
 	row.add_child(icon)
-	row.add_child(_middle(LeagueStyle.label(text, 24, LeagueStyle.GOLD)))
+	row.add_child(RunScreen.ink_label(text, 22))
 	_side.add_child(row)
 	return row
 
 
-func _add_words(text: String, font_size: int, color: Color, title := false) -> void:
-	var words := LeagueStyle.label(text, font_size, color, title)
+## 面板裡的一行字：選了站靠左，還沒選（請他選）置中。太長會換行。
+func _add_words(text: String, font_size: int, color: Color) -> void:
+	var words := RunScreen.ink_label(text, font_size, color)
 	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	if selected == &"":
-		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if selected != &"":
+		words.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_side.add_child(words)
 
 
-## 一條銅線，上面是對手，下面是贏了拿什麼。
+## 一條線，上面是對手，下面是贏了拿什麼。
 func _rule() -> Control:
 	var line := ColorRect.new()
 	line.mouse_filter = MOUSE_FILTER_IGNORE
-	line.color = Color(LeagueStyle.GOLD, 0.45)
-	line.custom_minimum_size.y = 2.0
+	line.color = Color(KitColors.OUTLINE, 0.18)
+	line.custom_minimum_size.y = 3.0
 	return line
-
-
-static func _middle(words: Label) -> Label:
-	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	return words
