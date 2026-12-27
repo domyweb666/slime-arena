@@ -150,6 +150,10 @@ var _once_mark := -1
 ## 已經印過「沒有造型」的菁英。
 static var _reported: Dictionary[String, bool] = {}
 
+## 主角新造型的動作自己就會後仰、前折，跳斬時身體再倒的角度（SlashStyle.LEAN_HANG、LEAN_SLAM）用小一點的，疊起來才不會過頭。
+const NEW_HERO_LEAN_HANG := -0.25
+const NEW_HERO_LEAN_SLAM := 0.15
+
 ## 腿的骨頭編號與 run 動作裡對應的旋轉軌。
 var _leg_bones: PackedInt32Array = PackedInt32Array()
 var _leg_tracks: PackedInt32Array = PackedInt32Array()
@@ -321,12 +325,12 @@ func _lean_target() -> float:
 		SlimeCharacter.State.AIRBORNE:
 			match slash.air_phase():
 				1:
-					return SlashStyle.LEAN_HANG
+					return NEW_HERO_LEAN_HANG if _is_new_hero else SlashStyle.LEAN_HANG
 				2:
 					return SlashStyle.LEAN_FALL
 		SlimeCharacter.State.RECOVERY:
 			if slash.recovery_elapsed() < SlashStyle.SLAM_HOLD:
-				return SlashStyle.LEAN_SLAM
+				return NEW_HERO_LEAN_SLAM if _is_new_hero else SlashStyle.LEAN_SLAM
 	return 0.0
 
 

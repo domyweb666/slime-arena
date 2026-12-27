@@ -1,7 +1,7 @@
 """大頭卡通主角：把 Tripo 的共用素體（body.glb）與 Sculta 的裝備（gear.glb）裝到「舊骨頭名字、新比例」的骨架上，
-十一段動作照舊的換算過來，寫成跟 assets/foes/hero.glb 同樣結構的 glb。只用 numpy 與 Pillow。
-用法：python build.py（約十秒）。做完要跑一次 Godot --headless --import。做法與換回舊的看 README.md。"""
-import argparse, io, json, os, struct
+十一段動作照舊的換算過來，寫成跟 assets/foes/hero.glb 同樣結構的 glb。要 numpy、Pillow、scipy、numba。
+用法：python build.py（約一分鐘）。做完要跑一次 Godot --headless --import。做法與換回舊的看 README.md。"""
+import argparse, io, json, os, struct, subprocess, sys
 import numpy as np
 from PIL import Image
 
@@ -13,6 +13,7 @@ ASK.add_argument("--gear", default=HERE + "gear.glb", help="零件")
 ASK.add_argument("--moves", default=FOES + "hero.glb", help="骨頭名字與動作從哪個舊模型來")
 ASK.add_argument("--out", default="hero_v2", help="assets/foes/ 底下的模型檔名")
 ASK.add_argument("--skin", default="body", help="貼圖檔名的開頭：<skin>_base.png、<skin>_mask.png")
+ASK.add_argument("--plain", action="store_true", help="動作照舊的，不加大")
 ARGS = ASK.parse_args()
 OLD, OUT = ARGS.moves, ARGS.out
 TEXTURE = 1024
@@ -304,3 +305,6 @@ v = body.j["bufferViews"][body.j["images"][0]["bufferView"]]
 Image.open(io.BytesIO(body.b[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]])).convert("RGB").resize((TEXTURE, TEXTURE), Image.LANCZOS).save(FOES + ARGS.skin + "_base.png", optimize=True)
 Image.new("RGB", (4, 4)).save(FOES + ARGS.skin + "_mask.png")                 # 素體沒有隊伍色也沒有反光，全黑
 print("寫好", OUT + ".glb", "%.0f KB" % (os.path.getsize(FOES + OUT + ".glb") / 1024))
+if not ARGS.plain:   # 動作加大：強度表在 tools/art/motion/exaggerate.py
+    made = FOES + OUT + ".glb"
+    subprocess.run([sys.executable, HERE + "../motion/exaggerate.py", made, made], check=True, env=dict(os.environ, PYTHONUTF8="1"))
