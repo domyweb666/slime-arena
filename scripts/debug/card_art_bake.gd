@@ -5,7 +5,7 @@ extends "res://scripts/debug/run_test.gd"
 ## 真的打拍不出來的（連彈三次、撞倒一串）是擺拍：先讓人真的被打飛，定格之後再把人擺到要的位置、姿勢，
 ## 一樣東西拍一層（_layers），路線由後製照 _note 記下的畫面座標畫上去。
 ## 用法（要開視窗，--headless 拍不到）：
-##   godot --path . res://scenes/debug/CardArtBake.tscn -- --autotest-run            全部八張
+##   godot --path . res://scenes/debug/CardArtBake.tscn -- --autotest-run            全部（二十張牌、五個強化、五件怪事）
 ##   godot --path . res://scenes/debug/CardArtBake.tscn -- --autotest-run --card=wall_hurt   只拍一張（用逗號隔開可以拍幾張）
 ## 拍完跑 python scripts/debug/card_art_compose.py。
 ## 加一張牌：在 CARDS 加一筆（擺位、鏡頭、什麼時候拍），在 card_art_compose.py 的 PICKS 選要用哪一格。
@@ -35,6 +35,14 @@ var _views: Array = []
 var _marks: Array[Node3D] = []
 ## 有人被飛過來的人撞到時要做的事（給 flyer、被撞的人）。
 var _on_crash := Callable()
+## 收掉的地板、看台（怪事的圖要當背景，用 _backdrop 叫回來）。
+var _dressing: Array[Node3D] = []
+## 怪事的圖：場地的哪一邊當背景（從圓心看出去的方向）、擺上去的人與東西。
+var _event_dir := Vector3.RIGHT
+var _props: Array[Node3D] = []
+## 戴上強化之前，玩家的圈多大、一下扣多少（強化會改，拍完還原）。
+var _radius_before := 0.0
+var _damage_before := 0
 
 
 func _run() -> void:
@@ -68,7 +76,7 @@ func _count_crash(flyer: SlimeCharacter, victim: SlimeCharacter, _by: SlimeChara
 		_on_crash.call(flyer, victim)
 
 
-# ---------- 八張牌 ----------
+# ---------- 每一張怎麼拍 ----------
 
 const CARDS: Dictionary[String, StringName] = {
 	"wall_hurt": &"_shoot_wall_hurt",
@@ -79,7 +87,31 @@ const CARDS: Dictionary[String, StringName] = {
 	"crash_far": &"_shoot_crash_far",
 	"crash_chain": &"_shoot_crash_chain",
 	"crash_quake": &"_shoot_crash_quake",
+	"combo_quick": &"_shoot_combo_quick",
+	"combo_store": &"_shoot_combo_store",
+	"combo_streak": &"_shoot_combo_streak",
+	"combo_four": &"_shoot_combo_four",
+	"trap_echo": &"_shoot_trap_echo",
+	"trap_decoy": &"_shoot_trap_decoy",
+	"trap_pull": &"_shoot_trap_pull",
+	"trap_fire": &"_shoot_trap_fire",
+	"risk_outside": &"_shoot_risk_outside",
+	"risk_last": &"_shoot_risk_last",
+	"risk_giant": &"_shoot_risk_giant",
+	"boon_instant": &"_shoot_boon_instant",
+	"boon_double": &"_shoot_boon_double",
+	"boon_shock": &"_shoot_boon_shock",
+	"veteran": &"_shoot_veteran",
+	"gambler": &"_shoot_gambler",
+	"gift": &"_shoot_gift",
+	"trader": &"_shoot_trader",
+	"follower": &"_shoot_follower",
+	# 下面三張會真的打倒人，排最後（被打倒的人後面的牌用不到）。
+	"risk_feast": &"_shoot_risk_feast",
+	"boon_lethal": &"_shoot_boon_lethal",
+	"boon_chain": &"_shoot_boon_chain",
 	"probe": &"_shoot_probe",
+	"event_probe": &"_shoot_event_probe",
 }
 
 
@@ -92,6 +124,9 @@ func _shoot_wall_hurt() -> void:
 	await _until(func() -> bool: return _walls >= 1, 6.0)
 	_hold([_c[1]], 2.0)
 	await _burst("wall_hurt", [0.02, 0.04, 0.06, 0.09, 0.12])
+	# 小圖用的特寫：同一刻，鏡頭湊到撞牆的人前面。
+	_look(_w(5.4, 0.9, 2.3), _w(0.4, -1.0, 1.0), 36.0)
+	await _snap("wall_hurt_close")
 	_hold([_c[1]], 0.0)
 
 
@@ -278,6 +313,318 @@ func _shoot_crash_quake() -> void:
 	await _burst("crash_quake", [0.1, 0.18, 0.26, 0.34, 0.42, 0.5, 0.58, 0.66])
 
 
+# ---------- 連跳、陷阱、玩命三派 ----------
+
+## 回得更快：剛落地（圈還在），人已經又跳起來。落地那一格後製疊在後面。
+func _shoot_combo_quick() -> void:
+	_stage([&"combo_quick"], {_c[0]: Vector3(-5.8, 0, 0.4), _c[1]: Vector3(2.6, 0, 0)})
+	_no_wall()
+	_look(Vector3(-0.8, 3.0, 9.8), Vector3(-0.8, 1.3, 0), 40.0)
+	await get_tree().create_timer(0.7, false).timeout
+	await _hops("combo_quick", [Vector3(-2.8, 0, 0.3)])
+	await _free()
+	_c[0].slash.cooldown_left = 0.0
+	_c[0].slash._start_cast(Vector3(2.0, 0, 0))
+	await _burst("combo_quick_air", [0.2, 0.26, 0.32, 0.38])
+
+
+## 多存一跳：連跳三下，三次落地後製並排。
+func _shoot_combo_store() -> void:
+	_stage([&"combo_store"], {_c[0]: Vector3(-6.6, 0, 0.3)})
+	_no_wall()
+	_look(Vector3(0.0, 3.8, 11.0), Vector3(0.0, 0.9, 0), 40.0)
+	await get_tree().create_timer(0.7, false).timeout
+	await _hops("combo_store", [Vector3(-3.5, 0, 0.3), Vector3(0.0, 0, 0.3), Vector3(3.5, 0, 0.3)])
+
+
+## 越砸越痛：已經連續砸中三下，這一下被砸的人頭上三個金色箭頭。
+func _shoot_combo_streak() -> void:
+	_stage([&"combo_streak"], {_c[0]: Vector3(-5.2, 0, 0.4), _c[1]: Vector3(-1.0, 0, 0)})
+	_c[0].perks.set(&"_streak", Perks.STREAK_MOST)
+	_no_wall()
+	_look(Vector3(-1.3, 2.7, 8.2), Vector3(-1.3, 1.3, 0), 40.0)
+	await _slash(Vector3(-1.7, 0, 0.1))
+	await _landed()
+	await get_tree().create_timer(0.03, false).timeout
+	_hold([_c[1]], 2.0)
+	await _burst("combo_streak", [0.0, 0.03, 0.06, 0.1, 0.15])
+	_hold([_c[1]], 0.0)
+
+
+## 存四跳：連跳四下，一下砸一個人，四次落地後製並排。落點在人的鏡頭這一側，人才會往後飛、不會飛進下一格。
+const FOUR_X: Array[float] = [-4.5, -1.5, 1.5, 4.5]
+
+
+func _shoot_combo_four() -> void:
+	var row: Array[SlimeCharacter] = [_c[1], _c[2], _c[3], _c[6]]
+	var places: Dictionary[SlimeCharacter, Vector3] = {_c[0]: Vector3(-7.4, 0, 0.9)}
+	var spots: Array[Vector3] = []
+	for i in row.size():
+		places[row[i]] = Vector3(FOUR_X[i] + 0.3, 0, -0.5)
+		spots.append(Vector3(FOUR_X[i], 0, 0.5))
+	_stage([&"combo_four"], places)
+	_no_wall()
+	_look(Vector3(0.0, 4.4, 12.6), Vector3(0.0, 0.9, 0), 40.0)
+	await get_tree().create_timer(0.7, false).timeout
+	await _hops("combo_four", spots)
+
+
+## 再震一次：大劍客砸完走開，對手走進那一圈，一秒後同一個地方再震一下把他震飛。
+func _shoot_trap_echo() -> void:
+	_stage([&"trap_echo"], {_c[0]: Vector3(-4.6, 0, 0.4), _c[1]: Vector3(5.0, 0, -1.5)})
+	_no_wall()
+	_look(Vector3(-1.0, 3.4, 9.2), Vector3(-1.0, 0.9, 0), 40.0)
+	await _slash(Vector3(0.2, 0, 0.2))
+	await _landed()
+	await _free()
+	_c[0].stand_at(Vector3(-3.6, 0, 0.7), Vector3(0.2, 0, 0.2))
+	_c[1].stand_at(Vector3(0.5, 0, 0.0), Vector3(-3.6, 0, 0.7))
+	await get_tree().create_timer(0.3, false).timeout
+	await _snap("trap_echo_wait")
+	await _until(func() -> bool: return _c[1].state == SlimeCharacter.State.KNOCKBACK, 3.0)
+	await _burst("trap_echo", [0.0, 0.03, 0.06, 0.1, 0.15])
+
+
+## 留個假人：大劍客跳走，起跳的地方留一個稻草假人；對手被騙，砸在假人上，真的大劍客還在他背後的半空。
+func _shoot_trap_decoy() -> void:
+	var from := Vector3(-0.6, 0, 0.3)
+	_stage([&"trap_decoy"], {_c[0]: from, _c[1]: Vector3(-4.6, 0, 0.5)})
+	_no_wall()
+	_look(Vector3(0.6, 3.8, 11.6), Vector3(0.6, 2.3, 0), 40.0)
+	await get_tree().create_timer(0.7, false).timeout
+	_c[0].slash._start_cast(Vector3(4.2, 0, 0.0))
+	_c[1].slash._start_cast(from)
+	# 大劍客飛到一半定在半空，等對手砸下來。
+	await _until(func() -> bool: return _c[0].state == SlimeCharacter.State.AIRBORNE and _c[0].slash.air_progress() >= 0.5, 3.0)
+	_hold([_c[0]], 600.0)
+	await _snap("trap_decoy_before")
+	# 對手快砸到假人的那一刻（假人還在、腳下是對手的紅圈）。
+	await _until(func() -> bool: return _c[1].state == SlimeCharacter.State.AIRBORNE and _c[1].slash.air_progress() >= 0.75, 3.0)
+	await _snap("trap_decoy_dive")
+	await _landed(_c[1])
+	await _burst("trap_decoy", [0.0, 0.03, 0.06, 0.1])
+	_hold([_c[0]], 0.0)
+
+
+## 吸過來：落地沒砸到人，兩圈金色往中間縮，附近三個人被拖到腳邊。
+func _shoot_trap_pull() -> void:
+	_stage([&"trap_pull"], {_c[0]: Vector3(-5.4, 0, 0.4), _c[1]: Vector3(2.4, 0, -1.6), _c[2]: Vector3(2.0, 0, 1.9), _c[3]: Vector3(-3.4, 0, -1.4)})
+	_no_wall()
+	_look(Vector3(-0.4, 7.0, 9.4), Vector3(-0.4, 0.3, 0), 44.0)
+	await _slash(Vector3(-0.4, 0, 0))
+	await _landed()
+	await _burst("trap_pull", [0.2, 0.35, 0.45, 0.52, 0.58, 0.64, 0.7, 0.78])
+
+
+## 一路放火：從起跳點到落點燒成一條，站在路上的對手被燒。
+func _shoot_trap_fire() -> void:
+	_stage([&"trap_fire"], {_c[0]: Vector3(-5.2, 0, 0.3), _c[1]: Vector3(-1.4, 0, 0.3)})
+	_no_wall()
+	_look(Vector3(-1.2, 3.6, 10.2), Vector3(-1.2, 0.9, 0), 40.0)
+	await _slash(Vector3(2.4, 0, 0.3))
+	await _landed()
+	await _burst("trap_fire", [0.05, 0.15, 0.3, 0.5, 0.8, 1.1])
+
+
+## 圈外回血：站在圈外的毒霧裡砸中人，身上冒綠色十字。圈先縮小、固定住，拍完放回整個場地。
+func _shoot_risk_outside() -> void:
+	_stage([&"risk_outside"], {_c[0]: Vector3(-7.0, 0, 0.4), _c[1]: Vector3(-4.0, 0, 0)})
+	_no_wall()
+	var lethal := _gm.safe_zone.lethal
+	_gm.safe_zone.lethal = false
+	_gm.safe_zone.hold_at(0.3)
+	_gm.safe_zone.visible = true
+	_look(Vector3(-3.4, 3.2, 8.8), Vector3(-3.4, 1.1, 0), 40.0)
+	await _slash(Vector3(-4.7, 0, 0.1))
+	await _landed()
+	await _burst("risk_outside", [0.03, 0.08, 0.14, 0.2, 0.3])
+	_gm.safe_zone.visible = false
+	_gm.safe_zone.hold_at(1.0)
+	_gm.safe_zone.lethal = lethal
+
+
+## 打倒回血：把人打倒，身上冒綠色十字。會真的打倒一個人，所以排在最後面拍。
+func _shoot_risk_feast() -> void:
+	_stage([&"risk_feast"], {_c[0]: Vector3(-5.2, 0, 0.4), _c[1]: Vector3(-1.0, 0, 0)})
+	_c[1].health.setup(10)
+	_no_wall()
+	_look(Vector3(-0.9, 2.7, 8.4), Vector3(-0.9, 1.3, 0), 40.0)
+	await _slash(Vector3(-1.7, 0, 0.1))
+	await _landed()
+	await _burst("risk_feast", [0.2, 0.25, 0.3, 0.36, 0.42, 0.5])
+
+
+## 擋下致命一擊：只剩一點血的大劍客被砸中，身上一顆金色尖刺光，旁邊的人被彈開。
+func _shoot_risk_last() -> void:
+	_stage([&"risk_last"], {_c[0]: Vector3(0.0, 0, 0.3), _c[1]: Vector3(-4.2, 0, 0.3), _c[2]: Vector3(2.0, 0, -0.9)})
+	_c[0].health.setup(5)
+	_no_wall()
+	_look(Vector3(0.0, 3.2, 9.0), Vector3(0.0, 1.2, 0), 40.0)
+	await get_tree().create_timer(0.7, false).timeout
+	_c[1].slash._start_cast(Vector3(-1.2, 0, 0.3))
+	await _landed(_c[1])
+	await _burst("risk_last", [0.0, 0.03, 0.06, 0.1, 0.15, 0.2])
+
+
+## 超大一跳：一個大圈罩住三個對手。三個人先定住一下，圈長出來的時候人還在圈裡。
+func _shoot_risk_giant() -> void:
+	_stage([&"risk_giant"], {_c[0]: Vector3(-6.4, 0, 0.6), _c[1]: Vector3(-1.9, 0, -1.3), _c[2]: Vector3(1.7, 0, -0.8), _c[3]: Vector3(0.6, 0, 1.8)})
+	_no_wall()
+	_look(Vector3(0.0, 7.4, 9.6), Vector3(0.0, 0.3, 0), 44.0)
+	await _slash(Vector3(-0.1, 0, 0.1))
+	await _landed()
+	await get_tree().create_timer(0.02, false).timeout
+	_hold([_c[1], _c[2], _c[3]], 2.0)
+	await _burst("risk_giant", [0.0, 0.03, 0.06, 0.1, 0.14, 0.2])
+	_hold([_c[1], _c[2], _c[3]], 0.0)
+
+
+# ---------- 五個強化 ----------
+
+## 瞬發：一按就到。主角身後一串殘影，人已經砸在對手身上。
+func _shoot_boon_instant() -> void:
+	_stage([], {_c[0]: Vector3(-4.4, 0, 0.3), _c[1]: Vector3(2.0, 0, 0)})
+	_no_wall()
+	_wear_boon(&"boon_instant")
+	_look(Vector3(-0.4, 2.6, 9.4), Vector3(-0.4, 1.2, 0), 40.0)
+	await _slash(Vector3(1.2, 0, 0))
+	await _burst("boon_instant", [0.1, 0.12, 0.14, 0.16, 0.18, 0.2, 0.22])
+	_drop_boon()
+
+
+## 二段：第一跳落地（小圈），馬上再跳一下（大圈）。兩次落地各拍幾格，後製把第一次疊在後面。
+func _shoot_boon_double() -> void:
+	_stage([], {_c[0]: Vector3(-6.4, 0, 0.4), _c[1]: Vector3(1.5, 0, -0.4), _c[2]: Vector3(2.1, 0, 0.9)})
+	_no_wall()
+	_wear_boon(&"boon_double")
+	_look(Vector3(-0.6, 3.6, 10.6), Vector3(-0.6, 0.9, 0), 40.0)
+	await _slash(Vector3(-3.6, 0, 0.3))
+	await _landed()
+	await _burst("boon_double_a", [0.02, 0.06, 0.1])
+	await _free()
+	_c[0].slash._start_cast(Vector3(1.1, 0, 0.3))
+	await _landed()
+	await _burst("boon_double_b", [0.02, 0.05, 0.08, 0.11, 0.14])
+	_drop_boon()
+
+
+## 震盪（擺拍）：真的砸下去，被砸中的兩個人當場定格，擺到主角旁邊站著暈（頭上的星星是牌「撞牆會暈」同一個特效；
+## 遊戲裡震盪暈住的人頭上沒有星星，這裡借來用，不然看不出是暈）。
+const SHOCK_SPOTS: Array[Vector3] = [Vector3(1.9, 0, -0.7), Vector3(2.5, 0, 1.0)]
+
+
+func _shoot_boon_shock() -> void:
+	_stage([], {_c[0]: Vector3(-5.2, 0, 0.4), _c[1]: Vector3(-1.2, 0, -0.2), _c[2]: Vector3(-0.4, 0, 0.9)})
+	_no_wall()
+	_wear_boon(&"boon_shock")
+	_look(Vector3(-0.3, 3.2, 8.6), Vector3(-0.3, 1.0, 0), 40.0)
+	await _slash(Vector3(-1.6, 0, 0.3))
+	await _landed()
+	await get_tree().create_timer(0.03, false).timeout
+	var hit: Array[SlimeCharacter] = [_c[1], _c[2]]
+	_hold([_c[0], _c[1], _c[2]], 600.0)
+	for i in hit.size():
+		_clear_trail(hit[i])
+		hit[i].global_position = _c[0].global_position + SHOCK_SPOTS[i]
+		_pose(hit[i], 0.0, SHOCK_SPOTS[i], 14.0)
+		PerkVfx.daze(hit[i])
+	await _burst("boon_shock", [0.02, 0.05, 0.08, 0.12, 0.16, 0.22])
+	for who in hit:
+		_pose(who, 0.0, Vector3.RIGHT, 0.0)
+	_hold([_c[0], _c[1], _c[2]], 0.0)
+	_drop_boon()
+
+
+## 致命：第一下砸中小兵，直接倒。會真的打倒一個人，所以排在最後面拍。
+func _shoot_boon_lethal() -> void:
+	_stage([], {_c[0]: Vector3(-5.2, 0, 0.4), _c[6]: Vector3(-1.0, 0, 0)})
+	_no_wall()
+	_wear_boon(&"boon_lethal")
+	_look(Vector3(-0.9, 2.6, 8.4), Vector3(-0.9, 1.1, 0), 40.0)
+	await _slash(Vector3(-1.7, 0, 0.1))
+	await _landed()
+	await _burst("boon_lethal", [0.2, 0.23, 0.26, 0.29, 0.32, 0.36, 0.4, 0.45])
+	_drop_boon()
+
+
+## 連鎖：打倒左邊那個人，馬上又跳起來要砸右邊那個。會真的打倒一個人，所以排在最後面拍。
+func _shoot_boon_chain() -> void:
+	_stage([], {_c[0]: Vector3(-1.6, 0, 0.4), _c[3]: Vector3(-4.3, 0, 0), _c[2]: Vector3(2.6, 0, 0.2)})
+	_c[3].health.setup(10)
+	_no_wall()
+	_wear_boon(&"boon_chain")
+	_look(Vector3(-1.2, 3.6, 10.4), Vector3(-1.2, 1.2, 0), 40.0)
+	await _slash(Vector3(-3.6, 0, 0.1))
+	await _landed()
+	await _free()
+	_c[0].slash._start_cast(Vector3(2.0, 0, 0.2))
+	await _burst("boon_chain", [0.0, 0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.21])
+	_drop_boon()
+
+
+# ---------- 五件怪事 ----------
+# 怪事的圖有背景：把場地的一角叫回來，人是模型直接擺姿勢（_actor），不是場上那幾個會動的角色。
+
+## 老兵：穿舊盔甲的大劍客（主角以前的造型），站在旗子跟火盆前面。
+func _shoot_veteran() -> void:
+	_event_at(180.0)
+	_actor(FoeLook.HERO, Color("8d8478"), &"idle", 0.4, _e(3.0, 0.3), _e(7.0, -1.6), 1.1)
+	_look(_e(9.6, 0.0, 1.5), _e(3.0, 0.25, 1.45), 38.0)
+	await _photo("event_veteran")
+	_event_done()
+
+
+## 賭徒：瘦猴舉手叫囂，後面站兩個人（賭你打不倒兩個）。
+func _shoot_gambler() -> void:
+	_event_at(120.0)
+	_actor("monkey", FoeLook.color(&"monkey"), &"victory", 0.6, _e(3.2, -0.5), _e(7.0, 0.3), 1.15)
+	_actor("", TeamPalette.COLORS[1], &"idle", 0.2, _e(1.9, 1.0), _e(7.0, 0.0))
+	_actor("", TeamPalette.COLORS[2], &"idle", 0.9, _e(1.6, 2.3), _e(7.0, 0.0))
+	_look(_e(10.2, 0.4, 1.6), _e(3.0, 0.4, 1.5), 38.0)
+	await _photo("event_gambler")
+	_event_done()
+
+
+## 貴族的禮物：地上一隻雞腿、一面戰鼓，後面是看台上的人。
+func _shoot_gift() -> void:
+	_event_at(60.0)
+	_prop(&"chicken", _e(3.0, 1.2), 1.5)
+	_prop(&"drum", _e(2.8, 2.7), 1.5)
+	_look(_e(7.2, 1.95, 1.0), _e(2.0, 1.95, 0.9), 38.0)
+	await _photo("event_gift")
+	_event_done()
+
+
+## 換牌的人：背著一大桶東西的人（炸彈兵的造型），站在門口。
+func _shoot_trader() -> void:
+	_event_at(240.0)
+	_actor("bomber", FoeLook.color(&"bomber"), &"idle", 0.3, _e(3.2, 0.2), _e(7.0, 2.6), 1.15)
+	_look(_e(9.8, 0.0, 1.5), _e(3.0, 0.3, 1.45), 38.0)
+	await _photo("event_trader")
+	_event_done()
+
+
+## 想跟你走的新兵：新兵舉著劍追上來，主角在前面回頭（背對鏡頭）。
+func _shoot_follower() -> void:
+	_event_at(300.0)
+	_actor("", TeamPalette.COLORS[2], &"victory", 0.6, _e(2.9, 0.5), _e(7.0, -0.4), 0.95)
+	_actor(FoeLook.hero_id(), TeamPalette.player_color(), &"idle", 0.0, _e(5.6, -1.5), _e(2.9, 0.5), 1.0)
+	_look(_e(10.4, -0.3, 1.7), _e(3.0, -0.2, 1.4), 38.0)
+	await _photo("event_follower")
+	_event_done()
+
+
+func _shoot_event_probe() -> void:
+	_stage([], {})
+	_no_wall()
+	_backdrop(true)
+	for i in 6:
+		var toward := Vector3.RIGHT.rotated(Vector3.UP, -TAU * i / 6.0)
+		_look(toward * (ArenaBounds.radius - 7.0) + Vector3.UP * 1.3, toward * (ArenaBounds.radius + 1.0) + Vector3.UP * 1.7, 45.0)
+		await _photo("event_probe_%d" % i)
+	_backdrop(false)
+
+
 func _shoot_probe() -> void:
 	_stage([], {})
 	_wall_at(Vector3.RIGHT, 180.0)
@@ -300,7 +647,8 @@ func _strip() -> void:
 	_gm.safe_zone.visible = false
 	var dressing := _gm.arena.get_node("ArenaDressing") as Node3D
 	for child in dressing.get_children():
-		if child is Node3D:
+		if child is Node3D and (child as Node3D).visible:
+			_dressing.append(child as Node3D)
 			(child as Node3D).visible = false
 	_wall_source = dressing.find_child("Wall", true, false) as MeshInstance3D
 	for character in _c:
@@ -329,7 +677,7 @@ func _stage(cards: Array[StringName], places: Dictionary[SlimeCharacter, Vector3
 	_crashes = 0
 	var spare := 0
 	for character in _c:
-		character.perks.owned.clear()
+		character.perks.clear()
 		var on_stage := places.has(character)
 		var at: Vector3 = places.get(character, FAR + Vector3(2.0 * spare, 0, 0))
 		spare += int(not on_stage)
@@ -550,6 +898,132 @@ func _snap(shot: String) -> void:
 	# 存檔那一格特別久，直接放開的話下一格會一口氣跳很遠（飛的人直接飛過頭）：先空轉兩格。
 	await tree.process_frame
 	await tree.process_frame
+	tree.paused = false
+
+
+## 等這個人（沒寫就是玩家）這一跳落地。
+func _landed(who: SlimeCharacter = null) -> void:
+	var jumper := _c[0] if who == null else who
+	await _until(func() -> bool: return jumper.state == SlimeCharacter.State.AIRBORNE, 3.0)
+	await _until(func() -> bool: return jumper.state != SlimeCharacter.State.AIRBORNE, 3.0)
+
+
+## 等玩家收招完、可以再出手。
+func _free() -> void:
+	await _until(func() -> bool: return _c[0].state == SlimeCharacter.State.FREE, 3.0)
+
+
+## 玩家照 spots 一個一個跳過去，每次落地後一點點拍一張 <shot>_<第幾跳>；每個落點在畫面上的位置記在 <shot>.json（後製照這個把幾次落地並排）。
+func _hops(shot: String, spots: Array[Vector3]) -> void:
+	var seen := {"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y], "spots": []}
+	for i in spots.size():
+		await _free()
+		_c[0].slash.cooldown_left = 0.0
+		_c[0].slash._start_cast(spots[i])
+		await _landed()
+		await get_tree().create_timer(0.05, false).timeout
+		await _snap("%s_%d" % [shot, i])
+		var at := _camera.unproject_position(spots[i])
+		(seen["spots"] as Array).append([at.x, at.y])
+	var file := FileAccess.open(RAW_DIR + "%s.json" % shot, FileAccess.WRITE)
+	file.store_string(JSON.stringify(seen))
+
+
+## 玩家帶上這個強化（跟打贏瘋牛之後選的一樣，Boons.apply）。拍完一定要 _drop_boon。
+func _wear_boon(id: StringName) -> void:
+	_radius_before = _c[0].stats.slash_radius
+	_damage_before = _c[0].stats.slash_damage
+	_c[0].slash.cooldown_left = 0.0
+	Boons.apply(_c[0], id)
+
+
+func _drop_boon() -> void:
+	var effect := Boons.of(_c[0])
+	if effect == null:
+		return
+	effect.free()
+	var ring := _c[0].get_node_or_null(^"BoonRing")
+	if ring != null:
+		ring.free()
+	var none: Array[SkillBook.Type] = []
+	_c[0].inventory.keep_for_match(none)
+	_c[0].stats.slash_radius = _radius_before
+	_c[0].stats.slash_damage = _damage_before
+
+
+## 地板、看台叫回來（怪事的圖）或收掉（牌面圖）。
+func _backdrop(shown: bool) -> void:
+	for node in _dressing:
+		node.visible = shown
+
+
+## 開始擺一件怪事：場上的角色全收起來，場地叫回來，用朝 degrees 度那一邊的牆當背景（0 度是 +X，逆時針）。
+func _event_at(degrees: float) -> void:
+	_stage([], {})
+	_no_wall()
+	_backdrop(true)
+	_event_dir = Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(degrees))
+
+
+func _event_done() -> void:
+	for prop in _props:
+		prop.free()
+	_props.clear()
+	_backdrop(false)
+
+
+## 怪事的座標：離牆 depth 公尺、往鏡頭右邊 side 公尺、離地 height 公尺。
+func _e(depth: float, side: float, height := 0.0) -> Vector3:
+	var along := Vector3(_event_dir.z, 0.0, -_event_dir.x)
+	return _event_dir * (ArenaBounds.radius - depth) + along * side + Vector3.UP * height
+
+
+## 擺一個不會動的人：id 是 FoeLook 的哪個模型（空的是一般新兵），color 是布料的顏色，clip、at 是哪個動作的第幾秒，
+## where 站哪、toward 面向哪一點，size 放大幾倍。
+func _actor(id: String, color: Color, clip: StringName, at: float, where: Vector3, toward: Vector3, size := 1.0) -> Node3D:
+	var model := (GladiatorVisual.MODEL if id.is_empty() else FoeLook.model(id)).instantiate() as Node3D
+	_gm.add_child(model)
+	model.global_position = where
+	model.rotation.y = atan2(toward.x - where.x, toward.z - where.z)
+	model.scale = Vector3.ONE * size
+	var material := GladiatorVisual.team_material(color)
+	if id == FoeLook.HERO_V2:
+		FoeLook.paint_new_body(material)
+	elif not id.is_empty() and id != FoeLook.HERO:
+		material = GladiatorVisual.elite_material(color)
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).material_override = material
+		(node as MeshInstance3D).layers = FighterLight.LAYER
+	var player := model.get_node(GladiatorVisual.ANIMATION_PLAYER_PATH) as AnimationPlayer
+	player.play(clip)
+	player.seek(at, true)
+	player.pause()
+	model.add_child(DropShadow.create(0.55, 0.0))
+	_props.append(model)
+	return model
+
+
+## 擺一樣觀眾丟的東西（雞腿、戰鼓），不會被撿走、不會動。
+func _prop(id: StringName, where: Vector3, size: float) -> void:
+	var drop := CrowdDrop.create(id, _gm)
+	_gm.add_child(drop)
+	drop.global_position = where
+	drop.scale = Vector3.ONE * size
+	drop.set_process(false)
+	_props.append(drop)
+
+
+## 不去背，直接拍一張（怪事的圖有背景）。sky 是看台後面露出來的天。
+func _photo(shot: String, sky := Color("f2c98a")) -> void:
+	var tree := get_tree()
+	tree.paused = true
+	RenderingServer.set_default_clear_color(sky)
+	await tree.process_frame
+	await DrawnFrame.wait(tree)
+	var path := ProjectSettings.globalize_path(RAW_DIR + "%s.png" % shot)
+	var error := get_viewport().get_texture().get_image().save_png(path)
+	if error != OK:
+		push_error("[cardart] 存不了 %s" % path)
 	tree.paused = false
 
 
