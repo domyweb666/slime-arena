@@ -5,6 +5,8 @@ extends "res://design/體型定案-1228/final_gear.gd"
 const HERE := "res://design/體型定案-1228/"
 const BULL := "res://assets/foes/bull.glb"
 static var table := {}
+## 武器砸在地上的動作：[開始轉正, 砸到, 開始收, 收完]（秒）。中間這段手和武器照角色面向擺，不跟著上半身扭。
+const PLANT := {&"leap_slam": [0.0, 0.1, 0.42, 0.6], &"attack_3": [0.2, 0.333, 0.467, 0.667]}
 
 var look := {}
 var _gap := Vector3.ZERO
@@ -109,11 +111,51 @@ func pose(clip: StringName, at: float) -> void:
 
 ## 武器最低點離地幾公尺，檢查用。
 func weapon_low(side: String) -> float:
-	var hold := _pose_of(side + "Hand") * (_weapon[side] as MeshInstance3D).transform
 	var low := 9.0
-	for v: Vector3 in _hull[side]:
-		low = minf(low, (hold * v).y)
-	return (low + _seat) * SIZE * scale.x
+	for v in weapon_points(side):
+		low = minf(low, v.y)
+	return low
+
+
+## 武器每個點現在在哪（角色自己的方向，公尺），檢查與取景用。
+func weapon_points(side: String) -> PackedVector3Array:
+	var piece := _weapon[side] as MeshInstance3D
+	var hold := Transform3D(TURN.scaled(Vector3.ONE * SIZE * scale.x), Vector3(0, _seat * SIZE * scale.x, 0)) * _pose_of(side + "Hand") * piece.transform
+	return hold * (piece.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+
+
+## 武器砸在地上的程度，0～1。角色表沒寫這段手勢就不管。
+func _planted() -> float:
+	if not PLANT.has(_clip) or not (look["手勢"] as Dictionary).has(String(_clip)):
+		return 0.0
+	var t: Array = PLANT[_clip]
+	return clampf(inverse_lerp(t[0], t[1], _at), 0.0, 1.0) - clampf(inverse_lerp(t[2], t[3], _at), 0.0, 1.0)
+
+
+## 砸地時上半身扭得很多，跟著它轉武器會掃到旁邊去：改照角色面向。
+func _upright() -> Transform3D:
+	var stand := super()
+	var free := 1.0 - _planted()
+	if free >= 1.0:
+		return stand
+	var chest := _pose_of("Spine2") * _rest("Spine2").affine_inverse()
+	var lean := (TURN * chest.basis * TURN.inverse()).orthonormalized()
+	var front := lean * Vector3.BACK
+	stand.basis = TURN.inverse() * Basis(Vector3.UP, atan2(front.x, front.z) * free).slerp(lean, 0.3 * free)
+	return stand
+
+
+## 砸地時武器繞著柄轉到固定的面：0＝槌面、斧刃正對地上，角度越大越往外躺，俯角下看得到越寬的刃。
+func _turn_edge(side: String) -> void:
+	var tilt := deg_to_rad(float(look.get("砸地翻", 0.0)))
+	var hand := _pose_of(side + "Hand")
+	var hold := (hand.basis * (_weapon[side] as Node3D).transform.basis).orthonormalized()
+	var want := TURN.inverse() * Vector3(sin(tilt) * (1.0 if side == "Left" else -1.0), -cos(tilt), 0)
+	want = (want - hold.y * want.dot(hold.y)).normalized()
+	# 兩面都一樣，挑近的那面轉。
+	var turn := wrapf(hold.x.signed_angle_to(want, hold.y), -PI * 0.5, PI * 0.5)
+	hand.basis = Basis(hold.y, turn * _planted()) * hand.basis
+	body.set_bone_global_pose(_names[side + "Hand"], hand)
 
 
 ## 尾巴自己甩：待機慢慢擺，跑步甩得快，空中往上翹、落地往上彈。照動作的時間算，循環的動作頭尾接得起來。
@@ -172,7 +214,7 @@ func _reach_left(target: Vector3) -> void:
 	var lift := 0.3 if _clip == &"victory" else 1.0
 	if _clip == &"hit":
 		# 被打本來就仰頭，再抬就看不到臉。
-		lift = 0.2 if motion.is_empty() else -1.0
+		lift = 0.2 if motion == "原本" else -1.0
 	_lift("Neck", up[0] * lift)
 	_lift("Head", up[1] * lift)
 	var keys: Dictionary = look["手勢"]
@@ -258,15 +300,17 @@ func _off_floor(side: String) -> void:
 	front.y = 0.0
 	front = front.normalized()
 	var aim := (_pose_of(side + "Hand").basis * piece.transform.basis * Vector3.UP).normalized()
-	if _clip == &"leap_slam" and aim.y < 0.2 and aim.dot(front) < 0.6:
-		_point(side, (front + Vector3.DOWN * 0.45).normalized())
+	if _planted() > 0.0:
+		if aim.y < 0.2 and aim.dot(front) < 0.6:
+			_point(side, (front + Vector3.DOWN * 0.45).normalized())
+		_turn_edge(side)
 	for step in 90:
 		var hand := _pose_of(side + "Hand")
 		var hold := hand * piece.transform
 		var low := 9.0
 		for v: Vector3 in _hull[side]:
 			low = minf(low, (hold * v).y)
-		if low >= floor_y - 0.02:
+		if low >= floor_y - 0.008:
 			return
 		var axis := (hold.basis * Vector3.UP).cross(Vector3.UP)
 		if axis.length() < 0.01:

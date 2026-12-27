@@ -33,8 +33,9 @@ var _blade := Vector3.ZERO
 var _names := {}
 
 
-## 動作從哪個檔來。空的＝hero.glb 原本的動作；「很誇張」＝design/動作誇張-1228 那一份。
-static var motion := ""
+## 動作從哪個檔來。「定案」＝很誇張，只有落地斬從滿強度收到 0.55，跟主角同一份 assets/foes/hero_v2.glb；
+## 「原本」＝hero.glb；「大一點」「很誇張」＝design/動作誇張-1228 那兩份，比對用。
+static var motion := "定案"
 
 
 func set_up(glb: String) -> void:
@@ -54,11 +55,11 @@ func set_up(glb: String) -> void:
 
 
 static func _source() -> Node3D:
-	if motion.is_empty():
+	if motion == "原本":
 		return (load("res://assets/foes/hero.glb") as PackedScene).instantiate() as Node3D
 	var document := GLTFDocument.new()
 	var state := GLTFState.new()
-	var path := "res://design/動作誇張-1228/hero_v2_%s.glb" % motion
+	var path := "res://assets/foes/hero_v2.glb" if motion == "定案" else "res://design/動作誇張-1228/hero_v2_%s.glb" % motion
 	var error := document.append_from_file(ProjectSettings.globalize_path(path), state)
 	assert(error == OK, "讀不到 " + path)
 	return document.generate_scene(state, 30.0) as Node3D

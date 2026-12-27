@@ -24,7 +24,7 @@ g = Image.open(S+"game_1280.png").convert("RGB"); b = Image.open(S+"game_1920.pn
 box = (max(0, min(xs)-190), max(0, min(ys)-330), min(W, max(xs)+190), min(H, max(ys)+80)); z = b.crop(tuple(map(round, box))); q = 1280/z.width; z = z.resize((1280, round(z.height*q)), Image.LANCZOS)
 for who, (x, y) in N.items(): tag(z, (x*W-box[0])*q, min((y*H-box[1]+20)*q, z.height-34), who, 20)
 s = Image.new("RGB", (1280, 728+z.height), INK); s.paste(g, (0, 0)); s.paste(z, (0, 728)); s.save(D+"2_遊戲鏡頭.png")
-P = json.load(open(D+"做法/動作挑格.json", encoding="utf8")); w, h = 400, 400; rows = [(m, who, P[who][:7]) for who in NEW for m in ("原本", "很誇張")]+[("原本", "瘋牛", P["瘋牛"][7:14])]; s = Image.new("RGB", (7*w+36, len(rows)*(h+6)-6), INK)
-for r, (m, who, cells) in enumerate(rows):
-    for c, one in enumerate(cells): im = fit("move_%s_%s_%s_%d" % (m, who, one[0], one[2]), w, h); tag(im, w/2, h-38, "%s　%s%s" % (who, WORD[one[0]], "" if r == 6 else "（%s）" % m), 18); s.paste(im, (c*(w+6), r*(h+6)))
+P = json.load(open(D+"做法/動作挑格.json", encoding="utf8")); w, h, bar = 440, 440, 40; rows = [(who, P[who][:7]) for who in NEW]+[("瘋牛", P["瘋牛"][7:14])]; s = Image.new("RGB", (7*w+36, len(rows)*(h+bar+6)-6), INK); d = ImageDraw.Draw(s)
+for r, (who, cells) in enumerate(rows):      # 字放在圖下面那一條，不壓到武器
+    for c, one in enumerate(cells): x, y = c*(w+6), r*(h+bar+6); s.paste(fit("move_定案_%s_%s_%d" % (who, one[0], one[2]), w, h), (x, y)); t = who+"　"+WORD[one[0]]; d.text((x+(w-d.textlength(t, font=F(22)))/2, y+h+3), t, font=F(22), fill="white")
 s.save(D+"3_動作.png")

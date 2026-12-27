@@ -1,5 +1,5 @@
 """Tripo 加好骨架的身體 → 素體_X.glb（修骨頭權重）＋骨架.json（骨頭位置，裝備要用）。python bodies.py [--raw]：--raw 不修，拿來比。"""
-import json, os, sys
+import cv2; import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from glb import *
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."); out = {}
@@ -53,17 +53,28 @@ def monkey(f):
     # 頭巾底下的頭髮往裡收，不要戳出來。數字跟 gear.sculta 的 monkey_band__cap 一樣
     c = json.load(open(D+"/角色表.json", encoding="utf8"))["瘦猴"]["零件"]["monkey_band"]; t = np.radians(c.get("低頭", 0)); R = np.array([[1, 0, 0], [0, np.cos(t), -np.sin(t)], [0, np.sin(t), np.cos(t)]]); k = np.array(c["倍率"]); mid = np.array([0, .906, -.026]); r = np.array([.112, .120, .124])
     q = ((b.P-c["放到"])@R)/k+c["原點"]; u = (q-mid)/r; l = np.linalg.norm(u, axis=1); on = ss(.925, .945, q[:, 1])*(b.W[:, f.head].sum(1) > .5); g2 = np.minimum(l, .90); q = q+((mid+u/np.maximum(l, 1e-6)[:, None]*g2[:, None]*r)-q)*on[:, None]; b.P = np.where(on[:, None] > 0, ((q-c["原點"])*k)@R.T+c["放到"], b.P)
+def eyes(b):
+    """瘋牛的紅眼睛：眉毛壓得低，俯角下只露出一條，眼白提亮、紅眼珠放大塗亮，遠看才看得到。只動貼圖上那兩小塊。"""
+    from view import raster
+    n = b.tex.shape[0]; F = b.I[(np.abs(b.P[b.I].mean(1)-[0, .826, .16])*[1, 1, .5] < [.075, .03, .06]).all(1)]; zb = np.full((n, n), -1e9); buf = np.zeros((n, n, 9)); a = np.zeros((len(b.P), 9)); a[:, :3] = b.P; a[:, 3:6] = b.N; p = np.c_[b.UV*n-.5, np.zeros(len(b.P))]
+    raster(p[F], a[F], zb, buf); on = zb > -1; q = buf[..., :3]; t = b.tex/255.; x = np.abs(q[..., 0]); u, v = (x-.0385)/.0165, (q[..., 1]-.8275-.12*(x-.0385))/.0095; low = t.min(2); sat = t.max(2)-low
+    eye = on & (u*u+v*v < 1.25) & (low > .30) & (sat < .30) | on & (u*u+v*v < .8) & (t[..., 0] > .35) & (t[..., 1] < .30); k = cv2.GaussianBlur(cv2.morphologyEx(eye.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8)).astype(np.float32), (0, 0), 1.2)[..., None]
+    from scipy.ndimage import distance_transform_edt as near
+    r = np.hypot(x-.0395, q[..., 1]-.8262)[..., None]; g = lambda e: 1/(1+np.exp(np.minimum((r-e)/.00025, 50)).clip(None, 50))); c = np.array([1., .95, .80])*(1-g(.0088))+np.array([.94, .05, .03])*(g(.0088)-g(.0030))+np.array([.16, 0, 0])*g(.0030); t = t*(1-k)+c*k
+    # 貼圖接縫：沒有面用到的點抄旁邊眼睛的顏色，不然會露出一條舊的線
+    zb[:] = -1e9; raster(p[b.I], a[b.I], zb, buf); d, at = near(~eye, return_indices=True); m = (zb < -1) & (d < 4); t[m] = t[at[0][m], at[1][m]]; b.tex = (np.clip(t, 0, 1)*255).round().astype(np.uint8); print("眼睛塗了", int(eye.sum()), "點")
 def bull(f):
     b = f.b; x, y, z = abs(b.P[:, 0]), b.P[:, 1], b.P[:, 2]; c = f.rgb; horn = (z > .04) & (((c.min(1) > .38) & (y > .866) & (x > .05)) | ((x > .088) & (y > .876)))      # 原本的小牛角拿掉，洞被新牛角的根蓋住
     f.arms(**CUT["瘋牛"]); hair = (c[:, 0] < .50) & (y > .60) & (b.W[:, f.head].sum(1) < .9); f.move(f.ids("Shoulder", "Arm", "Hand"), {"Spine2": 1}, 1-hair*.85)                                       # 鬃毛跟胸口，不跟手臂
-    skirt(f, (y < .47) & (y > .22) & (f.arm < .5) & (abs(c[:, 0]-c[:, 1]) < .33) & (c[:, 0] < .60), .43, .27, .8); f.move(f.ids("Shoulder"), {"Spine1": 1}, ss(.44, .62, y)); f.smooth((f.arm < .98)*(y > .45)*(b.W[:, f.head].sum(1) < .3)*.8, 3); b.drop(horn[b.I].all(1))
+    skirt(f, (y < .47) & (y > .22) & (f.arm < .5) & (abs(c[:, 0]-c[:, 1]) < .33) & (c[:, 0] < .60), .43, .27, .8); f.move(f.ids("Shoulder"), {"Spine1": 1}, ss(.44, .62, y)); f.smooth((f.arm < .98)*(y > .45)*(b.W[:, f.head].sum(1) < .3)*.8, 3); b.drop(horn[b.I].all(1)); eyes(b)
 DO = {"大塊頭": big, "瘦猴": monkey, "瘋牛": bull}
 MOVE = {"大塊頭": (0, 0, .030), "瘦猴": (0, 0, -.084), "瘋牛": (0, 0, 0)}      # 讓骨盆在正中間，轉身才不會甩
-for who in ("大塊頭", "瘦猴", "瘋牛"):
+ONLY = [a for a in sys.argv[1:] if a[0] != "-"] or list(DO)      # python bodies.py 瘋牛：只重做一隻（骨架.json 不動）
+for who in ONLY:
     f = D+"/tripo/%s_原始.glb" % who
     if not os.path.exists(f): continue
     b = Body(f)
     b.shift(MOVE[who]); out[who] = {n: p.round(4).tolist() for n, p in b.at.items()}
     if "--raw" not in sys.argv and who in DO: DO[who](Fix(b))
     b.save(D+"/素體_%s.glb" % who); print(who, len(b.I), "面")
-json.dump(out, open(D+"/骨架.json", "w", encoding="utf8"), ensure_ascii=False)
+if len(ONLY) == 3: json.dump(out, open(D+"/骨架.json", "w", encoding="utf8"), ensure_ascii=False)
