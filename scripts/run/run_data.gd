@@ -107,7 +107,8 @@ const STATIONS: Array[Dictionary] = [
 	{
 		"id": &"siege", "step": 7, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "圍攻", "line": "他們同一隊，一波一波進來",
 		"fighters": 7, "opponent_hp": 120, "hazards": [&"siege"], "kinds": [&"triple", &"lancer", &"recruit", &"monkey", &"shield", &"net"], "elites": ["triple"], "allied": true,
-		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.34, "difficulty": MatchSetup.Difficulty.HARD,
+		# 代打（5 張牌加二段、血 105）：電腦困難、每波 12 秒是 10～33%；改普通是 38%（40 場）；普通加每波 16 秒是 40%（80 場，一場 42 秒）。
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.34, "difficulty": MatchSetup.Difficulty.NORMAL,
 		"waves": [[2, 3], [4, 5], [0, 1]],
 	},
 	{
@@ -147,7 +148,7 @@ const HAZARDS: Array[Dictionary] = [
 	{"id": &"ring", "name": "小擂台", "line": "圈一開始就很小", "zone_scale": 0.7},
 	{"id": &"pen", "name": "牛欄", "line": "牛衝出來就跳起來", "every": 8.0, "warn": 1.0, "width": 2.0, "speed": 18.0, "damage": 35, "push": 6.0},
 	{"id": &"bounty", "name": "懸賞", "line": "打倒戴金冠的人多拿頭盔", "helmets": 3, "pull": 6.0},
-	{"id": &"siege", "name": "圍攻", "line": "一波一波進來", "wave_time": 12.0, "enter_safe": 1.0, "damage_scale": 0.6},
+	{"id": &"siege", "name": "圍攻", "line": "一波一波進來", "wave_time": 16.0, "enter_safe": 1.0, "damage_scale": 0.6},
 ]
 
 const SCHOOLS: Dictionary[StringName, String] = {&"wall": "撞牆", &"crash": "撞人", &"combo": "連跳", &"trap": "陷阱", &"risk": "玩命"}
