@@ -39,6 +39,7 @@ func _run() -> void:
 	_test_offers()
 	await _test_left_in_match()
 	await _test_every_station()
+	await _test_event_page()
 	await _test_walk()
 	for path in _real_files:
 		_check(_bytes(path) == _real_files[path], "真的存檔沒動到：%s" % path)
@@ -402,6 +403,27 @@ func _check_stone_hazards(gm: GameManager) -> void:
 ## 從第 1 站走到第 8 站再結算。上面的路要打就打，第 5 站走怪事、第 6 站走商人，其他都打。
 func _test_walk() -> void:
 	_clean()
+## 怪事那一頁真的按一遍（換牌的人）：先點一張牌「換」才按得下去；選了先在同一頁看結果，按了才去挑牌。
+func _test_event_page() -> void:
+	var cards := _at_event(&"trader").perks.size()
+	RunProgress.forget()
+	RunProgress.playing = false
+	await _open(RUN)
+	var screen := await _screen()
+	var run := RunProgress.current()
+	var page := screen.page as RunEvent
+	_check(page != null and run.event()["id"] == &"trader" and cards >= 2 and page.card_buttons.size() == cards, "換牌的人那一頁：手上的 %d 張牌都排出來讓他點" % cards)
+	_check(page.option_buttons.size() == 2 and page.option_buttons[0].disabled and not page.option_buttons[1].disabled, "還沒點牌：「換」按不下去，「不換」可以")
+	var give := run.perks[1]
+	await _press(page.card_buttons[give], "要交出去的那張牌")
+	_check(not page.option_buttons[0].disabled, "點了一張牌：「換」可以按了")
+	await _press(page.option_buttons[0], "「換」")
+	_check(not give in run.perks and run.perks.size() == cards - 1 and run.state == State.PICK, "換牌：交出去的是點的那一張，換到一次三選一")
+	_check(screen.page == page and page.chosen == 0 and page.option_buttons.is_empty() and page.continue_button != null, "選了先在同一頁看結果")
+	await _press(page.continue_button, "結果的「去挑牌」")
+	_check(screen.page is RunPick, "看完結果才去挑牌")
+
+
 	RunProgress.forget()
 	RunProgress.playing = false
 	await _open(RUN)
@@ -424,7 +446,12 @@ func _test_walk() -> void:
 			RunData.StationKind.SHOP:
 				var page := screen.page as RunShop
 				_check(page != null and run.state == State.SHOP, "商人：有一頁")
-				_check(run.buy(&"drum") and run.next_drum, "商人：買得到戰鼓")
+				_check(screen.page == page and page.chosen == 1 and page.continue_button != null and run.state == State.MAP, "怪事：選了先在同一頁看結果，進度已經算好")
+				await _press(page.continue_button, "怪事的「繼續」")
+				_check(page.buy_buttons.size() == 4 and not page.buy_buttons[&"drum"].disabled, "商人：四樣都有價錢鈕，戰鼓買得起")
+				var had := run.helmets_total
+				await _press(page.buy_buttons[&"drum"], "戰鼓的價錢鈕")
+				_check(run.next_drum and run.helmets_total == had - 2 and page.buy_buttons[&"drum"].disabled, "商人：按價錢鈕買到戰鼓，扣 2 個頭盔，那顆鈕不能再按")
 				await _press(page.leave_button, "「走了」")
 			_:
 				var gm := await _match()
