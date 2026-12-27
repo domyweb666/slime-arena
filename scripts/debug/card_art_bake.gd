@@ -2,9 +2,11 @@ extends "res://scripts/debug/run_test.gd"
 ## 「打進羅馬」牌面圖的烘圖（開發用，正常遊玩不會載入）：開一場真的比賽，把地板、看台、介面收掉，
 ## 讓主角真的跳斬、對手真的被砸飛，在牌生效的那一瞬間拍下來。每一格拍黑底、白底各一張，
 ## 之後 scripts/debug/card_art_compose.py 用兩張的差算出透明度，裁成牌面圖。
+## 真的打拍不出來的（連彈三次、撞倒一串）是擺拍：先讓人真的被打飛，定格之後再把人擺到要的位置、姿勢，
+## 一樣東西拍一層（_layers），路線由後製照 _note 記下的畫面座標畫上去。
 ## 用法（要開視窗，--headless 拍不到）：
 ##   godot --path . res://scenes/debug/CardArtBake.tscn -- --autotest-run            全部八張
-##   godot --path . res://scenes/debug/CardArtBake.tscn -- --autotest-run --card=wall_hurt   只拍一張
+##   godot --path . res://scenes/debug/CardArtBake.tscn -- --autotest-run --card=wall_hurt   只拍一張（用逗號隔開可以拍幾張）
 ## 拍完跑 python scripts/debug/card_art_compose.py。
 ## 加一張牌：在 CARDS 加一筆（擺位、鏡頭、什麼時候拍），在 card_art_compose.py 的 PICKS 選要用哪一格。
 
@@ -27,6 +29,12 @@ var _wall_dir := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(25.0))
 ## 這一張拍到現在，撞了幾次牆、幾次人。
 var _walls := 0
 var _crashes := 0
+## 這一張要從哪幾個角度拍：[名字, 鏡頭位置, 看哪裡, 視角]。挑哪個角度在 card_art_compose.py 決定。
+var _views: Array = []
+## 自己擺上去、不會自己消失的特效（擺拍用）。
+var _marks: Array[Node3D] = []
+## 有人被飛過來的人撞到時要做的事（給 flyer、被撞的人）。
+var _on_crash := Callable()
 
 
 func _run() -> void:
@@ -44,14 +52,20 @@ func _run() -> void:
 	await get_tree().create_timer(2.5).timeout
 	_strip()
 	GameEvents.wall_bounced.connect(func(_who: SlimeCharacter) -> void: _walls += 1)
-	GameEvents.crash_hit.connect(func(_flyer: SlimeCharacter, _victim: SlimeCharacter, _by: SlimeCharacter, _lethal: bool) -> void: _crashes += 1)
+	GameEvents.crash_hit.connect(_count_crash)
 	for id: String in CARDS:
-		if only == id or (only.is_empty() and id != "probe"):
+		if id in only.split(",") or (only.is_empty() and id != "probe"):
 			print("[cardart] 拍 %s" % id)
 			await call(CARDS[id])
 			await _calm()
 	print("[cardart] 拍完")
 	get_tree().quit(0)
+
+
+func _count_crash(flyer: SlimeCharacter, victim: SlimeCharacter, _by: SlimeCharacter, _lethal: bool) -> void:
+	_crashes += 1
+	if _on_crash.is_valid():
+		_on_crash.call(flyer, victim)
 
 
 # ---------- 八張牌 ----------
@@ -103,24 +117,53 @@ func _shoot_wall_blast() -> void:
 	_hold([_c[1]], 0.0)
 
 
-## 連彈三次：沿著牆一路彈三下，牆上的靶一環、兩環、三環。
+## 連彈三次（擺拍）：真的彈三次要拉很遠才拍得到，人會很小。這裡只真的撞第一下，定格之後把同一個人
+## 依序擺到幾個位置各拍一層（後製疊成殘影），牆上的靶一環、兩環、三環是照牌的特效擺的。
+## 路線：主角砸 → 牆上第一個靶 → 彈出來 → 第二個靶 → 彈出來 → 第三個靶 → 飛走。
+const TRIPLE_HITS: Array[float] = [-1.0, 0.6, 2.2]
+## 被砸飛的人擺在哪：[層名, 沿牆, 離牆, 離地, 往前倒幾度]。b、d 是從第一、第二個靶彈出來到最遠的地方，f 是第三下之後飛走。
+## 離牆要夠遠，從上面看下去人才不會擋到牆上的靶。
+const TRIPLE_POSES: Array = [["vb", -0.2, 3.4, 0.35, 48.0], ["vd", 1.4, 3.4, 0.35, 48.0], ["vf", 3.0, 3.3, 0.4, 55.0]]
+
+
 func _shoot_wall_triple() -> void:
-	var from := deg_to_rad(49.0)
-	var tilt := deg_to_rad(13.3)
-	var start := _wall_dir.rotated(Vector3.UP, from) * 7.1
-	var ahead := (Vector3(-_wall_dir.z, 0.0, _wall_dir.x).rotated(Vector3.UP, from) * cos(tilt) + _wall_dir.rotated(Vector3.UP, from) * sin(tilt)).normalized()
-	_stage([&"wall_triple"], {_c[0]: start - ahead * 3.6 - start.normalized() * 1.5, _c[1]: start})
-	# 第三下會彈到斜對面，所以整個東半邊的牆都留著，從西邊高處看過去。
-	var middle := Vector3.RIGHT
-	_wall_at(middle, 80.0)
-	_look(middle * -8.0 + Vector3.UP * 13.5, middle * 3.2, 44.0)
-	await _slash(start - ahead * 0.8)
-	for bounce in [1, 2, 3]:
-		await _until(func() -> bool: return _walls >= bounce, 6.0)
-		print("[cardart] 第 %d 次撞牆：%s 往 %s" % [bounce, _c[1].global_position, _c[1].knockback.heading()])
-		await _burst("wall_triple_%d" % bounce, [0.0])
-	_hold([_c[1]], 2.0)
-	await _burst("wall_triple_4", [0.02, 0.05])
+	_stage([&"wall_triple"], {_c[0]: _w(5.8, -5.0), _c[1]: _w(2.3, -2.1)})
+	_wall_at(_wall_dir, 30.0)
+	# 三種俯角（32、38、45 度）：越高，牆前面的地（人彈出來的地方）露得越多、人離靶越開。
+	_views = [
+		["M", _w(9.6, 0.15, 5.5), _w(2.0, 0.15, 0.7), 40.0],
+		["H", _w(9.1, 0.15, 6.2), _w(2.0, 0.15, 0.7), 40.0],
+		["T", _w(8.4, 0.15, 7.1), _w(2.0, 0.15, 0.7), 40.0],
+	]
+	_look(_views[0][1], _views[0][2], _views[0][3])
+	await _slash(_w(3.0, -2.8))
+	await _until(func() -> bool: return _walls >= 1, 6.0)
+	_hold([_c[1]], 600.0)
+	# 等真的特效都播完，再擺靶、把主角挪到畫面左前方。
+	await get_tree().create_timer(1.8, false).timeout
+	_clear_trail(_c[1])
+	_c[0].global_position = _rim(-2.9, 3.2)
+	_c[0].facing = _along(-2.9)
+	await get_tree().create_timer(0.6, false).timeout
+	var points: Dictionary[String, Vector3] = {"start": _rim(-2.2, 3.0, 1.2)}
+	for i in TRIPLE_HITS.size():
+		var at := _rim(TRIPLE_HITS[i], 0.0)
+		var normal := -at.normalized()
+		PerkVfx.wall_triple(_gm, at, normal, i + 1)
+		_keep_mark(_gm.get_child(_gm.get_child_count() - 1) as Node3D, true)
+		points["hit%d" % (i + 1)] = at + normal * 0.12 + Vector3.UP * 1.1
+	for pose: Array in TRIPLE_POSES:
+		points[pose[0]] = _rim(pose[1], pose[2], pose[3] + 0.9)
+	await _layers("wall_triple", "bg", [], true, true)
+	await _layers("wall_triple", "p", [_c[0]])
+	for pose: Array in TRIPLE_POSES:
+		_c[1].global_position = _rim(pose[1], pose[2])
+		_pose(_c[1], pose[3], _along(pose[1]), pose[4])
+		await get_tree().process_frame
+		await _layers("wall_triple", pose[0], [_c[1]])
+	_note("wall_triple", points)
+	_clear_marks()
+	_pose(_c[1], 0.0, Vector3.RIGHT, 0.0)
 	_hold([_c[1]], 0.0)
 
 
@@ -136,26 +179,90 @@ func _shoot_crash_hurt() -> void:
 	_hold([_c[1], _c[2]], 0.0)
 
 
-## 撞了還飛：撞到人照樣往下一個人飛，地上三個箭頭。
+## 撞了還飛：撞到人照樣往下一個人飛，地上三個箭頭。三個對手排得近，鏡頭才拉得近。
+## 整段不到 0.1 秒，所以第一個被撞的人當場定格（留在原地、往後仰），砸飛的人飛到兩個人中間也定格，再拍。
 func _shoot_crash_far() -> void:
-	_stage([&"crash_far"], {_c[0]: Vector3(-6.4, 0, 0.5), _c[1]: Vector3(-2.6, 0, 0), _c[2]: Vector3(-0.6, 0, -0.45), _c[3]: Vector3(3.6, 0, 0.7)})
+	_stage([&"crash_far"], {_c[0]: Vector3(-5.8, 0, 0.5), _c[1]: Vector3(-2.2, 0, 0), _c[2]: Vector3(-0.5, 0, -0.35), _c[3]: Vector3(2.5, 0, 0.45)})
 	_no_wall()
-	_look(Vector3(0.8, 3.8, 10.0), Vector3(0.8, 0.7, 0), 42.0)
-	await _slash(Vector3(-3.4, 0, 0))
+	_views = [
+		["A", Vector3(0.3, 3.4, 8.8), Vector3(0.3, 0.8, 0), 40.0],
+		["B", Vector3(0.3, 4.6, 8.3), Vector3(0.3, 0.7, 0), 40.0],
+	]
+	_look(_views[0][1], _views[0][2], _views[0][3])
+	_on_crash = func(_flyer: SlimeCharacter, victim: SlimeCharacter) -> void: victim.hit_stop.time_left = 600.0
+	await _slash(Vector3(-3.0, 0, 0))
 	await _until(func() -> bool: return _crashes >= 1, 6.0)
-	await _burst("crash_far", [0.04, 0.055, 0.07, 0.085, 0.1, 0.115])
-
-
-## 撞倒一串：一個撞一個，地上一條金線把撞到的地方串起來。
-func _shoot_crash_chain() -> void:
-	_stage([&"crash_chain"], {_c[0]: Vector3(-7.2, 0, 0.5), _c[1]: Vector3(-3.5, 0, 0), _c[2]: Vector3(-1.7, 0, 0), _c[3]: Vector3(0.1, 0, 0), _c[6]: Vector3(1.9, 0, 0)})
-	_no_wall()
-	_look(Vector3(-3.6, 4.2, 9.4), Vector3(0.0, 0.7, 0), 42.0)
-	await _slash(Vector3(-4.3, 0, 0))
+	_pose(_c[2], 0.18, Vector3(1, 0, -0.3), 28.0)
+	for stop: float in [0.2, 0.8]:
+		await _until(func() -> bool: return _c[1].global_position.x >= stop or _crashes >= 2, 3.0)
+		_hold([_c[1]], 600.0)
+		print("[cardart] 撞了還飛，飛到 %.2f（撞了 %d 個）" % [_c[1].global_position.x, _crashes])
+		await _layers("crash_far", "at%d" % roundi(stop * 10.0), _c)
+		if stop > 0.5:
+			# 主角砸下去的光還很亮，等它收掉再拍一次（地上的箭頭還在）。
+			await get_tree().create_timer(0.14, false).timeout
+			await _layers("crash_far", "at%d_later" % roundi(stop * 10.0), _c)
+		_hold([_c[1]], 0.0)
 	await _until(func() -> bool: return _crashes >= 2, 6.0)
-	await _burst("crash_chain_a", [0.02])
+	await _burst("crash_far_next", [0.0, 0.02, 0.04])
+	_on_crash = Callable()
+	_pose(_c[2], 0.0, Vector3.RIGHT, 0.0)
+	_hold([_c[2], _c[3]], 0.0)
+
+
+## 撞倒一串（擺拍）：真的打是一瞬間疊成一團。這裡真的一個撞一個（撞到人的那個當場定格），四個都撞完、
+## 特效播完之後再擺成一排：越早被撞的倒得越斜，像骨牌；地上的金線照牌的特效擺，火花是遊戲真的打中火花。
+const CHAIN_X: Array[float] = [-2.9, -1.35, 0.2, 1.75]
+## 擺成一排之後每個人站哪。
+const CHAIN_ROW: Array[float] = [-2.25, -0.9, 0.45, 1.75]
+## 兩種擺法：[名字, 每個人離地多高, 每個人往前倒幾度]。
+const CHAIN_POSES: Array = [
+	["fly", [0.7, 0.75, 0.48, 0.1], [70.0, 58.0, 40.0, 14.0]],
+	["domino", [0.28, 0.22, 0.14, 0.05], [62.0, 48.0, 32.0, 14.0]],
+]
+
+
+func _shoot_crash_chain() -> void:
+	var row: Array[SlimeCharacter] = [_c[1], _c[2], _c[3], _c[6]]
+	var places: Dictionary[SlimeCharacter, Vector3] = {_c[0]: Vector3(-6.6, 0, 0.4)}
+	for i in row.size():
+		places[row[i]] = Vector3(CHAIN_X[i], 0, 0)
+	_stage([&"crash_chain"], places)
+	_no_wall()
+	_views = [
+		["A", Vector3(-1.0, 3.0, 8.6), Vector3(-1.0, 0.8, 0), 40.0],
+		["B", Vector3(-1.0, 4.4, 8.0), Vector3(-1.0, 0.6, 0), 40.0],
+	]
+	_look(_views[0][1], _views[0][2], _views[0][3])
+	_on_crash = func(flyer: SlimeCharacter, _victim: SlimeCharacter) -> void: flyer.hit_stop.time_left = 600.0
+	await _slash(Vector3(-3.7, 0, 0))
 	await _until(func() -> bool: return _crashes >= 3, 6.0)
-	await _burst("crash_chain_b", [0.0, 0.03, 0.06, 0.1, 0.14])
+	_on_crash = Callable()
+	await get_tree().create_timer(0.03, false).timeout
+	_hold(row, 600.0)
+	# 等真的特效播完，把人排好，金線照排好的位置擺。
+	await get_tree().create_timer(1.6, false).timeout
+	for i in row.size():
+		_clear_trail(row[i])
+		row[i].global_position = Vector3(CHAIN_ROW[i], 0, 0)
+	for i in range(1, row.size()):
+		PerkVfx.crash_chain(_gm, Vector3(CHAIN_ROW[i - 1] + 0.35, 0, 0.1), Vector3(CHAIN_ROW[i] + 0.35, 0, 0.1))
+		_keep_mark(_gm.get_child(_gm.get_child_count() - 1) as Node3D, false)
+	for pose: Array in CHAIN_POSES:
+		for i in row.size():
+			_pose(row[i], pose[1][i], Vector3.RIGHT, pose[2][i])
+		await get_tree().process_frame
+		await _layers("crash_chain", pose[0], _c, false, true)
+		# 每個被撞的人身上一顆打中火花（遊戲真的打中就是放這個），放出來馬上拍。
+		for i in range(1, row.size()):
+			GameEvents.character_hit.emit(row[i], row[i - 1], 0, false)
+		await get_tree().create_timer(0.03, false).timeout
+		await _layers("crash_chain", pose[0] + "_spark", _c, false, true)
+		await get_tree().create_timer(1.2, false).timeout
+	_clear_marks()
+	for who in row:
+		_pose(who, 0.0, Vector3.RIGHT, 0.0)
+	_hold(row, 0.0)
 
 
 ## 全場震飛：撞到人的那一刻三圈往外推，全場對手都飛出去。
@@ -238,6 +345,17 @@ func _stage(cards: Array[StringName], places: Dictionary[SlimeCharacter, Vector3
 func _w(depth: float, side: float, height := 0.0) -> Vector3:
 	var along := Vector3(-_wall_dir.z, 0.0, _wall_dir.x)
 	return _wall_dir * (ArenaBounds.radius - depth) + along * side + Vector3.UP * height
+
+
+## 牆上的點：沿著牆（彎的）往鏡頭右邊 side 公尺、離牆 depth 公尺、離地 height 公尺。_w 把牆當直的，離中間遠了會插進牆裡。
+func _rim(side: float, depth: float, height := 0.0) -> Vector3:
+	return _wall_dir.rotated(Vector3.UP, -side / ArenaBounds.radius) * (ArenaBounds.radius - depth) + Vector3.UP * height
+
+
+## 在 _rim 的 side 那裡，沿著牆往右是哪個方向。
+func _along(side: float) -> Vector3:
+	var out := _wall_dir.rotated(Vector3.UP, -side / ArenaBounds.radius)
+	return Vector3(-out.z, 0.0, out.x)
 
 
 func _look(from: Vector3, at: Vector3, fov: float) -> void:
@@ -334,6 +452,74 @@ func _hold(who: Array[SlimeCharacter], seconds: float) -> void:
 		character.hit_stop.time_left = seconds
 
 
+## 定格中的人擺姿勢：離地多高、往 toward（世界方向）倒幾度。只有被 _hold 住的人擺得住，放開就照遊戲的來。
+func _pose(character: SlimeCharacter, height: float, toward: Vector3, degrees: float) -> void:
+	var pivot := character.visual.get("_height_pivot") as Node3D
+	var core := character.visual.get("_core") as Node3D
+	pivot.position.y = height
+	core.basis = Basis.IDENTITY if is_zero_approx(degrees) else Basis(Vector3.UP.cross(toward.normalized()).normalized(), deg_to_rad(degrees))
+
+
+## 牌的特效剛放出來就叫它別動：停在長好的樣子，不會自己消失（拍完用 _clear_marks 收掉）。
+## faces：這個特效是面向鏡頭的（牆上的靶），換角度時要跟著轉；貼在地上的給 false。
+func _keep_mark(mark: Node3D, faces: bool) -> void:
+	mark.set_process(false)
+	mark.call(&"_show", 0.5)
+	mark.set_meta(&"faces", faces)
+	_marks.append(mark)
+
+
+## 把這個人身後的拖尾、殘影收掉（定格中的人拖尾會一直留在原地）。
+func _clear_trail(character: SlimeCharacter) -> void:
+	var trail: Node = _gm.get_node("ImpactFeedback").call(&"trail_of", character)
+	if trail != null:
+		trail.call(&"_clear")
+
+
+func _clear_marks() -> void:
+	for mark in _marks:
+		mark.queue_free()
+	_marks.clear()
+
+
+## _views 的每個角度各拍一層，存成 <shot>_<角度>_<layer>。who 是這一層要留下的人，wall、marks 是牆跟自己擺的特效留不留。
+## 藏起來的人拖尾會被收掉（CombatTrail），所以分層拍的牌路線要後製畫。
+func _layers(shot: String, layer: String, who: Array, wall := false, marks := false) -> void:
+	var things: Array[Node3D] = []
+	things.assign(_c)
+	things.append_array(_marks)
+	if _wall_chunk != null:
+		things.append(_wall_chunk)
+	var stay: Array[Node3D] = []
+	stay.assign(who)
+	var was: Dictionary[Node3D, bool] = {}
+	for thing in things:
+		was[thing] = thing.visible
+		var kept: bool = thing in stay or (wall and thing == _wall_chunk) or (marks and thing in _marks)
+		thing.visible = was[thing] and kept
+	for view: Array in _views:
+		_look(view[1], view[2], view[3])
+		for mark in _marks:
+			if mark.get_meta(&"faces"):
+				mark.call(&"_face_camera", 0.0)
+				mark.call(&"_show", 0.5)
+		await _snap("%s_%s_%s" % [shot, view[0], layer])
+	for thing in things:
+		thing.visible = was[thing]
+
+
+## 把幾個世界座標在每個角度的畫面上是哪一點記下來（<shot>_<角度>.json），後製畫路線用。
+func _note(shot: String, points: Dictionary[String, Vector3]) -> void:
+	for view: Array in _views:
+		_look(view[1], view[2], view[3])
+		var seen := {"size": [get_viewport().get_visible_rect().size.x, get_viewport().get_visible_rect().size.y]}
+		for key in points:
+			var at := _camera.unproject_position(points[key])
+			seen[key] = [at.x, at.y]
+		var file := FileAccess.open(RAW_DIR + "%s_%s.json" % [shot, view[0]], FileAccess.WRITE)
+		file.store_string(JSON.stringify(seen))
+
+
 ## 照 delays 每一格拍一次（秒，從現在算）。
 func _burst(shot: String, delays: Array) -> void:
 	var clock := 0.0
@@ -361,6 +547,9 @@ func _snap(shot: String) -> void:
 		var error := get_viewport().get_texture().get_image().save_png(path)
 		if error != OK:
 			push_error("[cardart] 存不了 %s" % path)
+	# 存檔那一格特別久，直接放開的話下一格會一口氣跳很遠（飛的人直接飛過頭）：先空轉兩格。
+	await tree.process_frame
+	await tree.process_frame
 	tree.paused = false
 
 
