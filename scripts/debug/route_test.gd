@@ -365,7 +365,8 @@ func _test_every_station() -> void:
 		var ok: bool = is_equal_approx(ArenaBounds.radius, size * 0.5) and ArenaBounds.is_round() == (size < 28.0) and gm.characters.size() == entry["fighters"]
 		ok = ok and foes.map(func(foe: SlimeCharacter) -> StringName: return foe.kind.id) == entry["kinds"]
 		ok = ok and gm.hazards.map(func(hazard: Hazard) -> StringName: return hazard.id) == entry["hazards"]
-		ok = ok and gm.characters.all(func(c: SlimeCharacter) -> bool: return Hazard.deadly_at(get_tree(), c.global_position, 0.0) == null and ArenaBounds.contains(c.global_position))
+		# 圍攻還沒進場的人（身體藏著）收在場外，不看。
+		ok = ok and gm.characters.all(func(c: SlimeCharacter) -> bool: return not c.visual.visible or (Hazard.deadly_at(get_tree(), c.global_position, 0.0) == null and ArenaBounds.contains(c.global_position)))
 		ok = ok and gm.player.team == (GameManager.PLAYER_TEAM if entry["allied"] else 0)
 		for i in entry["elites"].size():
 			ok = ok and foes[i].elite_id == entry["elites"][i] and foes[i].signature != null
