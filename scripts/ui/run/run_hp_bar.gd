@@ -1,6 +1,6 @@
 class_name RunHpBar
 extends Control
-## 一條血（新介面 Kit 的畫法）：左邊一顆心，條子上寫「剩多少／上限」。會變的那一段（before 到 value）用亮色，play() 是慢慢補上去。
+## 一條血（新介面 Kit 的畫法）：左邊一顆用色塊畫的心（RunIcons），條子上寫「剩多少／上限」。會變的那一段（before 到 value）用亮色，play() 是慢慢補上去。
 
 ## 剛補上去的那一段、平常、快沒血時（剩不到 LOW_SHARE）。
 const GAIN := KitColors.PIP
@@ -12,7 +12,7 @@ const PLAY_DELAY := 0.35
 ## 心比條子高多少倍、條子占整格多高。
 const HEART_SCALE := 1.2
 const BAR_SHARE := 0.82
-const HEART := preload("res://assets/ui/icon_heart.png")
+const Icons := preload("res://scripts/ui/run/run_icons.gd")
 
 var value := 0
 var before := 0
@@ -61,6 +61,6 @@ func _draw() -> void:
 		var width := maxf(inner.size.x * before / max_value, corner * 2.0)
 		Kit.fill_round(self, Rect2(inner.position, Vector2(width, inner.size.y)), base, corner)
 		Kit.fill_round(self, Rect2(inner.position, Vector2(width, minf(Kit.BAR_SHINE, inner.size.y * 0.5))), KitColors.BAR_SHINE, corner)
-	draw_texture_rect(HEART, Rect2(0.0, (size.y - heart) * 0.5, heart, heart), false)
+	Icons.paint(self, &"heart", Vector2(heart * 0.5, size.y * 0.5), heart * 0.5)
 	var middle := Vector2(bar.get_center().x + heart * 0.2, bar.get_center().y - Kit.BAR_DEPTH * 0.5)
 	Kit.draw_text(self, get_theme_default_font(), middle, "%d／%d" % [roundi(_shown), max_value], font_size)

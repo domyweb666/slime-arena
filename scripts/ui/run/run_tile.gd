@@ -2,13 +2,17 @@ class_name RunTile
 extends Control
 ## 「打進羅馬」的小圖（新介面 Kit 的畫法），大小跟著 Control，畫在正中間：
 ##   牌的小圖：稀有度顏色的小色塊，上面是烘好的牌面圖（assets/run/perks/<牌 id>_s.png）。
-##   站的圓牌：一顆有厚度的圓，裡面是真的頭像（新兵是頭盔、頭目是瘋牛本人）；機關站與休息站是色塊畫的尖刺、深坑、營火。
+##   站的圓牌：一顆有厚度的圓，裡面是真的頭像（新兵是頭盔、頭目是本人）；有規則的站、休息、商人、怪事是色塊畫的圖示（RunIcons）。
+##             硬仗左上多一顆交叉劍的小紅牌；打倒過的頭目右上多一個金色的勾。
 ##   一疊牌：贏了可以選牌的記號。
+##   圖示：RunIcons 裡的任何一個（愛心、星星徽章、規則…），放在一行字的前面用。
 ## 牌面圖讀不到會報錯，不會安靜地空白。
 
-enum Show { PERK, STATION, CARDS }
-## 圓牌右下角的記號：沒有、走過了（勾）、倒在這裡（叉）。
-enum Mark { NONE, DONE, FELL }
+enum Show { PERK, STATION, CARDS, ICON }
+## 圓牌右下角的記號：沒有、走過了（勾）、倒在這裡（叉）、還不知道裡面是什麼（問號）。
+enum Mark { NONE, DONE, FELL, HIDDEN }
+
+const Icons := preload("res://scripts/ui/run/run_icons.gd")
 
 const PERK_DIR := "res://assets/run/perks/"
 ## 牌的小圖多大（樣張 132×100，含底下的厚度）、圓角、描邊、厚度。
@@ -16,17 +20,21 @@ const CHIP_SIZE := Vector2(81.0, 66.0)
 const CHIP_RADIUS := 12.0
 const CHIP_BORDER := 4.3
 const CHIP_DEPTH := 4.3
+## 「手上的牌」那一列用的大一級（路線圖、選牌頁）；牌跟牌、牌跟名字隔多遠；字多大；放不下時牌最多疊掉幾成。
+const HAND_CHIP_SIZE := Vector2(104.0, 82.0)
+const HAND_GAP := 12
+const HAND_NAME_GAP := 8
+const HAND_FONT_SIZE := 23
+const HAND_OVERLAP := 0.45
 ## 圓牌：厚度、面下緣那條各是邊長的幾分之幾；選到時外面的亮邊、亮邊外的深色邊多粗。
 const BALL_DEPTH := 0.066
 const BALL_LIP := 0.09
 const RING := 6.5
 const RING_EDGE := 4.5
-## 色塊圖示的顏色：牆、木頭、火、火心、沙。
-const WALL := Color("e4def0")
-const LOG := Color("b0703a")
-const FLAME := Color("ff7a1a")
-const FLAME_CORE := Color("ffe24a")
-const SAND := Color("e6d9b8")
+## 圓牌角落的小牌（硬仗的劍、打倒過的勾）：半徑是邊長的幾分之幾、最小多大、圓心離圓牌中心多遠（半徑的幾倍）。
+const BADGE_SHARE := 0.19
+const BADGE_MIN := 15.0
+const BADGE_AT := 0.74
 ## 沒有自己頭像的對手（新兵）用頭盔。
 const HELMET := preload("res://assets/league/helmet_loot.png")
 
@@ -48,6 +56,16 @@ var selected := false:
 		queue_redraw()
 ## 還不知道是哪一站（結算頁沒走到的岔路）：只畫一顆空的圓。
 var unknown := false
+## 知道是要打的、還不知道是哪一場（路線圖上還沒走到、每趟抽的站）：畫交叉的劍，右下一個問號。
+var veiled := false:
+	set(value):
+		veiled = value
+		queue_redraw()
+## 這個頭目以前打倒過：右上多一個金色的勾。
+var beaten := false:
+	set(value):
+		beaten = value
+		queue_redraw()
 
 var _chip_box: KitBox
 ## 這一格要畫的圖（牌面小圖、頭像）。自己留著：畫完就放掉的話圖會被收走，畫面上只剩一塊白的。
@@ -65,10 +83,58 @@ static func create(what: Show, of: StringName, tile_size: Vector2) -> RunTile:
 
 
 ## 牌的小圖。
-static func perk_chip(of: StringName) -> RunTile:
-	var made := create(Show.PERK, of, CHIP_SIZE)
+static func perk_chip(of: StringName, chip_size := CHIP_SIZE) -> RunTile:
+	var made := create(Show.PERK, of, chip_size)
 	made.size_flags_vertical = SIZE_SHRINK_CENTER
 	return made
+
+
+## 一個色塊圖示（RunIcons 的名字），正方形。
+static func drawn(of: StringName, side: float) -> RunTile:
+	var made := create(Show.ICON, of, Vector2.ONE * side)
+	made.size_flags_horizontal = SIZE_SHRINK_CENTER
+	made.size_flags_vertical = SIZE_SHRINK_CENTER
+	return made
+
+
+## 「手上的牌」那一列（路線圖、選牌頁共用）：前面一行小字，後面是大一級的牌。
+## 放得下就每張牌後面寫名字；放不下就只剩牌；還是放不下，牌跟牌疊起來。一張都沒有就只寫 empty_text。
+static func hand(perks: Array[StringName], width: float, empty_text: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override(&"separation", HAND_GAP)
+	if perks.is_empty():
+		row.add_child(Kit.label(empty_text, HAND_FONT_SIZE, KitColors.SUB_TEXT))
+		return row
+	var title := Kit.label("手上的牌", HAND_FONT_SIZE, KitColors.SUB_TEXT)
+	row.add_child(title)
+	var font: Font = preload("res://default_font.tres")
+	var measure := func(words: String) -> float: return font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, HAND_FONT_SIZE).x + 4.0
+	var room: float = width - measure.call("手上的牌") - HAND_GAP
+	var count := perks.size()
+	var with_names := (HAND_CHIP_SIZE.x + HAND_NAME_GAP) * count + HAND_GAP * (count - 1)
+	for perk_id in perks:
+		with_names += measure.call(RunData.perk(perk_id)["name"])
+	if with_names <= room:
+		for perk_id in perks:
+			var named := HBoxContainer.new()
+			named.mouse_filter = MOUSE_FILTER_IGNORE
+			named.add_theme_constant_override(&"separation", HAND_NAME_GAP)
+			named.add_child(perk_chip(perk_id, HAND_CHIP_SIZE))
+			named.add_child(Kit.label(RunData.perk(perk_id)["name"], HAND_FONT_SIZE))
+			row.add_child(named)
+		return row
+	# 只剩牌：照寬度算牌跟牌隔多遠，不夠就疊起來（最多疊掉 HAND_OVERLAP）。
+	var chips := HBoxContainer.new()
+	chips.mouse_filter = MOUSE_FILTER_IGNORE
+	var gap := float(HAND_GAP)
+	if count > 1:
+		gap = clampf((room - HAND_CHIP_SIZE.x * count) / (count - 1), -HAND_CHIP_SIZE.x * HAND_OVERLAP, HAND_GAP)
+	chips.add_theme_constant_override(&"separation", floori(gap))
+	for perk_id in perks:
+		chips.add_child(perk_chip(perk_id, HAND_CHIP_SIZE))
+	row.add_child(chips)
+	return row
 
 
 ## 牌的小圖加名字。on_light 是放在米白面板上（深色字、不描邊）。
@@ -91,21 +157,39 @@ static func perk_texture(of: StringName, small := false) -> Texture2D:
 	return texture
 
 
-## 看資料決定站畫哪一種：休息、頭目、硬仗（保證稀有）、深坑、尖刺，其他是一般。
+## 看資料決定站畫哪一種：休息 rest、商人 shop、怪事 event、頭目 boss；要打的站有規則就畫那個規則（RunIcons 的名字），
+## 沒有自己圖示的硬仗是 hard（畫帶頭的人），其他是一般 fight。
 static func station_look(entry: Dictionary) -> StringName:
-	if entry["kind"] == RunData.StationKind.REST:
-		return &"rest"
-	if entry["kind"] == RunData.StationKind.BOSS:
-		return &"boss"
-	# 商人、怪事還沒有自己的圖示，先畫成一般的樣子（頭盔）。
-	if not RunData.is_fight(entry):
-		return &"fight"
+	match entry["kind"]:
+		RunData.StationKind.REST:
+			return &"rest"
+		RunData.StationKind.BOSS:
+			return &"boss"
+		RunData.StationKind.SHOP:
+			return &"shop"
+		RunData.StationKind.EVENT:
+			return &"event"
+	var hazards: Array = entry["hazards"]
+	if &"spikes" in hazards and &"pit" in hazards:
+		return &"spikepit"
+	for hazard: StringName in [&"pen", &"bounty", &"siege", &"brazier", &"log", &"ring"]:
+		if hazard in hazards:
+			return hazard
 	if entry["rare"]:
 		return &"hard"
 	for hazard: StringName in [&"pit", &"spikes"]:
-		if hazard in entry["hazards"]:
+		if hazard in hazards:
 			return hazard
 	return &"fight"
+
+
+## 這一站的規則各畫哪個圖示（RunIcons 的名字），沒有圖示的不列。
+static func hazard_icons(entry: Dictionary) -> Array[StringName]:
+	var icons: Array[StringName] = []
+	for hazard: StringName in entry.get("hazards", []):
+		if Icons.has(hazard):
+			icons.append(hazard)
+	return icons
 
 
 ## 對手的頭像：造型那邊有圓框的；頭目是整個人、沒有底；都沒有的（新兵）回傳 null，用頭盔。
@@ -129,6 +213,8 @@ func _draw() -> void:
 			_draw_station()
 		Show.CARDS:
 			_draw_cards()
+		Show.ICON:
+			Icons.paint(self, id, size * 0.5, minf(size.x, size.y) * 0.5)
 
 
 # ---------- 牌的小圖 ----------
@@ -174,7 +260,9 @@ func _draw_station() -> void:
 	var face := Kit.draw_ball(self, center, radius, tone, 0.0, depth, lip)
 	# 面上放得下的圓。
 	var room := radius - Kit.BORDER - lip * 0.5
-	if not unknown:
+	if veiled:
+		Icons.paint(self, &"swords", face, room * 0.92)
+	elif not unknown:
 		var entry := RunData.station(id)
 		if entry.is_empty():
 			push_error("[RunTile] 沒有這一站：%s" % id)
@@ -182,17 +270,17 @@ func _draw_station() -> void:
 		if not _picture_ready:
 			_picture_ready = true
 			_picture = foe_texture(entry["kinds"][0]) if RunData.is_fight(entry) else null
-		match station_look(entry):
-			&"rest":
-				_draw_campfire(face, room)
-			&"boss":
-				_draw_boss(center, radius, side)
-			&"pit":
-				_draw_pit(face, room)
-			&"spikes":
-				_draw_spikes(face, room)
-			_:
-				_draw_foe(face, room)
+		var look := station_look(entry)
+		if look == &"boss":
+			_draw_boss(center, radius, side)
+		elif Icons.has(look):
+			Icons.paint(self, look, face, room)
+		else:
+			_draw_foe(face, room)
+		if entry.get("hard", false):
+			_draw_badge(center + Vector2(-radius, -radius) * BADGE_AT, side, KitColors.Tone.RED, &"swords")
+	if beaten:
+		_draw_badge(center + Vector2(radius, -radius) * BADGE_AT, side, KitColors.Tone.YELLOW, &"")
 	_draw_mark(center + Vector2(radius, radius) * 0.72, side)
 
 
@@ -213,51 +301,29 @@ func _draw_boss(center: Vector2, radius: float, side: float) -> void:
 	draw_texture_rect(_picture, Rect2(center.x - shown * 0.5, center.y + radius * 0.72 - shown, shown, shown), false)
 
 
-## 尖刺牆：一截牆，上面三根尖刺。
-func _draw_spikes(at: Vector2, r: float) -> void:
-	for x: float in [-0.46, 0.0, 0.46]:
-		_shape([at + Vector2(x - 0.22, 0.2) * r, at + Vector2(x, -0.66) * r, at + Vector2(x + 0.22, 0.2) * r], KitColors.WHITE, r * 0.07)
-	_shape(
-		[at + Vector2(-0.74, 0.16) * r, at + Vector2(0.74, 0.16) * r, at + Vector2(0.74, 0.56) * r, at + Vector2(-0.74, 0.56) * r],
-		WALL, r * 0.07,
-	)
+## 角落的小牌：一顆小圓，上面一個圖示（RunIcons 的名字）；圖示給空的就畫深色的勾。
+func _draw_badge(at: Vector2, side: float, badge: KitColors.Tone, of: StringName) -> void:
+	var r := maxf(side * BADGE_SHARE, BADGE_MIN)
+	var middle := Kit.draw_ball(self, at, r, badge, 0.0, 3.0, 3.0, 3.2)
+	if of != &"":
+		Icons.paint(self, of, middle, r * 0.7)
+		return
+	var u := r * 0.36
+	draw_polyline(PackedVector2Array([middle + Vector2(-1.2, 0.0) * u, middle + Vector2(-0.3, 0.9) * u, middle + Vector2(1.3, -0.9) * u]), KitColors.OUTLINE, maxf(r * 0.26, 3.5), true)
 
 
-## 深坑：地上一個洞，上面一個往下的箭頭。
-func _draw_pit(at: Vector2, r: float) -> void:
-	_shape(Array(_ellipse(at + Vector2(0.0, 0.24) * r, Vector2(0.8, 0.44) * r)), SAND, r * 0.07)
-	draw_colored_polygon(_ellipse(at + Vector2(0.0, 0.28) * r, Vector2(0.58, 0.28) * r), KitColors.OUTLINE)
-	_shape([
-		at + Vector2(-0.11, -0.78) * r, at + Vector2(0.11, -0.78) * r, at + Vector2(0.11, -0.4) * r, at + Vector2(0.3, -0.4) * r,
-		at + Vector2(0.0, -0.02) * r, at + Vector2(-0.3, -0.4) * r, at + Vector2(-0.11, -0.4) * r,
-	], KitColors.face(KitColors.Tone.RED), r * 0.07)
-
-
-## 營火：兩根交叉的木頭，上面一團火。
-func _draw_campfire(at: Vector2, r: float) -> void:
-	for turn: float in [-0.26, 0.26]:
-		var along := Vector2.from_angle(turn) * r * 0.7
-		var across := along.orthogonal().normalized() * r * 0.13
-		var middle := at + Vector2(0.0, 0.52) * r
-		_shape([middle - along - across, middle + along - across, middle + along + across, middle - along + across], LOG, r * 0.07)
-	var flame: Array[Vector2] = [
-		Vector2(0.04, -0.86), Vector2(0.3, -0.4), Vector2(0.48, 0.02), Vector2(0.34, 0.36),
-		Vector2(0.0, 0.48), Vector2(-0.34, 0.36), Vector2(-0.48, 0.02), Vector2(-0.24, -0.34),
-	]
-	_shape(flame.map(func(point: Vector2) -> Vector2: return at + point * r), FLAME, r * 0.07)
-	var core := PackedVector2Array()
-	for point in flame:
-		core.append(at + (Vector2(0.0, 0.22) + (point - Vector2(0.0, 0.22)) * 0.5) * r)
-	draw_colored_polygon(core, FLAME_CORE)
-
-
-## 右下角的小圓：綠底白勾、紅底白叉。
+## 右下角的小圓：綠底白勾、紅底白叉、深色底白問號。
 func _draw_mark(at: Vector2, side: float) -> void:
 	if mark == Mark.NONE:
 		return
 	var r := maxf(side * 0.17, 14.0)
 	var badge := KitColors.Tone.GREEN if mark == Mark.DONE else KitColors.Tone.RED
+	if mark == Mark.HIDDEN:
+		badge = KitColors.Tone.NAVY
 	var middle := Kit.draw_ball(self, at, r, badge, 0.0, 3.0, 3.0, 3.2)
+	if mark == Mark.HIDDEN:
+		Kit.draw_text(self, get_theme_default_font(), middle, "?", roundi(r * 1.3), KitColors.WHITE, 0)
+		return
 	var u := r * 0.36
 	var strokes: Array[PackedVector2Array] = [PackedVector2Array([middle + Vector2(-1.2, 0.0) * u, middle + Vector2(-0.3, 0.9) * u, middle + Vector2(1.3, -0.9) * u])]
 	if mark == Mark.FELL:
@@ -280,23 +346,3 @@ func _draw_cards() -> void:
 		Kit.fill_round(self, Rect2(-card * 0.5, card).grow(side * 0.07), KitColors.OUTLINE, side * 0.12)
 		Kit.fill_round(self, Rect2(-card * 0.5, card), KitColors.RARITY[i], side * 0.06)
 	draw_set_transform(Vector2.ZERO)
-
-
-# ---------- 畫圖的小工具 ----------
-
-## 一塊有深色描邊的色塊。
-func _shape(points: Array, fill: Color, outline: float) -> void:
-	var packed := PackedVector2Array(points)
-	# 往外長一圈當描邊：點的順序要是逆時針，不然會被當成洞、往裡縮。
-	if Geometry2D.is_polygon_clockwise(packed):
-		packed.reverse()
-	for grown in Geometry2D.offset_polygon(packed, outline, Geometry2D.JOIN_ROUND):
-		draw_colored_polygon(grown, KitColors.OUTLINE)
-	draw_colored_polygon(packed, fill)
-
-
-static func _ellipse(at: Vector2, radius: Vector2) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	for i in 28:
-		points.append(at + Vector2.from_angle(TAU * i / 28.0) * radius)
-	return points

@@ -2,7 +2,7 @@ class_name RunPick
 extends Control
 ## 打贏之後三張牌選一張：點一張會放大、外面多一圈亮邊，另外兩張變暗；再按「拿走」才算，點別張就換。
 ## 牌的上半是烘好的牌面圖（真的角色在出這一招），底是稀有度的顏色加放射線；下半是牌名與一句說明。
-## 左上是走到第幾站，最下面一列是手上已經有的牌。
+## 左上是走到第幾站，最下面一列是手上已經有的牌（跟路線圖同一種大小，RunTile.hand）。
 ## 樣子照 .uiux/介面重做-2026-12-27/B-選牌.png（新介面 Kit），位置是樣張的數字換算過來的。
 
 signal card_picked(id: StringName)
@@ -17,6 +17,8 @@ const GROW_TIME := 0.14
 const CARD_TOP := 116.0
 const BOTTOM_TOP := 564.0
 const TAKE_SIZE := Vector2(258.0, 92.0)
+## 手上的牌那一列跟「拿走」至少隔多遠。
+const HAND_GAP := 20.0
 ## 左上第幾站的圓點：多大、描邊多粗、底下的厚度、彼此隔多遠。
 const DOT_SIDE := 27.0
 const DOT_EDGE := 4.3
@@ -37,6 +39,7 @@ var _cards: Dictionary[StringName, KitCard] = {}
 var _tilts: Dictionary[StringName, float] = {}
 var _title: Control
 var _hand: Control
+var _hand_width := -1.0
 
 
 func _init(run: RunProgress) -> void:
@@ -57,8 +60,6 @@ func _ready() -> void:
 	_title.set_anchors_and_offsets_preset(PRESET_TOP_WIDE)
 	for i in progress.offer.size():
 		_frame.add_child(_make_card(progress.offer[i], TILTS[i] if i < TILTS.size() else 0.0))
-	_hand = _make_hand()
-	_frame.add_child(_hand)
 	take_button = Kit.button("拿走", T.GREEN, TAKE_SIZE, 40)
 	take_button.pressed.connect(func() -> void:
 		if selected != &"":
@@ -100,8 +101,18 @@ func _place() -> void:
 		at += 1
 	take_button.size = TAKE_SIZE
 	take_button.position = Vector2(left + wide - TAKE_SIZE.x, BOTTOM_TOP)
+	# 手上的牌：寬度變了就重排一次（放不放得下名字要看寬度）。牌不到三張時那一排太窄，改從頁面左邊排起。
+	var hand_left := left if count >= RunData.OFFER_COUNT else 0.0
+	var hand_width := take_button.position.x - HAND_GAP - hand_left
+	if not is_equal_approx(_hand_width, hand_width):
+		_hand_width = hand_width
+		if _hand != null:
+			_frame.remove_child(_hand)
+			_hand.queue_free()
+		_hand = RunTile.hand(progress.perks, hand_width, "手上還沒有牌")
+		_frame.add_child(_hand)
 	_hand.reset_size()
-	_hand.position = Vector2(left, BOTTOM_TOP + (TAKE_SIZE.y - _hand.size.y) * 0.5)
+	_hand.position = Vector2(hand_left, BOTTOM_TOP + (TAKE_SIZE.y - _hand.size.y) * 0.5)
 
 
 ## 左上：四顆圓點（走過的亮起來）加「第幾站／共幾站」。
@@ -186,17 +197,3 @@ func _add_art(art: Control, id: StringName) -> void:
 	shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	mask.add_child(shot)
 	shot.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-
-
-## 最下面：手上已經有的牌，小圖加名字。
-func _make_hand() -> Control:
-	var row := HBoxContainer.new()
-	row.mouse_filter = MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", 16)
-	if progress.perks.is_empty():
-		row.add_child(Kit.label("手上還沒有牌", 23, KitColors.SUB_TEXT))
-		return row
-	row.add_child(Kit.label("手上的牌", 23, KitColors.SUB_TEXT))
-	for id in progress.perks:
-		row.add_child(RunTile.named_perk(id))
-	return row
