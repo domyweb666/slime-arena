@@ -17,11 +17,11 @@ const Phase := SignatureMove.Phase
 ## 紅色出現到打到人最少幾秒（差一幀以內算到）。
 const MIN_RED := 0.6
 const FRAME := 0.02
-## 每個頭目：帶的小兵、血、頭目版的招式、聯賽版的招式。
+## 每個頭目：帶的小兵、血、自己的跳斬多痛、頭目版的招式、聯賽版的招式。
 const BOSSES: Dictionary[StringName, Dictionary] = {
-	&"wall": {"helpers": [&"bomber", &"recruit"], "hp": 420, "move": Guard, "league": "res://scripts/elite/moves/guard_move.gd"},
-	&"spear": {"helpers": [&"monkey", &"recruit"], "hp": 420, "move": Throw, "league": "res://scripts/elite/moves/spear_move.gd"},
-	&"champion": {"helpers": [&"recruit", &"recruit"], "hp": 480, "move": Leap, "league": "res://scripts/elite/moves/champion_move.gd"},
+	&"wall": {"helpers": [&"bomber", &"recruit"], "hp": 420, "slash": 35, "move": Guard, "league": "res://scripts/elite/moves/guard_move.gd"},
+	&"spear": {"helpers": [&"monkey", &"recruit"], "hp": 420, "slash": 35, "move": Throw, "league": "res://scripts/elite/moves/spear_move.gd"},
+	&"champion": {"helpers": [&"recruit", &"recruit"], "hp": 400, "slash": 25, "move": Leap, "league": "res://scripts/elite/moves/champion_move.gd"},
 }
 
 var _passes := 0
@@ -84,7 +84,8 @@ func _test_station(id: StringName) -> void:
 	_check(_boss.health.max_hp == want["hp"] and _boss.health.hp == want["hp"], "%s：血 %d" % [who, want["hp"]])
 	var kind := _boss.kind as BossKind
 	_check(kind != null and _boss.signature == kind.move and kind.move.get_script() == want["move"] and kind.move.id == String(id), "%s：招式是頭目版那一支" % who)
-	_check(_boss.stats.slash_damage == BossKind.SLASH_DAMAGE, "%s：自己的跳斬 %d 傷" % [who, BossKind.SLASH_DAMAGE])
+	_check(_boss.stats.slash_damage == want["slash"], "%s：自己的跳斬 %d 傷" % [who, want["slash"]])
+	_check(entry["zone_pace"] <= 0.3, "%s：羅馬場只有四個人，圈比聯賽早縮" % who)
 	_check(_boss.elite_id == String(id) and _boss.kill_worth >= 2, "%s：算頭目（金冠血條、登場牌看這個）" % who)
 	await _frames(3)
 	var tamed := true

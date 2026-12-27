@@ -3,8 +3,11 @@ extends "res://scripts/run/kinds/boss_kind.gd"
 ## 血剩一半把盾往地上一砸，之後盾擊變成一整圈、盾舉得比較短（撞得更勤）。
 
 const Guard := preload("res://scripts/run/kinds/wall_guard.gd")
-## 頭目版改的參數，其他照 EliteData 的鐵牆。他有兩個幫手，所以盾擊比較不痛；紅色最少亮 0.6 秒。
-const CHANGES := {"damage": 20, "red": 0.6}
+## 頭目版改的參數，其他照 EliteData 的鐵牆。他有兩個幫手，所以盾擊比較不痛；紅色最少亮 0.6 秒；盾舉得比聯賽勤。
+const CHANGES := {"damage": 20, "red": 0.6, "wait": Vector2(5.0, 7.0)}
+## 他很重：被打飛、撞飛的距離只有平常的一半（不然靠撞牆的牌幾下就倒）。自己的跳斬比別的頭目痛，因為盾擊很少撞到人。
+const KNOCK_TAKEN := 0.5
+const WALL_SLASH := 35
 ## 換招之後：盾最多舉 2 秒，舉滿 1 秒有人貼到面前就撞。
 const LATE_CHANGES := {"warn": 2.0, "hold_min": 1.0}
 
@@ -23,3 +26,11 @@ func _late_changes() -> Dictionary:
 
 func _on_changed() -> void:
 	(move as Guard).mad = true
+
+
+func _slash_damage() -> int:
+	return WALL_SLASH
+
+
+func knock_taken() -> float:
+	return KNOCK_TAKEN

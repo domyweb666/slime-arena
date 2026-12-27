@@ -36,7 +36,7 @@ func begin() -> void:
 	data["script"] = _move_script()
 	character.remove_child(old)
 	old.free()
-	character.stats.slash_damage = SLASH_DAMAGE
+	character.stats.slash_damage = _slash_damage()
 	move = SignatureMove.create(move_id, data)
 	character.signature = move
 	character.add_child(move)
@@ -78,6 +78,11 @@ func _late_changes() -> Dictionary:
 ## 換招那一刻（參數已經改好）。
 func _on_changed() -> void:
 	pass
+
+
+## 他自己的普通跳斬多痛。
+func _slash_damage() -> int:
+	return SLASH_DAMAGE
 
 
 # ---------- 共用 ----------

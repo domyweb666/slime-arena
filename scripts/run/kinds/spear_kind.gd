@@ -5,6 +5,8 @@ extends "res://scripts/run/kinds/boss_kind.gd"
 const Throw := preload("res://scripts/run/kinds/spear_throw.gd")
 ## 頭目版改的參數，其他照 EliteData 的獵人。他有兩個幫手，所以矛比較不痛。
 const CHANGES := {"damage": 25}
+## 自己的跳斬比別的頭目痛：他大半時間空著手在撿矛。
+const SPEAR_SLASH := 35
 
 
 func _move_script() -> GDScript:
@@ -17,3 +19,7 @@ func _changes() -> Dictionary:
 
 func _on_changed() -> void:
 	(move as Throw).mad = true
+
+
+func _slash_damage() -> int:
+	return SPEAR_SLASH

@@ -5,7 +5,8 @@ extends "res://scripts/run/kinds/boss_kind.gd"
 const Leap := preload("res://scripts/run/kinds/champion_leap.gd")
 ## 頭目版改的參數，其他照 EliteData 的冠軍。他有兩個幫手，所以每一下比較不痛；第一個紅圈最少亮 0.6 秒。
 ## wave_gap 是換招後兩圈震波中間預告幾秒。
-const CHANGES := {"damage": 20, "wave_damage": 15, "warn": 0.6, "wave_gap": 0.7}
+## 出招隔得比聯賽久一點（10～14 秒）：三連跳加震波一輪就很長，太密會沒有空檔打他。
+const CHANGES := {"damage": 20, "wave_damage": 15, "warn": 0.6, "wave_gap": 0.7, "wait": Vector2(10.0, 14.0)}
 
 
 func _move_script() -> GDScript:
