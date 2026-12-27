@@ -12,6 +12,14 @@ const BEHAVIORS: Dictionary[StringName, String] = {
 	&"big": "res://scripts/run/kinds/big_kind.gd",
 	&"monkey": "res://scripts/run/kinds/monkey_kind.gd",
 	&"lancer": "res://scripts/run/kinds/lancer_kind.gd",
+	# 第二段的七種：先是空的（照新兵打；帶隊的人與頭目的招式先用舊聯賽的），做頭目的人填。
+	&"net": "res://scripts/run/kinds/net_kind.gd",
+	&"spin": "res://scripts/run/kinds/spin_kind.gd",
+	&"crack": "res://scripts/run/kinds/crack_kind.gd",
+	&"triple": "res://scripts/run/kinds/triple_kind.gd",
+	&"wall": "res://scripts/run/kinds/wall_kind.gd",
+	&"spear": "res://scripts/run/kinds/spear_kind.gd",
+	&"champion": "res://scripts/run/kinds/champion_kind.gd",
 }
 
 var id := &""

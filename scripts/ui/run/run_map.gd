@@ -1,6 +1,7 @@
 class_name RunMap
 extends Control
-## 路線圖：最上面一排是「回主畫面」、標題、血與頭盔；左邊是四站由左到右一屏看完，下面一列手上的牌；
+## 路線圖：最上面一排是「回主畫面」、標題、血與頭盔；左邊是八站由左到右一屏看完，下面一列手上的牌；
+## （八站是 2026-12-28 先縮小圖示擠進原本的版面，只求能用；正式的八站版面另外做。站的內容問 progress.route()、progress.lineup()。）
 ## 右邊一塊面板寫點到的那一站（對手、規則、贏了拿什麼），下面一顆「進場」。
 ## 能去的站是黃的、會動；走過的是綠的、打勾，路變成實線；沒走的那條變暗。還去不了的站也點得開來看，只是不能進場。
 ## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）。
@@ -14,8 +15,8 @@ const HOME_SIZE := Vector2(176.0, 70.0)
 const HP_SIZE := Vector2(224.0, 38.0)
 const SIDE_WIDTH := 404.0
 const ENTER_HEIGHT := 92.0
-const NODE_SIDE := 112.0
-const BOSS_SIDE := 176.0
+const NODE_SIDE := 84.0
+const BOSS_SIDE := 120.0
 const PORTRAIT_SIDE := 64.0
 const PORTRAIT_EDGE := 3.0
 const FOE_WIDTH := 78.0
@@ -29,10 +30,11 @@ const HEART_PICTURE := preload("res://assets/ui/icon_heart.png")
 ## 最下面手上的牌那一列多高。
 const HAND_HEIGHT := 66.0
 ## 每一站在地圖上的橫向位置，跟同一站有兩條路時上下各在哪（都是比例，地圖不含最下面那一列）。
-const COLUMNS: Array[float] = [0.17, 0.41, 0.645, 0.87]
+const FIRST_COLUMN := 0.08
+const LAST_COLUMN := 0.925
 const ROWS: Array[float] = [0.24, 0.72]
 const MIDDLE := 0.48
-const START_AT := Vector2(0.025, 0.48)
+const START_AT := Vector2(0.012, 0.48)
 const NAME_GAP := 10.0
 const SKIPPED := Color(1.0, 1.0, 1.0, 0.4)
 const PULSE_SPEED := 4.0
@@ -99,9 +101,7 @@ func select(id: StringName) -> void:
 	var can_go := id in buttons
 	enter_button.disabled = not can_go
 	enter_button.text = "進場"
-	if can_go and progress.state == RunProgress.State.FIGHT:
-		enter_button.text = "重打這場"
-	elif can_go and not RunData.is_fight(RunData.station(id)):
+	if can_go and RunData.station(id)["kind"] == RunData.StationKind.REST:
 		enter_button.text = "休息"
 	for other in _icons:
 		_icons[other].selected = other == id
@@ -158,7 +158,7 @@ func _make_sheet() -> Control:
 	_rome = _make_rome()
 	_sheet.add_child(_rome)
 	var open := progress.choices()
-	for entry in RunData.STATIONS:
+	for entry in _stations():
 		_add_station(entry, open.any(func(other: Dictionary) -> bool: return other["id"] == entry["id"]))
 	if not progress.notice.is_empty():
 		var notice := RunScreen.notice_label(progress.notice)
@@ -249,7 +249,7 @@ func _add_station(entry: Dictionary, can_go: bool) -> void:
 		icon.tone = T.GRAY
 	elif can_go and not boss:
 		icon.tone = T.YELLOW
-	var words := Kit.plate(entry["name"], T.WHITE if can_go else T.DARK, 24 if boss else 22)
+	var words := Kit.plate(entry["name"], T.WHITE if can_go else T.DARK, 18)
 	_sheet.add_child(words)
 	_names[id] = words
 	if skipped:
@@ -260,7 +260,7 @@ func _add_station(entry: Dictionary, can_go: bool) -> void:
 func _place_stations() -> void:
 	_rome.size = ROME_SIZE
 	_rome.position = Vector2(_sheet.size.x - ROME_SIZE.x, 0.0)
-	for entry in RunData.STATIONS:
+	for entry in _stations():
 		var id: StringName = entry["id"]
 		var side := _side_of(entry)
 		var button: TouchButton = buttons[id] if id in buttons else peeks[id]
@@ -281,22 +281,30 @@ func _map_size() -> Vector2:
 	return Vector2(_sheet.size.x, _sheet.size.y - HAND_HEIGHT - RunScreen.GAP)
 
 
+## 這一趟的每一站（八站，有岔路的那幾站兩筆）。
+func _stations() -> Array[Dictionary]:
+	var all: Array[Dictionary] = []
+	for step in range(1, RunData.STEPS + 1):
+		all.append_array(progress.lineup(step))
+	return all
+
+
 func _center_of(entry: Dictionary) -> Vector2:
 	var step: int = entry["step"]
-	var row := RunData.choices(step).find(entry)
-	var y := MIDDLE if RunData.choices(step).size() == 1 else ROWS[row]
-	return Vector2(COLUMNS[step - 1], y) * _map_size()
+	var y := MIDDLE if progress.lineup(step).size() == 1 else ROWS[entry["lane"]]
+	var x := lerpf(FIRST_COLUMN, LAST_COLUMN, (step - 1.0) / (RunData.STEPS - 1.0))
+	return Vector2(x, y) * _map_size()
 
 
 ## 路：走過的是黃色實線，現在能走的是白色虛線，還沒走到的是紫色虛線，沒走的那條只剩淡淡的。
 func _draw_sheet() -> void:
 	var start := START_AT * _map_size()
-	for entry in RunData.STATIONS:
+	for entry in _stations():
 		var step: int = entry["step"]
 		if step == 1:
 			_draw_road(start, 12.0, entry, true)
 			continue
-		for before in RunData.choices(step - 1):
+		for before in progress.lineup(step - 1):
 			var on_way: bool = progress.path.size() < step - 1 or progress.path[step - 2] == before["id"]
 			_draw_road(_center_of(before), _side_of(before) * 0.5, entry, on_way, before)
 	Kit.draw_ball(_sheet, start, 12.0, T.YELLOW, 0.0, 3.0, 3.0, 3.2)
@@ -370,8 +378,6 @@ func _fill_station(entry: Dictionary) -> void:
 		state = "走過了"
 	elif not entry["id"] in buttons:
 		state = "沒走這條" if entry["step"] <= progress.path.size() else "還沒走到"
-	elif progress.state == RunProgress.State.FIGHT:
-		state = "上次打到一半"
 	var head := HBoxContainer.new()
 	head.mouse_filter = MOUSE_FILTER_IGNORE
 	head.add_theme_constant_override(&"separation", RunScreen.GAP)
@@ -381,8 +387,12 @@ func _fill_station(entry: Dictionary) -> void:
 	head.add_child(tag)
 	head.add_child(RunScreen.ink_label(state, 20, RunScreen.INK_SUB))
 	_add_words(entry["name"], 40, KitColors.OUTLINE)
-	if not RunData.is_fight(entry):
+	if entry["kind"] == RunData.StationKind.REST:
 		_fill_rest(entry)
+		return
+	# 商人、怪事：先只寫一句話，細節進去才看得到。
+	if not RunData.is_fight(entry):
+		_add_words(entry["line"], 22, KitColors.OUTLINE)
 		return
 	var people := "連你 %d 個人，各打各的" % entry["fighters"]
 	if entry["allied"]:
@@ -392,7 +402,7 @@ func _fill_station(entry: Dictionary) -> void:
 	_add_words(entry["line"], 22, KitColors.OUTLINE)
 	_side.add_child(_rule())
 	if entry["kind"] == RunData.StationKind.BOSS:
-		_add_reward(RunScreen.picture(WIN_PICTURE, Vector2.ONE * REWARD_SIDE), "打贏就走完這一趟")
+		_add_reward(RunScreen.picture(WIN_PICTURE, Vector2.ONE * REWARD_SIDE), "打贏就走完這一趟" if entry["step"] == RunData.STEPS else "打贏補滿血")
 		_add_reward(RunScreen.picture(RunTile.HELMET, Vector2.ONE * REWARD_SIDE), "打倒%s拿 %d 個頭盔" % [entry["name"], RunData.LOOT_BOSS])
 		return
 	_add_reward(RunTile.create(RunTile.Show.CARDS, &"", Vector2.ONE * REWARD_SIDE), "選一張牌，保證有稀有" if entry["rare"] else "三張牌選一張")

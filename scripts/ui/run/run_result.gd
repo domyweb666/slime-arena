@@ -8,9 +8,9 @@ signal home_requested
 
 const T := KitColors.Tone
 const PANEL_WIDTH := 900.0
-const STATION_SIDE := 88.0
-const STOP_WIDTH := 112.0
-const ROAD_WIDTH := 52.0
+const STATION_SIDE := 60.0
+const STOP_WIDTH := 78.0
+const ROAD_WIDTH := 22.0
 const NUMBER_SIDE := 52.0
 const AGAIN_SIZE := Vector2(380.0, 100.0)
 const HOME_SIZE := Vector2(236.0, 84.0)
@@ -40,6 +40,8 @@ func _ready() -> void:
 	inside.mouse_filter = MOUSE_FILTER_IGNORE
 	inside.add_theme_constant_override(&"separation", 18)
 	panel.add_child(inside)
+	if progress.left_mid_fight:
+		RunScreen.add_line(inside, "上次打到一半就關掉遊戲，算放棄這一趟", 22, RunScreen.INK_SUB)
 	inside.add_child(_make_road())
 	inside.add_child(_make_numbers())
 	inside.add_child(_make_cards())
@@ -66,11 +68,11 @@ func _fell_at() -> String:
 	return "第 %d 站" % progress.step() + ("　" + fights[0]["name"] if fights.size() == 1 else "")
 
 
-static func _fights_at(step: int) -> Array[Dictionary]:
-	return RunData.choices(step).filter(RunData.is_fight)
+func _fights_at(step: int) -> Array[Dictionary]:
+	return progress.lineup(step).filter(RunData.is_fight)
 
 
-## 四站排一排：走過的是綠的、打勾，倒下的是紅的、打叉，沒走到的是灰的、寫第幾站。
+## 八站排一排：走過的是綠的、打勾，倒下的是紅的、打叉，沒走到的是灰的、寫第幾站。
 func _make_road() -> Control:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
@@ -115,7 +117,7 @@ func _make_stop(step: int, passed: bool, fell: bool) -> Control:
 	box.add_child(icon)
 	if known and (passed or fell):
 		words = entry["name"]
-	box.add_child(RunScreen.ink_label(words, 22, KitColors.OUTLINE if passed or fell else RunScreen.INK_SUB))
+	box.add_child(RunScreen.ink_label(words, 18, KitColors.OUTLINE if passed or fell else RunScreen.INK_SUB))
 	return box
 
 

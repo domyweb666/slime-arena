@@ -61,7 +61,7 @@ func _process(delta: float) -> void:
 	var first: AIController = null
 	if not full and _gap_left <= 0.0:
 		for ai in mates:
-			if ai not in busy and ai._character.kind != null and ai._character.kind.id != &"bull" and (first == null or _waited_since(ai) < _waited_since(first)):
+			if ai not in busy and ai._character.kind != null and not RunData.is_boss_kind(ai._character.kind.id) and (first == null or _waited_since(ai) < _waited_since(first)):
 				first = ai
 	for ai in mates:
 		if ai in busy or ai == first:

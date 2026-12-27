@@ -100,7 +100,7 @@ func _run() -> void:
 # ---------- 不用開場景的 ----------
 
 func _test_table() -> void:
-	_check(range(1, RunData.STEPS + 1).map(func(step: int) -> int: return RunData.choices(step).size()) == [1, 2, 2, 1], "四站，二、三站是二選一")
+	_check(RunData.draw_route(1, &"wall").map(func(open: Array) -> int: return open.size()) == [1, 2, 2, 1, 2, 2, 2, 1], "八站，二、三、五、六、七站是二選一")
 	for entry in RunData.STATIONS:
 		if not RunData.is_fight(entry):
 			continue
@@ -161,7 +161,8 @@ func _test_progress() -> void:
 	_check(RunProgress.playing and not CareerProgress.playing and not LeagueProgress.playing, "其他玩法的旗標關掉")
 	_check(MatchRules.next.fighter_count == 3 and MatchRules.next.lives == 1 and not MatchRules.next.classic_pickups and MatchRules.next.crowd_drops, "沙坑 3 人、一條命、沒有問號箱、觀眾會丟東西")
 	var again := RunProgress.load_saved()
-	_check(again.state == RunProgress.State.FIGHT and again.hp == most and again.choices().map(func(e: Dictionary) -> StringName: return e["id"]) == [&"sand"], "打到一半關掉：回來只能重打那一場，血是進場前的")
+	_check(again.state == RunProgress.State.RESULT and not again.won and again.left_mid_fight and again.choices().is_empty(), "打到一半關掉：回來這一趟已經結束（細節在 route 那一組測）")
+	run.save()
 	run.finish_fight(true, 60, 2, 2)
 	_check(run.state == RunProgress.State.PICK and run.hp == 60 + roundi(most * 0.15) and run.offer.size() == 3 and run.helmets == 2, "贏了：剩的血帶著、補 15%、三張牌、頭盔入袋")
 	again = RunProgress.load_saved()
@@ -177,10 +178,12 @@ func _test_progress() -> void:
 	_check(run.enter(&"rest") and run.state == RunProgress.State.MAP and run.step() == 4 and run.hp == 20 + roundi(most * 0.4) and run.offer.is_empty(), "休息：補 40%，不打、不給牌，直接到第四站")
 	run.enter(&"boss")
 	run.finish_fight(true, 5, 5, 3)
-	_check(run.state == RunProgress.State.RESULT and run.won and run.path.size() == 4 and run.helmets_total == 12 and run.runs == 1 and run.offer.is_empty(), "打贏頭目：這一趟贏了")
-	_check(RunProgress.load_saved().won and RunProgress.load_saved().choices().is_empty(), "結算也存著")
+	_check(run.state == RunProgress.State.BOON and not run.won and run.path.size() == 4 and run.helmets_total == 12 and run.offer.is_empty() and run.hp == most, "打贏瘋牛：補滿血，不選牌、改選強化")
+	_check(RunProgress.load_saved().state == RunProgress.State.BOON and RunProgress.load_saved().boon_offer() == run.boon_offer(), "還沒選強化就關掉：同一組三個")
+	_check(run.pick_boon(run.boon_offer()[0]) and run.state == RunProgress.State.MAP and run.step() == 5 and run.bosses_beaten == ([&"bull"] as Array[StringName]), "選了強化：往第 5 站，瘋牛記成打倒過")
 	run.start_again()
 	_check(run.state == RunProgress.State.MAP and run.path.is_empty() and run.perks.is_empty() and run.hp == most and run.helmets == 0 and run.helmets_total == 12, "再來一趟：從頭開始，頭盔總數留著")
+	_check(run.boon == &"" and run.bosses_beaten == ([&"bull"] as Array[StringName]), "再來一趟：強化沒了，打倒過的頭目留著")
 	run.enter(&"sand")
 	run.finish_fight(false, 0, 1, 1)
 	_check(run.state == RunProgress.State.RESULT and not run.won and run.helmets_total == 13 and RunProgress.load_saved().state == RunProgress.State.RESULT, "輸了：一趟結束，打倒人的頭盔留著")
@@ -188,15 +191,18 @@ func _test_progress() -> void:
 
 func _test_broken_saves() -> void:
 	var values := {
-		"version": "1", "run_seed": "5", "hp": "80", "helmets": "2", "takedowns": "2", "helmets_total": "9", "runs": "1", "won": "false", "state": "0",
+		"version": "2", "run_seed": "5", "hp": "80", "helmets": "2", "takedowns": "2", "helmets_total": "9", "runs": "1", "won": "false", "state": "0",
 		"station": "\"\"", "path": "[\"sand\"]", "perks": "[\"wall_hurt\"]", "offer": "[]",
+		"boon": "\"\"", "final_boss": "\"wall\"", "bet": "false", "next_drum": "false", "next_helper": "false",
+		"bosses_beaten": "[]", "stories": "[]", "bought": "[]", "shop_cards": "[]",
 	}
 	var cases := {
 		"好的": {}, "不是設定檔": null, "版本": {"version": "9"}, "血是 0": {"hp": "0"}, "血是字": {"hp": "\"a\""}, "狀態": {"state": "7"},
 		"站跳過": {"path": "[\"pit\"]"}, "不認得的站": {"path": "[\"moon\"]"}, "不認得的牌": {"perks": "[\"god\"]"},
 		"牌太多": {"perks": "[\"wall_hurt\", \"crash_hurt\"]"}, "牌重複": {"perks": "[\"wall_hurt\", \"wall_hurt\"]"}, "選牌卻沒牌": {"state": "2"},
 		"沒走完卻贏了": {"state": "3", "won": "true"}, "在打不存在的站": {"state": "1", "station": "\"boss\""}, "在打休息": {"state": "1", "station": "\"rest\""},
-		"頭盔對不上": {"helmets": "50"}, "少一欄": {"offer": ""},
+		"少一欄": {"offer": ""}, "不認得的強化": {"boon": "\"boon_fly\""}, "還沒打瘋牛卻有強化": {"boon": "\"boon_chain\""}, "不認得的頭目": {"final_boss": "\"bull\""},
+		"不在商人站卻有買東西": {"bought": "[\"drum\"]"}, "賭注不是是或否": {"bet": "3"}, "沒看過的故事": {"stories": "[\"moon\"]"},
 	}
 	for name_: String in cases:
 		_clean()
@@ -257,7 +263,18 @@ func _test_full_run() -> void:
 	_check(bull.elite_id == "bull" and bull.health.max_hp == 420 and bull.signature != null and bull.kind.id == &"bull", "頭目：瘋牛，血 420，有招式")
 	_check(gm.player.team != 0 and bull.team == gm.characters[2].team and bull.team == gm.characters[3].team and bull.is_foe(gm.player) and not bull.is_foe(gm.characters[2]), "頭目跟小兵同一隊")
 	screen = await _win(gm)
-	_check(screen.page is RunResult and run.won and run.path.size() == 4, "打贏頭目：一趟結算")
+	_check(screen.page is RunBoon and not run.won and run.path.size() == 4 and run.hp == run.max_hp(), "打贏瘋牛：補滿血，到選強化那一頁")
+	var boons := screen.page as RunBoon
+	var boon_id: StringName = boons.buttons.keys()[1]
+	await _press(boons.buttons[boon_id], "第二個強化")
+	_check(screen.page is RunMap and run.boon == boon_id and run.step() == 5, "選了強化：回路線圖，往第 5 站")
+	var fifth: Dictionary = run.lineup(5)[0]
+	await _go(screen, fifth["id"], fifth["name"])
+	gm = await _match()
+	_check(is_equal_approx(ArenaBounds.half.x, 10.0) and gm.player.inventory.has_book(RunData.boon(boon_id)["book"]) and not gm.characters[1].inventory.has_book(RunData.boon(boon_id)["book"]), "第 5 站：木造場地，強化帶進場、只有自己有")
+	_take_down(gm.player, gm.characters[1])
+	screen = await _screen()
+	_check(screen.page is RunResult and not run.won and run.path.size() == 4, "倒在第 5 站：一趟結算")
 	await _press((screen.page as RunResult).again_button, "「再來一趟」")
 	_check(screen.page is RunMap and run.step() == 1 and run.perks.is_empty(), "再來一趟：回第一站")
 	await _go(screen, &"sand", "沙坑")

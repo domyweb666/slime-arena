@@ -15,7 +15,7 @@ var _gm: GameManager
 
 func _run() -> void:
 	_check(RunProgress.path_for_run() == RunProgress.TEST_PATH, "測試用另一個存檔")
-	_check(RunData.PERKS.map(func(entry: Dictionary) -> StringName: return entry["id"]) == Array(ALL), "八張牌都測到")
+	_check(RunData.open_perks([]).map(func(entry: Dictionary) -> StringName: return entry["id"]) == Array(ALL), "做好的牌都測到")
 	if SHOTS_FLAG in OS.get_cmdline_user_args():
 		await _shoot_all()
 	else:

@@ -390,6 +390,10 @@ func _spawn_character(
 		character.health.hp = run.hp
 		for id in run.perks:
 			character.perks.add(id)
+		Boons.apply(character, run.boon)
+		# 商人或怪事給的戰鼓：這一場開打的前幾次跳斬不用等。
+		if run.next_drum:
+			character.slash.grant_free(int(RunData.drop(&"drum")["slashes"]))
 	characters.append(character)
 	return character
 

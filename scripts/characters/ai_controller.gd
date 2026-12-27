@@ -208,6 +208,8 @@ func _process(delta: float) -> void:
 		_character.slash.cancel_aim()
 		_set_move(_by_priority(Vector3.ZERO, _zone_return_direction(), Vector3.ZERO))
 		return
+	if _jump_over_sweep(delta):
+		return
 	var dodge_move := _dodge_direction(delta)
 	if _jump_out_of_danger(dodge_move) or _jump_out_of_crowd():
 		return
@@ -348,6 +350,35 @@ func _dodge_move_direction(delta: float) -> Vector3:
 			return Vector3.ZERO
 		return move.area.way_out(here)
 	return Vector3.ZERO
+
+
+var _sweep_hazard: Hazard
+var _sweep_id := 0
+var _will_jump_sweep := false
+var _sweep_delay := 0.0
+
+
+## 機關有東西貼著地掃過來（Hazard.sweep_reaches_in，滾木、衝出來的牛）：每掃一次擲一次骰子，反應時間過後，等快掃到才原地跳起來。
+## 跟躲冠軍震波是同一套算法。沒有這種機關就什麼都不做。
+func _jump_over_sweep(delta: float) -> bool:
+	var here := _character.global_position
+	for node in get_tree().get_nodes_in_group(Hazard.GROUP):
+		var hazard := node as Hazard
+		var sweep_in := hazard.sweep_reaches_in(here)
+		if sweep_in == INF:
+			continue
+		if hazard != _sweep_hazard or hazard.sweep_id() != _sweep_id:
+			_sweep_hazard = hazard
+			_sweep_id = hazard.sweep_id()
+			_will_jump_sweep = randf() < _profile.dodge_chance + MOVE_DODGE_BONUS
+			_sweep_delay = _profile.dodge_reaction
+		_sweep_delay -= delta
+		if not _will_jump_sweep or _sweep_delay > 0.0 or not _character.can_slash():
+			return false
+		if sweep_in > _character.slash.next_windup_time() + WAVE_AIR_AHEAD:
+			return false
+		return _character.slash.release_toward(_landing_inside_zone(here + _character.facing) - here)
+	return false
 
 
 # ---------- 趁人落地收招 ----------
@@ -557,6 +588,9 @@ func _is_hole(point: Vector3) -> bool:
 ## 預判：目標現在的位置＋他的速度 × 我跳過去要花的時間 × 預判程度。
 ## 目標正在跳斬：地上看得到他的落點圈，看到（反應時間）之後就瞄他會落下來的地方。
 func _predicted_position(distance: float) -> Vector3:
+	# 他留了假人：以為他還站在那裡。
+	if _target.lure_point != Vector3.INF:
+		return _target.lure_point
 	if _target.blocks_from(_character.global_position):
 		return _target.global_position - _target.facing * BEHIND_SHIELD
 	var lead_time := _character.slash.lead_time_for(distance)
@@ -595,7 +629,7 @@ func _update_target(delta: float) -> void:
 
 ## 這個人多適合當目標，換算成「離我幾公尺」，越小越好。
 func _target_score(other: SlimeCharacter, previous: SlimeCharacter) -> float:
-	var score := _character.flat_distance_to(other.global_position)
+	var score := _character.flat_distance_to(other.global_position) - other.target_pull
 	score -= _profile.low_hp_weight * (1.0 - other.health.ratio())
 	if _is_cooling_down(other):
 		score -= _profile.punish_weight

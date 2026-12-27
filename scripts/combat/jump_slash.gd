@@ -460,6 +460,7 @@ func _start_cast(target: Vector3) -> void:
 	_cast_area = _character.kind.landing_area(cast_target) if _character.kind != null else null
 	_character.state = SlimeCharacter.State.WINDUP
 	GameEvents.slash_started.emit(_character, cast_target)
+	_character.perks.on_takeoff(_cast_start, cast_target)
 
 
 func _land() -> void:

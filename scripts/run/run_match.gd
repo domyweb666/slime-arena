@@ -1,10 +1,12 @@
 class_name RunMatch
 extends Node
 ## 「打進羅馬」的一場：數玩家打倒人拿到幾個頭盔，分出勝負的那一刻把輸贏、剩幾滴血寫回 RunProgress。
-## 只聽 MatchManager，不改任何規則。打到一半從暫停選單回主畫面是放棄（give_up，照倒下記）；App 被整個關掉才什麼都不記。
+## 只聽 MatchManager，不改任何規則。打到一半從暫停選單回主畫面是放棄（give_up，照倒下記）；App 被整個關掉也算放棄，下次開遊戲 RunProgress 讀檔時記。
 
 ## 多拿了 gained 個。from 是被打倒的那個人；贏了站上多給的是 null。
 signal loot_gained(gained: int, from: SlimeCharacter)
+## 這一場的勝負已經寫回進度了（run.state 已經是下一步：選牌、選強化、結算）。成就、頭目站的慶祝接這個。
+signal finished(victory: bool)
 
 var run: RunProgress
 ## 這一場是哪一站（RunData.STATIONS 的一筆）。
@@ -49,3 +51,4 @@ func _record(winner: SlimeCharacter) -> void:
 	if victory and station["helmets"] > 0:
 		loot_gained.emit(station["helmets"], null)
 	run.finish_fight(victory, maxi(_player.health.hp, _hp_before_sudden), loot, _player.takedowns)
+	finished.emit(victory)

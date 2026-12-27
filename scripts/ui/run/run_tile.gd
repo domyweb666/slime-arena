@@ -97,6 +97,9 @@ static func station_look(entry: Dictionary) -> StringName:
 		return &"rest"
 	if entry["kind"] == RunData.StationKind.BOSS:
 		return &"boss"
+	# 商人、怪事還沒有自己的圖示，先畫成一般的樣子（頭盔）。
+	if not RunData.is_fight(entry):
+		return &"fight"
 	if entry["rare"]:
 		return &"hard"
 	for hazard: StringName in [&"pit", &"spikes"]:

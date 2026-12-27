@@ -135,6 +135,17 @@ func on_kill(_victim: SlimeCharacter) -> void:
 	pass
 
 
+## 我起跳了（JumpSlash 開始這一下的那一刻，還在地上）。from 是起跳點，target 是落點。
+func on_takeoff(_from: Vector3, _target: Vector3) -> void:
+	pass
+
+
+## 我（拿牌的人）快被 attacker 這一下打倒了（damage 會把血扣光；attacker 可以是 null）。回傳 true 就是這一下不算：不扣血、不擊飛。
+## 跳斬、招式、撞人、炸彈都會問；毒圈、掉進洞不問。要一場只擋一次自己記。
+func blocks_death(_attacker: SlimeCharacter, _damage: int) -> bool:
+	return false
+
+
 ## 我的跳斬落地、打完人了（沒打中 victims 是空的）。被打中的人從這一刻開始飛。
 func on_landed(_center: Vector3, victims: Array[SlimeCharacter]) -> void:
 	if owned.is_empty():

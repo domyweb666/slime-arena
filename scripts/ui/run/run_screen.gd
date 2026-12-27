@@ -1,6 +1,7 @@
 class_name RunScreen
 extends Node3D
-## 「打進羅馬」的主場景：後面是真的沙坑，前面照進度（RunProgress.state）換頁：路線圖、選牌、休息、結算。這裡只管流程與換場景。
+## 「打進羅馬」的主場景：後面是真的場地（這一站在哪個場地就是哪個），前面照進度（RunProgress.state）換頁：
+## 路線圖、選牌、選強化、休息、商人、怪事、故事、結算。這裡只管流程與換場景，每一頁長什麼樣在各自的檔。
 ## 畫面是新介面（Kit，2026-12-27 B 粗描邊卡通）；最下面幾個 static 是各頁共用的小東西。
 ## 對戰打完、開始畫面按「打進羅馬」都回到這裡。
 
@@ -16,7 +17,7 @@ const GAP_LARGE := 20
 const INK_SUB := KitColors.CARD_TEXT
 
 var progress: RunProgress
-## 現在這一頁：RunMap、RunPick、RunRest 或 RunResult。
+## 現在這一頁：RunMap、RunPick、RunBoon、RunRest、RunShop、RunEvent、RunStory 或 RunResult。
 var page: Control
 
 var _canvas: CanvasLayer
@@ -24,7 +25,7 @@ var _canvas: CanvasLayer
 
 func _ready() -> void:
 	progress = RunProgress.current()
-	ArenaBounds.set_diameter(RunData.ARENA_DIAMETER)
+	ArenaBounds.set_diameter(RunData.venue_at(progress.step())["diameter"])
 	add_child(ARENA_SCENE.instantiate())
 	var camera_rig := CameraRig.new()
 	camera_rig.name = "CameraRig"
@@ -38,11 +39,33 @@ func _ready() -> void:
 
 ## 照現在的進度換一頁。
 func show_page() -> void:
+	# 該放故事就先放（每段只放第一次）；故事頁還沒做好（RunStory.READY）就不放、也不記成看過。
+	var story := progress.pending_story()
+	if RunStory.READY and story != &"":
+		var told := RunStory.new(story)
+		told.done.connect(func() -> void:
+			progress.mark_story(story)
+			show_page()
+		)
+		_swap(told)
+		return
 	match progress.state:
 		RunProgress.State.PICK:
 			var pick := RunPick.new(progress)
 			pick.card_picked.connect(_on_card_picked)
 			_swap(pick)
+		RunProgress.State.BOON:
+			var boons := RunBoon.new(progress)
+			boons.boon_picked.connect(_on_boon_picked)
+			_swap(boons)
+		RunProgress.State.SHOP:
+			var shop := RunShop.new(progress)
+			shop.closed.connect(_on_shop_closed)
+			_swap(shop)
+		RunProgress.State.EVENT:
+			var happened := RunEvent.new(progress)
+			happened.option_chosen.connect(_on_event_chosen)
+			_swap(happened)
 		RunProgress.State.RESULT:
 			var result := RunResult.new(progress)
 			result.again_requested.connect(func() -> void:
@@ -70,18 +93,42 @@ func _on_station_chosen(id: StringName) -> void:
 	if not progress.enter(id):
 		push_error("[RunScreen] 現在不能去這一站：%s" % id)
 		return
-	if progress.state == RunProgress.State.FIGHT:
-		_change(MATCH_SCENE_PATH)
-	else:
-		# 不用打的站只有休息：血已經補好，先給他看補了多少再回路線圖。
-		var rest := RunRest.new(progress)
-		rest.closed.connect(show_page)
-		_swap(rest)
+	match progress.state:
+		RunProgress.State.FIGHT:
+			_change(MATCH_SCENE_PATH)
+		RunProgress.State.SHOP, RunProgress.State.EVENT:
+			show_page()
+		_:
+			# 休息：血已經補好，先給他看補了多少再回路線圖。
+			var rest := RunRest.new(progress)
+			rest.closed.connect(show_page)
+			_swap(rest)
 
 
 func _on_card_picked(id: StringName) -> void:
 	if not progress.pick(id):
 		push_error("[RunScreen] 這張牌不能拿：%s" % id)
+		return
+	show_page()
+
+
+func _on_boon_picked(id: StringName) -> void:
+	if not progress.pick_boon(id):
+		push_error("[RunScreen] 這個強化不能拿：%s" % id)
+		return
+	show_page()
+
+
+func _on_shop_closed() -> void:
+	if not progress.leave_shop():
+		push_error("[RunScreen] 不在商人站，沒辦法離開")
+		return
+	show_page()
+
+
+func _on_event_chosen(option: int, card: StringName) -> void:
+	if not progress.choose_event(option, card):
+		push_error("[RunScreen] 怪事的這個選項不能選：%d" % option)
 		return
 	show_page()
 

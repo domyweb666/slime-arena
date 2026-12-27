@@ -39,6 +39,10 @@ var elite_id := ""
 var team := 0
 ## 哪一種對手（RunData.KINDS 的 id），造型看這個；沒有就是一般大劍客。EnemyKind.apply 填，加進場景之前設好。
 var foe_kind: StringName = &""
+## 電腦多愛打他：挑目標時當成近這麼多公尺（AIController._target_score）。平常是 0；懸賞戴金冠的人會有。
+var target_pull := 0.0
+## 電腦以為他站在這裡：瞄他的時候改瞄這一點（AIController._predicted_position）。平常是 INF；留了假人的人會有。
+var lure_point := Vector3.INF
 ## 死過幾次（用掉幾條命）。
 var deaths := 0
 ## 對戰結束後鎖住操作。
@@ -297,7 +301,7 @@ func receive_hit(
 	attacker: SlimeCharacter, damage: int, push_direction: Vector3,
 	knock_distance := -1.0, crash_from: SlimeCharacter = null, crash_depth := 0
 ) -> bool:
-	if not is_alive():
+	if not is_alive() or _cheats_death(attacker, damage):
 		return false
 	var armored := is_armored()
 	if not armored:
@@ -318,9 +322,14 @@ func receive_hit(
 	return lethal
 
 
+## 這一下會把血扣光，而且手上的牌說不算（Perks.blocks_death，例如「擋下致命一擊」）。沒牌一律是 false。
+func _cheats_death(attacker: SlimeCharacter, damage: int) -> bool:
+	return damage >= health.hp and perks.blocks_death(attacker, damage)
+
+
 ## 被只扣血、不推人的招式打中（撒網、裂縫、旋風）：不打斷他正在做的事。回傳這一下是否致命。
 func receive_light_hit(attacker: SlimeCharacter, damage: int, push_direction: Vector3) -> bool:
-	if not is_alive():
+	if not is_alive() or _cheats_death(attacker, damage):
 		return false
 	var lethal := health.take_damage(damage)
 	visual.flash()
@@ -651,7 +660,7 @@ func stand_at(point: Vector3, look_at: Vector3) -> void:
 ## 被突然死亡的炸彈炸到（SuddenDeath 呼叫）。沒有攻擊者：往外炸飛＋扣血，扣到死也不算任何人的擊殺。
 ## 無敵中不扣。push_direction 是從爆炸中心往外的方向。
 func take_bomb_hit(damage: int, push_direction: Vector3) -> void:
-	if not is_alive() or is_invulnerable():
+	if not is_alive() or is_invulnerable() or _cheats_death(null, damage):
 		return
 	var armored := is_armored()
 	if not armored:

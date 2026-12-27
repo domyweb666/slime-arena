@@ -9,6 +9,13 @@ const GROUP := &"hazards"
 const SCRIPTS: Dictionary[StringName, String] = {
 	&"spikes": "res://scripts/arena/hazards/spikes.gd",
 	&"pit": "res://scripts/arena/hazards/pit.gd",
+	# 第二段的六種規則：先是空的（什麼都不做），做規則的人填。
+	&"brazier": "res://scripts/arena/hazards/brazier.gd",
+	&"log": "res://scripts/arena/hazards/log.gd",
+	&"ring": "res://scripts/arena/hazards/ring.gd",
+	&"pen": "res://scripts/arena/hazards/pen.gd",
+	&"bounty": "res://scripts/arena/hazards/bounty.gd",
+	&"siege": "res://scripts/arena/hazards/siege.gd",
 }
 ## safe_point 一次挪多少、最多挪幾次。
 const PUSH_STEP := 0.25
@@ -52,6 +59,16 @@ func push_away_from(_point: Vector3) -> Vector3:
 ## 同一次擊飛彈好幾下會來好幾次：要分是不是同一次，看 character.knockback.flight；算誰的看 character.knockback.launcher()。
 func on_wall_hit(_character: SlimeCharacter, _at: Vector3, _normal: Vector3, _speed: float) -> void:
 	pass
+
+
+## 有東西貼著地掃過來（滾木、衝出來的牛）：還有幾秒掃到 point；沒有、掃不到就是 INF。人在空中就過得去，
+## 電腦會算好時間跳起來（AIController._jump_over_sweep）。sweep_id 每掃一次換一個數字，電腦一次只擲一次骰子決定躲不躲。
+func sweep_reaches_in(_point: Vector3) -> float:
+	return INF
+
+
+func sweep_id() -> int:
+	return 0
 
 
 # ---------- 大家來問的 ----------
