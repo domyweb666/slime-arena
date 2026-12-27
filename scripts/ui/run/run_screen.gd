@@ -15,6 +15,8 @@ const GAP := 12
 const GAP_LARGE := 20
 ## 米白面板上次要的字。
 const INK_SUB := KitColors.CARD_TEXT
+## 右上角那條血多大。
+const STATUS_HP_SIZE := Vector2(224.0, 38.0)
 
 var progress: RunProgress
 ## 現在這一頁：RunMap、RunPick、RunBoon、RunRest、RunShop、RunEvent、RunStory 或 RunResult。
@@ -65,6 +67,7 @@ func show_page() -> void:
 		RunProgress.State.EVENT:
 			var happened := RunEvent.new(progress)
 			happened.option_chosen.connect(_on_event_chosen)
+			happened.closed.connect(show_page)
 			_swap(happened)
 		RunProgress.State.RESULT:
 			var result := RunResult.new(progress)
@@ -126,11 +129,16 @@ func _on_shop_closed() -> void:
 	show_page()
 
 
+## 怪事選了：先結算存好，同一頁換成「結果」給他看，按了「繼續」（closed）才換頁。
 func _on_event_chosen(option: int, card: StringName) -> void:
 	if not progress.choose_event(option, card):
 		push_error("[RunScreen] 怪事的這個選項不能選：%d" % option)
 		return
-	show_page()
+	var happened := page as RunEvent
+	if happened == null:
+		show_page()
+		return
+	happened.show_outcome(option, card)
 
 
 func _change(path: String) -> void:
@@ -195,6 +203,21 @@ static func helmet_count(count: int, side: float, font_size: int, on_light := fa
 	row.add_theme_constant_override(&"separation", GAP_SMALL)
 	row.add_child(picture(RunTile.HELMET, Vector2.ONE * side))
 	row.add_child(ink_label(str(count), font_size) if on_light else Kit.label(str(count), font_size, KitColors.NUMBER))
+	return row
+
+
+## 右上角那一組：血條加手上可以花的頭盔（路線圖、商人、怪事共用）。hp_from 給了就是血剛從那個數字變成現在這樣，條子會亮一段，要動就自己叫 bar.play()。
+static func status(run: RunProgress, hp_from := -1) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override(&"separation", GAP_LARGE)
+	var bar := RunHpBar.create(run.hp, run.max_hp(), STATUS_HP_SIZE, 22, hp_from)
+	bar.name = "Hp"
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(bar)
+	var helmets := helmet_count(run.helmets_total, 46.0, 30)
+	helmets.name = "Helmets"
+	row.add_child(helmets)
 	return row
 
 

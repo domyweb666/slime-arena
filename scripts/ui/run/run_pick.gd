@@ -2,7 +2,7 @@ class_name RunPick
 extends Control
 ## 打贏之後三張牌選一張：點一張會放大、外面多一圈亮邊，另外兩張變暗；再按「拿走」才算，點別張就換。
 ## 牌的上半是烘好的牌面圖（真的角色在出這一招），底是稀有度的顏色加放射線；下半是牌名與一句說明。
-## 左上是走到第幾站，最下面一列是手上已經有的牌（跟路線圖同一種大小，RunTile.hand）。
+## 左上是走到第幾站，最下面一列是手上已經有的牌與這一趟帶的強化（跟路線圖同一種大小，RunTile.hand）。
 ## 樣子照 .uiux/介面重做-2026-12-27/B-選牌.png（新介面 Kit），位置是樣張的數字換算過來的。
 
 signal card_picked(id: StringName)
@@ -109,7 +109,7 @@ func _place() -> void:
 		if _hand != null:
 			_frame.remove_child(_hand)
 			_hand.queue_free()
-		_hand = RunTile.hand(progress.perks, hand_width, "手上還沒有牌")
+		_hand = RunTile.hand(progress.perks, hand_width, "手上還沒有牌", progress.boon)
 		_frame.add_child(_hand)
 	_hand.reset_size()
 	_hand.position = Vector2(hand_left, BOTTOM_TOP + (TAKE_SIZE.y - _hand.size.y) * 0.5)
@@ -169,27 +169,16 @@ func _make_card(id: StringName, tilt: float) -> TouchButton:
 	button.add_child(card)
 	_cards[id] = card
 	_tilts[id] = tilt
-	_add_art(card.art, id)
+	add_art(card.art, id)
 	return button
 
 
-## 牌面圖鋪滿牌的上半塊；上面兩個角跟著牌框是圓的，超出去的切掉。
-func _add_art(art: Control, id: StringName) -> void:
+## 牌面圖鋪滿牌的上半塊；上面兩個角跟著牌框是圓的，超出去的切掉。商人頁賣的牌也用這個。
+static func add_art(art: Control, id: StringName) -> void:
 	var texture := RunTile.perk_texture(id)
 	if texture == null:
 		return
-	var corner := roundi(KitCard.RADIUS - KitCard.BORDER)
-	var shape := StyleBoxFlat.new()
-	shape.bg_color = KitColors.WHITE
-	shape.corner_radius_top_left = corner
-	shape.corner_radius_top_right = corner
-	shape.corner_detail = 12
-	var mask := Panel.new()
-	mask.mouse_filter = MOUSE_FILTER_IGNORE
-	mask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
-	mask.add_theme_stylebox_override(&"panel", shape)
-	art.add_child(mask)
-	mask.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	var mask := art_mask(art, KitColors.WHITE, false)
 	var shot := TextureRect.new()
 	shot.texture = texture
 	shot.mouse_filter = MOUSE_FILTER_IGNORE
@@ -197,3 +186,20 @@ func _add_art(art: Control, id: StringName) -> void:
 	shot.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	mask.add_child(shot)
 	shot.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+
+
+## 鋪滿牌上半塊的一塊遮罩（上面兩個角跟著牌框是圓的），放進去的東西超出去會被切掉。shown 是遮罩自己要不要畫出來（fill 那個顏色的底）。
+static func art_mask(art: Control, fill: Color, shown: bool) -> Panel:
+	var corner := roundi(KitCard.RADIUS - KitCard.BORDER)
+	var shape := StyleBoxFlat.new()
+	shape.bg_color = fill
+	shape.corner_radius_top_left = corner
+	shape.corner_radius_top_right = corner
+	shape.corner_detail = 12
+	var mask := Panel.new()
+	mask.mouse_filter = MOUSE_FILTER_IGNORE
+	mask.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW if shown else CanvasItem.CLIP_CHILDREN_ONLY
+	mask.add_theme_stylebox_override(&"panel", shape)
+	art.add_child(mask)
+	mask.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	return mask

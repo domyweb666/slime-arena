@@ -22,10 +22,11 @@ const NOTE_FONT_SIZE := 23
 const ICON_SIDE := 150.0
 ## 牌上半的底色：強化的顏色壓暗一點，白色的圖示才跳得出來。
 const HERO_DARKEN := 0.18
-## 小牌子：跟手上的牌的小圖（RunTile.CHIP_SIZE）一樣大。
+## 小牌子：預設跟手上的牌的小圖（RunTile.CHIP_SIZE）一樣大；圖跟名字隔多遠。
 const CHIP_RADIUS := 12.0
 const CHIP_BORDER := 4.3
 const CHIP_PAD := 6.0
+const CHIP_NAME_GAP := 10
 
 var progress: RunProgress
 ## 強化的 id → 那張牌底下的「拿走」。
@@ -63,21 +64,25 @@ func _ready() -> void:
 
 
 ## 這一趟帶著的強化：小圖加名字，跟 RunTile.named_perk 同一個樣子，可以直接排在「手上的牌」那一列。沒帶（或不認得）回傳 null。
-static func chip(boon_id: StringName, font_size := 23, on_light := false) -> HBoxContainer:
+## chip_size 是小圖那一塊多大；with_name 給 false 就只有圖（那一列太擠的時候）。
+static func chip(boon_id: StringName, font_size := 23, on_light := false, chip_size := RunTile.CHIP_SIZE, with_name := true) -> HBoxContainer:
 	if not Boons.is_known(boon_id):
 		return null
 	var row := HBoxContainer.new()
 	row.name = "BoonChip"
 	row.mouse_filter = MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", 10)
+	row.add_theme_constant_override(&"separation", CHIP_NAME_GAP)
 	var plate := PanelContainer.new()
 	plate.mouse_filter = MOUSE_FILTER_IGNORE
-	plate.custom_minimum_size = RunTile.CHIP_SIZE
+	plate.custom_minimum_size = chip_size
+	# 那一列比它高的時候不要被拉高（跟旁邊的牌一樣置中）。
+	plate.size_flags_vertical = SIZE_SHRINK_CENTER
 	plate.add_theme_stylebox_override(&"panel", Kit.flat_box(_hero_color(boon_id), CHIP_RADIUS, CHIP_BORDER, Vector2(CHIP_PAD, CHIP_PAD)))
 	var small := Boons.texture(boon_id, true)
-	plate.add_child(RunScreen.picture(small if small != null else Boons.icon(boon_id), RunTile.CHIP_SIZE - Vector2.ONE * (CHIP_BORDER + CHIP_PAD) * 2.0))
+	plate.add_child(RunScreen.picture(small if small != null else Boons.icon(boon_id), chip_size - Vector2.ONE * (CHIP_BORDER + CHIP_PAD) * 2.0))
 	row.add_child(plate)
-	row.add_child(Kit.label(Boons.display_name(boon_id), font_size, KitColors.OUTLINE if on_light else KitColors.WHITE, 0 if on_light else -1))
+	if with_name:
+		row.add_child(Kit.label(Boons.display_name(boon_id), font_size, KitColors.OUTLINE if on_light else KitColors.WHITE, 0 if on_light else -1))
 	return row
 
 

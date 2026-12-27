@@ -1,6 +1,6 @@
 class_name RunMap
 extends Control
-## 路線圖：最上面一排是「回主畫面」、標題、血與頭盔；左邊是整趟八站，下面一列手上的牌；
+## 路線圖：最上面一排是「回主畫面」、標題、血與手上可以花的頭盔；左邊是整趟八站，下面一列手上的牌與這一趟帶的強化；
 ## 右邊一塊面板寫點到的那一站（對手、規則、贏了拿什麼），下面一顆「進場」。
 ##
 ## 八站分上下兩排，都是由左到右：上排前半（第 1～4 站，到瘋牛），下排後半（第 5～8 站）。
@@ -18,7 +18,6 @@ const T := KitColors.Tone
 const Icons := preload("res://scripts/ui/run/run_icons.gd")
 const TOP_HEIGHT := 84.0
 const HOME_SIZE := Vector2(176.0, 70.0)
-const HP_SIZE := Vector2(224.0, 38.0)
 const SIDE_WIDTH := 404.0
 const ENTER_HEIGHT := 92.0
 ## 站的圓牌多大（點得到的範圍會補到 TouchButton.MIN_TOUCH_SIZE）；頭目的大一級，排不下會縮到 BOSS_MIN。
@@ -183,11 +182,8 @@ func _make_top() -> Control:
 	top.add_child(middle)
 	middle.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	middle.add_child(Kit.ribbon("打進羅馬"))
-	var right := _top_row(top, BoxContainer.ALIGNMENT_END)
-	var bar := RunHpBar.create(progress.hp, progress.max_hp(), HP_SIZE, 22)
-	bar.size_flags_vertical = SIZE_SHRINK_CENTER
-	right.add_child(bar)
-	right.add_child(RunScreen.helmet_count(progress.helmets, 46.0, 30))
+	# 右上的頭盔是「手上可以花的」（跟商人那邊同一個數字）；這一趟賺幾個在結算頁。
+	_top_row(top, BoxContainer.ALIGNMENT_END).add_child(RunScreen.status(progress))
 	return top
 
 
@@ -395,7 +391,7 @@ func _place_hand() -> void:
 		if _hand != null:
 			_sheet.remove_child(_hand)
 			_hand.queue_free()
-		_hand = RunTile.hand(progress.perks, _hand_width, "還沒有牌，打贏就能選一張")
+		_hand = RunTile.hand(progress.perks, _hand_width, "還沒有牌，打贏就能選一張", progress.boon)
 		_sheet.add_child(_hand)
 	_hand.reset_size()
 	_hand.position = Vector2(0.0, _sheet.size.y - HAND_HEIGHT + (HAND_HEIGHT - _hand.size.y) * 0.5)

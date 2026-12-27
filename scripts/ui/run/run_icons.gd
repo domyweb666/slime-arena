@@ -6,6 +6,7 @@ extends RefCounted
 ##   規則   spikes 尖刺牆、pit 深坑、spikepit 刺牆加深坑、brazier 火盆、log 滾木、ring 小擂台、pen 牛欄、bounty 懸賞、siege 圍攻
 ##   站     rest 營火、shop 商人的攤子、event 怪事的問號、swords 交叉的劍（硬仗、還不知道是哪一場）
 ##   其他   heart 愛心、medal 星星徽章、bolt 閃電（跳斬的強化）
+##   商人賣的 chicken 雞腿、drum 戰鼓
 ## 沒有的名字會報錯。
 
 const T := KitColors.Tone
@@ -17,6 +18,9 @@ const FLAME := Color("ff7a1a")
 const FLAME_CORE := Color("ffe24a")
 const SAND := Color("e6d9b8")
 const IRON := Color("7d7896")
+## 雞腿的肉、肉上亮的那一塊。
+const MEAT := Color("d9792b")
+const MEAT_SHINE := Color("f2a65a")
 const GOLD := KitColors.TITLE_FACE
 const GOLD_SHADE := KitColors.TITLE_SHADE
 ## 描邊是半徑的幾分之幾。
@@ -28,7 +32,7 @@ const FLAME_SHAPE: Array[Vector2] = [
 
 const NAMES: Array[StringName] = [
 	&"spikes", &"pit", &"spikepit", &"brazier", &"log", &"ring", &"pen", &"bounty", &"siege",
-	&"rest", &"shop", &"event", &"swords", &"heart", &"medal", &"bolt",
+	&"rest", &"shop", &"event", &"swords", &"heart", &"medal", &"bolt", &"chicken", &"drum",
 ]
 
 
@@ -72,6 +76,10 @@ static func paint(canvas: CanvasItem, icon: StringName, at: Vector2, r: float) -
 			_medal(canvas, at, r)
 		&"bolt":
 			_bolt(canvas, at, r)
+		&"chicken":
+			_chicken(canvas, at, r)
+		&"drum":
+			_drum(canvas, at, r)
 		_:
 			push_error("[RunIcons] 沒有這個圖示：%s" % icon)
 
@@ -283,6 +291,50 @@ static func _bolt(canvas: CanvasItem, at: Vector2, r: float) -> void:
 	shape(canvas, _at(at, r, [
 		Vector2(0.16, -0.86), Vector2(-0.5, 0.12), Vector2(-0.06, 0.12), Vector2(-0.2, 0.86), Vector2(0.5, -0.16), Vector2(0.06, -0.16),
 	]), GOLD, r * 0.09)
+
+
+# ---------- 商人賣的 ----------
+
+## 雞腿：右上一大塊肉，左下一根骨頭。
+static func _chicken(canvas: CanvasItem, at: Vector2, r: float) -> void:
+	var along := Vector2(-1.0, 1.0).normalized()
+	var across := along.orthogonal()
+	var from := at + Vector2(-0.04, 0.04) * r
+	var tip := from + along * 0.74 * r
+	var bone := [from - across * 0.1 * r, tip - across * 0.1 * r, tip + across * 0.1 * r, from + across * 0.1 * r]
+	var knobs: Array[Vector2] = [tip + (along * 0.06 + across * 0.13) * r, tip + (along * 0.06 - across * 0.13) * r]
+	# 骨頭與兩顆骨節先連描邊畫一次，再把裡面補白，接起來才是一整塊。
+	for knob in knobs:
+		_dot(canvas, knob, r * 0.14, KitColors.WHITE, r * EDGE)
+	shape(canvas, bone, KitColors.WHITE, r * EDGE)
+	for knob in knobs:
+		_dot(canvas, knob, r * 0.14, KitColors.WHITE, 0.0)
+	var meat: Array[Vector2] = []
+	var shine := PackedVector2Array()
+	for i in 28:
+		var around := Vector2.from_angle(TAU * i / 28.0)
+		meat.append(at + (Vector2(0.2, -0.2) + (around * Vector2(0.66, 0.5)).rotated(-PI * 0.25)) * r)
+		shine.append(at + (Vector2(0.3, -0.38) + (around * Vector2(0.3, 0.13)).rotated(-PI * 0.25)) * r)
+	shape(canvas, meat, MEAT, r * EDGE)
+	canvas.draw_colored_polygon(shine, MEAT_SHINE)
+
+
+## 戰鼓：紅色的鼓身、米色的鼓面，上面兩根交叉的鼓棒。
+static func _drum(canvas: CanvasItem, at: Vector2, r: float) -> void:
+	var body: Array[Vector2] = [at + Vector2(0.66, -0.06) * r]
+	for i in 13:
+		body.append(at + (Vector2(0.0, 0.42) + Vector2.from_angle(PI * i / 12.0) * Vector2(0.66, 0.3)) * r)
+	body.append(at + Vector2(-0.66, -0.06) * r)
+	shape(canvas, body, KitColors.face(T.RED), r * EDGE)
+	for x: float in [-0.33, 0.0, 0.33]:
+		canvas.draw_line(at + Vector2(x, 0.2 + 0.06 * (1.0 - absf(x) * 2.0)) * r, at + Vector2(x, 0.52 + 0.1 * (1.0 - absf(x) * 2.0)) * r, GOLD, r * 0.07, true)
+	shape(canvas, Array(ellipse(at + Vector2(0.0, -0.06) * r, Vector2(0.66, 0.3) * r)), SAND, r * EDGE)
+	for side: float in [-1.0, 1.0]:
+		var head := at + Vector2(0.16 * side, -0.2) * r
+		var tail := at + Vector2(0.62 * side, -0.82) * r
+		var across := (tail - head).orthogonal().normalized() * r * 0.06
+		shape(canvas, [head - across, tail - across, tail + across, head + across], LOG, r * EDGE)
+		_dot(canvas, head, r * 0.12, LOG_END, r * EDGE)
 
 
 ## 以 at 為中心寫一個粗描邊的字（問號、勾不了的記號）。

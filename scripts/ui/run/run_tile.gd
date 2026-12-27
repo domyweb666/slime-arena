@@ -21,7 +21,10 @@ const CHIP_RADIUS := 12.0
 const CHIP_BORDER := 4.3
 const CHIP_DEPTH := 4.3
 ## 「手上的牌」那一列用的大一級（路線圖、選牌頁）；牌跟牌、牌跟名字隔多遠；字多大；放不下時牌最多疊掉幾成。
+## 放不下時牌會縮小：最小多寬；縮到比 HAND_CHIP_NAMED_MIN 還窄，強化的名字就不寫了。
 const HAND_CHIP_SIZE := Vector2(104.0, 82.0)
+const HAND_CHIP_NAMED_MIN := 72.0
+const HAND_CHIP_MIN := 56.0
 const HAND_GAP := 12
 const HAND_NAME_GAP := 8
 const HAND_FONT_SIZE := 23
@@ -97,22 +100,33 @@ static func drawn(of: StringName, side: float) -> RunTile:
 	return made
 
 
-## 「手上的牌」那一列（路線圖、選牌頁共用）：前面一行小字，後面是大一級的牌。
-## 放得下就每張牌後面寫名字；放不下就只剩牌；還是放不下，牌跟牌疊起來。一張都沒有就只寫 empty_text。
-static func hand(perks: Array[StringName], width: float, empty_text: String) -> HBoxContainer:
+## 「手上的牌」那一列（路線圖、選牌、商人、結算共用）：前面一行小字（title 給空的就不寫），後面是牌，最後是這一趟帶的強化（boon，沒帶給空的）。
+## 放得下就每張牌後面寫名字；放不下就只剩牌；再放不下，牌一起縮小（縮到 HAND_CHIP_NAMED_MIN 以下就先把強化的名字拿掉），最小縮到 HAND_CHIP_MIN；
+## 這樣還放不下才讓牌疊起來（最多疊掉 HAND_OVERLAP），不會被切掉。一張牌都沒有就寫 empty_text。on_light 是放在米白面板上（深色字、不描邊）。
+static func hand(perks: Array[StringName], width: float, empty_text: String, boon := &"", on_light := false, title := "手上的牌") -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override(&"separation", HAND_GAP)
+	var ink := KitColors.OUTLINE if on_light else KitColors.WHITE
+	var sub := KitColors.CARD_TEXT if on_light else KitColors.SUB_TEXT
+	var outline := 0 if on_light else -1
+	var has_boon := Boons.is_known(boon)
 	if perks.is_empty():
-		row.add_child(Kit.label(empty_text, HAND_FONT_SIZE, KitColors.SUB_TEXT))
+		row.add_child(Kit.label(empty_text, HAND_FONT_SIZE, sub, outline))
+		if has_boon:
+			row.add_child(RunBoon.chip(boon, HAND_FONT_SIZE, on_light, HAND_CHIP_SIZE))
 		return row
-	var title := Kit.label("手上的牌", HAND_FONT_SIZE, KitColors.SUB_TEXT)
-	row.add_child(title)
 	var font: Font = preload("res://default_font.tres")
 	var measure := func(words: String) -> float: return font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, HAND_FONT_SIZE).x + 4.0
-	var room: float = width - measure.call("手上的牌") - HAND_GAP
+	var room := width
+	if not title.is_empty():
+		row.add_child(Kit.label(title, HAND_FONT_SIZE, sub, outline))
+		room -= measure.call(title) + HAND_GAP
 	var count := perks.size()
-	var with_names := (HAND_CHIP_SIZE.x + HAND_NAME_GAP) * count + HAND_GAP * (count - 1)
+	# 強化也占一格；它的名字另外算。
+	var slots := count + (1 if has_boon else 0)
+	var boon_name: float = measure.call(Boons.display_name(boon)) + RunBoon.CHIP_NAME_GAP if has_boon else 0.0
+	var with_names := HAND_CHIP_SIZE.x * slots + HAND_GAP * (slots - 1) + HAND_NAME_GAP * count + boon_name
 	for perk_id in perks:
 		with_names += measure.call(RunData.perk(perk_id)["name"])
 	if with_names <= room:
@@ -121,18 +135,32 @@ static func hand(perks: Array[StringName], width: float, empty_text: String) -> 
 			named.mouse_filter = MOUSE_FILTER_IGNORE
 			named.add_theme_constant_override(&"separation", HAND_NAME_GAP)
 			named.add_child(perk_chip(perk_id, HAND_CHIP_SIZE))
-			named.add_child(Kit.label(RunData.perk(perk_id)["name"], HAND_FONT_SIZE))
+			named.add_child(Kit.label(RunData.perk(perk_id)["name"], HAND_FONT_SIZE, ink, outline))
 			row.add_child(named)
+		if has_boon:
+			row.add_child(RunBoon.chip(boon, HAND_FONT_SIZE, on_light, HAND_CHIP_SIZE))
 		return row
-	# 只剩牌：照寬度算牌跟牌隔多遠，不夠就疊起來（最多疊掉 HAND_OVERLAP）。
+	# 只剩牌：每一格一樣大，照寬度算多大。
+	var gaps := float(HAND_GAP * (slots - 1))
+	var boon_named := has_boon
+	var wide := (room - gaps - boon_name) / slots
+	if has_boon and wide < HAND_CHIP_NAMED_MIN:
+		boon_named = false
+		wide = (room - gaps) / slots
+	var gap := float(HAND_GAP)
+	if wide < HAND_CHIP_MIN:
+		wide = HAND_CHIP_MIN
+		if slots > 1:
+			gap = clampf((room - wide * slots) / (slots - 1), -wide * HAND_OVERLAP, HAND_GAP)
+	wide = floorf(minf(wide, HAND_CHIP_SIZE.x))
+	var chip_size := Vector2(wide, floorf(wide * HAND_CHIP_SIZE.y / HAND_CHIP_SIZE.x))
 	var chips := HBoxContainer.new()
 	chips.mouse_filter = MOUSE_FILTER_IGNORE
-	var gap := float(HAND_GAP)
-	if count > 1:
-		gap = clampf((room - HAND_CHIP_SIZE.x * count) / (count - 1), -HAND_CHIP_SIZE.x * HAND_OVERLAP, HAND_GAP)
 	chips.add_theme_constant_override(&"separation", floori(gap))
 	for perk_id in perks:
-		chips.add_child(perk_chip(perk_id, HAND_CHIP_SIZE))
+		chips.add_child(perk_chip(perk_id, chip_size))
+	if has_boon:
+		chips.add_child(RunBoon.chip(boon, HAND_FONT_SIZE, on_light, chip_size, boon_named))
 	row.add_child(chips)
 	return row
 

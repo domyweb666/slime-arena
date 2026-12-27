@@ -8,13 +8,13 @@ signal home_requested
 
 const T := KitColors.Tone
 const PANEL_WIDTH := 900.0
+const PANEL_PAD := Vector2(28.0, 18.0)
 const STATION_SIDE := 60.0
 const STOP_WIDTH := 78.0
 const ROAD_WIDTH := 22.0
 const NUMBER_SIDE := 52.0
 const AGAIN_SIZE := Vector2(380.0, 100.0)
 const HOME_SIZE := Vector2(236.0, 84.0)
-const KILL_PICTURE := preload("res://assets/ui/icon_kill.png")
 ## 還沒走到的路。
 const ROAD_LATER := Color("cdc3a6")
 
@@ -33,7 +33,7 @@ func _ready() -> void:
 	var title := Kit.ribbon("你打進羅馬了！", T.YELLOW) if progress.won else Kit.ribbon("倒在%s" % _fell_at())
 	title.size_flags_horizontal = SIZE_SHRINK_CENTER
 	column.add_child(title)
-	var panel := RunScreen.make_panel(Vector2(28.0, 18.0))
+	var panel := RunScreen.make_panel(PANEL_PAD)
 	panel.custom_minimum_size.x = PANEL_WIDTH
 	column.add_child(panel)
 	var inside := VBoxContainer.new()
@@ -137,30 +137,25 @@ func _make_numbers() -> Control:
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override(&"separation", 56)
-	row.add_child(_make_number(KILL_PICTURE, "打倒 %d 個人" % progress.takedowns, ""))
-	row.add_child(_make_number(RunTile.HELMET, "拿到 %d 個頭盔" % progress.helmets, "總共 %d 個" % progress.helmets_total))
+	row.add_child(_make_number(RunTile.drawn(&"swords", NUMBER_SIDE), "打倒 %d 個人" % progress.takedowns, ""))
+	row.add_child(_make_number(RunScreen.picture(RunTile.HELMET, Vector2.ONE * NUMBER_SIDE), "拿到 %d 個頭盔" % progress.helmets, "手上有 %d 個" % progress.helmets_total))
 	return row
 
 
-func _make_number(icon: Texture2D, text: String, small: String) -> Control:
+func _make_number(icon: Control, text: String, small: String) -> Control:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override(&"separation", RunScreen.GAP)
-	row.add_child(RunScreen.picture(icon, Vector2.ONE * NUMBER_SIDE))
+	row.add_child(icon)
 	row.add_child(RunScreen.ink_label(text, 32))
 	if not small.is_empty():
 		row.add_child(RunScreen.ink_label(small, 22, RunScreen.INK_SUB))
 	return row
 
 
+## 這一趟的牌與帶的強化：跟路線圖「手上的牌」同一種排法，牌多了會自己縮小，不會長到面板外面。
 func _make_cards() -> Control:
-	var row := HBoxContainer.new()
-	row.mouse_filter = MOUSE_FILTER_IGNORE
+	var row := RunTile.hand(progress.perks, PANEL_WIDTH - (PANEL_PAD.x + Kit.BIG_BORDER) * 2.0, "這一趟還沒拿到牌", progress.boon, true, "")
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.custom_minimum_size.y = RunTile.CHIP_SIZE.y
-	row.add_theme_constant_override(&"separation", 30)
-	if progress.perks.is_empty():
-		row.add_child(RunScreen.ink_label("這一趟還沒拿到牌", 24, RunScreen.INK_SUB))
-	for id in progress.perks:
-		row.add_child(RunTile.named_perk(id, 24, true))
+	row.custom_minimum_size.y = RunTile.HAND_CHIP_SIZE.y
 	return row
