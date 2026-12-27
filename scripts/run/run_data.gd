@@ -152,7 +152,7 @@ const HAZARDS: Array[Dictionary] = [
 
 const SCHOOLS: Dictionary[StringName, String] = {&"wall": "撞牆", &"crash": "撞人", &"combo": "連跳", &"trap": "陷阱", &"risk": "玩命"}
 ## 牌。ready 是效果做好了沒：false 的不會被抽到（商人也不賣），做好一張改一張。not_with 是互相打架的牌，手上有其中一邊，另一邊不再出現。
-## combo_a、combo_b 兩格待定：原本是「跳得更快」「打倒就補滿」，跟跳斬的強化（瞬發、連鎖）重複，由做新牌的人換成別的。
+## 連跳派的「回得更快」「越砸越痛」是換過的：原本規格寫「跳得更快」「打倒就補滿」，跟跳斬的強化（瞬發、連鎖）重複。
 const PERKS: Array[Dictionary] = [
 	{"id": &"wall_hurt", "name": "撞牆更痛", "line": "撞牆的人多扣 30 血", "school": &"wall", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"wall_daze", "name": "撞牆會暈", "line": "撞牆的人暈 1 秒", "school": &"wall", "rarity": Rarity.COMMON, "ready": true},
@@ -162,18 +162,18 @@ const PERKS: Array[Dictionary] = [
 	{"id": &"crash_far", "name": "撞了還飛", "line": "撞到人不會變慢，再往下一個人飛", "school": &"crash", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"crash_chain", "name": "撞倒一串", "line": "被撞飛的人會再去撞下一個", "school": &"crash", "rarity": Rarity.RARE, "ready": true},
 	{"id": &"crash_quake", "name": "全場震飛", "line": "砸飛的人撞到別人，全場對手都震飛", "school": &"crash", "rarity": Rarity.LEGEND, "ready": true},
-	{"id": &"combo_a", "name": "待定", "line": "待定", "school": &"combo", "rarity": Rarity.COMMON, "ready": false},
-	{"id": &"combo_store", "name": "多存一跳", "line": "跳斬可以存三次", "school": &"combo", "rarity": Rarity.COMMON, "ready": false, "not_with": [&"risk_giant"]},
-	{"id": &"combo_b", "name": "待定", "line": "待定", "school": &"combo", "rarity": Rarity.RARE, "ready": false},
-	{"id": &"combo_four", "name": "存四跳", "line": "可以存四次，打空要喘 1 秒", "school": &"combo", "rarity": Rarity.LEGEND, "ready": false, "not_with": [&"risk_giant"]},
-	{"id": &"trap_echo", "name": "再震一次", "line": "落地 1 秒後，同一個地方再震一下", "school": &"trap", "rarity": Rarity.COMMON, "ready": false},
-	{"id": &"trap_decoy", "name": "留個假人", "line": "起跳的地方留一個假的你", "school": &"trap", "rarity": Rarity.COMMON, "ready": false},
-	{"id": &"trap_pull", "name": "吸過來", "line": "落地沒砸到人，附近的人被吸過來", "school": &"trap", "rarity": Rarity.RARE, "ready": false},
-	{"id": &"trap_fire", "name": "一路放火", "line": "你跳過的路會燒起來", "school": &"trap", "rarity": Rarity.LEGEND, "ready": false},
-	{"id": &"risk_outside", "name": "圈外回血", "line": "站在圈外砸中人，回一點血", "school": &"risk", "rarity": Rarity.COMMON, "ready": false},
-	{"id": &"risk_feast", "name": "打倒回血", "line": "每打倒一個人回 15 血", "school": &"risk", "rarity": Rarity.COMMON, "ready": false},
-	{"id": &"risk_last", "name": "擋下致命一擊", "line": "會倒下的那一下不算，一場一次", "school": &"risk", "rarity": Rarity.RARE, "ready": false},
-	{"id": &"risk_giant", "name": "超大一跳", "line": "砸的圈兩倍大，只能存一跳", "school": &"risk", "rarity": Rarity.LEGEND, "ready": false, "not_with": [&"combo_store", &"combo_four"]},
+	{"id": &"combo_quick", "name": "回得更快", "line": "用掉的跳斬，更快回來", "school": &"combo", "rarity": Rarity.COMMON, "ready": true},
+	{"id": &"combo_store", "name": "多存一跳", "line": "跳斬可以多存一次", "school": &"combo", "rarity": Rarity.COMMON, "ready": true, "not_with": [&"risk_giant"]},
+	{"id": &"combo_streak", "name": "越砸越痛", "line": "連續砸中越來越痛，打空重來", "school": &"combo", "rarity": Rarity.RARE, "ready": true},
+	{"id": &"combo_four", "name": "存四跳", "line": "可以存四次，打空要喘 1 秒", "school": &"combo", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"risk_giant"]},
+	{"id": &"trap_echo", "name": "再震一次", "line": "落地 1 秒後，同一個地方再震一下", "school": &"trap", "rarity": Rarity.COMMON, "ready": true},
+	{"id": &"trap_decoy", "name": "留個假人", "line": "起跳的地方留個假的你，對手會去砸它", "school": &"trap", "rarity": Rarity.COMMON, "ready": true},
+	{"id": &"trap_pull", "name": "吸過來", "line": "落地沒砸到人，附近的人被吸過來", "school": &"trap", "rarity": Rarity.RARE, "ready": true},
+	{"id": &"trap_fire", "name": "一路放火", "line": "你跳過的路會燒起來", "school": &"trap", "rarity": Rarity.LEGEND, "ready": true},
+	{"id": &"risk_outside", "name": "圈外回血", "line": "站在圈外砸中人，回 15 血", "school": &"risk", "rarity": Rarity.COMMON, "ready": true},
+	{"id": &"risk_feast", "name": "打倒回血", "line": "每打倒一個人回 15 血", "school": &"risk", "rarity": Rarity.COMMON, "ready": true},
+	{"id": &"risk_last", "name": "擋下致命一擊", "line": "會倒下的那一下不算，一場一次", "school": &"risk", "rarity": Rarity.RARE, "ready": true},
+	{"id": &"risk_giant", "name": "超大一跳", "line": "砸的圈兩倍大，只能存一跳", "school": &"risk", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"combo_store", &"combo_four"]},
 ]
 
 ## 跳斬的強化：就是原本的五本技能書（SkillBook），打贏瘋牛後抽三個擺出來選一個，這一趟帶著，一次只帶一個。

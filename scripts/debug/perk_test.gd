@@ -1,5 +1,6 @@
 extends "res://scripts/debug/run_test.gd"
-## 八張牌的測試（正常遊玩不會載入）：每張牌有拿、沒拿、對手拿，全部一起拿，連鎖的上限，算誰打倒的，同隊不誤傷，下一場不殘留。
+## 二十張牌的測試（正常遊玩不會載入）：每張牌有拿、沒拿、對手拿，全部一起拿，連鎖的上限，算誰打倒的，同隊不誤傷，下一場不殘留。
+## 撞牆、撞人兩派八張在前半（ALL）；連跳、陷阱、玩命三派十二張在後半（NEW），外加互相打架的牌抽不到一起。
 ## 開場景、擺位置那些工具沿用 run_test.gd，所以旗標也一樣。
 ## 用法：godot --headless --fixed-fps 60 --path . res://scenes/debug/PerkTest.tscn -- --autotest-run
 ## 不加 --headless、後面加 --perk-shots：每張牌拍一張到 .autotest/perks/。
@@ -8,6 +9,10 @@ const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const SHOTS_FLAG := "--perk-shots"
 const SHOT_DIR := "res://.autotest/perks/"
 const ALL: Array[StringName] = [&"wall_hurt", &"wall_daze", &"wall_blast", &"wall_triple", &"crash_hurt", &"crash_far", &"crash_chain", &"crash_quake"]
+const NEW: Array[StringName] = [
+	&"combo_quick", &"combo_store", &"combo_streak", &"combo_four", &"trap_echo", &"trap_decoy", &"trap_pull", &"trap_fire",
+	&"risk_outside", &"risk_feast", &"risk_last", &"risk_giant",
+]
 const FAR := Vector3(0, 0, -7)
 
 var _gm: GameManager
@@ -15,7 +20,8 @@ var _gm: GameManager
 
 func _run() -> void:
 	_check(RunProgress.path_for_run() == RunProgress.TEST_PATH, "測試用另一個存檔")
-	_check(RunData.open_perks([]).map(func(entry: Dictionary) -> StringName: return entry["id"]) == Array(ALL), "做好的牌都測到")
+	_check(RunData.open_perks([]).map(func(entry: Dictionary) -> StringName: return entry["id"]) == Array(ALL) + Array(NEW), "做好的牌都測到")
+	_test_clash()
 	if SHOTS_FLAG in OS.get_cmdline_user_args():
 		await _shoot_all()
 	else:
@@ -30,6 +36,15 @@ func _run() -> void:
 		await _test_aim()
 		await _test_steer()
 		await _test_everything()
+		await _test_stat_cards()
+		await _test_streak_and_pant()
+		await _test_echo()
+		await _test_pull()
+		await _test_jump_cards()
+		await _test_fire()
+		await _test_heals()
+		await _test_last()
+		await _test_new_together()
 		await _test_no_leftover()
 	print("[perktest] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures.size()])
 	get_tree().quit(1 if not _failures.is_empty() else 0)
@@ -45,7 +60,7 @@ func _new_match(fighters := 5, allied := false) -> void:
 func _setup(by: SlimeCharacter, cards: Array, places: Dictionary[SlimeCharacter, Vector3]) -> void:
 	var spare := 0
 	for character in _gm.characters:
-		character.perks.owned.clear()
+		character.perks.clear()
 		character.stand_at(places.get(character, FAR + Vector3(1.6 * spare, 0, 0.3 * spare)), Vector3.ZERO)
 		spare += int(not places.has(character))
 		character.health.setup(1000)
@@ -349,15 +364,353 @@ func _leftovers() -> int:
 
 
 func _test_no_leftover() -> void:
-	_gm.player.perks.owned.clear()
+	_gm.player.perks.clear()
 	_gm.player.perks.add(&"wall_hurt")
+	_gm.player.perks.add(&"risk_giant")
+	_gm.player.perks.add(&"combo_quick")
 	await _new_match(3)
 	_check(_gm.characters.all(func(character: SlimeCharacter) -> bool: return character.perks.owned.is_empty() and character.perks._casts.is_empty()), "下一場：牌與連鎖的紀錄都是空的")
+	var fresh := _gm.player.stats
+	_check(fresh.slash_radius == Cfg.data.slash_radius and fresh.slash_charges == Cfg.data.exp_slash_charges and fresh.slash_charge_time == Cfg.data.slash_charge_time(), "下一場：圈、存幾跳、回多快都是原本的")
 	var foe := _gm.characters[1]
 	_setup(_gm.player, [], {_gm.player: Vector3(-3, 0, 0), foe: Vector3(5, 0, 0)})
 	foe.receive_hit(_gm.player, 10, Vector3.RIGHT)
 	await _watch()
 	_check(_lost(foe) == 10, "下一場：撞牆沒有多扣")
+
+
+# ---------- 連跳、陷阱、玩命 ----------
+
+## 互相打架的牌：手上有一邊，選牌與商人都抽不到另一邊；商人同一次擺的兩張也不會打架。
+func _test_clash() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var hands: Array = [[&"combo_store"], [&"combo_four"], [&"risk_giant"], []]
+	var bans: Array = [[&"risk_giant"], [&"risk_giant"], [&"combo_store", &"combo_four"], []]
+	var clean := true
+	var seen: Dictionary[StringName, bool] = {}
+	for h in hands.size():
+		var owned: Array[StringName] = []
+		owned.assign(hands[h])
+		var banned: Array = bans[h]
+		for i in 600:
+			var offer := RunData.draw_offer(rng, owned, i % 2 == 0)
+			var shop := RunData.draw_shop_cards(rng, owned)
+			clean = clean and not offer.any(func(id: StringName) -> bool: return id in banned) and not shop.any(func(id: StringName) -> bool: return id in banned)
+			clean = clean and not (&"risk_giant" in offer and (&"combo_store" in offer or &"combo_four" in offer))
+			clean = clean and not (&"risk_giant" in shop and (&"combo_store" in shop or &"combo_four" in shop))
+			for id in offer + shop:
+				seen[id] = true
+	_check(clean, "超大一跳跟多存一跳、存四跳：手上有一邊就抽不到另一邊，同一次也不會一起擺出來")
+	_check(NEW.all(func(id: StringName) -> bool: return seen.has(id)), "十二張新牌都抽得到")
+
+
+## 改跳斬本身的四張：只改拿牌的人，拿掉就改回來。
+func _test_stat_cards() -> void:
+	await _new_match(3)
+	var own := _gm.player
+	var foe := _gm.characters[1]
+	var base := [own.stats.slash_charges, own.stats.slash_charge_time, own.stats.slash_radius]
+	var rows: Dictionary[String, Array] = {}
+	for cards: Array in [[], [&"combo_quick"], [&"combo_store"], [&"combo_four"], [&"combo_store", &"combo_four"], [&"risk_giant"], [&"combo_quick", &"risk_giant"], []]:
+		_setup(own, cards, {own: Vector3(-3, 0, 0), foe: Vector3(3, 0, 0)})
+		rows[str(cards)] = [own.stats.slash_charges, roundi(own.stats.slash_charge_time / base[1] * 100.0), roundi(own.stats.slash_radius / base[2] * 100.0), own.slash.charges()]
+		_check([foe.stats.slash_charges, foe.stats.slash_charge_time, foe.stats.slash_radius] == base, "%s：對手的跳斬沒變" % [cards])
+	var want := {
+		"[]": [base[0], 100, 100, base[0]], str([&"combo_quick"]): [base[0], 65, 100, base[0]], str([&"combo_store"]): [base[0] + 1, 100, 100, base[0] + 1],
+		str([&"combo_four"]): [4, 100, 100, 4], str([&"combo_store", &"combo_four"]): [5, 100, 100, 5], str([&"risk_giant"]): [1, 100, 200, 1],
+		str([&"combo_quick", &"risk_giant"]): [1, 65, 200, 1],
+	}
+	for key: String in want:
+		_check(rows[key] == want[key], "%s：存幾跳、回多快（％）、圈多大（％）、手上幾格 %s" % [key, rows[key]])
+	# 真的跳：超大一跳砸得到 3 公尺外的人，沒牌砸不到；回得更快真的比較快回來。
+	for giant in [false, true]:
+		_setup(own, [&"risk_giant"] if giant else [], {own: Vector3(-3, 0, 0), foe: Vector3(0.3, 0, 0)})
+		own.slash.cooldown_left = 0.0
+		own.slash.release_toward(Vector3(0.3, 0, 0))
+		await _until(func() -> bool: return own.state == SlimeCharacter.State.RECOVERY or own.state == SlimeCharacter.State.FREE)
+		await get_tree().process_frame
+		_check((_lost(foe) > 0) == giant, "超大一跳、%s：3 公尺外的人%s" % ["有拿" if giant else "沒拿", "被砸到" if giant else "沒事"])
+		await _watch()
+	var waits: Array[float] = []
+	for quick in [false, true]:
+		_setup(own, [&"combo_quick"] if quick else [], {own: Vector3(-3, 0, 0), foe: Vector3(5, 0, 0)})
+		own.slash.cooldown_left = 0.0
+		own.slash.release_toward(Vector3(0.3, 0, 0))
+		waits.append(own.slash.cooldown_left)
+		await _until(func() -> bool: return own.state == SlimeCharacter.State.FREE)
+	_check(is_equal_approx(waits[1], waits[0] * 0.65) and waits[0] > 0.0, "回得更快：用掉一格要等 %.2f 秒，沒牌 %.2f 秒" % [waits[1], waits[0]])
+
+
+func _test_streak_and_pant() -> void:
+	await _new_match(3)
+	var c := _gm.characters
+	var none: Array[SlimeCharacter] = []
+	for how in 3:
+		_setup(c[0], [&"combo_streak"] if how == 1 else [], {c[0]: Vector3(-5, 0, 0), c[1]: Vector3(0, 0, 0)})
+		if how == 2:
+			c[1].perks.add(&"combo_streak")
+		var hurts: Array = []
+		# 連砸五下、打空一下、再砸一下。
+		for swing in 7:
+			c[1].stand_at(Vector3.ZERO, Vector3.LEFT)
+			c[1].invuln_left = 0.0
+			var before := _lost(c[1])
+			if swing == 5:
+				c[0].perks.on_landed(Vector3(4, 0, 4), none)
+				continue
+			var hit := DamageSystem.circle_attack(c[0], Vector3(-0.5, 0, 0), 1.8, 50)
+			c[0].perks.on_landed(Vector3(-0.5, 0, 0), hit.victims)
+			hurts.append(_lost(c[1]) - before)
+		_check(hurts == ([50, 65, 80, 95, 95, 50] if how == 1 else [50, 50, 50, 50, 50, 50]), "越砸越痛、%s：連砸五下、打空、再砸 %s" % [_who_has()[how], hurts])
+		await _watch()
+	for how in 3:
+		_setup(c[0], [&"combo_four"] if how == 1 else [], {c[0]: Vector3(-5, 0, 0), c[1]: Vector3(0, 0, 0)})
+		if how == 2:
+			c[1].perks.add(&"combo_four")
+		c[0].perks.on_landed(Vector3(-5, 0, 0), none)
+		var stunned := snappedf(c[0].stun_left(), 0.05)
+		_check(stunned == (1.0 if how == 1 else 0.0), "存四跳、%s：打空喘 %.2f 秒" % [_who_has()[how], stunned])
+		await _watch()
+	_setup(c[0], [&"combo_four"], {c[0]: Vector3(-1, 0, 0), c[1]: Vector3(0, 0, 0)})
+	var landed := DamageSystem.circle_attack(c[0], Vector3(-0.5, 0, 0), 1.8, 50)
+	c[0].perks.on_landed(Vector3(-0.5, 0, 0), landed.victims)
+	_check(c[0].stun_left() == 0.0 and c[0].state == SlimeCharacter.State.FREE, "存四跳：有砸到人就不用喘")
+	await _watch()
+
+
+func _test_echo() -> void:
+	await _new_match(4)
+	var c := _gm.characters
+	var none: Array[SlimeCharacter] = []
+	var center := Vector3(-4, 0, 0)
+	var spot := Vector3(-3.5, 0, 0)
+	# 平常被砸一下飛多遠，拿來比。
+	_setup(c[0], [], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5)})
+	c[1].receive_hit(c[0], 25, Vector3.RIGHT)
+	await _watch()
+	var full := c[1].global_position.distance_to(spot)
+	for how in 3:
+		_setup(c[0], [&"trap_echo"] if how == 1 else [], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5)})
+		if how == 2:
+			c[1].perks.add(&"trap_echo")
+		c[0].slash.show_landing(1.8)
+		c[0].perks.on_landed(center, none)
+		await get_tree().create_timer(0.8).timeout
+		var early := _lost(c[1])
+		await get_tree().create_timer(0.4).timeout
+		await _watch()
+		var row := [early, _lost(c[1]), _lost(c[2]), _lost(c[0])]
+		_check(row == ([0, 25, 0, 0] if how == 1 else [0, 0, 0, 0]), "再震一次、%s：0.8 秒還沒震，1 秒後圈裡的人扣 25，遠的與自己不扣 %s" % [_who_has()[how], row])
+		if how == 1:
+			var moved := c[1].global_position.distance_to(spot)
+			_check(absf(moved / full - 0.5) < 0.12, "再震一次：打飛的距離是平常的一半（%.1f、平常 %.1f 公尺）" % [moved, full])
+	# 震倒算我打倒的；我先倒下就不震了。
+	_setup(c[0], [&"trap_echo"], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5)})
+	c[1].health.hp = 20
+	var downs := c[0].takedowns
+	c[0].slash.show_landing(1.8)
+	c[0].perks.on_landed(center, none)
+	await get_tree().create_timer(1.2).timeout
+	_check(not c[1].is_alive() and c[0].takedowns == downs + 1, "再震一次：震倒算出手的人打倒的")
+	c[2].perks.add(&"trap_echo")
+	c[2].slash.show_landing(1.8)
+	c[2].perks.on_landed(Vector3(0, 0, -6), none)
+	_take_down(c[2], c[0])
+	await get_tree().create_timer(1.3).timeout
+	_check(_lost(c[0]) == 0, "再震一次：放的人先倒下就不震了")
+
+
+func _test_pull() -> void:
+	await _new_match(4)
+	var c := _gm.characters
+	for how in 4:
+		# how 3：有牌但有砸到人，不吸。
+		_setup(c[0], [&"trap_pull"] if how in [1, 3] else [], {c[0]: Vector3(0, 0, -3), c[1]: Vector3(3, 0, 0), c[2]: Vector3(0, 0, 6), c[3]: Vector3(-0.8, 0, 0)})
+		if how == 2:
+			c[1].perks.add(&"trap_pull")
+		var hit: Array[SlimeCharacter] = []
+		if how == 3:
+			hit.append(c[2])
+		c[0].perks.on_landed(Vector3.ZERO, hit)
+		await get_tree().create_timer(0.35).timeout
+		var early := c[1].flat_distance_to(Vector3.ZERO)
+		await get_tree().create_timer(0.3).timeout
+		var credit := c[1].ring_out_killer()
+		await _watch()
+		var row := [roundi(early * 10.0), roundi(c[1].flat_distance_to(Vector3.ZERO) * 10.0), roundi(c[2].flat_distance_to(Vector3.ZERO) * 10.0), roundi(c[3].flat_distance_to(Vector3.ZERO) * 10.0), _lost(c[1])]
+		var what: String = "有砸到人" if how == 3 else _who_has()[how]
+		# 拉完落地會跟旁邊的人互相擠開一點，所以腳邊算 1.1～1.4 公尺。
+		if how == 1 and row[1] >= 11 and row[1] <= 14:
+			row[1] = 12
+		_check(row == ([30, 12, 60, 8, 0] if how == 1 else [30, 30, 60, 8, 0]), "吸過來、%s：0.35 秒還沒吸；4 公尺內的拉到腳邊、遠的與已經很近的不動、不扣血（離落點幾公寸）%s" % [what, row])
+		_check((credit == c[0]) == (how == 1), "吸過來、%s：被拉的時候掉進洞、出圈算誰的" % what)
+
+
+## 真的跳一下：留個假人、一路放火都是起跳、落地那一刻發動。
+func _test_jump_cards() -> void:
+	await _new_match(3)
+	var own := _gm.player
+	var foe := _gm.characters[1]
+	var from := Vector3(-3, 0, 0)
+	for how in 3:
+		_setup(own, [&"trap_decoy", &"trap_fire"] if how == 1 else [], {own: from, foe: Vector3(0, 0, 6)})
+		if how == 2:
+			foe.perks.add(&"trap_decoy")
+			foe.perks.add(&"trap_fire")
+		own.slash.cooldown_left = 0.0
+		own.slash.release_toward(Vector3(4, 0, 0))
+		await get_tree().process_frame
+		_check((own.lure_point == from) == (how == 1) and foe.lure_point == Vector3.INF and _decoys() == int(how == 1), "留個假人、%s：起跳點有沒有假人（%d 個）" % [_who_has()[how], _decoys()])
+		_check(_fires().is_empty(), "一路放火：還沒落地不燒")
+		await _until(func() -> bool: return own.state == SlimeCharacter.State.FREE)
+		var fires := _fires()
+		_check(fires.size() == (3 if how == 1 else 0) and fires.all(func(fire) -> bool: return fire.by == own and fire.spares_owner and fire.damage == 8 and fire.tick == 0.5 and fire.global_position.x <= 1.01), "一路放火、%s：跳 4 公尺放 %d 片，都在跳過的路上、算自己的" % [_who_has()[how], fires.size()])
+		_check((own.lure_point == from) == (how == 1), "留個假人：自己落地不會砸碎自己的假人")
+		await get_tree().create_timer(3.6).timeout
+		_check(own.lure_point == Vector3.INF and _decoys() == 0 and _fires().is_empty(), "%s：假人 2.5 秒、火 3 秒後都不見了" % _who_has()[how])
+	# 對手砸在假人上就碎。
+	_setup(own, [&"trap_decoy"], {own: from, foe: Vector3(0, 0, 6)})
+	own.slash.cooldown_left = 0.0
+	own.slash.release_toward(Vector3(4, 0, 0))
+	await _until(func() -> bool: return own.state == SlimeCharacter.State.FREE)
+	foe.slash.show_landing(1.8)
+	own.perks._on_any_slash_landed(foe, Vector3(4, 0, 4), [], 0)
+	_check(own.lure_point == from, "留個假人：對手砸在別的地方，假人還在")
+	own.perks._on_any_slash_landed(foe, from + Vector3(0.6, 0, 0.4), [], 0)
+	await get_tree().process_frame
+	_check(own.lure_point == Vector3.INF and _decoys() == 0 and own.perks.triggers.get(&"trap_decoy_hit", 0) == 1, "留個假人：對手砸在假人上，假人碎掉")
+	# 原地跳：不留假人、不放火。
+	_setup(own, [&"trap_decoy", &"trap_fire"], {own: from, foe: Vector3(0, 0, 6)})
+	own.slash.cooldown_left = 0.0
+	own.slash.release_toward(Vector3(0.4, 0, 0))
+	await _until(func() -> bool: return own.state == SlimeCharacter.State.FREE)
+	_check(own.lure_point == Vector3.INF and _decoys() == 0 and _fires().is_empty(), "原地跳：不留假人、不放火")
+
+
+func _decoys() -> int:
+	return _gm.get_children().filter(func(node: Node) -> bool: return node.get_script() == Perks.PerkVfx and node == _gm.player.perks._decoy).size()
+
+
+func _fires() -> Array:
+	return get_tree().get_nodes_in_group(Perks.FirePatch.GROUP).filter(func(fire) -> bool: return fire.is_burning())
+
+
+func _test_fire() -> void:
+	await _new_match(4, true)
+	var c := _gm.characters
+	var none: Array[SlimeCharacter] = []
+	# 玩家放火：對手站在火上被燒，玩家自己站在火上沒事。
+	_setup(c[0], [&"trap_fire"], {c[0]: Vector3(-4, 0, 0), c[1]: Vector3(-1, 0, 0), c[2]: Vector3(0, 0, 6)})
+	c[0].perks.on_takeoff(Vector3(-4, 0, 0), Vector3(2, 0, 0))
+	c[0].perks.on_landed(Vector3(2, 0, 0), none)
+	_check(_fires().size() == 5, "一路放火：跳 6 公尺放 5 片（%d）" % _fires().size())
+	c[1].health.hp = 40
+	var downs := c[0].takedowns
+	await get_tree().create_timer(3.6).timeout
+	_check(_lost(c[0]) == 0 and _lost(c[2]) == 0, "一路放火：放火的人自己站在火上不扣，沒踩到的也不扣")
+	_check(not c[1].is_alive() and c[0].takedowns == downs + 1, "一路放火：站在火上 3 秒至少扣 40（每 0.5 秒 8），燒倒算放火的人打倒的")
+	# 對手放火：他的同伴踩了沒事，玩家踩了會扣。
+	_setup(c[2], [&"trap_fire"], {c[2]: Vector3(-4, 0, 0), c[0]: Vector3(-1, 0, 0), c[3]: Vector3(0.5, 0, 0)})
+	c[2].perks.on_takeoff(Vector3(-4, 0, 0), Vector3(2, 0, 0))
+	c[2].perks.on_landed(Vector3(2, 0, 0), none)
+	await get_tree().create_timer(3.6).timeout
+	_check(_lost(c[0]) >= 40 and _lost(c[3]) == 0 and _lost(c[2]) == 0, "對手放火：玩家踩了扣 %d，他的同伴不扣" % _lost(c[0]))
+
+
+func _test_heals() -> void:
+	await _new_match(6)
+	var c := _gm.characters
+	var none: Array[SlimeCharacter] = []
+	var gained: Array = []
+	for how in 3:
+		_setup(c[0], [&"risk_feast"] if how == 1 else [], {c[0]: Vector3(-3, 0, 0), c[1 + how]: Vector3(0, 0, 0)})
+		if how == 2:
+			c[1 + how].perks.add(&"risk_feast")
+		c[0].health.hp = 500
+		_take_down(c[1 + how], c[0])
+		gained.append(c[0].health.hp - 500)
+	_check(gained == [0, 15, 0], "打倒回血：沒牌／自己拿／被打倒的人拿 %s" % [gained])
+	# 圈縮到一半大：6 公尺外是圈外。
+	_gm.safe_zone.hold_at(0.5)
+	gained.clear()
+	for how in 5:
+		# 0 沒牌圈外砸中、1 有牌圈外砸中、2 有牌圈內砸中、3 有牌圈外打空、4 對手拿
+		var at := Vector3(1, 0, 0) if how == 2 else Vector3(6, 0, 0)
+		_setup(c[0], [&"risk_outside"] if how in [1, 2, 3] else [], {c[0]: at, c[4]: at + Vector3(0.6, 0, 0)})
+		if how == 4:
+			c[4].perks.add(&"risk_outside")
+		c[0].health.hp = 500
+		var hit := DamageSystem.circle_attack(c[0], at, 1.8, 10)
+		c[0].perks.on_landed(at, none if how == 3 else hit.victims)
+		gained.append(c[0].health.hp - 500)
+		await _watch()
+	_check(_gm.safe_zone.is_inside(Vector3(1, 0, 0)) and not _gm.safe_zone.is_inside(Vector3(6, 0, 0)) and gained == [0, 15, 0, 0, 0], "圈外回血：沒牌／圈外砸中／圈內砸中／圈外打空／對手拿 %s" % [gained])
+	c[0].health.hp = 995
+	c[0].perks.add(&"risk_feast")
+	_take_down(c[5], c[0])
+	_check(c[0].health.hp == 1000, "回血不會超過上限")
+	await get_tree().create_timer(0.5).timeout
+
+
+func _test_last() -> void:
+	await _new_match(6)
+	var c := _gm.characters
+	# 拿牌的是對手（一個一個換人，倒了不會讓這一場結束），打他的是玩家，站在 1.5 公尺外；c[5] 站遠處。
+	for how in 3:
+		var holder := c[1 + how]
+		_setup(holder, [&"risk_last"] if how == 1 else [], {holder: Vector3.ZERO, c[0]: Vector3(1.5, 0, 0), c[5]: Vector3(0, 0, 6)})
+		if how == 2:
+			c[0].perks.add(&"risk_last")
+		holder.health.hp = 30
+		var lethal := holder.receive_hit(c[0], 10, Vector3.LEFT)
+		await _watch()
+		holder.stand_at(Vector3.ZERO, Vector3.RIGHT)
+		_check(not lethal and holder.health.hp == 20 and holder.perks.triggers.get(&"risk_last", 0) == 0, "擋下致命一擊、%s：打不倒人的那一下照扣，牌沒用掉" % _who_has()[how])
+		lethal = holder.receive_hit(c[0], 50, Vector3.LEFT)
+		var saved := how == 1
+		_check(lethal != saved and holder.is_alive() == saved and holder.health.hp == (20 if saved else 0), "擋下致命一擊、%s：會倒下的那一下%s" % [_who_has()[how], "不算，血沒扣" if saved else "照樣倒下"])
+		if saved:
+			_check(holder.state == SlimeCharacter.State.FREE and c[0].state == SlimeCharacter.State.KNOCKBACK and c[5].state == SlimeCharacter.State.FREE and c[0].ring_out_killer() == holder, "擋下致命一擊：自己沒被打飛，旁邊的人被震開，遠的不動")
+			var seen := await _watch()
+			_check(seen["flown"][c[0]] > 2.5 and _lost(c[0]) == 0, "擋下致命一擊：旁邊的人震開 %.1f 公尺、不扣血" % seen["flown"][c[0]])
+			holder.health.hp = 20
+			lethal = holder.receive_light_hit(c[5], 20, Vector3.LEFT)
+			_check(lethal and not holder.is_alive(), "擋下致命一擊：一場只擋一次，第二下就倒")
+		await _watch()
+	_setup(c[4], [&"risk_last"], {c[4]: Vector3.ZERO})
+	c[4].health.hp = 20
+	c[4].die_in_zone()
+	_check(not c[4].is_alive() and c[4].perks.triggers.get(&"risk_last", 0) == 0, "擋下致命一擊：毒圈不擋")
+
+
+## 十二張新牌配舊的八張一起拿（超大一跳跟存幾跳的不能一起，分兩組），擠成一團真的跳：不出錯、會停、特效收乾淨。
+func _test_new_together() -> void:
+	await _new_match(8)
+	var c := _gm.characters
+	var no_giant: Array = (Array(ALL) + Array(NEW)).filter(func(id: StringName) -> bool: return id != &"risk_giant")
+	var with_giant: Array = (Array(ALL) + Array(NEW)).filter(func(id: StringName) -> bool: return not id in [&"combo_store", &"combo_four"])
+	seed(9)
+	for round_ in 6:
+		var cards: Array = no_giant if round_ % 2 == 0 else with_giant
+		var place: Dictionary[SlimeCharacter, Vector3] = {c[0]: Vector3(0, 0, 0)}
+		for i in range(1, 8):
+			place[c[i]] = Vector3(5.2 + 0.5 * (i % 2), 0, 0).rotated(Vector3.UP, (i - 4) * 0.3)
+		_setup(c[0], cards, place)
+		# 先在人堆前面打空一下（吸過來、喘、再震一次、假人、火），再往被吸過來的人堆砸一下，再砸一下。
+		for jump: Vector3 in [Vector3(2.0, 0, 0), Vector3(2.0, 0, randf_range(-0.5, 0.5)), Vector3(3.0, 0, randf_range(-1.0, 1.0))]:
+			c[0].stand_at(Vector3.ZERO, Vector3.RIGHT)
+			c[0].invuln_left = 0.0
+			c[0].slash.cooldown_left = 0.0
+			_check(c[0].slash.release_toward(jump), "第 %d 組：跳得出去" % (round_ + 1))
+			await _until(func() -> bool: return c[0].state != SlimeCharacter.State.WINDUP and c[0].state != SlimeCharacter.State.AIRBORNE)
+			await get_tree().create_timer(1.3).timeout
+		await _watch()
+		_check(_lost(c[0]) == 0 and c[0].is_alive(), "第 %d 組：自己沒受傷" % (round_ + 1))
+	var used := c[0].perks.triggers
+	_check(used.get(&"trap_echo", 0) >= 1 and used.get(&"trap_pull", 0) >= 1 and used.get(&"trap_fire", 0) >= 1 and used.get(&"trap_decoy", 0) >= 1 and used.get(&"combo_streak", 0) + used.get(&"combo_four", 0) >= 1, "一起拿：陷阱派四張與連跳派都有發動 %s" % used)
+	await get_tree().create_timer(4.0).timeout
+	_check(_leftovers() == 0 and _fires().is_empty() and c[0].lure_point == Vector3.INF, "新牌的特效、火、假人都收乾淨了（剩 %d）" % _leftovers())
 
 
 # ---------- 拍照 ----------

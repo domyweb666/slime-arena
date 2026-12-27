@@ -3,6 +3,9 @@ extends MeshInstance3D
 ## 撞牆更痛＝牆上一塊放射狀的裂痕、石塊往場內噴｜撞牆會暈＝頭上轉星星（perk_stars.gd）｜撞牆爆炸＝火球加一圈炸到哪裡
 ## 連彈三次＝牆上一個箭靶，彈第幾次就幾環｜撞人更痛＝一顆尖刺爆開｜撞了還飛＝地上三個往前的箭頭
 ## 撞倒一串＝地上一條線把撞到的地方串起來｜全場震飛＝三圈往外推到牆邊、大裂痕
+## 越砸越痛＝被砸的人頭上一排金色箭頭，疊幾層就幾個｜存四跳打空＝頭上三滴汗｜再震一次＝地上一圈金色虛線等著，時間到裂開
+## 留個假人＝起跳點一個稻草假人，被砸到就碎｜吸過來＝一圈金色往落點縮｜一路放火＝現成的火（FirePatch），不在這裡
+## 圈外回血、打倒回血＝身上冒綠色十字｜擋下致命一擊＝身上一顆金色尖刺光、地上一圈往外推
 ## 形狀都是程式畫的平面色塊加深色描邊，不發光。全部畫在對手的紅色警示（LandingMarker，2 起跳）下面。
 ## 沒有 class_name：Perks 用 preload 拿。
 
@@ -114,6 +117,137 @@ static func crash_quake(parent: Node3D, center: Vector3) -> void:
 		gm.camera_rig.add_shake(Cfg.data.shake_kill)
 		gm.camera_rig.kick(SlashStyle.KICK_KILL)
 	Sfx.play(&"heavy_hit", 0.0, 0.6)
+
+
+## level 是疊到第幾層（1 起算）。at 是被砸的人頭頂。
+static func streak(parent: Node3D, at: Vector3, level: int) -> void:
+	var shapes: Array = []
+	for i in level:
+		var arrow := PackedVector2Array()
+		for point: Vector2 in [Vector2(-0.3, -0.12), Vector2(0.0, 0.16), Vector2(0.3, -0.12), Vector2(0.3, 0.1), Vector2(0.0, 0.38), Vector2(-0.3, 0.1)]:
+			arrow.append(point + Vector2((i - (level - 1) * 0.5) * 0.7, 0.0))
+		shapes.append([_grown(arrow), FlatPalette.INK])
+		shapes.append([arrow, FlatPalette.GOLD])
+	var mark := _make(shapes, 0.5, 0.6, 1.0)
+	mark.position = at + Vector3.UP * 0.45
+	parent.add_child(mark)
+	mark._face_camera(0.8)
+
+
+static func pant(character: SlimeCharacter) -> void:
+	var drop := PackedVector2Array([Vector2(0.0, 0.2), Vector2(-0.11, -0.02), Vector2(-0.08, -0.14), Vector2(0.0, -0.18), Vector2(0.08, -0.14), Vector2(0.11, -0.02)])
+	var shapes: Array = []
+	for offset: Vector2 in [Vector2(-0.5, 0.0), Vector2(0.0, 0.22), Vector2(0.5, 0.0)]:
+		var moved := PackedVector2Array()
+		for point in drop:
+			moved.append(point + offset)
+		shapes.append([_grown(moved, 0.05), FlatPalette.INK])
+		shapes.append([moved, FlatPalette.ARCANE])
+	var sweat := _make(shapes, 0.8, 0.7, 1.0)
+	sweat.position = character.global_position + Vector3.UP * (Cfg.data.body_height * character.body_scale() + 0.4)
+	character.get_parent().add_child(sweat)
+	sweat._face_camera(0.0)
+
+
+## 再震一次還沒發動的那 seconds 秒：地上一圈金色虛線，越來越實。
+static func echo_mark(parent: Node3D, center: Vector3, radius: float, seconds: float) -> void:
+	var ring := GroundRing.new()
+	ring.material.render_priority = PRIORITY
+	ring.set_colors(FlatPalette.GOLD, Color(FlatPalette.GOLD, 0.1))
+	ring.set_ring_width(0.07)
+	ring.set_dashes(14.0)
+	ring.set_radius(radius)
+	ring.position = Vector3(center.x, GROUND_HEIGHT, center.z)
+	parent.add_child(ring)
+	var tween := ring.create_tween()
+	tween.tween_method(ring.set_opacity, 0.35, 1.0, seconds)
+	tween.tween_callback(ring.queue_free)
+
+
+static func echo(parent: Node3D, center: Vector3, radius: float) -> void:
+	GroundCrack.spawn(parent, center, radius, 0.9, 0.4)
+	_ring(parent, center, radius, 0.4, FlatPalette.GOLD, 0.45)
+	_rocks(parent, center + Vector3.UP * 0.2, Vector3.UP, 7)
+	Sfx.play(&"heavy_hit", -5.0, 0.8)
+
+
+## 起跳點的稻草假人，站 seconds 秒（最後一小段淡掉）。回傳那個節點，被砸碎時由 Perks 提早收掉。
+static func decoy(parent: Node3D, at: Vector3, seconds: float) -> Node3D:
+	var body := PackedVector2Array([Vector2(-0.34, 0.55), Vector2(0.34, 0.55), Vector2(0.46, 1.3), Vector2(-0.46, 1.3)])
+	var arms := PackedVector2Array([Vector2(-0.8, 1.02), Vector2(0.8, 1.02), Vector2(0.8, 1.2), Vector2(-0.8, 1.2)])
+	var pole := PackedVector2Array([Vector2(-0.07, 0.0), Vector2(0.07, 0.0), Vector2(0.07, 0.6), Vector2(-0.07, 0.6)])
+	var head := _circle(0.3, Vector2(0.0, 1.62))
+	var made := _make([
+		[_grown(pole), FlatPalette.INK], [_grown(arms), FlatPalette.INK], [_grown(body), FlatPalette.INK], [_grown(head), FlatPalette.INK],
+		[pole, ROCK_COLOR], [arms, ROCK_COLOR], [body, FlatPalette.GOLD], [head, FlatPalette.CREAM],
+		[_circle(0.05, Vector2(-0.11, 1.66)), FlatPalette.INK], [_circle(0.05, Vector2(0.11, 1.66)), FlatPalette.INK],
+	], seconds + 0.2, 1.0, 1.0)
+	made._fade_from = 0.85
+	made.position = Vector3(at.x, 0.0, at.z)
+	parent.add_child(made)
+	made._face_camera(0.0)
+	return made
+
+
+static func decoy_break(parent: Node3D, at: Vector3) -> void:
+	SpriteVfx.spawn(parent, "dust-puff", at + Vector3.UP * 0.6, 2.0)
+	_rocks(parent, at + Vector3.UP * 0.8, Vector3.UP, 6)
+
+
+## 吸過來還沒發動的那 seconds 秒：兩圈金色從 radius 往落點縮。
+static func pull(parent: Node3D, center: Vector3, radius: float, seconds: float) -> void:
+	for i in 2:
+		var ring := GroundRing.new()
+		ring.material.render_priority = PRIORITY
+		ring.set_colors(FlatPalette.GOLD, Color(FlatPalette.GOLD, 0.0))
+		ring.set_fill_ratio(0.0)
+		ring.position = Vector3(center.x, GROUND_HEIGHT, center.z)
+		var outer := radius * (1.0 - 0.35 * i)
+		var shrink := func(ratio: float) -> void:
+			var reach := lerpf(outer, 0.6, ratio * ratio)
+			ring.set_radius(reach)
+			ring.set_ring_width(minf(0.16 / reach, 1.0))
+			ring.set_opacity(minf(ratio * 4.0, 1.0))
+		parent.add_child(ring)
+		shrink.call(0.0)
+		var tween := ring.create_tween()
+		tween.tween_method(shrink, 0.0, 1.0, seconds)
+		tween.tween_callback(ring.queue_free)
+
+
+## 回血：身上往上冒三個綠色十字。
+static func heal(character: SlimeCharacter) -> void:
+	var shapes: Array = []
+	for spot: Array in [[Vector2(-0.45, 0.0), 0.2], [Vector2(0.1, 0.35), 0.27], [Vector2(0.5, -0.1), 0.17]]:
+		var center: Vector2 = spot[0]
+		var arm: float = spot[1]
+		var thin := arm * 0.36
+		var cross := PackedVector2Array()
+		for point: Vector2 in [
+			Vector2(-thin, -arm), Vector2(thin, -arm), Vector2(thin, -thin), Vector2(arm, -thin), Vector2(arm, thin), Vector2(thin, thin),
+			Vector2(thin, arm), Vector2(-thin, arm), Vector2(-thin, thin), Vector2(-arm, thin), Vector2(-arm, -thin), Vector2(-thin, -thin),
+		]:
+			cross.append(point + center)
+		shapes.append([_grown(cross, 0.05), FlatPalette.INK])
+		shapes.append([cross, FlatPalette.FOOT_PLAYER_FILL])
+	var made := _make(shapes, 0.7, 0.6, 1.15)
+	made.position = character.global_position + Vector3.UP * (character.chest_height() + 0.5)
+	character.get_parent().add_child(made)
+	made._face_camera(1.2)
+	Sfx.play(&"whoosh", -8.0, 1.5)
+
+
+## 擋下致命一擊：身上一顆尖刺光，地上一圈往外推到 radius。chest 是胸口離地多高。
+static func last_stand(parent: Node3D, center: Vector3, radius: float, chest: float) -> void:
+	var burst := _make([
+		[_spikes(10, 1.5, 0.8), FlatPalette.INK], [_spikes(10, 1.36, 0.7), FlatPalette.GOLD], [_spikes(10, 0.85, 0.45), FlatPalette.CREAM],
+	], 0.45, 0.4, 1.0)
+	burst.position = center + Vector3.UP * chest
+	parent.add_child(burst)
+	burst._face_camera(1.2)
+	_ring(parent, center, radius, 0.5, FlatPalette.CREAM, 0.5)
+	_ring(parent, center, radius * 0.7, 0.4, FlatPalette.GOLD, 0.5)
+	Sfx.play(&"heavy_hit", -2.0, 1.2)
 
 
 # ---------- 共用 ----------
