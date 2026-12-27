@@ -132,12 +132,22 @@ func _test_none() -> void:
 func _test_instant() -> void:
 	await _new_match(&"boon_instant")
 	var effect := Boons.of(_me)
-	_check(effect != null and _books() == ([Book.INSTANT] as Array[SkillBook.Type]) and effect.next_jump_boosted(), "瞬發：書在身上，每一跳都有")
+	var only: Array[SkillBook.Type] = [Book.INSTANT]
+	_check(effect != null and _books() == only and effect.next_jump_boosted(), "瞬發：跳斬存滿，書在身上")
 	_check(_me.slash.lead_time_for(5.0) < 0.25, "瞬發：跳 5 公尺不到 0.25 秒就落地")
 	_me.slash.release_toward(Vector3(4, 0, 0))
 	_check(_me.slash.is_instant_cast(), "瞬發：跳出去的是瞬發那一種")
 	await _land()
-	_check(_books() == ([Book.INSTANT] as Array[SkillBook.Type]) and not _gm.characters[1].inventory.has_book(Book.INSTANT), "瞬發：跳完書還在，別人沒有")
+	_check(_books().is_empty() and not effect.next_jump_boosted() and _me.slash.lead_time_for(5.0) > 0.4 and _me.slash.is_ready(), "瞬發：打空少一格，還沒存滿，下一跳是原本的快慢")
+	_me.slash.cooldown_left = 0.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(_books() == only and effect.next_jump_boosted(), "瞬發：存滿了又有")
+	_gm.characters[1].stand_at(_me.global_position + Vector3(-4, 0, 0), Vector3.ZERO)
+	_me.slash.release_toward(Vector3(-4, 0, 0))
+	_check(_me.slash.is_instant_cast(), "瞬發：存滿的這一跳又是瞬發")
+	await _land()
+	_check(_lost(_gm.characters[1]) == _me.stats.slash_damage and _books() == only and not _gm.characters[1].inventory.has_book(Book.INSTANT), "瞬發：砸中還一格，馬上又存滿；別人沒有")
 
 
 # ---------- 二段 ----------
