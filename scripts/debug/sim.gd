@@ -19,6 +19,8 @@ extends Node
 ## --sim-run=站的 id（RunData.STATIONS，不含休息）改打「打進羅馬」的那一站，第一格是代打玩家（--sim-proxy 照樣能換）。
 ## --sim-run-cards=wall_hurt,crash_far 他手上的牌；--sim-run-hp=數字 他進場時剩幾滴血（不寫就是滿的）。
 ## --sim-run-boon=boon_chain 他帶的跳斬強化（RunData.BOONS 的 id）；不寫就是沒帶。
+## --sim-run-cards=random:5 每場照種子抽 5 張（每張都是三選一再隨機拿一張，第 3 張起保證有稀有，跟整趟模擬一路拿牌差不多）；
+## --sim-run-boon=random 每場照種子隨機帶一個強化。量「走到這一站的人手上大概有什麼」用。
 ## --sim-run-kinds=big,recruit,recruit 換掉那一站的對手（RunData.KINDS 的 id），寫幾個就幾個對手，其他照那一站。
 ## --sim-run-move=damage=28,wait=10:14 只在這次模擬改那一站帶隊的人或頭目的招式參數（EliteData 那一招本來就有的名字；兩個數字的用冒號隔開）。
 ## 開場都算完之後才蓋上去，所以圍攻那一站的打折不會再套一次，給的就是最後的數字。
@@ -29,6 +31,7 @@ extends Node
 ## 商人：買得起就依序買稀有牌、普通牌、雞腿（血不滿才買），頭盔只算這一趟賺的；怪事：貴族的禮物拿雞腿，其他一律選第二個（不要）。戰鼓不拿。
 ## 彙總的 tour 有通關率、倒在第幾站、通關時平均剩幾滴血、每一站打了幾場贏幾場與進場時平均幾滴血；run_rows 是每一趟。
 ## 每場多 run 一欄：哪一站、有沒有贏、剩幾滴血、打倒幾個、拿到幾個頭盔；彙總的 run 有贏的比例、贏的場平均剩血、一場幾秒。
+## run 還有 hp_in 進場幾滴血、hurt 這一場被誰扣了幾滴（對手種類、move 招式、zone 圈外與規則、bomb 炸彈）、foes 每個對手打完剩幾滴。
 ## run 另外記代打玩家「連著挨打」最長幾秒：held_longest 是連續被打飛、暈著或被網住（跳不起來）的最長一段，
 ## held_locked_longest 只算被打飛與暈著（完全不能動），held_net_longest 是有被網住的那幾段裡最長的；彙總給最大值與平均。
 ## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}, "elite": {"bull": {"damage": 35, "wait": [8, 12]}}}）。
@@ -65,6 +68,10 @@ const RUN_KINDS_FLAG := "--sim-run-kinds"
 const RUN_BOON_FLAG := "--sim-run-boon"
 const RUN_MOVE_FLAG := "--sim-run-move"
 const RUN_DIFFICULTY_FLAG := "--sim-run-difficulty"
+## --sim-run-cards=random:N、--sim-run-boon=random 的那個字；最多抽幾張；第幾張起（0 起算）三選一保證有稀有（整趟裡第 3 站硬仗起才有保證）。
+const RUN_RANDOM := "random"
+const RUN_RANDOM_MAX := 10
+const RUN_RANDOM_RARE_FROM := 2
 const TOUR_FLAG := "--sim-tour"
 const TOUR_PATH_FLAG := "--sim-tour-path"
 const TOUR_PATHS: Array[String] = ["random", "fight", "rest"]
@@ -156,6 +163,9 @@ static var _run_cards: Array[StringName] = []
 static var _run_hp := 0
 ## --sim-run-boon：代打玩家帶的跳斬強化（空的是沒帶）。
 static var _run_boon := &""
+## --sim-run-cards=random:N 每場抽幾張（0 是照寫的牌）；--sim-run-boon=random 每場隨機帶一個強化。
+static var _run_random_cards := 0
+static var _run_random_boon := false
 ## --sim-run-move：帶隊的人或頭目的招式要改的參數（空的是不改）、命令列原本怎麼寫的。
 static var _run_move := {}
 static var _run_move_text := ""
@@ -209,6 +219,8 @@ var _kill_log: Array = []
 ## 菁英的招式：id → 出幾次、有打中人的次數、總傷害。
 var _moves := {}
 var _move_landed := {}
+## 打進羅馬：代打玩家這一場被誰扣了幾滴血（對手的種類 → 血；招式打的另外記在 move，圈外與規則扣的記在 zone，炸彈記在 bomb）。
+var _run_hurt := {}
 var _cards: Array[String] = []
 var _gear: Array[String] = []
 ## 試玩版：代打玩家這場打倒人拿到幾個頭盔。
@@ -314,6 +326,8 @@ func prepare_match() -> bool:
 	seed(_match_seed())
 	if _tour != null:
 		_tour_enter_fight()
+	elif _run_random_cards > 0 or _run_random_boon:
+		_draw_run_kit()
 	if not _venue.is_empty():
 		_prepare_venue()
 	elif _career != null:
@@ -385,6 +399,12 @@ func _read_run(station_text: String, cards_text: String, hp_text: String) -> Str
 	if _run_station.is_empty() or not RunData.is_fight(_run_station):
 		return "--sim-run 沒有這一站，或不用打：%s" % station_text
 	_tuning = AIProfile.DIFFICULTY_TUNING[_run_station["difficulty"]].duplicate()
+	if cards_text.begins_with(RUN_RANDOM + ":"):
+		var count_text := cards_text.trim_prefix(RUN_RANDOM + ":")
+		if not count_text.is_valid_int() or count_text.to_int() < 1 or count_text.to_int() > RUN_RANDOM_MAX:
+			return "--sim-run-cards=random:N 的 N 要是 1～%d，收到：%s" % [RUN_RANDOM_MAX, cards_text]
+		_run_random_cards = count_text.to_int()
+		cards_text = ""
 	for id in cards_text.split(",", false):
 		if RunData.perk(id).is_empty() or StringName(id) in _run_cards:
 			return "--sim-run-cards 沒有這張牌，或寫了兩次：%s" % id
@@ -482,6 +502,21 @@ func _read_elite_changes(id: String, changes: Dictionary) -> String:
 			return "%s.%s 的寫法不對：%s" % [id, key, value]
 	_elite_changes[id] = read
 	return ""
+
+
+## --sim-run-cards=random:N、--sim-run-boon=random：這一場的牌與強化照種子抽。
+func _draw_run_kit() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([_match_seed(), "run_kit"])
+	if _run_random_cards > 0:
+		_run_cards = []
+		for i in _run_random_cards:
+			var offer := RunData.draw_offer(rng, _run_cards, i >= RUN_RANDOM_RARE_FROM)
+			if offer.is_empty():
+				break
+			_run_cards.append(offer[rng.randi_range(0, offer.size() - 1)])
+	if _run_random_boon:
+		_run_boon = RunData.BOONS[rng.randi_range(0, RunData.BOONS.size() - 1)]["id"]
 
 
 ## 這一場的亂數種子。
@@ -585,9 +620,12 @@ func _parse_arguments() -> bool:
 		if run_problem == "" and values.has(RUN_KINDS_FLAG):
 			run_problem = _read_run_kinds(values[RUN_KINDS_FLAG])
 		if run_problem == "" and values.has(RUN_BOON_FLAG):
-			if not Boons.is_known(values[RUN_BOON_FLAG]):
+			if values[RUN_BOON_FLAG] == RUN_RANDOM:
+				_run_random_boon = true
+			elif not Boons.is_known(values[RUN_BOON_FLAG]):
 				run_problem = "--sim-run-boon 沒有這個強化：%s" % values[RUN_BOON_FLAG]
-			_run_boon = StringName(values[RUN_BOON_FLAG])
+			else:
+				_run_boon = StringName(values[RUN_BOON_FLAG])
 		if run_problem == "" and values.has(RUN_MOVE_FLAG):
 			run_problem = _read_run_move(values[RUN_MOVE_FLAG])
 		if run_problem != "":
@@ -762,6 +800,23 @@ func _ready() -> void:
 		_moves[who.elite_id]["hits"] += int(not _move_landed[who])
 		_move_landed[who] = true
 	)
+	if not _run_station.is_empty():
+		GameEvents.character_hit.connect(func(victim: SlimeCharacter, attacker: SlimeCharacter, damage: int, _lethal: bool) -> void:
+			if victim == _chars[0]:
+				_add_run_hurt(String(attacker.kind.id) if attacker != null and attacker.kind != null else "none", damage)
+		)
+		GameEvents.move_hit.connect(func(_who: SlimeCharacter, victim: SlimeCharacter, damage: int, _lethal: bool) -> void:
+			if victim == _chars[0]:
+				_add_run_hurt("move", damage)
+		)
+		GameEvents.zone_burned.connect(func(victim: SlimeCharacter, damage: int) -> void:
+			if victim == _chars[0]:
+				_add_run_hurt("zone", damage)
+		)
+		GameEvents.bomb_damaged.connect(func(victim: SlimeCharacter, damage: int) -> void:
+			if victim == _chars[0]:
+				_add_run_hurt("bomb", damage)
+		)
 	GameEvents.character_died.connect(_on_character_died)
 	GameEvents.zone_killed.connect(_on_zone_killed)
 	GameEvents.character_respawned.connect(_on_character_respawned)
@@ -1520,7 +1575,14 @@ func _run_record(victory: bool) -> Dictionary:
 		"station": _run_station["id"], "cards": _run_cards, "boon": _run_boon, "won": victory, "hp_left": _chars[0].health.hp,
 		"takedowns": _chars[0].takedowns, "triggers": _chars[0].perks.triggers.duplicate(), "loot": _run_loot + (_run_station["helmets"] as int if victory else 0),
 		"held_longest": _held_longest, "held_locked_longest": _held_locked_longest, "held_net_longest": _held_net_longest,
+		"hp_in": _run_hp, "hurt": _run_hurt,
+		"foes": _chars.slice(1).map(func(foe: SlimeCharacter) -> Dictionary:
+			return {"kind": String(foe.kind.id) if foe.kind != null else "", "hp": foe.health.hp, "max_hp": foe.health.max_hp}),
 	}
+
+
+func _add_run_hurt(source: String, damage: int) -> void:
+	_run_hurt[source] = _run_hurt.get(source, 0) as int + damage
 
 
 ## 每個數字欄位跨場的平均、中位數、最小、最大；比例類另外算。
