@@ -129,19 +129,31 @@ func _shown_others() -> Array[SlimeCharacter]:
 	return shown
 
 
-## 排名牌：自己的不動，其他人由近到遠一個一個放。先放所有的血條，再看名字有沒有地方放。
+## 排名牌：自己的不動，其他人由近到遠一個一個放（頭目排最前面）。先放所有的血條，再看名字有沒有地方放。
+## 頭目的名字與金冠不會因為撞到別人的名牌收起來：他先占位置，其他對手的血條與名字讓開他。
 func _lay_out_tags(delta: float) -> void:
-	var shown := _shown_others()
+	var shown: Array[SlimeCharacter] = []
+	for boss_turn: bool in [true, false]:
+		for character in _shown_others():
+			if _is_boss(character) == boss_turn:
+				shown.append(character)
 	var taken: Array[Rect2] = []
 	if notice_area.has_area():
 		taken.append(notice_area)
 	if _characters.has(_player) and _player.is_alive():
 		taken.append(tag_rect(_player))
+	var plates: Array[Rect2] = []
+	for control in _plates():
+		plates.append(control.get_global_rect())
 	for character in shown:
-		var bar := _bar_rect(bar_anchor(character), character)
+		var anchor := bar_anchor(character)
+		var bar := _bar_rect(anchor, character)
 		var wanted := 0.0
 		var free := false
 		for lift in CROWD_LIFTS:
+			# 往上挪會讓名字鑽回上緣的牌子底下的，不挪。
+			if lift < 0.0 and _hits_any(_tag_rect_at(character, anchor + Vector2(0.0, lift)), plates):
+				continue
 			if not _hits_any(Rect2(bar.position + Vector2(0.0, lift), bar.size), taken):
 				wanted = lift
 				free = true
@@ -151,15 +163,22 @@ func _lay_out_tags(delta: float) -> void:
 		if free:
 			bar.position.y += wanted
 			taken.append(bar)
+		if _is_boss(character):
+			taken.append(name_rect(character))
 	if banner_area.has_area():
 		taken.append(banner_area)
 	for character in shown:
 		var words := name_rect(character)
 		var alpha: float = _name_alphas.get(character, 1.0)
-		var fits := not _hits_any(words if alpha > 0.5 else words.grow_individual(NAME_CLEARANCE, NAME_CLEARANCE, NAME_CLEARANCE, 0.0), taken)
+		var fits: bool
+		if _is_boss(character):
+			# 頭目的名字只在會被畫面上的提示或大橫幅蓋住時才收。
+			fits = not (words.intersects(notice_area) or words.intersects(banner_area))
+		else:
+			fits = not _hits_any(words if alpha > 0.5 else words.grow_individual(NAME_CLEARANCE, NAME_CLEARANCE, NAME_CLEARANCE, 0.0), taken)
+			if fits:
+				taken.append(words)
 		_name_alphas[character] = move_toward(alpha, 1.0 if fits else 0.0, NAME_FADE_SPEED * delta)
-		if fits:
-			taken.append(words)
 
 
 ## 別人的名字（含菁英的金冠）現在在畫面上占的一塊，不含血條。
