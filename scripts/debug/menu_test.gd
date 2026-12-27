@@ -415,7 +415,7 @@ func _column_text(result: GameResult) -> String:
 func _test_crowded_result(gm: GameManager, result: GameResult) -> void:
 	var fresh := gm.achievements.fresh
 	var crowd: Array[Dictionary] = []
-	for id: String in ["miss", "crash", "two", "alive"]:
+	for id: String in ["miss", "crash", "two", "free"]:
 		crowd.append(Achievements.find(id))
 	gm.achievements.fresh = crowd
 	result._fill_column()
@@ -446,12 +446,12 @@ func _check_column(result: GameResult, where: String) -> void:
 
 # ---------- 成就頁 ----------
 
-## 測試用的成就存檔：拿到三個，其中「壓線」還沒看過。
+## 測試用的成就存檔：拿到三個，其中「到羅馬了」還沒看過。
 func _prepare_progress() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(AchievementProgress.TEST_PATH))
 	var progress := AchievementProgress.load_saved()
 	progress.plays = 12
-	for id: String in ["two", "fly", "clock"]:
+	for id: String in ["two", "fly", "rome"]:
 		progress.unlock(id)
 	progress.mark_seen("two")
 	progress.mark_seen("fly")
@@ -464,7 +464,7 @@ func _test_page_from_start(start: StartScreen) -> void:
 	await _tap(start.achievements_button)
 	var page := start.achievement_page
 	_check(page.visible and not start.run_button.is_visible_in_tree(), "開始畫面點「成就」打開成就頁，選單收起來")
-	_check(page.dots.has("clock") and page.dots.size() == 1, "成就頁：新拿到的有小紅點，看過的沒有")
+	_check(page.dots.has("rome") and page.dots.size() == 1, "成就頁：新拿到的有小紅點，看過的沒有")
 	await _check_page(page)
 	await _shot("1b_achievements")
 	await _tap(page.back_button)
@@ -488,7 +488,7 @@ func _check_page(page: AchievementPage) -> void:
 		boxes.append(box)
 	_check(clean, "成就頁：每一格都在安全區裡、沒有互疊")
 	_check_layout("成就頁")
-	for id: String in ["five", "again"]:
+	for id: String in ["four", "again"]:
 		var index := Achievements.LIST.find(Achievements.find(id))
 		_touch(TAP_FINGER, page.cell_center(index), true)
 		_touch(TAP_FINGER, page.cell_center(index), false)

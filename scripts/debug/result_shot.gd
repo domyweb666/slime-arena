@@ -12,7 +12,7 @@ const START_SCENE_PATH := "res://scenes/main/Start.tscn"
 const SHOTS: Array[String] = ["win", "lose", "long", "four", "none", "page", "start"]
 const NAMES: Array[String] = ["米粉湯", "一刀999", "暴走蛋餅", "夜市之王"]
 const LONG_NAME := "阿嬤的拖鞋最厲害"
-const GOT: Array[String] = ["hold", "clock", "crash", "fly"]
+const GOT: Array[String] = ["hold", "rome", "crash", "fly"]
 
 var _wanted: Array[String] = []
 
@@ -34,7 +34,7 @@ func _ready() -> void:
 func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
 	if "win" in _wanted:
-		await _end_match([33, 12, 21, 4], NAMES, true, ["five", "two"], true)
+		await _end_match([33, 12, 21, 4], NAMES, true, ["four", "two"], true)
 		await _shot("win")
 	if "lose" in _wanted:
 		await _end_match([21, 34, 24, 6], NAMES, false, ["miss"], false)
@@ -43,13 +43,13 @@ func _run() -> void:
 		await _end_match([131, 112, 121, 104], [LONG_NAME, LONG_NAME, LONG_NAME, LONG_NAME], true, ["miss"], false)
 		await _shot("long")
 	if "four" in _wanted:
-		await _end_match([33, 12, 21, 4], NAMES, true, ["miss", "five", "two", "alive"], false)
+		await _end_match([33, 12, 21, 4], NAMES, true, ["miss", "four", "two", "free"], false)
 		await _shot("four")
 	if "none" in _wanted:
 		await _end_match([12, 34, 24, 6], NAMES, false, [], false)
 		await _shot("none")
 	if "page" in _wanted:
-		var gm := await _end_match([33, 12, 21, 4], NAMES, true, ["five", "two"], false)
+		var gm := await _end_match([33, 12, 21, 4], NAMES, true, ["four", "two"], false)
 		gm.hud._result.achievements_button.pressed.emit()
 		gm.hud._result.page.picked = 6
 		await _wait(0.3)
