@@ -18,6 +18,7 @@ extends Node
 ## 每場多 career 一欄：第幾關、買了什麼、玩家親手打倒幾個（takedowns）、拿到幾個頭盔（loot）。--sim-override 可以改 "stage"（fighters、opponent_hp、zone_pace）與 "tuning"。
 ## --sim-run=站的 id（RunData.STATIONS，不含休息）改打「打進羅馬」的那一站，第一格是代打玩家（--sim-proxy 照樣能換）。
 ## --sim-run-cards=wall_hurt,crash_far 他手上的牌；--sim-run-hp=數字 他進場時剩幾滴血（不寫就是滿的）。
+## --sim-run-boon=boon_chain 他帶的跳斬強化（RunData.BOONS 的 id）；不寫就是沒帶。
 ## --sim-run-kinds=big,recruit,recruit 換掉那一站的對手（RunData.KINDS 的 id），寫幾個就幾個對手，其他照那一站。
 ## 每場多 run 一欄：哪一站、有沒有贏、剩幾滴血、打倒幾個、拿到幾個頭盔；彙總的 run 有贏的比例、贏的場平均剩血、一場幾秒。
 ## --sim-override=檔案路徑 這次模擬改數字，不動檔案（JSON：{"venue": {"lives": 8}, "tuning": {"aim_error_add": 1.0}, "config": {"respawn_delay": 1.5}, "elite": {"bull": {"damage": 35, "wait": [8, 12]}}}）。
@@ -51,7 +52,8 @@ const RUN_FLAG := "--sim-run"
 const RUN_CARDS_FLAG := "--sim-run-cards"
 const RUN_HP_FLAG := "--sim-run-hp"
 const RUN_KINDS_FLAG := "--sim-run-kinds"
-const VALUE_FLAGS: Array[String] = [RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, RUN_KINDS_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
+const RUN_BOON_FLAG := "--sim-run-boon"
+const VALUE_FLAGS: Array[String] = [RUN_FLAG, RUN_CARDS_FLAG, RUN_HP_FLAG, RUN_KINDS_FLAG, RUN_BOON_FLAG, MATCHES_FLAG, COOLDOWN_FLAG, SEED_FLAG, DIFFICULTY_FLAG, PROFILES_FLAG, OUT_FLAG, VENUE_FLAG, PROXY_FLAG, KIT_FLAG, OVERRIDE_FLAG, PLAY_ON_FLAG, CAREER_FLAG, CAREER_OWNED_FLAG]
 const AUTOTEST_FLAG := "--autotest"
 ## 代打玩家：固定的打法，四個場地都一樣，拿來比難度。middle 是中等玩家，rookie 是第一次玩的人。只是近似，沒有拿真人比過。
 const PROXY := {
@@ -134,6 +136,8 @@ static var _career: CareerProgress
 static var _run_station := {}
 static var _run_cards: Array[StringName] = []
 static var _run_hp := 0
+## --sim-run-boon：代打玩家帶的跳斬強化（空的是沒帶）。
+static var _run_boon := &""
 ## --sim-kit 指定的卡片與裝備；沒指定就每場照 VENUE_KIT 抽。
 static var _fixed_kit: PackedStringArray = []
 static var _tuning := {}
@@ -493,8 +497,8 @@ func _parse_arguments() -> bool:
 		var career_problem := _read_career(values[CAREER_FLAG], values.get(CAREER_OWNED_FLAG, ""))
 		if career_problem != "":
 			return _reject(career_problem)
-	if not values.has(RUN_FLAG) and (values.has(RUN_CARDS_FLAG) or values.has(RUN_HP_FLAG) or values.has(RUN_KINDS_FLAG)):
-		return _reject("--sim-run-cards、--sim-run-hp、--sim-run-kinds 要跟 --sim-run 一起用")
+	if not values.has(RUN_FLAG) and (values.has(RUN_CARDS_FLAG) or values.has(RUN_HP_FLAG) or values.has(RUN_KINDS_FLAG) or values.has(RUN_BOON_FLAG)):
+		return _reject("--sim-run-cards、--sim-run-hp、--sim-run-kinds、--sim-run-boon 要跟 --sim-run 一起用")
 	if values.has(RUN_FLAG):
 		for other: String in [VENUE_FLAG, PROFILES_FLAG, DIFFICULTY_FLAG, KIT_FLAG, CAREER_FLAG]:
 			if values.has(other):
@@ -502,6 +506,10 @@ func _parse_arguments() -> bool:
 		var run_problem := _read_run(values[RUN_FLAG], values.get(RUN_CARDS_FLAG, ""), values.get(RUN_HP_FLAG, ""))
 		if run_problem == "" and values.has(RUN_KINDS_FLAG):
 			run_problem = _read_run_kinds(values[RUN_KINDS_FLAG])
+		if run_problem == "" and values.has(RUN_BOON_FLAG):
+			if not Boons.is_known(values[RUN_BOON_FLAG]):
+				run_problem = "--sim-run-boon 沒有這個強化：%s" % values[RUN_BOON_FLAG]
+			_run_boon = StringName(values[RUN_BOON_FLAG])
 		if run_problem != "":
 			return _reject(run_problem)
 	if values.has(OVERRIDE_FLAG):
@@ -630,6 +638,7 @@ func _ready() -> void:
 		elif not _run_station.is_empty() and character == _chars[0]:
 			for id in _run_cards:
 				character.perks.add(id)
+			Boons.apply(character, _run_boon)
 			if _run_hp > 0:
 				character.health.hp = _run_hp
 		_prev_hp.append(character.health.ratio())
@@ -1400,7 +1409,7 @@ func _run_record(victory: bool) -> Dictionary:
 	if _run_station.is_empty():
 		return {}
 	return {
-		"station": _run_station["id"], "cards": _run_cards, "won": victory, "hp_left": _chars[0].health.hp,
+		"station": _run_station["id"], "cards": _run_cards, "boon": _run_boon, "won": victory, "hp_left": _chars[0].health.hp,
 		"takedowns": _chars[0].takedowns, "triggers": _chars[0].perks.triggers.duplicate(), "loot": _run_loot + (_run_station["helmets"] as int if victory else 0),
 	}
 
@@ -1498,7 +1507,7 @@ func _summarize() -> Dictionary:
 		var rows: Array = _results.map(func(record: Dictionary) -> Dictionary: return record["run"])
 		var wins := rows.filter(func(row: Dictionary) -> bool: return row["won"])
 		summary["run"] = {
-			"station": _run_station["id"], "cards": _run_cards, "win_ratio": wins.size() / n,
+			"station": _run_station["id"], "cards": _run_cards, "boon": _run_boon, "win_ratio": wins.size() / n,
 			"hp_left_when_won": _mean(wins.map(func(row: Dictionary) -> int: return row["hp_left"])),
 			"takedowns": _mean(rows.map(func(row: Dictionary) -> int: return row["takedowns"])),
 			"loot": _mean(rows.map(func(row: Dictionary) -> int: return row["loot"])),
