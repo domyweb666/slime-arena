@@ -63,6 +63,33 @@ func curved_beam(from: float, to: float, start: float, end: float, top: float, b
 			Vector3(-out.z, 0.0, out.x) * float(tip[1]), [Vector2.ZERO, Vector2(1, 0), Vector2.ONE, Vector2(0, 1)], color.lightened(0.1))
 
 
+## 一根圓木（也拿來拼鐵盆、鐵腳、門柱）：從 from 到 to，兩頭粗細可以不一樣，兩頭封起來。
+## side 是側面、cut 是斷面的顏色；顏色的 a 是木紋多重（鐵與石頭給 0）。
+func trunk(from: Vector3, to: Vector3, from_radius: float, to_radius: float, side: Color, cut: Color, sides := 10) -> void:
+	var length := from.distance_to(to)
+	assert(length > 0.001, "圓木兩頭不能在同一點")
+	var direction := (to - from) / length
+	var across := direction.cross(Vector3.UP if absf(direction.y) < 0.9 else Vector3.RIGHT).normalized()
+	var other := direction.cross(across)
+	var slope := (from_radius - to_radius) / length
+	var no_uv: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO]
+	for i in sides:
+		var corners: Array[Vector3] = []
+		var facings: Array[Vector3] = []
+		var uvs: Array[Vector2] = []
+		for step: Vector2 in [Vector2(i, 0), Vector2(i + 1, 0), Vector2(i + 1, 1), Vector2(i, 1)]:
+			var angle := TAU * step.x / sides
+			var out := across * cos(angle) + other * sin(angle)
+			corners.append((from if step.y == 0.0 else to) + out * (from_radius if step.y == 0.0 else to_radius))
+			facings.append((out + direction * slope).normalized())
+			uvs.append(Vector2(step.x / sides, length * step.y))
+		_quad(corners, facings, uvs, [side, side, side, side])
+		var first := across * cos(TAU * i / sides) + other * sin(TAU * i / sides)
+		var second := across * cos(TAU * (i + 1) / sides) + other * sin(TAU * (i + 1) / sides)
+		_flat([from, from + first * from_radius, from + second * from_radius, from], -direction, no_uv, cut)
+		_flat([to, to + first * to_radius, to + second * to_radius, to], direction, no_uv, cut)
+
+
 ## 貼地的一圈（圓心在原點）。
 func ring(from: float, to: float, height: float, color: Color, sides := 48) -> void:
 	for i in sides:
