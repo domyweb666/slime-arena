@@ -1,0 +1,370 @@
+extends "res://scripts/debug/run_test.gd"
+## 「打進羅馬」牌面圖的烘圖（開發用，正常遊玩不會載入）：開一場真的比賽，把地板、看台、介面收掉，
+## 讓主角真的跳斬、對手真的被砸飛，在牌生效的那一瞬間拍下來。每一格拍黑底、白底各一張，
+## 之後 scripts/debug/card_art_compose.py 用兩張的差算出透明度，裁成牌面圖。
+## 用法（要開視窗，--headless 拍不到）：
+##   godot --path . res://scenes/debug/CardArtBake.tscn -- --autotest-run            全部八張
+##   godot --path . res://scenes/debug/CardArtBake.tscn -- --autotest-run --card=wall_hurt   只拍一張
+## 拍完跑 python scripts/debug/card_art_compose.py。
+## 加一張牌：在 CARDS 加一筆（擺位、鏡頭、什麼時候拍），在 card_art_compose.py 的 PICKS 選要用哪一格。
+
+const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
+const PerkVfx := preload("res://scripts/run/perk_vfx.gd")
+const RAW_DIR := "res://.autotest/card_art/raw/"
+const CARD_FLAG := "--card="
+const WINDOW := Vector2i(1600, 1200)
+## 留下來的那一段牆，左右各幾度。
+const WALL_HALF_DEG := 30.0
+const FAR := Vector3(0, 0, 60)
+
+var _gm: GameManager
+var _camera: Camera3D
+var _wall_source: MeshInstance3D
+var _wall_chunk: MeshInstance3D
+var _c: Array[SlimeCharacter] = []
+## 牆上有木樁的那一段朝哪（從圓心看）：拍撞牆的牌都用這一段。
+var _wall_dir := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(25.0))
+## 這一張拍到現在，撞了幾次牆、幾次人。
+var _walls := 0
+var _crashes := 0
+
+
+func _run() -> void:
+	var only := ""
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with(CARD_FLAG):
+			only = argument.trim_prefix(CARD_FLAG)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RAW_DIR))
+	get_window().size = WINDOW
+	var rules := _rules(7)
+	rules.classic_pickups = false
+	rules.enemy_kinds = [&"recruit", &"recruit", &"recruit", &"big", &"monkey", &"recruit"]
+	_gm = await _open_match(rules)
+	_c = _gm.characters
+	await get_tree().create_timer(2.5).timeout
+	_strip()
+	GameEvents.wall_bounced.connect(func(_who: SlimeCharacter) -> void: _walls += 1)
+	GameEvents.crash_hit.connect(func(_flyer: SlimeCharacter, _victim: SlimeCharacter, _by: SlimeCharacter, _lethal: bool) -> void: _crashes += 1)
+	for id: String in CARDS:
+		if only == id or (only.is_empty() and id != "probe"):
+			print("[cardart] 拍 %s" % id)
+			await call(CARDS[id])
+			await _calm()
+	print("[cardart] 拍完")
+	get_tree().quit(0)
+
+
+# ---------- 八張牌 ----------
+
+const CARDS: Dictionary[String, StringName] = {
+	"wall_hurt": &"_shoot_wall_hurt",
+	"wall_daze": &"_shoot_wall_daze",
+	"wall_blast": &"_shoot_wall_blast",
+	"wall_triple": &"_shoot_wall_triple",
+	"crash_hurt": &"_shoot_crash_hurt",
+	"crash_far": &"_shoot_crash_far",
+	"crash_chain": &"_shoot_crash_chain",
+	"crash_quake": &"_shoot_crash_quake",
+	"probe": &"_shoot_probe",
+}
+
+
+## 撞牆更痛：一個人被砸上牆，牆上裂開、石塊往外噴。
+func _shoot_wall_hurt() -> void:
+	_stage([&"wall_hurt"], {_c[0]: _w(5.6, -4.6), _c[1]: _w(2.0, -1.7)})
+	_wall_at(_wall_dir, 22.0)
+	_look(_w(10.5, -0.8, 4.6), _w(1.5, -0.8, 0.9), 40.0)
+	await _slash(_w(2.7, -2.4))
+	await _until(func() -> bool: return _walls >= 1, 6.0)
+	_hold([_c[1]], 2.0)
+	await _burst("wall_hurt", [0.02, 0.04, 0.06, 0.09, 0.12])
+	_hold([_c[1]], 0.0)
+
+
+## 撞牆會暈：撞完牆的人頭上轉星星。
+func _shoot_wall_daze() -> void:
+	_stage([&"wall_daze"], {_c[0]: _w(5.6, -4.6), _c[1]: _w(2.7, -1.5)})
+	_wall_at(_wall_dir, 22.0)
+	_look(_w(10.5, 0.0, 4.6), _w(1.5, 0.0, 0.9), 40.0)
+	await _slash(_w(3.4, -2.2))
+	await _until(func() -> bool: return _walls >= 1, 6.0)
+	await _burst("wall_daze", [0.04, 0.08, 0.12, 0.18, 0.26, 0.4, 0.6, 0.85])
+
+
+## 撞牆爆炸：撞牆的人炸開，旁邊的人被炸飛。
+func _shoot_wall_blast() -> void:
+	_stage([&"wall_blast"], {_c[0]: _w(5.6, -4.6), _c[1]: _w(2.0, -1.7), _c[2]: _w(2.5, 1.7), _c[5]: _w(3.0, -0.2)})
+	_wall_at(_wall_dir, 22.0)
+	_look(_w(12.5, -0.3, 5.6), _w(1.6, -0.3, 1.3), 42.0)
+	await _slash(_w(2.7, -2.4))
+	await _until(func() -> bool: return _walls >= 1, 6.0)
+	_hold([_c[1]], 2.0)
+	await _burst("wall_blast", [0.0, 0.015, 0.03, 0.045, 0.06, 0.08])
+	_hold([_c[1]], 0.0)
+
+
+## 連彈三次：沿著牆一路彈三下，牆上的靶一環、兩環、三環。
+func _shoot_wall_triple() -> void:
+	var from := deg_to_rad(49.0)
+	var tilt := deg_to_rad(13.3)
+	var start := _wall_dir.rotated(Vector3.UP, from) * 7.1
+	var ahead := (Vector3(-_wall_dir.z, 0.0, _wall_dir.x).rotated(Vector3.UP, from) * cos(tilt) + _wall_dir.rotated(Vector3.UP, from) * sin(tilt)).normalized()
+	_stage([&"wall_triple"], {_c[0]: start - ahead * 3.6 - start.normalized() * 1.5, _c[1]: start})
+	# 第三下會彈到斜對面，所以整個東半邊的牆都留著，從西邊高處看過去。
+	var middle := Vector3.RIGHT
+	_wall_at(middle, 80.0)
+	_look(middle * -8.0 + Vector3.UP * 13.5, middle * 3.2, 44.0)
+	await _slash(start - ahead * 0.8)
+	for bounce in [1, 2, 3]:
+		await _until(func() -> bool: return _walls >= bounce, 6.0)
+		print("[cardart] 第 %d 次撞牆：%s 往 %s" % [bounce, _c[1].global_position, _c[1].knockback.heading()])
+		await _burst("wall_triple_%d" % bounce, [0.0])
+	_hold([_c[1]], 2.0)
+	await _burst("wall_triple_4", [0.02, 0.05])
+	_hold([_c[1]], 0.0)
+
+
+## 撞人更痛：砸飛的人撞上另一個，撞到的地方一顆尖刺爆開。
+func _shoot_crash_hurt() -> void:
+	_stage([&"crash_hurt"], {_c[0]: Vector3(-5.8, 0, 0.5), _c[1]: Vector3(-2.0, 0, 0), _c[2]: Vector3(1.3, 0, 0)})
+	_no_wall()
+	_look(Vector3(-0.3, 2.2, 8.4), Vector3(-0.3, 1.1, 0), 38.0)
+	await _slash(Vector3(-2.8, 0, 0))
+	await _until(func() -> bool: return _crashes >= 1, 6.0)
+	_hold([_c[1], _c[2]], 2.0)
+	await _burst("crash_hurt", [0.02, 0.04, 0.06, 0.09, 0.12])
+	_hold([_c[1], _c[2]], 0.0)
+
+
+## 撞了還飛：撞到人照樣往下一個人飛，地上三個箭頭。
+func _shoot_crash_far() -> void:
+	_stage([&"crash_far"], {_c[0]: Vector3(-6.4, 0, 0.5), _c[1]: Vector3(-2.6, 0, 0), _c[2]: Vector3(-0.6, 0, -0.45), _c[3]: Vector3(3.6, 0, 0.7)})
+	_no_wall()
+	_look(Vector3(0.8, 3.8, 10.0), Vector3(0.8, 0.7, 0), 42.0)
+	await _slash(Vector3(-3.4, 0, 0))
+	await _until(func() -> bool: return _crashes >= 1, 6.0)
+	await _burst("crash_far", [0.04, 0.055, 0.07, 0.085, 0.1, 0.115])
+
+
+## 撞倒一串：一個撞一個，地上一條金線把撞到的地方串起來。
+func _shoot_crash_chain() -> void:
+	_stage([&"crash_chain"], {_c[0]: Vector3(-7.2, 0, 0.5), _c[1]: Vector3(-3.5, 0, 0), _c[2]: Vector3(-1.7, 0, 0), _c[3]: Vector3(0.1, 0, 0), _c[6]: Vector3(1.9, 0, 0)})
+	_no_wall()
+	_look(Vector3(-3.6, 4.2, 9.4), Vector3(0.0, 0.7, 0), 42.0)
+	await _slash(Vector3(-4.3, 0, 0))
+	await _until(func() -> bool: return _crashes >= 2, 6.0)
+	await _burst("crash_chain_a", [0.02])
+	await _until(func() -> bool: return _crashes >= 3, 6.0)
+	await _burst("crash_chain_b", [0.0, 0.03, 0.06, 0.1, 0.14])
+
+
+## 全場震飛：撞到人的那一刻三圈往外推，全場對手都飛出去。
+func _shoot_crash_quake() -> void:
+	_stage([&"crash_quake"], {
+		_c[0]: Vector3(-5.4, 0, 1.8), _c[1]: Vector3(-1.9, 0, 0.9), _c[2]: Vector3(0.2, 0, 0.2),
+		_c[3]: Vector3(2.9, 0, -1.4), _c[4]: Vector3(-0.4, 0, -2.9), _c[6]: Vector3(2.6, 0, 2.0),
+	})
+	_no_wall()
+	_look(Vector3(0.2, 9.0, 10.5), Vector3(0.2, 0, -0.2), 50.0)
+	await _slash(Vector3(-2.6, 0, 1.15))
+	await _until(func() -> bool: return _crashes >= 1, 6.0)
+	await _burst("crash_quake", [0.1, 0.18, 0.26, 0.34, 0.42, 0.5, 0.58, 0.66])
+
+
+func _shoot_probe() -> void:
+	_stage([], {})
+	_wall_at(Vector3.RIGHT, 180.0)
+	_look(Vector3(0, 24, 0.01), Vector3.ZERO, 50.0)
+	await _snap("probe_top")
+	for i in 12:
+		var toward := Vector3.RIGHT.rotated(Vector3.UP, -TAU * i / 12.0)
+		_look(Vector3(0, 1.8, 0) - toward * 2.0, toward * 8.0 + Vector3.UP * 0.8, 55.0)
+		await _snap("probe_%02d" % i)
+
+
+# ---------- 工具 ----------
+
+## 介面、地板、看台、縮圈都收掉；只剩角色、特效，還有另外切出來的一段牆。
+func _strip() -> void:
+	for node in _gm.find_children("*", "CanvasLayer", true, false):
+		(node as CanvasLayer).visible = false
+	for node in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		(node as CanvasLayer).visible = false
+	_gm.safe_zone.visible = false
+	var dressing := _gm.arena.get_node("ArenaDressing") as Node3D
+	for child in dressing.get_children():
+		if child is Node3D:
+			(child as Node3D).visible = false
+	_wall_source = dressing.find_child("Wall", true, false) as MeshInstance3D
+	for character in _c:
+		var ring := character.visual.get("_foot_ring") as Node3D
+		if ring != null:
+			ring.visible = false
+	for child in _gm.get_children():
+		if child is AimIndicator:
+			(child as Node3D).visible = false
+	get_window().scaling_3d_scale = 1.0
+	get_viewport().msaa_3d = Viewport.MSAA_4X
+	_camera = Camera3D.new()
+	_camera.name = "CardCamera"
+	_camera.near = 0.1
+	_camera.far = 200.0
+	_gm.add_child(_camera)
+	_camera.make_current()
+	print("[cardart] 場上的東西：%s" % [_gm.get_children().map(func(node: Node) -> String: return "%s(%s)" % [node.name, node.get_class()])])
+	print("[cardart] 場地的東西：%s" % [dressing.get_children().map(func(node: Node) -> String: return "%s(%s)" % [node.name, node.get_class()])])
+
+
+## 全部站好、血補滿、牌換成 cards（玩家拿）。沒寫位置的人藏起來、設成打不到（牌挑對手時不會挑到他）。
+func _stage(cards: Array[StringName], places: Dictionary[SlimeCharacter, Vector3]) -> void:
+	seed(20261227)
+	_walls = 0
+	_crashes = 0
+	var spare := 0
+	for character in _c:
+		character.perks.owned.clear()
+		var on_stage := places.has(character)
+		var at: Vector3 = places.get(character, FAR + Vector3(2.0 * spare, 0, 0))
+		spare += int(not on_stage)
+		character.stand_at(at, _c[0].global_position if character != _c[0] else Vector3.ZERO)
+		character.health.setup(1000)
+		character.invuln_left = 0.0 if on_stage else 9999.0
+		character.visible = on_stage
+	for id in cards:
+		_c[0].perks.add(id)
+
+
+## 牆那一段的座標：離牆 depth 公尺、沿著牆往鏡頭這邊 side 公尺、離地 height 公尺。
+func _w(depth: float, side: float, height := 0.0) -> Vector3:
+	var along := Vector3(-_wall_dir.z, 0.0, _wall_dir.x)
+	return _wall_dir * (ArenaBounds.radius - depth) + along * side + Vector3.UP * height
+
+
+func _look(from: Vector3, at: Vector3, fov: float) -> void:
+	_camera.fov = fov
+	_camera.look_at_from_position(from, at)
+
+
+## 只留朝 toward 那個方向的一段牆（左右各 WALL_HALF_DEG 度）。整顆石頭、整根木樁一起留或一起拿掉，邊緣才不會切一半。
+func _wall_at(toward: Vector3, half_deg := WALL_HALF_DEG) -> void:
+	if _wall_chunk != null:
+		_wall_chunk.queue_free()
+		_wall_chunk = null
+	var source := _wall_source.mesh
+	var to_world := _wall_source.global_transform
+	var middle := atan2(toward.z, toward.x)
+	var limit := deg_to_rad(half_deg)
+	var chunk := ArrayMesh.new()
+	for surface in source.get_surface_count():
+		var arrays := source.surface_get_arrays(surface)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(points.size()))
+		# 位置一樣的頂點算同一顆，連在一起的三角形是同一塊。
+		var parent: PackedInt32Array = PackedInt32Array(range(points.size()))
+		var seen: Dictionary[Vector3i, int] = {}
+		for i in points.size():
+			var key := Vector3i((points[i] * 500.0).round())
+			if seen.has(key):
+				parent[i] = seen[key]
+			else:
+				seen[key] = i
+		var find := func(i: int) -> int:
+			while parent[i] != i:
+				parent[i] = parent[parent[i]]
+				i = parent[i]
+			return i
+		for t in range(0, indices.size(), 3):
+			var a: int = find.call(indices[t])
+			for k in [1, 2]:
+				var b: int = find.call(indices[t + k])
+				if a != b:
+					parent[b] = a
+		# 每一塊的角度範圍。
+		var low: Dictionary[int, float] = {}
+		var high: Dictionary[int, float] = {}
+		for i in points.size():
+			var at := to_world * points[i]
+			var angle := wrapf(atan2(at.z, at.x) - middle, -PI, PI)
+			var root: int = find.call(i)
+			low[root] = minf(low.get(root, angle), angle)
+			high[root] = maxf(high.get(root, angle), angle)
+		var kept := PackedInt32Array()
+		for t in range(0, indices.size(), 3):
+			var root: int = find.call(indices[t])
+			var whole: bool = high[root] - low[root] < limit
+			var inside := false
+			if whole:
+				inside = absf((low[root] + high[root]) * 0.5) < limit
+			else:
+				var center := to_world * ((points[indices[t]] + points[indices[t + 1]] + points[indices[t + 2]]) / 3.0)
+				inside = absf(wrapf(atan2(center.z, center.x) - middle, -PI, PI)) < limit
+			if inside:
+				kept.append_array([indices[t], indices[t + 1], indices[t + 2]])
+		if kept.is_empty():
+			continue
+		arrays[Mesh.ARRAY_INDEX] = kept
+		chunk.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		chunk.surface_set_material(chunk.get_surface_count() - 1, source.surface_get_material(surface))
+	_wall_chunk = MeshInstance3D.new()
+	_wall_chunk.name = "WallChunk"
+	_wall_chunk.mesh = chunk
+	_wall_chunk.material_override = _wall_source.material_override
+	_wall_chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_gm.add_child(_wall_chunk)
+	_wall_chunk.global_transform = to_world
+
+
+func _no_wall() -> void:
+	if _wall_chunk != null:
+		_wall_chunk.queue_free()
+		_wall_chunk = null
+
+
+## 玩家真的跳斬砸在 target（先等大家站好）。
+func _slash(target: Vector3) -> void:
+	await get_tree().create_timer(0.7, false).timeout
+	_walls = 0
+	_crashes = 0
+	_c[0].slash._start_cast(target)
+
+
+## 這幾個人原地定格 seconds 秒（真實時間；遊戲本來打中就會頓一下，這裡頓久一點，讓特效長出來）。給 0 就放開。
+func _hold(who: Array[SlimeCharacter], seconds: float) -> void:
+	for character in who:
+		character.hit_stop.time_left = seconds
+
+
+## 照 delays 每一格拍一次（秒，從現在算）。
+func _burst(shot: String, delays: Array) -> void:
+	var clock := 0.0
+	for i in delays.size():
+		var wait: float = delays[i] - clock
+		if wait > 0.0:
+			await get_tree().create_timer(wait, false).timeout
+		clock = delays[i]
+		await _snap("%s_%d" % [shot, i])
+
+
+## 整個遊戲停住，黑底、白底各拍一張。
+func _snap(shot: String) -> void:
+	var tree := get_tree()
+	tree.paused = true
+	# 被打的閃白收掉，不然整個人是一片白，看不出是誰。
+	for character in _c:
+		character.visual.set(&"_flash", 0.0)
+		character.visual.call(&"_update_overlay")
+	for pair: Array in [["b", Color.BLACK], ["w", Color.WHITE]]:
+		RenderingServer.set_default_clear_color(pair[1])
+		await tree.process_frame
+		await DrawnFrame.wait(tree)
+		var path := ProjectSettings.globalize_path(RAW_DIR + "%s_%s.png" % [shot, pair[0]])
+		var error := get_viewport().get_texture().get_image().save_png(path)
+		if error != OK:
+			push_error("[cardart] 存不了 %s" % path)
+	tree.paused = false
+
+
+## 等大家都停下來、特效播完。
+func _calm() -> void:
+	await _until(func() -> bool: return _c.all(func(character: SlimeCharacter) -> bool: return not character.state in [SlimeCharacter.State.KNOCKBACK, SlimeCharacter.State.STUNNED]), 15.0)
+	await get_tree().create_timer(2.0, false).timeout
