@@ -418,19 +418,19 @@ func _test_stat_cards() -> void:
 		_check([foe.stats.slash_charges, foe.stats.slash_charge_time, foe.stats.slash_radius] == base, "%s：對手的跳斬沒變" % [cards])
 	var want := {
 		"[]": [base[0], 100, 100, base[0]], str([&"combo_quick"]): [base[0], 65, 100, base[0]], str([&"combo_store"]): [base[0] + 1, 100, 100, base[0] + 1],
-		str([&"combo_four"]): [4, 100, 100, 4], str([&"combo_store", &"combo_four"]): [5, 100, 100, 5], str([&"risk_giant"]): [1, 100, 200, 1],
-		str([&"combo_quick", &"risk_giant"]): [1, 65, 200, 1],
+		str([&"combo_four"]): [4, 100, 100, 4], str([&"combo_store", &"combo_four"]): [5, 100, 100, 5], str([&"risk_giant"]): [1, 100, 150, 1],
+		str([&"combo_quick", &"risk_giant"]): [1, 65, 150, 1],
 	}
 	for key: String in want:
 		_check(rows[key] == want[key], "%s：存幾跳、回多快（％）、圈多大（％）、手上幾格 %s" % [key, rows[key]])
-	# 真的跳：超大一跳砸得到 3 公尺外的人，沒牌砸不到；回得更快真的比較快回來。
+	# 真的跳：超大一跳砸得到 2.5 公尺外的人，沒牌砸不到；回得更快真的比較快回來。
 	for giant in [false, true]:
-		_setup(own, [&"risk_giant"] if giant else [], {own: Vector3(-3, 0, 0), foe: Vector3(0.3, 0, 0)})
+		_setup(own, [&"risk_giant"] if giant else [], {own: Vector3(-3, 0, 0), foe: Vector3(-0.2, 0, 0)})
 		own.slash.cooldown_left = 0.0
 		own.slash.release_toward(Vector3(0.3, 0, 0))
 		await _until(func() -> bool: return own.state == SlimeCharacter.State.RECOVERY or own.state == SlimeCharacter.State.FREE)
 		await get_tree().process_frame
-		_check((_lost(foe) > 0) == giant, "超大一跳、%s：3 公尺外的人%s" % ["有拿" if giant else "沒拿", "被砸到" if giant else "沒事"])
+		_check((_lost(foe) > 0) == giant, "超大一跳、%s：2.5 公尺外的人%s" % ["有拿" if giant else "沒拿", "被砸到" if giant else "沒事"])
 		await _watch()
 	var waits: Array[float] = []
 	for quick in [false, true]:
@@ -568,7 +568,7 @@ func _test_jump_cards() -> void:
 		_check(fires.size() == (3 if how == 1 else 0) and fires.all(func(fire) -> bool: return fire.by == own and fire.spares_owner and fire.damage == 8 and fire.tick == 0.5 and fire.global_position.x <= 1.01), "一路放火、%s：跳 4 公尺放 %d 片，都在跳過的路上、算自己的" % [_who_has()[how], fires.size()])
 		_check((own.lure_point == from) == (how == 1), "留個假人：自己落地不會砸碎自己的假人")
 		await get_tree().create_timer(3.6).timeout
-		_check(own.lure_point == Vector3.INF and _decoys() == 0 and _fires().is_empty(), "%s：假人 2.5 秒、火 3 秒後都不見了" % _who_has()[how])
+		_check(own.lure_point == Vector3.INF and _decoys() == 0 and _fires().is_empty(), "%s：假人 1.5 秒、火 3 秒後都不見了" % _who_has()[how])
 	# 對手砸在假人上就碎。
 	_setup(own, [&"trap_decoy"], {own: from, foe: Vector3(0, 0, 6)})
 	own.slash.cooldown_left = 0.0

@@ -47,7 +47,7 @@ const ECHO_DELAY := 1.0
 const ECHO_DAMAGE := 25
 const ECHO_KNOCK_RATIO := 0.5
 ## 留個假人：站幾秒；起跳點離落點不到這麼遠就不留（原地跳留了也沒用）。
-const DECOY_TIME := 2.5
+const DECOY_TIME := 1.5
 const DECOY_MIN_JUMP := 1.0
 ## 吸過來：打空幾秒後、拉幾公尺內的人、拉到離落點多遠、拉的過程幾秒。
 const PULL_DELAY := 0.5
@@ -68,7 +68,7 @@ const FEAST_HEAL := 15
 const LAST_PUSH_RADIUS := 3.5
 const LAST_PUSH := 4.0
 ## 超大一跳：圈是幾倍、只能存幾格。
-const GIANT_RADIUS_SCALE := 2.0
+const GIANT_RADIUS_SCALE := 1.5
 const GIANT_CHARGES := 1
 ## 會改 stats 的牌。
 const STAT_CARDS: Array[StringName] = [&"combo_quick", &"combo_store", &"combo_four", &"risk_giant"]
