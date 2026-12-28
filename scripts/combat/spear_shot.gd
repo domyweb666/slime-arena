@@ -4,6 +4,8 @@ extends Node3D
 ## 自己走自己的時間，丟的人之後被打飛、定格都不影響它。跳得夠高的人從上面過去。
 
 const MODEL := preload("res://assets/gladiator/elite/spear_flying.glb")
+## 獵人新造型的倒鉤魚叉；長度跟上面那支一樣，判定不受影響。玩家的擲矛維持上面那支。
+const HARPOON := preload("res://assets/foes/spear_flying_v2.glb")
 const HEIGHT := 1.05
 const STUCK_TIME := 0.7
 ## 矛尖離石頭這麼近就算插到了。
@@ -76,7 +78,8 @@ func _place() -> void:
 
 
 static func make_model(thrower: SlimeCharacter) -> Node3D:
-	var spear := MODEL.instantiate() as Node3D
+	var hunter := thrower.elite_id == "spear" and FoeLook.has_new(&"spear")
+	var spear := (HARPOON if hunter else MODEL).instantiate() as Node3D
 	var look := GladiatorVisual.elite_material(thrower.body_color)
 	for mesh in spear.find_children("*", "MeshInstance3D", true, false):
 		(mesh as MeshInstance3D).material_override = look

@@ -1,11 +1,12 @@
 extends "res://tools/art/hero_v2/play.gd"
 ## 檢查新造型用：真的開一站，一個人一個人擺好，每個動作拍遊戲鏡頭與近看各一張，含名牌。用測試存檔。
-## sh .autotest/onelife-rules/g.sh leaders 300 "res://tools/art/leaders_v2/Shots.tscn" --audio-driver Dummy --resolution 1280x720 --fixed-fps 30 -- --autotest-run --staged --station=<站> --who=wall,spin,net [--only=站,跑]
+## sh .autotest/onelife-rules/g.sh leaders 300 "res://tools/art/leaders_v2/Shots.tscn" --audio-driver Dummy --resolution 1280x720 --fixed-fps 30 -- --autotest-run --staged --station=<站> --who=wall,spin,net [--only=站,跑] [--at=x,z 站在哪，避開坑]
 ## 圖存在 .autotest/leaders_v2/shot/，再用 shots.py 拼成一張。
 
 const OUT := "res://.autotest/leaders_v2/shot/"
 var _near: Camera3D
 var _only: PackedStringArray
+var _spot := Vector3(0, 0, 0.5)
 
 
 func _stage() -> void:
@@ -16,6 +17,9 @@ func _stage() -> void:
 			who = arg.trim_prefix("--who=").split(",")
 		elif arg.begins_with("--only="):
 			_only = arg.trim_prefix("--only=").split(",")
+		elif arg.begins_with("--at="):
+			var at := arg.trim_prefix("--at=").split_floats(",")
+			_spot = Vector3(at[0], 0, at[1])
 	gm.safe_zone.lethal = false
 	gm.safe_zone.process_mode = Node.PROCESS_MODE_DISABLED
 	for node in gm.find_children("*", "", true, false):
@@ -47,7 +51,7 @@ func _home(foe: SlimeCharacter) -> void:
 	foe.invuln_left = 0.0
 	foe.health.reset()
 	me.health.reset()
-	_put(foe, Vector3(0, 0, 0.5), Vector3(0.35, 0, 1))
+	_put(foe, _spot, Vector3(0.35, 0, 1))
 	_put(me, Vector3(6.5, 0, -3), Vector3.LEFT)
 	await _wait(1.0)
 
@@ -86,7 +90,7 @@ func _act(foe: SlimeCharacter, id: String) -> void:
 		else:
 			foe.visual.play_respawn()
 			foe.health.reset()
-			_put(foe, Vector3(0, 0, 0.5), Vector3(0.35, 0, 1))
+			_put(foe, _spot, Vector3(0.35, 0, 1))
 			foe.visual.update_visual(0.5)
 			await _wait(0.5)
 		foe.visual.play_death((face[2] as Vector3).normalized(), 2.0)
@@ -99,7 +103,7 @@ func _act(foe: SlimeCharacter, id: String) -> void:
 ## 專屬招式：警示、出招、收招各一張。
 func _cast(foe: SlimeCharacter, id: String) -> void:
 	var move := foe.signature
-	_put(me, foe.global_position + Vector3(0.35, 0, 1).normalized() * (3.2 if id != "wall" else 1.7), Vector3.FORWARD)
+	_put(me, foe.global_position + Vector3(0.35, 0, 1).normalized() * (1.7 if id == "wall" else 6.0 if id == "crack" else 3.2), Vector3.FORWARD)
 	me.invuln_left = 99.0
 	move.cooldown_left = 0.0
 	print("[shots] %s 出招 %s" % [id, move.start(me)])
@@ -112,7 +116,14 @@ func _cast(foe: SlimeCharacter, id: String) -> void:
 		await _until(func() -> bool: return move.progress() > 0.75)
 	await _both(foe, id, "招1" if id != "wall" else "招2")
 	await _until(func() -> bool: return move.phase == SignatureMove.Phase.ACTIVE)
-	if id == "net":
+	if id == "champion":
+		# 三連跳跳完才放震波。人站鏡頭這邊，他才會臉朝鏡頭；拍之前讓開。
+		_put(me, Vector3(1.5, 0, 8), Vector3.FORWARD)
+		await _until(func() -> bool: return float(move.get("wave")) >= 0.0)
+		_put(me, Vector3(-8, 0, -3), Vector3.RIGHT)
+		await _wait(0.12)
+		await _both(foe, id, "招2")
+	elif id in ["net", "spear"]:
 		# 讓網飛過去，不要打到人。
 		_put(me, Vector3(6.5, 0, -3), Vector3.LEFT)
 		await _wait(0.1)
@@ -120,6 +131,9 @@ func _cast(foe: SlimeCharacter, id: String) -> void:
 	elif id == "spin":
 		await _until(func() -> bool: return not move.is_airborne() and move.phase == SignatureMove.Phase.ACTIVE)
 		await _wait(0.6)
+		await _both(foe, id, "招2")
+	elif id in ["crack", "triple"]:
+		await _wait(0.2)
 		await _both(foe, id, "招2")
 	else:
 		await _wait(0.04)

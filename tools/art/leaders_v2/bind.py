@@ -25,7 +25,9 @@ def heat(work):
     d = np.load(work + ".npz", allow_pickle=True); P, F = d["P"], d["F"]; bones = json.loads(str(d["bones"]))
     bpy.ops.wm.read_factory_settings(use_empty=True); go = lambda o: (bpy.ops.object.select_all(action="DESELECT"), o.select_set(True), setattr(bpy.context.view_layer.objects, "active", o))
     def mesh(name): m = bpy.data.meshes.new(name); m.from_pydata(P.tolist(), [], F.tolist()); o = bpy.data.objects.new(name, m); bpy.context.scene.collection.objects.link(o); return o
-    skin, proxy = mesh("skin"), mesh("proxy"); go(proxy); r = proxy.modifiers.new("r", "REMESH"); r.mode = "VOXEL"; r.voxel_size = float(d["voxel"]); bpy.ops.object.modifier_apply(modifier="r"); print("PROXY", len(proxy.data.vertices))
+    skin, proxy = mesh("skin"), mesh("proxy"); go(proxy)
+    if d["fill"]: bpy.ops.object.mode_set(mode="EDIT"); bpy.ops.mesh.select_all(action="SELECT"); bpy.ops.mesh.fill_holes(sides=0); bpy.ops.mesh.normals_make_consistent(inside=False); bpy.ops.object.mode_set(mode="OBJECT")       # 好幾塊拼起來的身體，每塊的開口先補起來才包得成膜
+    r = proxy.modifiers.new("r", "REMESH"); r.mode = "VOXEL"; r.voxel_size = float(d["voxel"]); bpy.ops.object.modifier_apply(modifier="r"); print("PROXY", len(proxy.data.vertices))
     a = bpy.data.armatures.new("a"); arm = bpy.data.objects.new("a", a); bpy.context.scene.collection.objects.link(arm); go(arm); bpy.ops.object.mode_set(mode="EDIT")
     for n, (h, t) in bones.items(): e = a.edit_bones.new(n); e.head, e.tail = h, t
     bpy.ops.object.mode_set(mode="OBJECT"); go(proxy); arm.select_set(True); bpy.context.view_layer.objects.active = arm; bpy.ops.object.parent_set(type="ARMATURE_AUTO")
@@ -64,7 +66,7 @@ def main(who, look):
     from glb import Body, T
     from rig import turn, unit
     c = json.load(open(HERE + "bodies.json", encoding="utf8"))[who]; b = open(ROOT + c["來源"], "rb").read(); n = struct.unpack("<I", b[12:16])[0]; s = Body.__new__(Body); s.j = json.loads(b[20:20 + n]); s.buf = b[28 + n:]; j = s.j; at = j["meshes"][0]["primitives"][0]
-    P, N, UV = (s.view(at["attributes"][k]).astype(float) for k in ("POSITION", "NORMAL", "TEXCOORD_0")); P, N = P @ T.T, N @ T.T; P[:, 1] -= P[:, 1].min(); I = s.view(at["indices"]).reshape(-1, 3).astype(int)
+    P, N, UV = (s.view(at["attributes"][k]).astype(float) for k in ("POSITION", "NORMAL", "TEXCOORD_0")); P, N = P @ T.T, N @ T.T; P[:, 1] -= P[:, 1].min(); P *= c.get("倍", 1.); I = s.view(at["indices"]).reshape(-1, 3).astype(int)
     v = j["bufferViews"][j["images"][0]["bufferView"]]; o = v.get("byteOffset", 0); tex = np.asarray(Image.open(io.BytesIO(s.buf[o:o + v["byteLength"]])).convert("RGB")).copy()
     os.makedirs(OUT, exist_ok=True); work = OUT + "bind_" + who
     if "減面" in c:
@@ -72,13 +74,16 @@ def main(who, look):
     # ---- 拆出獨立的小塊 ----
     Q, key = np.unique(np.round(P, 5), axis=0, return_inverse=True); key = key.reshape(-1); K = key[I]
     def pieces(F, many): e = np.vstack([F[:, :2], F[:, 1:]]); return connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (many, many)), False)[1]
-    lab = pieces(K, len(Q)); size = np.bincount(lab[K[:, 0]], minlength=lab.max() + 1); main_ = size.argmax(); body = lab == main_; bones = names(dict(c["關節"], Flap=c["關節"]["Hips"], Eye=c["關節"]["Head"])); ends = {}
+    lab = pieces(K, len(Q)); size = np.bincount(lab[K[:, 0]], minlength=lab.max() + 1); main_ = {int(size.argmax())} | {k for k in range(len(size)) if size[k] >= c.get("大塊", 1e9)}; body = np.isin(lab, list(main_)); cut = np.zeros(len(Q), bool)      # 大塊：腿、腳跟身體不相連時，幾面以上也算身體
+    if "裙刀" in c:                                                                        # 裙片跟身體連在一起：比 [高] 低、碰不到地的塊就是裙片
+        low = K[(Q[K, 1] < c["裙刀"]).all(1) & (np.abs(Q[K, 0]) < c["關節"]["Arm"][0] - .02).all(1)]; part = pieces(low, len(Q)); used = np.unique(low); flaps = [k for k in np.unique(part[used]) if Q[used[part[used] == k], 1].min() > .15]; cut[used[np.isin(part[used], flaps)]] = True; body &= ~cut; print("切下裙片", len(flaps), "塊")
+    bones = names(dict(c["關節"], Flap=c["關節"]["Hips"], Eye=c["關節"]["Head"])); ends = {}
     for n in bones:
         base = n.replace("Left", "").replace("Right", ""); S = n[:len(n) - len(base)]
         if base in NEXT: m = NEXT[base]; ends[n] = (bones[n][0], bones[m if m in MID else S + ("Hand" if m in FINGER else "") + m][0])
     heated = len(ends); ends["Flap"], ends["Eye"] = ends["Hips"], ends["Head"]; hold = {n: i for i, n in enumerate(ends)}
-    new = np.full(len(Q), -1); new[body] = np.arange(body.sum()); F = new[K[body[K[:, 0]]]]; F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
-    np.savez(work + ".npz", P=Q[body], F=F, bones=json.dumps(dict(list(ends.items())[:heated])), voxel=c.get("膜", .009)); blender("--heat", work)
+    new = np.full(len(Q), -1); new[body] = np.arange(body.sum()); F = new[K[body[K].all(1)]]; F = F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
+    np.savez(work + ".npz", P=Q[body], F=F, bones=json.dumps(dict(list(ends.items())[:heated])), voxel=c.get("膜", .009), fill="大塊" in c); blender("--heat", work)
     w = np.load(work + "_w.npy"); os.remove(work + ".npz"); os.remove(work + "_w.npy"); W = np.zeros((len(Q), len(hold))); W[np.ix_(body, range(heated))] = w; none = body & (W.sum(1) < 1e-4)
     # 左右腿、左右手互相沾到的拿掉；手臂不吃腿與骨盆，頭不吃手臂
     x = Q[:, 0]; side = np.array([0 if n in MID else 1 if n.startswith("Left") else -1 for n in ends]); limb = np.array([n not in MID and "Shoulder" not in n for n in ends]); W[np.ix_(x > .03, np.where(limb & (side < 0))[0])] = 0; W[np.ix_(x < -.03, np.where(limb & (side > 0))[0])] = 0
@@ -89,19 +94,19 @@ def main(who, look):
     none = body & (W.sum(1) < 1e-4)
     if none.any(): W[none] = W[body & ~none][np.linalg.norm(Q[none][:, None] - Q[body & ~none][None], axis=2).argmin(1)]
     # ---- 裙片與小塊 ----
-    skirt = np.zeros(len(Q), bool); 
+    skirt = cut.copy(); W[cut] = 0; W[cut, hold["Flap"]] = 1; strips = c.get("裙片", {}).get("片", 0); strips = strips if isinstance(strips, list) else [strips]
     for k in np.unique(lab):
-        if k == main_: continue
+        if k in main_: continue
         on = lab == k; q = Q[on].mean(0); W[on] = 0
-        if c.get("裙片") and size[k] == c["裙片"]["片"]: skirt |= on; W[on, hold["Flap"]] = 1
-        else: W[on, hold["Eye" if q[1] > bones["Neck"][0][1] else "Hips"]] = 1                 # 眼珠、皮帶扣
+        if c.get("裙片") and size[k] in strips and q[1] < c["關節"]["Spine"][1]: skirt |= on; W[on, hold["Flap"]] = 1
+        else: W[on, hold["Hips" if q[1] < bones["Neck"][0][1] else "Eye" if "眼" not in c or (c["眼"][0] < q[1] < c["眼"][1] if isinstance(c["眼"], list) else size[k] == c["眼"]) else "Head"]] = 1                 # 眼珠、皮帶扣
     W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
     if "皮帶" in c:                                                                        # 皮帶不跟著腿扭：高 [從, 到] 之間整圈跟骨盆
         low, high = c["皮帶"]; arm = W[:, [i for n, i in hold.items() if n.endswith(("Arm", "Hand"))]].sum(1); k = ((Q[:, 1] > low) & (Q[:, 1] < high) & body & (arm < .3) & (np.abs(x) < c["關節"]["Arm"][0] + .02)); W[k] = 0; W[k, hold["Hips"]] = 1
     # ---- 握拳：先彎指節再彎指根 ----
     g = c["手指"]; ease = lambda a, z, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (z - a), 0, 1)); fold = np.eye(3)[None].repeat(len(Q), 0); mid = np.array(bones["LeftHand"][0]); bent = Q.copy()
     for k in (1, -1):
-        one = body & (x * k > mid[0] - .10) & (Q[:, 1] < g["指根"][1] + .012); low = one & (Q[:, 1] < g["指根"][1] - g.get("虎口", .003)); part = pieces(K[low[K].all(1)], len(Q)); got = [p for p in np.unique(part[low]) if (part[low] == p).sum() > 8]
+        one = body & (x * k > mid[0] - .10) & (Q[:, 1] < g["指根"][1] + .012) & (Q[:, 1] > g.get("下", -1)); low = one & (Q[:, 1] < g["指根"][1] - g.get("虎口", .003)); part = pieces(K[low[K].all(1)], len(Q)); got = [p for p in np.unique(part[low]) if (part[low] == p).sum() > 8]
         ok = low & np.isin(part, got); part = np.where(ok, part, -1); lost = one & ~ok; part[lost] = part[ok][np.linalg.norm(Q[lost][:, None] - Q[ok][None], axis=2).argmin(1)]; got.sort(key=lambda p: (x[one & (part == p)] * k).mean()); print("手指分成", len(got), "塊", [round(float((x[one & (part == p)] * k).mean()), 3) for p in got])
         thumb = one & (part == got[0]); rest = one & ~thumb; root = np.array(bones[("Left" if k > 0 else "Right") + "HandThumb1"][0])
         for on, mid_, deg, a, z in ((rest, g["指節"], -g["彎"][1], .012, -.012), (rest, g["指根"], -g["彎"][0], .012, -.012), (thumb, root[:2] * [k, 1], g["拇指彎"], 0, -.05)):

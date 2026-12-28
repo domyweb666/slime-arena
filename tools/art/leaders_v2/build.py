@@ -4,11 +4,11 @@ import json, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/") + "/"; ROOT = HERE + "../../../"; sys.path[:0] = [HERE, HERE + "../motion"]
 import numpy as np
 from PIL import Image
-import base, gear, tripo, view
+import base, gear, gear_triple, tripo, view
 from cast import CAST
 from rig import Rig, unit, turn, between, matq, logv, expv, mix
 OUT = ROOT + ".autotest/leaders_v2/"; X, Y, Z = np.eye(3); LIFT = 31.0                     # 抬頭幾度，跟 hero_v2/build.py 一樣
-BONE = {"Helmet": "head", "Shield": "handslot.l", "Net": "handslot.r", "Rope": "chest", "Pauldron_L": "pauldron.l", "Pauldron_R": "pauldron.r", "Cuff_L": "lowerarm.l", "Cuff_R": "lowerarm.r", "Sword": "handslot.r", "Sword_L": "handslot.l"}   # 倒下時跟著哪根骨頭噴飛；沒寫的留在身上
+BONE = {"Helmet": "head", "Shield": "handslot.l", "Net": "handslot.r", "Rope": "chest", "Pauldron_L": "pauldron.l", "Pauldron_R": "pauldron.r", "Cuff_L": "lowerarm.l", "Cuff_R": "lowerarm.r", "Quiver": "chest", "Straps": "chest", "Sword": "handslot.r", "Sword_L": "handslot.l"}   # 倒下時跟著哪根骨頭噴飛；沒寫的留在身上
 KIDS = {"upperarm": "lowerarm", "lowerarm": "wrist", "upperleg": "lowerleg", "lowerleg": "foot"}
 SKIRT = {"skirt_f": (0, 1), "skirt_b": (0, -1), "skirt_l": (1, 0), "skirt_r": (-1, 0)}; WAIST, HEM = (.30, 1.0), (.86, .665)
 FACING = {"leap_slam": 1.0, "run": .25, "idle": .5, "wall_up": .15, "wall_hold": .15, "wall_bash": 0.0}      # 盾跟著上半身左右轉幾成：舉盾、盾擊要朝正前方，跟判定的扇形對上
@@ -17,7 +17,7 @@ smooth = lambda x: x * x * (3 - 2 * x)
 
 class Leader:
     def __init__(s, who):
-        s.who, s.c = who, CAST[who]; s.r = Rig(base.bake(who, s.c["head"], s.c["face"], s.c["left"])); r = s.r; s.t = tripo.Skin(HERE + s.c["body"], r) if "body" in s.c else None; s.rest = dict(s.t.rest if s.t else r.rest); s.waist, s.hem = s.c.get("skirt", (WAIST, HEM)); s.up = dict(r.up); s.names = list(r.joints); s.extra = []
+        s.who, s.c = who, CAST[who]; s.r = Rig(base.bake(who, s.c["head"], s.c["face"], s.c["left"], hold=s.c.get("hold", "one"))); r = s.r; s.t = tripo.Skin(HERE + s.c["body"], r) if "body" in s.c else None; s.rest = dict(s.t.rest if s.t else r.rest); s.waist, s.hem = s.c.get("skirt", (WAIST, HEM)); s.up = dict(r.up); s.names = list(r.joints); s.extra = []
         s.gear = s.c["gear"](s.t or s.look()); s.add_bones(); s.meshes = {}; s.body(); s.dress(); s.clips = s.moves()
 
     # ---------- 骨頭 ----------
@@ -27,8 +27,10 @@ class Leader:
         if "skirt" in kinds or "skirt" in s.c:
             for n, (x, z) in SKIRT.items(): s.bone(n, "hips", (x * s.waist[0], s.waist[1], z * s.waist[0]))
         if "braid" in kinds:
-            s.path = gear.braid_path(20); s.joint = (2, 8, 14)
+            s.path = s.c.get("path", gear.braid_path)(20); s.joint = (2, 8, 14)
             for i, k in enumerate(s.joint): s.bone("braid_%d" % (i + 1), "head" if i == 0 else "braid_%d" % i, s.path[k])
+        for side in "lr":
+            if "spring." + side in kinds: a = s.rest["foot." + side][1]; s.bone("spring." + side, "foot." + side, (a[0], gear_triple.PLATE, a[2]))      # 彈簧的底盤
         s.idx = {b: i for i, b in enumerate(s.names)}
     def kids(s, b): return [b] + [k for n in s.names if s.up[n] == b for k in s.kids(n)]
 
@@ -53,7 +55,8 @@ class Leader:
             leg = .5 * np.clip((s.waist[1] - .08 - t.P[:, 1]) / .18, 0, 1) * on; left = np.clip(t.P[:, 0] / .50 + .5, 0, 1); W[:, s.idx["upperleg.l"]] += leg * left; W[:, s.idx["upperleg.r"]] += leg * (1 - left)       # 裙片跟著大腿走一半，腿才不會穿出來
             for k, n in enumerate(SKIRT): W[:, s.idx[n]] = (loose - leg) * D[:, k] / D.sum(1)
         I = t.I[~t.gone]; use = np.unique(I); new = np.full(len(W), -1); new[use] = np.arange(len(use)); s.meshes["Body"] = s.pack(t.Q[use], t.N[use], t.b.UV[use], t.C[use], W[use], new[I])
-        s.skin = np.array([t.bind(b) if b in t.rest else s.inv(b) for b in s.names]); s.bind = np.array([s.inv(b) for b in s.names]); s.tex = t.texture()
+        s.skin = np.array([t.bind(b) if b in t.rest else s.inv(b) for b in s.names]); s.bind = np.array([s.inv(b) for b in s.names]); s.tex = t.texture(**s.c.get("eyes", {})); s.tex = view.srgb(np.clip(view.lin(s.tex) * s.c["bright"], 0, 1)) if "bright" in s.c else s.tex
+        if "paint" in s.c: s.tex = s.c["paint"](s.tex, t)
     def body(s):
         if s.t: return s.new_body()
         r = s.r; many = len(s.names)
@@ -98,12 +101,14 @@ class Leader:
                 if isinstance(on, tuple):                                                     # 護腕：沿著前臂，從手腕往手肘
                     _, b, k = on; side = b[-1]; a, e = s.rest["wrist." + side][1], s.rest[b][1]; bag.move(between(Y, unit(e - a)), a + (e - a) * .02, k); on = b
                 if on in ("hold", "hold_l", "handslot.l"): on = "handslot." + ("r" if on == "hold" else "l"); R, T = s.rest[on]; bag.move(R, T)
-                g = bag.done(58 if m == "Skirt" or on == "braid" else 80 if m == "Net" else 38); P = g["P"]; W = np.zeros((len(P), len(s.names)))
+                g = bag.done(getattr(bag, "hard", 58 if m == "Skirt" or on == "braid" else 80 if m == "Net" else 38)); P = g["P"]; W = np.zeros((len(P), len(s.names)))
                 if on == "skirt":
-                    r = np.hypot(P[:, 0], P[:, 2]); loose = np.clip((r - .33) / .14, 0, 1); W[:, s.idx["hips"]] = 1 - loose
+                    r = np.hypot(P[:, 0], P[:, 2]); low, wide = s.c.get("loose", (.33, .14)); loose = np.clip((r - low) / wide, 0, 1); W[:, s.idx["hips"]] = 1 - loose
                     for n, (x, z) in SKIRT.items(): W[:, s.idx[n]] = loose * np.maximum((P[:, 0] * x + P[:, 2] * z) / np.maximum(r, .01), 0) ** 2
+                elif on == "cape": k = smooth(np.clip((s.rest["chest"][1][1] + .34 - P[:, 1]) / .30, 0, 1)); W[:, s.idx["chest"]] = 1 - k; W[:, s.idx["cloth_b"]] = k       # 披風：領口跟胸口，下面跟披風的骨頭
                 elif on == "braid":
                     k = np.linalg.norm(P[:, None] - s.path[None], axis=2).argmin(1); W[np.arange(len(P)), [s.idx["head"] if q < s.joint[0] else s.idx["braid_%d" % sum(q >= j for j in s.joint)] for q in k]] = 1
+                elif on.startswith("coil."): k = np.clip((P[:, 1] + .045) / (gear_triple.PLATE + .10), 0, 1); W[:, s.idx["foot" + on[4:]]] = 1 - k; W[:, s.idx["spring" + on[4:]]] = k      # 彈簧圈：上面跟腳、下面跟底盤
                 else: W[:, s.idx[on]] = 1
                 got.append((P, g["N"], g["U"], g["C"], W, g["I"]))
             n = np.cumsum([0] + [len(g[0]) for g in got]); s.meshes[m] = s.pack(*[np.concatenate([g[i] for g in got]) for i in range(5)], np.concatenate([g[5] + o for g, o in zip(got, n)]))
@@ -127,8 +132,17 @@ class Leader:
     def frame(s, p, keep=1.0):
         """上半身的方向：左右轉跟 keep 成，前後左右彎跟四成。"""
         lean = p["chest"][0] @ s.rest["chest"][0].T; f = lean @ Z; a = np.degrees(np.arctan2(f[0], f[2])); return turn(Y, a * keep) @ expv(logv(turn(Y, -a) @ lean) * .4)
-    def hand(s, p, side, clip, t):
+    def hand(s, p, side, clip, t, high=0.):
         plan = s.c["hands"].get(clip, {}); keys = plan.get(side, s.c["hands"][""].get(side)); F = s.frame(p, FACING.get(clip, .7) if side == "l" and s.c.get("shield") else 1.0); slot = "handslot." + side
+        if side == "l" and "two" in s.c and clip not in ("death", *s.c.get("free", ())):               # 雙手武器：左拳握在右拳下面 two 公尺的握把上
+            for _ in range(4):                                                              # 左手搆不到握把：右手往左肩靠過去，劍的方向不變
+                R, T = p["handslot.r"]; R = R.copy(); way = T - R[:, 1] * s.c["two"] - p["upperarm.l"][1]; far = np.linalg.norm(way) - .97 * sum(np.linalg.norm(p[a][1] - p[b][1]) for a, b in (("upperarm.l", "lowerarm.l"), ("lowerarm.l", slot)))
+                if far <= 0: break
+                s.limb(p, "upperarm.r", "lowerarm.r", "handslot.r", T - unit(way) * far, F @ np.array(s.c["elbow"][0], float)); s.fk(p, "wrist.r", between(p["handslot.r"][0][:, 1], R[:, 1]) @ p["wrist.r"][0]); p["handslot.r"] = (R, p["handslot.r"][1])
+                if "deep" in s.c: s.shallow(p, high)
+            R, T = p["handslot.r"]; goal = T - R[:, 1] * s.c["two"]; aim = goal
+            for _ in range(5): s.limb(p, "upperarm.l", "lowerarm.l", slot, aim, F @ np.array(s.c["elbow"][1], float)); s.fk(p, "wrist.l", between(p[slot][0][:, 1], R[:, 1]) @ p["wrist.l"][0]); aim = aim + (goal - p[slot][1]) * .8       # 手腕一轉拳頭會跑掉，多對幾次
+            s.gap = max(getattr(s, "gap", 0), np.linalg.norm(p[slot][1] - T + R[:, 1] * s.c["two"])); return
         if keys is None: return
         ts = [k[0] for k in keys]; i = int(np.clip(np.searchsorted(ts, t, "right") - 1, 0, len(keys) - 1)); j = min(i + 1, len(keys) - 1); u = 0 if i == j else smooth(np.clip((t - ts[i]) / (ts[j] - ts[i]), 0, 1)); mid = lambda n: np.asarray(keys[i][n], float) * (1 - u) + np.asarray(keys[j][n], float) * u
         goal = p["chest"][1] + F @ (mid(1) - s.rest["chest"][1]); pole = F @ np.array(s.c["elbow"]["rl".index(side)], float)
@@ -140,6 +154,13 @@ class Leader:
         if keys[i][3] is not None:
             z = F @ mid(3); z = unit(z - aim * (z @ aim)); p[slot] = (np.stack([np.cross(aim, z), aim, z], 1), p[slot][1])
         elif s.who == "net" and side == "r": z = F @ np.array([.2, .9, -.3]); z = unit(z - aim * (z @ aim)); p[slot] = (np.stack([np.cross(aim, z), aim, z], 1), p[slot][1])       # 網不要自己打轉
+    def shallow(s, p, up):
+        """長武器最多插進地裡 deep 公尺，太深就轉平一點。up：這一格腳本來離地多少。"""
+        ground = s.sole(p) - max(up, 0)
+        for _ in range(40):
+            P = s.bent("Sword", p); i = P[:, 1].argmin(); aim = p["handslot.r"][0][:, 1]
+            if P[i, 1] >= ground - s.c["deep"]: return
+            s.fk(p, "wrist.r", turn(np.cross(aim, Y), 2.5 * np.sign((P[i] - p["handslot.r"][1]) @ aim)) @ p["wrist.r"][0])
     def borrow(s):
         """專屬招式從舊模型搬：骨頭的方向照抄，骨盆高度照腿長比例，再補抬頭。"""
         old = Rig(ROOT + s.c["moves"]); all_ = old.clips(); s.r.rest = dict(s.r.rest, **s.t.rest) if s.t else s.r.rest; k = s.r.rest["hips"][1][1] / old.rest["hips"][1][1]; out = {}; off = {b: (None, None) if s.r.up[b] is None else s.r.rest[s.r.up[b]][0].T @ (s.r.rest[b][1] - s.r.rest[s.r.up[b]][1]) for b in s.r.bones}
@@ -166,14 +187,29 @@ class Leader:
             for k, (t, p) in enumerate(zip(ts, poses)):
                 p = {b: (R.copy(), np.array(T, float)) for b, (R, T) in p.items()}
                 if clip == "idle": s.fk(p, "chest", turn(Y, s.c["turn"][0]) @ p["chest"][0]); s.fk(p, "head", turn(Y, s.c["turn"][1]) @ p["head"][0])
-                for side in "rl": s.hand(p, side, clip, t)
-                if clip in s.lows: lift = max(s.lows[clip][k], -.03) + .015 - s.bent("Body", p)[:, 1].min(); p = {b: (R, T + [0, lift * (b != "root"), 0]) for b, (R, T) in p.items()}
+                s.springs(p, clip, t)
+                for side in "rl":
+                    s.hand(p, side, clip, t, s.lows[clip][k] if clip in s.lows else 0)
+                    if side == "r" and "deep" in s.c: s.shallow(p, s.lows[clip][k] if clip in s.lows else 0)
+                if clip in s.lows: lift = max(s.lows[clip][k], -.03) + .015 - s.sole(p, t if clip == "death" else 0); p = {b: (R, T + [0, lift * (b != "root"), 0]) for b, (R, T) in p.items()}
                 out.append(p)
             if s.extra: s.swing(clip, ts, out)
             if s.c.get("shield"):                                                             # 盾的下緣不插進沙裡
                 for p in out: low = s.bent("Shield", p)[:, 1].min(); R, T = p["handslot.l"]; p["handslot.l"] = (R, T + [0, max(.03 - low, 0), 0])
             done[clip] = (np.asarray(ts, float), out)
         return done
+    def sole(s, p, down=0):
+        """這一格身體最低的點。穿彈簧的人連 Outfit 一起量，腳皮已經拿掉了；倒地 down 秒後改成背貼地，彈簧陷進沙裡。"""
+        low = s.bent("Body", p)[:, 1].min()
+        if "spring.l" not in s.idx: return low
+        g = s.meshes["Body"]; soft = np.isin(g["J"], [s.idx[b] for b in SKIRT]) & (g["W"] > 0); back = s.bent("Body", p)[~soft.any(1), 1].min(); u = smooth(min(down / .35, 1)); return min(back, s.bent("Outfit", p)[:, 1].min()) * (1 - u) + back * u
+    def springs(s, p, clip, t):
+        """彈簧：跟著腳，但歪得比腳少；伸縮幾倍寫在 cast.py 的 spring。"""
+        if "spring.l" not in s.idx: return
+        keys = s.c["spring"].get(clip, [(0, 1)]); long = np.interp(t, *zip(*keys))
+        for side in "lr":
+            R, T = p["foot." + side]; D = R @ s.rest["foot." + side][0].T; foot = s.rest["foot." + side][1]; y = np.degrees(np.arctan2(D[0, 2], D[2, 2])); flat = turn(Y, y) @ expv(logv(turn(Y, -y) @ D) * .4) if clip != "death" else D
+            p["spring." + side] = (flat, T + D @ (Y * -foot[1]) + flat @ (Y * gear_triple.PLATE * long))
     def swing(s, clip, ts, poses):
         """裙子與辮子：裙擺被腿頂起來、跟著上下跑動飄；辮子慢半拍。倒地時裙子收起來貼著腿。"""
         n = len(poses); loop = clip in ("idle", "run", "leap_air", "victory", "spin_loop"); dt = ts[1] - ts[0]; hip = np.array([p["hips"][1] for p in poses]); head = np.array([p["head"][1] for p in poses])
@@ -227,7 +263,7 @@ class Leader:
                 for k in range(len(q)):
                     if q[k] @ (q[k - 1] if k else still) < 0: q[k] *= -1
                 if b != "root" and np.abs(q @ still).min() > 1 - 1e-7: e = matq(off[b][0] @ turn(X, .15)); q[:] = e if e @ still > 0 else -e       # 跟靜止姿勢一樣的軌 Godot 會丟掉，換動作時會停在上一段的樣子
-                for path, x, typ in [("rotation", q, "VEC4")] + ([("translation", t, "VEC3")] if b in ("hips", "cloth_b", "cloth_f") or (b == "handslot.l" and s.c.get("shield")) else []): sa.append(dict(input=ti, output=add(x.astype("<f4"), typ, 5126), interpolation="LINEAR")); ch.append(dict(sampler=len(sa) - 1, target=dict(node=ids[b], path=path)))
+                for path, x, typ in [("rotation", q, "VEC4")] + ([("translation", t, "VEC3")] if b in ("hips", "cloth_b", "cloth_f", "spring.l", "spring.r") or (b == "handslot.l" and s.c.get("shield")) else []): sa.append(dict(input=ti, output=add(x.astype("<f4"), typ, 5126), interpolation="LINEAR")); ch.append(dict(sampler=len(sa) - 1, target=dict(node=ids[b], path=path)))
             anims.append(dict(name=clip, channels=ch, samplers=sa))
         while len(buf) % 4: buf.append(0)
         j = dict(asset=dict(version="2.0", generator="tools/art/leaders_v2/build.py"), scene=0, scenes=j0["scenes"], nodes=nodes, meshes=out, skins=skins, animations=anims, materials=j0["materials"], accessors=accs, bufferViews=views, buffers=[dict(byteLength=len(buf))]); js = json.dumps(j, separators=(",", ":"), ensure_ascii=False).encode(); js += b" " * (-len(js) % 4); path = ROOT + "assets/foes/" + s.who
