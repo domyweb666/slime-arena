@@ -61,6 +61,12 @@ const BOUNTY_COIN_RIM := FlatPalette.AMBER
 ## 名牌跟時間牌至少隔幾像素；名牌橫向靠近時間牌這麼近（像素）就開始慢慢往下讓，走過去時才不會突然跳一下。
 const PLATE_GAP := 6.0
 const PLATE_APPROACH := 40.0
+## 站在場地最上緣、名牌被牌子或畫面邊往下推、血條底邊低過頭頂 BELOW_ENTER 像素：整塊改放到腳下，臉才看得到。
+## 回到 BELOW_LEAVE 以內才放回頭上，不會一直換；換過去一秒走幾趟（1 除以秒數）；離腳底幾像素。
+const BELOW_ENTER := 14.0
+const BELOW_LEAVE := 4.0
+const BELOW_SPEED := 8.0
+const BELOW_GAP := 10.0
 ## 角色的身體中心離畫面邊不到這麼近（像素），就當成在畫面外。
 const VIEW_MARGIN := 8.0
 ## 傷害數字：自己打的、自己挨的大一點，別人打別人的小一點。同時跳好幾個就往旁邊散開（DAMAGE_SLOTS 是試的順序，單位是字的寬高）。
@@ -109,6 +115,9 @@ var _cfg: GameConfig
 var _tag_lifts: Dictionary[SlimeCharacter, float] = {}
 var _bar_alphas: Dictionary[SlimeCharacter, float] = {}
 var _name_alphas: Dictionary[SlimeCharacter, float] = {}
+## 名牌現在在頭上（0）還是腳下（1），中間是正在換；_below_wanted 是要往哪邊。
+var _belows: Dictionary[SlimeCharacter, float] = {}
+var _below_wanted: Dictionary[SlimeCharacter, bool] = {}
 ## 每筆：{ "victim": 被打的人的編號, "damage": int, "position": Vector3, "slot": Vector2, "text": String, "size": int, "color": Color, "age": float }
 var _damage_texts: Array[Dictionary] = []
 
@@ -137,8 +146,23 @@ func _process(delta: float) -> void:
 			remaining.append(entry)
 	_damage_texts = remaining
 	if _camera != null:
+		_choose_sides(delta)
 		_lay_out_tags(delta)
 	queue_redraw()
+
+
+## 每個人的名牌該在頭上還是腳下：看放在頭上的話，血條底邊會蓋過頭頂多少。
+func _choose_sides(delta: float) -> void:
+	for character in _characters:
+		if not character.is_alive():
+			_belows.erase(character)
+			_below_wanted.erase(character)
+			continue
+		# 看現在真正的頭頂，不看站直的高度：彎著腰的人頭上還有空位，不用搬。
+		var covered := _anchor_above(character).y - _camera.unproject_position(HeadTop.point(character)).y
+		var wanted := covered > (BELOW_LEAVE if _below_wanted.get(character, false) else BELOW_ENTER)
+		_below_wanted[character] = wanted
+		_belows[character] = move_toward(_belows.get(character, 1.0 if wanted else 0.0), 1.0 if wanted else 0.0, BELOW_SPEED * delta)
 
 
 ## 畫面裡活著的對手，離自己近的在前面。
@@ -276,6 +300,19 @@ func _draw() -> void:
 
 ## 血條底邊的中點在畫面上的位置（名字畫在血條上方）。
 func bar_anchor(character: SlimeCharacter) -> Vector2:
+	var above := _anchor_above(character)
+	var below: float = _belows.get(character, 0.0)
+	if below <= 0.0:
+		return above
+	# 腳下：整塊（含名字上方的標記）的上緣離腳底 BELOW_GAP。跳起來的時候腳下是起跳的地面，別人的名牌照舊跟著頭走。
+	var feet := _camera.unproject_position(character.global_position)
+	feet.y += BELOW_GAP + _tag_rect_at(character, Vector2.ZERO).size.y - BAR_BORDER
+	var weight := smoothstep(0.0, 1.0, below)
+	return above.lerp(feet, weight if character.is_local_player else weight * (1.0 - _air_release(character)))
+
+
+## 頭頂上方原本該在的位置，還沒讓牌子與畫面邊。
+func _free_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
 	var crown := maxf(BOUNTY_CROWN_ROOM * HeadTop.worn_size(character) * character.visual.grow_scale() - HeadTop.dip(character), 0.0) if character == bounty else 0.0
@@ -286,6 +323,12 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	if air > 0.0:
 		var live := _camera.unproject_position(HeadTop.point(character) + Vector3.UP * (crown + BAR_LIFT))
 		anchor.y = lerpf(anchor.y, minf(anchor.y, live.y), air)
+	return anchor
+
+
+## 放在頭上時的位置：讓開畫面上緣與牌子之後。
+func _anchor_above(character: SlimeCharacter) -> Vector2:
+	var anchor := _free_anchor(character)
 	# 頭目的條與名字大一號，往下多讓那麼多。
 	var bigger := _bar_size(character).y - BAR_SIZE.y + _name_size(character) - NAME_FONT_SIZE
 	var release := _air_release(character)

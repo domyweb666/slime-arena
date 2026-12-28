@@ -96,7 +96,8 @@ func _follow() -> void:
 	_ring.position = Vector3(feet.x, RING_HEIGHT, feet.z)
 	var top := feet + Vector3.UP * (wearer.visual_height + HeadTop.height(wearer))
 	# 跳起來的動作頭會後仰、抬得比站直高：離地之後金冠跟著真正的頭走，才不會擋在臉前面、被頭穿過去。
-	top = top.lerp(to_local(HeadTop.point(wearer)), HeadTop.air(wearer))
+	# 在地上彎腰低頭（網手平常就駝著）也一樣，不然金冠會浮在頭上方。
+	top = top.lerp(to_local(HeadTop.point(wearer)), maxf(HeadTop.air(wearer), HeadTop.stoop(wearer)))
 	_crown.position = top + Vector3.UP * (CROWN_LIFT - HeadTop.dip(wearer) + BOB * sin(_age * 3.0))
 	_crown.rotation.y = _age * TAU * TURNS_PER_SECOND
 	_crown.scale = Vector3.ONE * CROWN_SCALE * HeadTop.worn_size(wearer)

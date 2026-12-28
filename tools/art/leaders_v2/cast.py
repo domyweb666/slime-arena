@@ -3,7 +3,7 @@
 HANDS：動作 → {"r" 或 "l": [(第幾秒, 拳頭在哪, 武器尖端朝哪, 武器的正面朝哪)]}。只寫一格就整段不動；"" 是沒寫到的動作用的；寫 None 就照原本的動作。
 盾的那一格第三、四個數字是（盾往左轉幾度, 往後仰幾度）和（往前多推幾公尺）。"""
 import gear
-import gear_spin, gear_net
+import gear_spin, hair, gear_net
 import gear_spear, gear_champion, gear_crack, gear_triple
 OUT, UPF = (0, 0, 1), (0, .62, .78)
 def both(t, p, aim, face): return {"r": [(t, (-p[0],) + p[1:], (-aim[0],) + aim[1:], face)], "l": [(t, p, aim, face)]}
@@ -21,14 +21,14 @@ CAST = {
             "wall_up": {"r": MACE, "l": [(0, (.44, .88, .52), (13, -7), 0), (.3, HOLD, (4, -8), .06)]}, "wall_hold": {"r": MACE, "l": [(0, HOLD, (4, -8), .06)]},
             "wall_bash": {"r": MACE, "l": [(0, HOLD, (4, -8), .06), (.12, (.22, 1.04, .40), (2, -14), -.02), (.25, (.12, 1.06, .75), (0, -4), .30), (.35, (.12, 1.06, .75), (0, -4), .26), (.5, HOLD, (4, -8), .06)]},
             "intro_wall": {"r": MACE, "l": [(0, HOLD, (4, -8), .06)]}}),
-    "spin": dict(head="lancer", face="face_spear", left="FREE", gear=gear_spin.spinner, body="bodies/spin.glb", skirt=(gear_spin.WAIST, gear_spin.HEM), loose=(.27, .12), room=.60, path=gear_spin.braid_path, bright=1.45, eyes=dict(iris=(.22, .62, .10)), moves="assets/gladiator/elite/spin.glb", extra=("spin_ready", "spin_loop", "spin_dizzy", "intro_spin"), size=1.10, reach=.45,
+    "spin": dict(head="lancer", face="face_spear", left="FREE", gear=gear_spin.spinner, paint=hair.spin, body="bodies/spin.glb", skirt=(gear_spin.WAIST, gear_spin.HEM), loose=(.27, .12), room=.60, path=gear_spin.braid_path, bright=1.45, eyes=dict(iris=(.22, .62, .10)), moves="assets/gladiator/elite/spin.glb", extra=("spin_ready", "spin_loop", "spin_dizzy", "intro_spin"), size=1.10, reach=.45,
         turn=(16, -12), elbow=((-.2, -1, -.5), (.2, -1, -.5)),
         hands=gear_spin.fit({
             "": both(0, (.93, 1.30, .08), (1, .10, .10), UPF), "run": both(0, (.98, 1.20, .02), (1, .05, .05), UPF),
             "leap_start": join(both(0, (.93, 1.30, .08), (1, .10, .10), UPF), both(.2, (.70, 1.05, .10), (.8, -.2, .3), UPF)), "leap_air": both(0, (1.02, 1.74, -.06), (.80, .60, 0), OUT),
             "leap_slam": join(both(0, (1.02, 1.74, -.06), (.80, .60, 0), OUT), both(.1, (.50, 1.02, .50), (.45, -.1, .8), (0, 1, .1)), both(.35, (.52, 1.02, .48), (.5, -.1, .8), (0, 1, .1)), both(.6, (.93, 1.30, .08), (1, .10, .10), UPF)),
             "hit": both(0, (.85, 1.45, .25), (.9, .4, .2), UPF), "victory": both(0, (.70, 1.85, .10), (.6, .8, 0), OUT), "spin_loop": both(0, (.95, 1.34, 0), (1, 0, 0), (0, 1, 0)), "spin_dizzy": both(0, (.72, 1.00, .22), (.8, -.35, .3), UPF)}, .92, .20, ring=True)),
-    "net": dict(head="recruit", face="face_rookie", left="FREE", gear=gear_net.netter, body="bodies/net.glb", skirt=((.225, .83), (.31, .52)), room=.08, eyes=dict(iris=(.16, .42, .80)), moves="assets/gladiator/elite/net.glb", extra=("net_throw", "net_pull", "intro_net"), size=1.0, reach=.8,
+    "net": dict(head="recruit", face="face_rookie", left="FREE", gear=gear_net.netter, paint=hair.net, body="bodies/net.glb", skirt=((.225, .83), (.31, .52)), room=.08, eyes=dict(iris=(.16, .42, .80)), moves="assets/gladiator/elite/net.glb", extra=("net_throw", "net_pull", "intro_net"), size=1.0, reach=.8,
         turn=(-6, 4), elbow=((-.7, -.6, -.5), (1, -.5, -.3)),
         hands=gear_spin.fit({
             "": {"r": [(0, (-.74, 1.56, .16), (-.62, .10, .78), None)]}, "idle": {"r": [(0, (-.74, 1.56, .16), (-.62, .10, .78), None)], "l": [(0, (.50, .98, .40), OUT, None)]}, "run": {"r": [(0, (-.78, 1.42, .02), (-.80, .30, .50), None)]},

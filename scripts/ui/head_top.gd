@@ -15,6 +15,9 @@ const META_ROOM := &"head_room"
 const META_DIP := &"head_dip"
 ## 離地這麼高（公尺）之後整個跟著真正的頭走；從地面到這個高度之間慢慢換過去，起跳時才不會跳一格。
 const AIR_FOLLOW := 1.0
+## 頭比站直矮這麼多（公尺）開始跟著頭往下，矮到 STOOP_FULL 整個跟著。
+const STOOP_FROM := 0.12
+const STOOP_FULL := 0.35
 ## 一個頂點有這麼多比重綁在 head 上才算頭上的。
 const MIN_WEIGHT := 0.5
 ## 離頭的左右正中間（head 骨頭）這麼近（模型還沒縮放時的公尺）以內的頂點才算「頭的正上方」；往前往後不限，往後斜的帽尖也算。
@@ -58,6 +61,13 @@ static func worn_size(character: SlimeCharacter) -> float:
 ## 離地多高了，換成 0（在地上，用站直的高度）到 1（整個跟著真正的頭走）。
 static func air(character: SlimeCharacter) -> float:
 	return clampf(character.visual_height / AIR_FOLLOW, 0.0, 1.0)
+
+
+## 站在地上彎腰、低頭，頭比站直矮了多少，換成 0（差不多站直）到 1（整個跟著真正的頭走）：金冠才不會留在站直的高度浮著。
+## 跑步、喘氣那種小晃動（STOOP_FROM 以內）不跟。離地的歸 air 管。
+static func stoop(character: SlimeCharacter) -> float:
+	var standing := character.global_position.y + character.visual_height + height(character)
+	return smoothstep(STOOP_FROM, STOOP_FULL, (standing - point(character).y) / character.visual.grow_scale())
 
 
 ## 模型裡的公尺換成場上的公尺：模型自己的縮放（造型定案的大小）再乘上規則的體型。

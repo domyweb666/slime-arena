@@ -56,6 +56,8 @@ python tools/art/leaders_v2/shots.py 輸出.png wall              # 把上一行
 - 大裙的內襯半徑要跟外層一樣，只往下移。半徑不同，骨頭權重就不同，裙子一收內襯會穿出來。
 - `shots.gd` 的「仰倒」「趴倒」只播倒地，人還活著，裙子會張開、網手手上會多一張網。要看真的倒地，用 `foe.receive_hit(me, 999, 方向)` 打死再拍。
 
+- `hair.py`：Tripo 給的後腦勺太平滑，帽子飛掉以後像光頭，在貼圖上畫髮束。`cast.py` 用 `paint=hair.net`、`hair.spin` 接上，只動貼圖。
+
 ## 裂地、三連跳
 
 - 裝備在 `gear_crack.py`、`gear_triple.py`。拍照：`--station=bounty --who=crack`；`--station=spikepit --who=triple --at=5,3`（中間有坑）。只烘這兩個人的頭像：`Icons.tscn` 加 `--who=crack,triple`。
