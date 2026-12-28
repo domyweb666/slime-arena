@@ -19,8 +19,8 @@ const MIN_RED := 0.6
 const FRAME := 0.02
 ## 每個頭目：帶的小兵、血、自己的跳斬多痛、頭目版的招式、聯賽版的招式。
 const BOSSES: Dictionary[StringName, Dictionary] = {
-	&"wall": {"helpers": [&"bomber", &"recruit"], "hp": 420, "slash": 35, "move": Guard, "league": "res://scripts/elite/moves/guard_move.gd"},
-	&"spear": {"helpers": [&"monkey", &"recruit"], "hp": 420, "slash": 35, "move": Throw, "league": "res://scripts/elite/moves/spear_move.gd"},
+	&"wall": {"helpers": [&"recruit", &"recruit", &"recruit"], "hp": 420, "slash": 35, "move": Guard, "league": "res://scripts/elite/moves/guard_move.gd"},
+	&"spear": {"helpers": [&"monkey", &"recruit", &"recruit"], "hp": 420, "slash": 35, "move": Throw, "league": "res://scripts/elite/moves/spear_move.gd"},
 	&"champion": {"helpers": [&"recruit", &"recruit"], "hp": 400, "slash": 25, "move": Leap, "league": "res://scripts/elite/moves/champion_move.gd"},
 }
 
@@ -79,20 +79,20 @@ func _test_station(id: StringName) -> void:
 	var want: Dictionary = BOSSES[id]
 	var entry := _station(id)
 	var who: String = RunData.kind(id)["name"]
-	_check(entry["venue"] == &"rome" and entry["fighters"] == 4 and entry["allied"] and entry["elites"] == [String(id)], "%s：第 8 站、羅馬場、四個人、對手同一隊" % who)
+	_check(entry["venue"] == &"rome" and entry["fighters"] == (want["helpers"] as Array).size() + 2 and entry["allied"] and entry["elites"] == [String(id)], "%s：第 8 站、羅馬場、玩家加頭目加小兵、對手同一隊" % who)
 	_check(_helpers.map(func(helper: SlimeCharacter) -> StringName: return helper.kind.id) == want["helpers"], "%s：帶的小兵是 %s" % [who, want["helpers"]])
 	_check(_boss.health.max_hp == want["hp"] and _boss.health.hp == want["hp"], "%s：血 %d" % [who, want["hp"]])
 	var kind := _boss.kind as BossKind
 	_check(kind != null and _boss.signature == kind.move and kind.move.get_script() == want["move"] and kind.move.id == String(id), "%s：招式是頭目版那一支" % who)
 	_check(_boss.stats.slash_damage == want["slash"], "%s：自己的跳斬 %d 傷" % [who, want["slash"]])
-	_check(entry["zone_pace"] <= 0.3, "%s：羅馬場只有四個人，圈比聯賽早縮" % who)
+	_check(entry["zone_pace"] <= 0.3, "%s：羅馬場人少，圈比聯賽早縮" % who)
 	_check(_boss.elite_id == String(id) and _boss.kill_worth >= 2, "%s：算頭目（金冠血條、登場牌看這個）" % who)
 	await _frames(3)
 	var tamed := true
 	for helper in _helpers:
 		var usual := 32 if helper.kind.id == &"monkey" else Cfg.data.slash_damage
 		tamed = tamed and helper.stats.slash_damage == roundi(usual * BossKind.HELPER_DAMAGE)
-	_check(tamed, "%s：小兵的跳斬打 6 折（%s）" % [who, _helpers.map(func(helper: SlimeCharacter) -> int: return helper.stats.slash_damage)])
+	_check(tamed, "%s：小兵的跳斬是平常的 %.1f 倍（%s）" % [who, BossKind.HELPER_DAMAGE, _helpers.map(func(helper: SlimeCharacter) -> int: return helper.stats.slash_damage)])
 	_check(RunData.loot_for(_boss) == RunData.LOOT_BOSS, "%s：打倒拿 %d 個頭盔" % [who, RunData.LOOT_BOSS])
 	_check(float(kind.move.data["warn"]) >= MIN_RED or float(kind.move.data.get("red", 0.0)) >= MIN_RED, "%s：第一個紅色警示至少 %.1f 秒" % [who, MIN_RED])
 
@@ -184,7 +184,7 @@ func _test_wall() -> void:
 	_check(_boss.health.hp == _boss.health.max_hp and _me.state == SlimeCharacter.State.KNOCKBACK and _me.health.hp == _me.health.max_hp, "鐵牆：正面砸被彈開，兩邊都不扣血")
 	move.interrupt()
 	_boss.state = SlimeCharacter.State.FREE
-	# 盾擊：紅色扇形亮滿 0.6 秒，20 傷。
+	# 盾擊：紅色扇形亮滿 0.6 秒，30 傷。
 	_face_off(2.0)
 	_freeze_guard(move)
 	move.start(_me)
@@ -192,7 +192,7 @@ func _test_wall() -> void:
 	await _until(func() -> bool: return move.phase != Phase.WARN, 4.0)
 	await _frames(2)
 	_check(red >= MIN_RED - FRAME, "鐵牆：盾擊的紅色扇形亮 %.2f 秒" % red)
-	_check(_me.health.max_hp - _me.health.hp == 20, "鐵牆：盾擊 20 傷（扣了 %d）" % (_me.health.max_hp - _me.health.hp))
+	_check(_me.health.max_hp - _me.health.hp == 30, "鐵牆：盾擊 30 傷（扣了 %d）" % (_me.health.max_hp - _me.health.hp))
 	# 站在背後不會被扇形撞到。
 	await _until(func() -> bool: return not move.is_casting(), 3.0)
 	_face_off(2.0)
@@ -221,7 +221,7 @@ func _test_wall_late() -> void:
 	await _until(func() -> bool: clock[0] += get_process_delta_time(); return move.phase != Phase.WARN, 4.0)
 	await _frames(2)
 	_check(red >= MIN_RED - FRAME and clock[0] <= 2.1, "鐵牆：紅圈亮 %.2f 秒，從舉盾到撞一共 %.2f 秒" % [red, clock[0]])
-	_check(_me.health.max_hp - _me.health.hp == 20, "鐵牆：站在背後照樣被撞到（扣了 %d）" % (_me.health.max_hp - _me.health.hp))
+	_check(_me.health.max_hp - _me.health.hp == 30, "鐵牆：站在背後照樣被撞到（扣了 %d）" % (_me.health.max_hp - _me.health.hp))
 	# 跳起來就躲得過。
 	await _until(func() -> bool: return not move.is_casting() and _me.can_act(), 4.0)
 	_face_off(9.0)
@@ -249,20 +249,23 @@ func _test_spear() -> void:
 	var red := await _red_time(move)
 	await _until(func() -> bool: return _me.limits.has(StatusLimits.Kind.PULLED), 3.0)
 	_check(red >= MIN_RED - FRAME, "獵人：紅條亮 %.2f 秒" % red)
-	_check(_me.health.max_hp - _me.health.hp == 25, "獵人：矛 25 傷（扣了 %d）" % (_me.health.max_hp - _me.health.hp))
+	_check(_me.health.max_hp - _me.health.hp == 35, "獵人：矛 35 傷（扣了 %d）" % (_me.health.max_hp - _me.health.hp))
 	await _seconds(0.6)
 	_check(_boss.flat_distance_to(_me.global_position) < 2.6, "獵人：拉到面前（%.1f 公尺）" % _boss.flat_distance_to(_me.global_position))
 	_check(move.is_unarmed() and move.stuck.size() == 1 and not _boss.can_slash() and not move.can_start() and move.errand() != Vector3.INF, "獵人：矛插在地上，拔回來之前不能跳斬、不能再丟")
-	# 被拉過去再被兩個小兵各打一輪，滿血的人不會倒（瘦猴連跳兩下）。
-	var worst := 25
-	for helper in _helpers:
-		worst += helper.stats.slash_damage * (2 if helper.kind.id == &"monkey" else 1)
-	_check(worst < _me.health.max_hp, "獵人：被拉過去加上小兵各打一輪，滿血的人不會倒（最多扣 %d）" % worst)
-	# 6 秒還沒拔到就拿備用的。
+	# 被拉過去再被小兵打一輪，滿血的人不會倒（瘦猴連跳兩下）。同隊同時出手最多 TeamTurns.ATTACKERS 個，算最痛的那幾個。
+	var rounds: Array = _helpers.map(func(helper: SlimeCharacter) -> int: return helper.stats.slash_damage * (2 if helper.kind.id == &"monkey" else 1))
+	rounds.sort()
+	rounds.reverse()
+	var worst := 35
+	for hit: int in rounds.slice(0, TeamTurns.ATTACKERS):
+		worst += hit
+	_check(worst < _me.health.max_hp, "獵人：被拉過去加上同時能出手的 %d 個小兵各打一輪，滿血的人不會倒（最多扣 %d）" % [TeamTurns.ATTACKERS, worst])
+	# 4 秒還沒拔到就拿備用的。
 	await _until(func() -> bool: return _boss.can_act(), 3.0)
 	var clock := [0.0]
 	await _until(func() -> bool: clock[0] += get_process_delta_time(); return not move.is_unarmed(), 8.0)
-	_check(clock[0] > 4.0 and move.stuck.is_empty() and not _boss.limits.has(StatusLimits.Kind.UNARMED), "獵人：一直沒去拔，過幾秒拿備用的（又等了 %.1f 秒）" % clock[0])
+	_check(clock[0] > 2.0 and move.stuck.is_empty() and not _boss.limits.has(StatusLimits.Kind.UNARMED), "獵人：一直沒去拔，過幾秒拿備用的（又等了 %.1f 秒）" % clock[0])
 	# 小兵擋在中間：矛射中小兵、把小兵拉走，後面的玩家沒事。
 	_face_off(7.0)
 	var helper := _helpers[1]
@@ -271,7 +274,7 @@ func _test_spear() -> void:
 	move.start(_me)
 	await _until(func() -> bool: return move.phase == Phase.REST or not move.is_casting(), 4.0)
 	await _seconds(0.6)
-	_check(helper.health.hp == helper.health.max_hp - 25 and _boss.flat_distance_to(helper.global_position) < 2.6, "獵人：小兵擋在中間，矛射中小兵、把他拉走")
+	_check(helper.health.hp == helper.health.max_hp - 35 and _boss.flat_distance_to(helper.global_position) < 2.6, "獵人：小兵擋在中間，矛射中小兵、把他拉走")
 	_check(_me.health.hp == _me.health.max_hp, "獵人：躲在小兵後面的人沒事")
 
 
@@ -298,7 +301,7 @@ func _test_spear_late() -> void:
 	_check(first_way.angle_to(move.direction) > 1.0, "獵人：第二支重新瞄準（轉了 %.0f 度）" % rad_to_deg(first_way.angle_to(move.direction)))
 	await _until(func() -> bool: return move.phase == Phase.REST or not move.is_casting(), 3.0)
 	_check(move.stuck.size() == 2 and move.is_unarmed() and not _boss.can_slash(), "獵人：兩支都丟完，兩支都插在地上，手上是空的")
-	_check(_me.health.max_hp - _me.health.hp == 25, "獵人：第二支射中換了位置的人（扣了 %d）" % (_me.health.max_hp - _me.health.hp))
+	_check(_me.health.max_hp - _me.health.hp == 35, "獵人：第二支射中換了位置的人（扣了 %d）" % (_me.health.max_hp - _me.health.hp))
 	# 自己走過去拔：拔回一支就能再丟，這次只丟一支。
 	await _until(func() -> bool: return _boss.can_act(), 3.0)
 	_stand(_me, Vector3(9, 0, 9), Vector3.LEFT)
@@ -349,7 +352,7 @@ func _test_champion() -> void:
 		return move.phase == Phase.REST or not move.is_casting()
 	, 12.0)
 	_check(reds.all(func(seconds: float) -> bool: return seconds >= MIN_RED - FRAME), "冠軍：三個落點、一圈震波，紅色都亮滿 0.6 秒（%s）" % [reds])
-	_check(hits == [20, 20, 20, 15], "冠軍：三連跳各 20、震波 15（%s）" % [hits])
+	_check(hits == [28, 28, 28, 22], "冠軍：三連跳各 28、震波 22（%s）" % [hits])
 	_check(move.waves_done == 0, "冠軍：換招前震波只有一圈")
 
 
@@ -382,7 +385,7 @@ func _test_champion_late() -> void:
 	, 8.0)
 	_check(waves.size() == 2 and move.waves_done == 1, "冠軍：換招後震波連放兩圈")
 	_check(waves.size() == 2 and waves[0] >= MIN_RED - FRAME and absf(waves[1] - 0.7) < FRAME * 2.0, "冠軍：兩圈各預告 %s 秒" % [waves])
-	_check(hits == [15, 15], "冠軍：站著不動兩圈都吃到，各 15（%s）" % [hits])
+	_check(hits == [22, 22], "冠軍：站著不動兩圈都吃到，各 22（%s）" % [hits])
 	_check(move.phase == Phase.REST and is_equal_approx(move.phase_length, 1.5), "冠軍：放完停 1.5 秒")
 	# 第二輪：兩圈各跳一次就都躲得過。
 	await _until(func() -> bool: return not move.is_casting() and _boss.can_act(), 4.0)
@@ -488,8 +491,10 @@ func _face_off(distance: float) -> void:
 
 ## 小兵站到遠遠的角落，不干擾。
 func _park_helpers() -> void:
+	# 前兩個站兩邊，第三個站中間靠後（頭目帶三個小兵的那幾站）。
+	var spots: Array[Vector3] = [Vector3(-6.0, 0, 9.5), Vector3(6.0, 0, 9.5), Vector3(0.0, 0, 11.0)]
 	for i in _helpers.size():
-		_stand(_helpers[i], Vector3(-6.0 + 12.0 * i, 0, 9.5), Vector3.FORWARD)
+		_stand(_helpers[i], spots[i], Vector3.FORWARD)
 
 
 ## 鐵牆舉盾時不轉身、不走，砸到那一刻的面向才算數。
