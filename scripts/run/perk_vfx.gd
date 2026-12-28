@@ -4,7 +4,7 @@ extends MeshInstance3D
 ## 連彈三次＝牆上一個箭靶，彈第幾次就幾環｜撞人更痛＝一顆尖刺爆開｜撞了還飛＝地上三個往前的箭頭
 ## 撞倒一串＝地上一條線把撞到的地方串起來｜全場震飛＝三圈往外推到牆邊、大裂痕
 ## 越砸越痛＝被砸的人頭上一排金色箭頭，疊幾層就幾個｜存四跳打空＝頭上三滴汗｜再震一次＝地上一圈金色虛線等著，時間到裂開
-## 留個假人＝起跳點一個稻草假人，被砸到就碎｜吸過來＝一圈金色往落點縮｜一路放火＝現成的火（FirePatch），不在這裡
+## 留個假人＝起跳點一個稻草色、半透明的主角（同一個模型站著不動），被砸到就碎｜吸過來＝一圈金色往落點縮｜一路放火＝現成的火（FirePatch），不在這裡
 ## 圈外回血、打倒回血＝身上冒綠色十字｜擋下致命一擊＝身上一顆金色尖刺光、地上一圈往外推
 ## 形狀都是程式畫的平面色塊加深色描邊，不發光。全部畫在對手的紅色警示（LandingMarker，2 起跳）下面。
 ## 沒有 class_name：Perks 用 preload 拿。
@@ -19,6 +19,25 @@ const TONE := Color(0.86, 0.82, 0.74)
 const INK_WIDTH := 0.07
 const ROCK_COLOR := Color("8a7a63")
 const ROCK_LIGHT := Color("c7b08b")
+## 假人：幾成不透明、腳下那一圈多大（稻草色寫在 STAND_IN_CODE）。
+const DECOY_ALPHA := 0.78
+const DECOY_FOOT_RADIUS := 0.75
+const STAND_IN_CODE := """shader_type spatial;
+// 留個假人：整個人一個顏色、半透明。先畫一次深度，身體後面的手腳才不會從前面透出來。
+render_mode unshaded, cull_disabled, depth_prepass_alpha, fog_disabled;
+
+#include "res://shaders/style2/hero_light.gdshaderinc"
+
+uniform vec3 straw : source_color = vec3(0.82, 0.62, 0.24);
+uniform float opacity : hint_range(0.0, 1.0) = 1.0;
+
+void fragment() {
+	ALBEDO = hero_light(straw, 0.0, NORMAL, VIEW, INV_VIEW_MATRIX);
+	ALPHA = opacity;
+}
+"""
+
+static var _stand_in_code: Shader
 
 ## 播幾秒、從幾倍大長到幾倍大、播到幾成開始淡。
 var _life := 0.4
@@ -27,6 +46,9 @@ var _to := 1.0
 var _fade_from := 0.6
 var _age := 0.0
 var _material: StandardMaterial3D
+## 只有假人有：整個人那一個顏色的材質、腳下的圈。跟著假人一起收掉。
+var _stand_in: ShaderMaterial
+var _foot: GroundRing
 
 
 # ---------- 每張牌 ----------
@@ -171,22 +193,53 @@ static func echo(parent: Node3D, center: Vector3, radius: float) -> void:
 	Sfx.play(&"heavy_hit", -5.0, 0.8)
 
 
-## 起跳點的稻草假人，站 seconds 秒（最後一小段淡掉）。回傳那個節點，被砸碎時由 Perks 提早收掉。
+## 起跳點的假人，站 seconds 秒（最後一小段淡掉）。回傳那個節點，被砸碎時由 Perks 提早收掉。
+## 是主角自己的模型（FoeLook.hero_id()）站著不動、整個人刷成稻草色、半透明，腳下一小圈金色。沒有碰撞，只是給人看的。
 static func decoy(parent: Node3D, at: Vector3, seconds: float) -> Node3D:
-	var body := PackedVector2Array([Vector2(-0.34, 0.55), Vector2(0.34, 0.55), Vector2(0.46, 1.3), Vector2(-0.46, 1.3)])
-	var arms := PackedVector2Array([Vector2(-0.8, 1.02), Vector2(0.8, 1.02), Vector2(0.8, 1.2), Vector2(-0.8, 1.2)])
-	var pole := PackedVector2Array([Vector2(-0.07, 0.0), Vector2(0.07, 0.0), Vector2(0.07, 0.6), Vector2(-0.07, 0.6)])
-	var head := _circle(0.3, Vector2(0.0, 1.62))
-	var made := _make([
-		[_grown(pole), FlatPalette.INK], [_grown(arms), FlatPalette.INK], [_grown(body), FlatPalette.INK], [_grown(head), FlatPalette.INK],
-		[pole, ROCK_COLOR], [arms, ROCK_COLOR], [body, FlatPalette.GOLD], [head, FlatPalette.CREAM],
-		[_circle(0.05, Vector2(-0.11, 1.66)), FlatPalette.INK], [_circle(0.05, Vector2(0.11, 1.66)), FlatPalette.INK],
-	], seconds + 0.2, 1.0, 1.0)
+	assert(parent != null and parent.is_inside_tree(), "假人要掛在場景裡的節點底下")
+	assert(seconds > 0.0, "假人要站的秒數要大於 0：%.2f" % seconds)
+	var scene := FoeLook.model(FoeLook.hero_id())
+	assert(scene != null, "假人要用的主角模型讀不到：%s" % FoeLook.hero_id())
+	var made: MeshInstance3D = (load("res://scripts/run/perk_vfx.gd") as GDScript).new()
+	made.name = "Decoy"
+	made._life = seconds + 0.2
+	made._from = 1.0
+	made._to = 1.0
 	made._fade_from = 0.85
+	made._stand_in = ShaderMaterial.new()
+	made._stand_in.shader = _stand_in_shader()
+	made._foot = GroundRing.new()
+	made._foot.name = "Foot"
+	made._foot.material.render_priority = PRIORITY
+	made._foot.set_colors(FlatPalette.GOLD, Color(FlatPalette.GOLD, 0.25))
+	made._foot.set_ring_width(0.12)
+	made._foot.set_radius(DECOY_FOOT_RADIUS)
+	made._foot.position.y = GROUND_HEIGHT
+	made.add_child(made._foot)
+	var model := scene.instantiate() as Node3D
+	model.name = "Model"
+	made.add_child(model)
+	for node in model.find_children("*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).material_override = made._stand_in
+		(node as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	made.position = Vector3(at.x, 0.0, at.z)
 	parent.add_child(made)
-	made._face_camera(0.0)
+	# 擺成站著的姿勢就不動了：動作自己不往下播。
+	var player := model.get_node(GladiatorVisual.ANIMATION_PLAYER_PATH) as AnimationPlayer
+	assert(player != null and player.has_animation(&"idle"), "假人的模型少了站著的動作")
+	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	player.play(&"idle")
+	player.advance(0.0)
+	made._show(0.0)
 	return made
+
+
+## 假人整個人一個顏色的材質用的著色器：光跟角色同一套（hero_light），只是不吃貼圖。全部假人共用一支，編一次就留著。
+static func _stand_in_shader() -> Shader:
+	if _stand_in_code == null:
+		_stand_in_code = Shader.new()
+		_stand_in_code.code = STAND_IN_CODE
+	return _stand_in_code
 
 
 static func decoy_break(parent: Node3D, at: Vector3) -> void:
@@ -262,7 +315,12 @@ func _process(delta: float) -> void:
 
 func _show(ratio: float) -> void:
 	scale = Vector3.ONE * lerpf(_from, _to, 1.0 - pow(1.0 - ratio, 4.0))
-	_material.albedo_color.a = 1.0 - clampf((ratio - _fade_from) / (1.0 - _fade_from), 0.0, 1.0)
+	var alpha := 1.0 - clampf((ratio - _fade_from) / (1.0 - _fade_from), 0.0, 1.0)
+	if _stand_in != null:
+		_stand_in.set_shader_parameter(&"opacity", DECOY_ALPHA * alpha)
+		_foot.set_opacity(alpha)
+		return
+	_material.albedo_color.a = alpha
 
 
 ## 用一張一張疊起來的平面色塊（[多邊形, 顏色]，後面的蓋前面的）做一個，朝 +Z。
