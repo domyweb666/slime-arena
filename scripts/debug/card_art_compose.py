@@ -50,7 +50,7 @@ SOLID = 120
 # 怪事只有 photo（哪一格）與 crop（原圖上的框，None 是整張）。
 PICKS = {
     # 撞牆更痛的大圖人太小，小圖另外用同一刻的特寫（wall_hurt_close）。
-    "wall_hurt": {"layers": [("wall_hurt_1", 1.0)], "small_layers": [("wall_hurt_close", 1.0)], "small": (800, 600, 1100)},
+    "wall_hurt": {"layers": [("wall_hurt_1", 1.0)], "small_layers": [("wall_hurt_close", 1.0)], "small": (975, 540, 1050)},
     "wall_daze": {"layers": [("wall_daze_5", 1.0)], "small": (850, 360, 360)},
     "wall_blast": {"layers": [("wall_blast_1", 1.0)], "small": (500, 330, 560)},
     # 連彈三次是擺拍分層：牆與三個靶 → 路線 → 主角 → 飛走的人。殘影（_vb、_vd）也拍了，疊上去太亂所以沒用。
@@ -59,33 +59,34 @@ PICKS = {
         "small": (530, 370, 560),
     },
     "crash_hurt": {"layers": [("crash_hurt_1", 1.0)], "small": (690, 320, 460)},
-    "crash_far": {"layers": [("crash_far_next_0", 1.0)], "crop": (-10, -65, 1510, 1075), "small": (735, 370, 600)},
-    "crash_chain": {"layers": [("crash_chain_A_domino_spark", 1.0)], "crop": (70, -68, 1610, 1087), "small": (640, 390, 720)},
+    "crash_far": {"layers": [("crash_far_next_0", 1.0)], "crop": (-30, -90, 1570, 1110), "small": (735, 370, 600)},
+    "crash_chain": {"layers": [("crash_chain_A_domino_spark", 1.0)], "crop": (-25, -68, 1615, 1087), "small": (640, 390, 720)},
     "crash_quake": {"layers": [("crash_quake_3", 1.0)], "small": (430, 440, 720)},
     # 連跳、陷阱、玩命三派。回得更快：落地那一格淡淡疊在後面，人已經又跳起來。多存一跳、存四跳：幾次落地並排。
-    "combo_quick": {"layers": [("combo_quick_0", 0.6), ("combo_quick_air_2", 1.0)], "small": (512, 384, 800)},
+    # 再震一次：還沒震的那一格（地上金色虛線圈）只留圈那一塊墊在後面，前面是震開的那一格。
+    "combo_quick": {"layers": [("combo_quick_0", 0.6), ("combo_quick_air_3", 1.0)], "small": (512, 384, 800)},
     "combo_store": {"layers": [("@hops", "combo_store", [0.5, 0.75, 1.0])], "small": (512, 384, 900)},
     "combo_streak": {"layers": [("combo_streak_1", 1.0)], "small": (512, 384, 800)},
     "combo_four": {"layers": [("@hops", "combo_four", [0.45, 0.6, 0.8, 1.0])], "small": (512, 384, 1000)},
-    "trap_echo": {"layers": [("trap_echo_1", 1.0)], "small": (512, 384, 800)},
-    "trap_decoy": {"layers": [("trap_decoy_dive", 1.0)], "small": (512, 384, 800)},
+    "trap_echo": {"layers": [("trap_echo_wait", 1.0, (600, 560, 1700, 1300)), ("trap_echo_6", 1.0)], "small": (710, 330, 580)},
+    "trap_decoy": {"layers": [("trap_decoy_dive2", 1.0)], "small": (640, 395, 760)},
     "trap_pull": {"layers": [("trap_pull_4", 1.0)], "small": (512, 384, 800)},
     "trap_fire": {"layers": [("trap_fire_2", 1.0)], "small": (512, 384, 800)},
     "risk_outside": {"layers": [("risk_outside_2", 1.0)], "small": (512, 384, 800)},
     "risk_feast": {"layers": [("risk_feast_3", 1.0)], "small": (512, 384, 800)},
     "risk_last": {"layers": [("risk_last_2", 1.0)], "small": (512, 384, 800)},
-    "risk_giant": {"layers": [("risk_giant_2", 1.0)], "small": (512, 384, 800)},
+    "risk_giant": {"layers": [("risk_giant_3", 1.0)], "small": (512, 384, 800)},
     # 強化。二段是兩次落地疊在一起：第一次（小圈）只留左半邊、淡一點，第二次（大圈）在前面。
     "boon_instant": {"kind": "boon", "layers": [("boon_instant_3", 1.0)], "small": (640, 400, 620)},
     "boon_double": {"kind": "boon", "layers": [("boon_double_a_0", 0.7, (-100, -100, 700, 1300)), ("boon_double_b_2", 1.0)], "small": (512, 400, 1000)},
     "boon_shock": {"kind": "boon", "layers": [("boon_shock_2", 1.0)], "small": (560, 380, 700)},
-    "boon_lethal": {"kind": "boon", "layers": [("boon_lethal_5", 1.0)], "small": (512, 384, 760)},
-    "boon_chain": {"kind": "boon", "layers": [("boon_chain_3", 1.0)], "small": (512, 384, 760)},
+    "boon_lethal": {"kind": "boon", "layers": [("boon_lethal_3", 1.0)], "small": (512, 384, 760)},
+    "boon_chain": {"kind": "boon", "layers": [("boon_chain_4", 1.0)], "small": (512, 384, 960)},
     # 怪事（有背景，不去背）。
-    "veteran": {"kind": "event", "photo": "event_veteran", "crop": (300, 150, 1340, 930)},
-    "gambler": {"kind": "event", "photo": "event_gambler", "crop": (360, 150, 1480, 990)},
+    "veteran": {"kind": "event", "photo": "event_veteran", "crop": (300, 100, 1500, 1020)},
+    "gambler": {"kind": "event", "photo": "event_gambler", "crop": (200, 150, 1460, 1050)},
     "gift": {"kind": "event", "photo": "event_gift"},
-    "trader": {"kind": "event", "photo": "event_trader", "crop": (420, 170, 1500, 980)},
+    "trader": {"kind": "event", "photo": "event_trader", "crop": (240, 170, 1360, 1040)},
     "follower": {"kind": "event", "photo": "event_follower"},
 }
 # 連彈三次的路線經過哪幾點（烘圖 _note 記的名字）。hit 開頭的是牆上的靶，線畫到靶的外緣就停。

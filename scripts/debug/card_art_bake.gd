@@ -125,7 +125,7 @@ func _shoot_wall_hurt() -> void:
 	_hold([_c[1]], 2.0)
 	await _burst("wall_hurt", [0.02, 0.04, 0.06, 0.09, 0.12])
 	# 小圖用的特寫：同一刻，鏡頭湊到撞牆的人前面。
-	_look(_w(5.4, 0.9, 2.3), _w(0.4, -1.0, 1.0), 36.0)
+	_look(_w(6.0, 0.9, 2.6), _w(0.4, -1.0, 1.5), 36.0)
 	await _snap("wall_hurt_close")
 	_hold([_c[1]], 0.0)
 
@@ -220,8 +220,8 @@ func _shoot_crash_far() -> void:
 	_stage([&"crash_far"], {_c[0]: Vector3(-5.8, 0, 0.5), _c[1]: Vector3(-2.2, 0, 0), _c[2]: Vector3(-0.5, 0, -0.35), _c[3]: Vector3(2.5, 0, 0.45)})
 	_no_wall()
 	_views = [
-		["A", Vector3(0.3, 3.4, 8.8), Vector3(0.3, 0.8, 0), 40.0],
-		["B", Vector3(0.3, 4.6, 8.3), Vector3(0.3, 0.7, 0), 40.0],
+		["A", Vector3(-0.4, 3.4, 8.8), Vector3(-0.4, 0.8, 0), 40.0],
+		["B", Vector3(-0.4, 4.6, 8.3), Vector3(-0.4, 0.7, 0), 40.0],
 	]
 	_look(_views[0][1], _views[0][2], _views[0][3])
 	_on_crash = func(_flyer: SlimeCharacter, victim: SlimeCharacter) -> void: victim.hit_stop.time_left = 600.0
@@ -265,8 +265,8 @@ func _shoot_crash_chain() -> void:
 	_stage([&"crash_chain"], places)
 	_no_wall()
 	_views = [
-		["A", Vector3(-1.0, 3.0, 8.6), Vector3(-1.0, 0.8, 0), 40.0],
-		["B", Vector3(-1.0, 4.4, 8.0), Vector3(-1.0, 0.6, 0), 40.0],
+		["A", Vector3(-1.25, 3.0, 8.6), Vector3(-1.25, 0.8, 0), 40.0],
+		["B", Vector3(-1.25, 4.4, 8.0), Vector3(-1.25, 0.6, 0), 40.0],
 	]
 	_look(_views[0][1], _views[0][2], _views[0][3])
 	_on_crash = func(flyer: SlimeCharacter, _victim: SlimeCharacter) -> void: flyer.hit_stop.time_left = 600.0
@@ -315,17 +315,17 @@ func _shoot_crash_quake() -> void:
 
 # ---------- 連跳、陷阱、玩命三派 ----------
 
-## 回得更快：剛落地（圈還在），人已經又跳起來。落地那一格後製疊在後面。
+## 回得更快：剛落地（圈還在），人已經又跳起來、快砸到旁邊那個人。落地那一格後製疊在後面。兩個落點排得近，人才大。
 func _shoot_combo_quick() -> void:
-	_stage([&"combo_quick"], {_c[0]: Vector3(-5.8, 0, 0.4), _c[1]: Vector3(2.6, 0, 0)})
+	_stage([&"combo_quick"], {_c[0]: Vector3(-5.4, 0, 0.4), _c[1]: Vector3(1.2, 0, 0)})
 	_no_wall()
-	_look(Vector3(-0.8, 3.0, 9.8), Vector3(-0.8, 1.3, 0), 40.0)
+	_look(Vector3(-1.0, 3.4, 11.0), Vector3(-1.0, 2.0, 0), 40.0)
 	await get_tree().create_timer(0.7, false).timeout
-	await _hops("combo_quick", [Vector3(-2.8, 0, 0.3)])
+	await _hops("combo_quick", [Vector3(-2.6, 0, 0.3)])
 	await _free()
 	_c[0].slash.cooldown_left = 0.0
-	_c[0].slash._start_cast(Vector3(2.0, 0, 0))
-	await _burst("combo_quick_air", [0.2, 0.26, 0.32, 0.38])
+	_c[0].slash._start_cast(Vector3(0.5, 0, 0.1))
+	await _burst("combo_quick_air", [0.44, 0.5, 0.54, 0.58, 0.62, 0.66, 0.7])
 
 
 ## 多存一跳：連跳三下，三次落地後製並排。
@@ -369,41 +369,66 @@ func _shoot_combo_four() -> void:
 	await _hops("combo_four", spots)
 
 
-## 再震一次：大劍客砸完走開，對手走進那一圈，一秒後同一個地方再震一下把他震飛。
+## 再震一次：砸中人之後 1 秒，原地再震一小圈（那一跳的七成）。第一下真的砸中人（那個人定在原地），
+## 大劍客砸完走到旁邊，被砸中的人擺回圈中間；1 秒到了金色那一小圈炸開，他再被震一次。
+const ECHO_SPOT := Vector3(0.4, 0, 0.1)
+
+
 func _shoot_trap_echo() -> void:
-	_stage([&"trap_echo"], {_c[0]: Vector3(-4.6, 0, 0.4), _c[1]: Vector3(5.0, 0, -1.5)})
+	_stage([&"trap_echo"], {_c[0]: Vector3(-4.8, 0, 0.5), _c[1]: Vector3(1.2, 0, -0.1)})
 	_no_wall()
-	_look(Vector3(-1.0, 3.4, 9.2), Vector3(-1.0, 0.9, 0), 40.0)
-	await _slash(Vector3(0.2, 0, 0.2))
+	_look(Vector3(-1.2, 3.6, 9.0), Vector3(-1.2, 1.0, 0), 40.0)
+	await _slash(ECHO_SPOT)
+	await _landed()
+	await get_tree().create_timer(0.03, false).timeout
+	_hold([_c[1]], 600.0)
+	var echoes: Array = _c[0].perks.get(&"_echoes")
+	assert(not echoes.is_empty(), "再震一次沒排上：這一下沒砸中人")
+	await _free()
+	_c[0].stand_at(Vector3(-2.9, 0, 0.7), ECHO_SPOT)
+	_clear_trail(_c[1])
+	_c[1].global_position = ECHO_SPOT + Vector3(0.15, 0, -0.1)
+	await _snap("trap_echo_wait")
+	await _until(func() -> bool: return echoes.is_empty(), 3.0)
+	_hold([_c[1]], 2.0)
+	await _burst("trap_echo", [0.0, 0.03, 0.06, 0.1, 0.15, 0.2, 0.24, 0.28])
+	_hold([_c[1]], 0.0)
+
+
+## 留個假人：大劍客跳走，起跳的地方留一個假的自己（主角的模型，金色半透明）；對手被騙，砸在假人上，真的大劍客已經站在旁邊。
+## 兩個人都跳得近，人才大。假人本來只站 1 秒、一律面向鏡頭；這裡叫它別淡掉、轉個角度（看得出頭上那一片羽毛），等對手砸下來。
+const DECOY_TURN_DEG := -40.0
+## 對手飛到幾成的時候各拍一張。
+const DECOY_DIVES: Array[float] = [0.75, 0.8, 0.84, 0.88]
+
+
+func _shoot_trap_decoy() -> void:
+	var from := Vector3(-0.4, 0, 0.3)
+	var to := Vector3(2.5, 0, 0.5)
+	_stage([&"trap_decoy"], {_c[0]: from, _c[1]: Vector3(-3.8, 0, 0.6)})
+	_no_wall()
+	_look(Vector3(0.0, 3.4, 10.4), Vector3(0.0, 1.8, 0), 40.0)
+	await get_tree().create_timer(0.7, false).timeout
+	_c[0].slash._start_cast(to)
+	await _until(func() -> bool: return _c[0].perks.get(&"_decoy") != null, 3.0)
+	var stand_in := _c[0].perks.get(&"_decoy") as Node3D
+	assert(stand_in != null, "假人沒放出來")
+	stand_in.set_process(false)
+	stand_in.rotation_degrees.y = DECOY_TURN_DEG
+	_c[0].perks.set(&"_decoy_left", 600.0)
 	await _landed()
 	await _free()
-	_c[0].stand_at(Vector3(-3.6, 0, 0.7), Vector3(0.2, 0, 0.2))
-	_c[1].stand_at(Vector3(0.5, 0, 0.0), Vector3(-3.6, 0, 0.7))
-	await get_tree().create_timer(0.3, false).timeout
-	await _snap("trap_echo_wait")
-	await _until(func() -> bool: return _c[1].state == SlimeCharacter.State.KNOCKBACK, 3.0)
-	await _burst("trap_echo", [0.0, 0.03, 0.06, 0.1, 0.15])
-
-
-## 留個假人：大劍客跳走，起跳的地方留一個稻草假人；對手被騙，砸在假人上，真的大劍客還在他背後的半空。
-func _shoot_trap_decoy() -> void:
-	var from := Vector3(-0.6, 0, 0.3)
-	_stage([&"trap_decoy"], {_c[0]: from, _c[1]: Vector3(-4.6, 0, 0.5)})
-	_no_wall()
-	_look(Vector3(0.6, 3.8, 11.6), Vector3(0.6, 2.3, 0), 40.0)
-	await get_tree().create_timer(0.7, false).timeout
-	_c[0].slash._start_cast(Vector3(4.2, 0, 0.0))
-	_c[1].slash._start_cast(from)
-	# 大劍客飛到一半定在半空，等對手砸下來。
-	await _until(func() -> bool: return _c[0].state == SlimeCharacter.State.AIRBORNE and _c[0].slash.air_progress() >= 0.5, 3.0)
-	_hold([_c[0]], 600.0)
+	_c[0].stand_at(to, Vector3(0.5, 0, 4.0))
+	# 大劍客落地的圈跟塵土先散掉。
+	await get_tree().create_timer(0.6, false).timeout
 	await _snap("trap_decoy_before")
-	# 對手快砸到假人的那一刻（假人還在、腳下是對手的紅圈）。
-	await _until(func() -> bool: return _c[1].state == SlimeCharacter.State.AIRBORNE and _c[1].slash.air_progress() >= 0.75, 3.0)
-	await _snap("trap_decoy_dive")
+	# 對手快砸到假人的那幾刻（假人還在、腳下是對手的紅圈）。
+	_c[1].slash._start_cast(from)
+	for i in DECOY_DIVES.size():
+		await _until(func() -> bool: return _c[1].state == SlimeCharacter.State.AIRBORNE and _c[1].slash.air_progress() >= DECOY_DIVES[i], 3.0)
+		await _snap("trap_decoy_dive%d" % i)
 	await _landed(_c[1])
 	await _burst("trap_decoy", [0.0, 0.03, 0.06, 0.1])
-	_hold([_c[0]], 0.0)
 
 
 ## 吸過來：落地沒砸到人，兩圈金色往中間縮，附近三個人被拖到腳邊。
@@ -413,17 +438,17 @@ func _shoot_trap_pull() -> void:
 	_look(Vector3(-0.4, 7.0, 9.4), Vector3(-0.4, 0.3, 0), 44.0)
 	await _slash(Vector3(-0.4, 0, 0))
 	await _landed()
-	await _burst("trap_pull", [0.2, 0.35, 0.45, 0.52, 0.58, 0.64, 0.7, 0.78])
+	await _burst("trap_pull", [0.2, 0.35, 0.45, 0.5, 0.51, 0.52, 0.53, 0.54, 0.56, 0.6])
 
 
-## 一路放火：從起跳點到落點燒成一條，站在路上的對手被燒。
+## 一路放火：從起跳點到落點燒成一條（自己放的是金色火苗），站在路上的兩個對手被燒。跳得短一點，鏡頭才拉得近。
 func _shoot_trap_fire() -> void:
-	_stage([&"trap_fire"], {_c[0]: Vector3(-5.2, 0, 0.3), _c[1]: Vector3(-1.4, 0, 0.3)})
+	_stage([&"trap_fire"], {_c[0]: Vector3(-3.2, 0, 0.3), _c[1]: Vector3(-1.6, 0, 0.35), _c[2]: Vector3(-3.0, 0, 0.0)})
 	_no_wall()
-	_look(Vector3(-1.2, 3.6, 10.2), Vector3(-1.2, 0.9, 0), 40.0)
-	await _slash(Vector3(2.4, 0, 0.3))
+	_look(Vector3(-1.0, 3.8, 8.4), Vector3(-1.0, 0.7, 0), 40.0)
+	await _slash(Vector3(1.3, 0, 0.3))
 	await _landed()
-	await _burst("trap_fire", [0.05, 0.15, 0.3, 0.5, 0.8, 1.1])
+	await _burst("trap_fire", [0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.0, 1.2])
 
 
 ## 圈外回血：站在圈外的毒霧裡砸中人，身上冒綠色十字。圈先縮小、固定住，拍完放回整個場地。
@@ -458,6 +483,8 @@ func _shoot_risk_feast() -> void:
 func _shoot_risk_last() -> void:
 	_stage([&"risk_last"], {_c[0]: Vector3(0.0, 0, 0.3), _c[1]: Vector3(-4.2, 0, 0.3), _c[2]: Vector3(2.0, 0, -0.9)})
 	_c[0].health.setup(5)
+	# 大劍客轉過來面向鏡頭這一側（不然只看得到背後）。
+	_c[0].stand_at(Vector3(0.0, 0, 0.3), Vector3(-2.0, 0, 3.5))
 	_no_wall()
 	_look(Vector3(0.0, 3.2, 9.0), Vector3(0.0, 1.2, 0), 40.0)
 	await get_tree().create_timer(0.7, false).timeout
@@ -466,9 +493,9 @@ func _shoot_risk_last() -> void:
 	await _burst("risk_last", [0.0, 0.03, 0.06, 0.1, 0.15, 0.2])
 
 
-## 超大一跳：一個大圈罩住三個對手。三個人先定住一下，圈長出來的時候人還在圈裡。
+## 超大一跳：一個大圈（平常的 1.25 倍）罩住三個對手。三個人先定住一下，圈長出來的時候人還在圈裡。
 func _shoot_risk_giant() -> void:
-	_stage([&"risk_giant"], {_c[0]: Vector3(-6.4, 0, 0.6), _c[1]: Vector3(-1.9, 0, -1.3), _c[2]: Vector3(1.7, 0, -0.8), _c[3]: Vector3(0.6, 0, 1.8)})
+	_stage([&"risk_giant"], {_c[0]: Vector3(-6.4, 0, 0.6), _c[1]: Vector3(-2.0, 0, -0.6), _c[2]: Vector3(1.8, 0, -0.9), _c[3]: Vector3(0.5, 0, 2.0)})
 	_no_wall()
 	_look(Vector3(0.0, 7.4, 9.6), Vector3(0.0, 0.3, 0), 44.0)
 	await _slash(Vector3(-0.1, 0, 0.1))
@@ -543,32 +570,33 @@ func _shoot_boon_lethal() -> void:
 	_look(Vector3(-0.9, 2.6, 8.4), Vector3(-0.9, 1.1, 0), 40.0)
 	await _slash(Vector3(-1.7, 0, 0.1))
 	await _landed()
-	await _burst("boon_lethal", [0.2, 0.23, 0.26, 0.29, 0.32, 0.36, 0.4, 0.45])
+	await _burst("boon_lethal", [0.18, 0.2, 0.22, 0.24, 0.26, 0.29])
 	_drop_boon()
 
 
-## 連鎖：打倒左邊那個人，馬上又跳起來要砸右邊那個。會真的打倒一個人，所以排在最後面拍。
+## 連鎖：打倒左邊那個人（落點在他右邊，他往左飛、倒在地上），馬上一按就到、撲向右邊那個。
+## 會真的打倒一個人，所以排在最後面拍。
 func _shoot_boon_chain() -> void:
-	_stage([], {_c[0]: Vector3(-1.6, 0, 0.4), _c[3]: Vector3(-4.3, 0, 0), _c[2]: Vector3(2.6, 0, 0.2)})
+	_stage([], {_c[0]: Vector3(-6.4, 0, 0.5), _c[3]: Vector3(-3.2, 0, -0.1), _c[2]: Vector3(0.8, 0, 0.2)})
 	_c[3].health.setup(10)
 	_no_wall()
 	_wear_boon(&"boon_chain")
-	_look(Vector3(-1.2, 3.6, 10.4), Vector3(-1.2, 1.2, 0), 40.0)
-	await _slash(Vector3(-3.6, 0, 0.1))
+	_look(Vector3(-2.0, 4.0, 12.5), Vector3(-2.0, 1.4, 0), 40.0)
+	await _slash(Vector3(-2.4, 0, 0.3))
 	await _landed()
 	await _free()
-	_c[0].slash._start_cast(Vector3(2.0, 0, 0.2))
-	await _burst("boon_chain", [0.0, 0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.21])
+	_c[0].slash._start_cast(Vector3(0.2, 0, 0.2))
+	await _burst("boon_chain", [0.0, 0.02, 0.04, 0.06, 0.08, 0.1, 0.12, 0.15])
 	_drop_boon()
 
 
 # ---------- 五件怪事 ----------
 # 怪事的圖有背景：把場地的一角叫回來，人是模型直接擺姿勢（_actor），不是場上那幾個會動的角色。
 
-## 老兵：穿舊盔甲的大劍客（主角以前的造型），站在旗子跟火盆前面。
+## 老兵：穿舊盔甲的大劍客（主角的造型，布料換成灰的），站在旗子跟火盆前面。
 func _shoot_veteran() -> void:
 	_event_at(180.0)
-	_actor(FoeLook.HERO, Color("8d8478"), &"idle", 0.4, _e(3.0, 0.3), _e(7.0, -1.6), 1.1)
+	_actor(FoeLook.hero_id(), Color("8d8478"), &"idle", 0.4, _e(3.0, 0.3), _e(7.0, -1.6), 1.1)
 	_look(_e(9.6, 0.0, 1.5), _e(3.0, 0.25, 1.45), 38.0)
 	await _photo("event_veteran")
 	_event_done()
@@ -608,7 +636,7 @@ func _shoot_trader() -> void:
 func _shoot_follower() -> void:
 	_event_at(300.0)
 	_actor("", TeamPalette.COLORS[2], &"victory", 0.6, _e(2.9, 0.5), _e(7.0, -0.4), 0.95)
-	_actor(FoeLook.hero_id(), TeamPalette.player_color(), &"idle", 0.0, _e(5.6, -1.5), _e(2.9, 0.5), 1.0)
+	_actor(FoeLook.hero_id(), TeamPalette.player_color(), &"idle", 0.0, _e(5.0, -1.0), _e(2.9, 0.5), 1.0)
 	_look(_e(10.4, -0.3, 1.7), _e(3.0, -0.2, 1.4), 38.0)
 	await _photo("event_follower")
 	_event_done()
@@ -978,21 +1006,21 @@ func _e(depth: float, side: float, height := 0.0) -> Vector3:
 	return _event_dir * (ArenaBounds.radius - depth) + along * side + Vector3.UP * height
 
 
-## 擺一個不會動的人：id 是 FoeLook 的哪個模型（空的是一般新兵），color 是布料的顏色，clip、at 是哪個動作的第幾秒，
-## where 站哪、toward 面向哪一點，size 放大幾倍。
+## 擺一個不會動的人：id 是主角（FoeLook.hero_id()）或哪一種對手（空的是一般新兵），照現在遊戲裡用的造型；
+## color 是布料的顏色，clip、at 是哪個動作的第幾秒，where 站哪、toward 面向哪一點，size 放大幾倍。
 func _actor(id: String, color: Color, clip: StringName, at: float, where: Vector3, toward: Vector3, size := 1.0) -> Node3D:
-	var model := (GladiatorVisual.MODEL if id.is_empty() else FoeLook.model(id)).instantiate() as Node3D
+	var own := id == FoeLook.HERO or id == FoeLook.HERO_V2
+	var kind := StringName("recruit" if id.is_empty() else id)
+	var model := (FoeLook.model(id) if own else FoeLook.current_model(kind)).instantiate() as Node3D
 	_gm.add_child(model)
 	model.global_position = where
 	model.rotation.y = atan2(toward.x - where.x, toward.z - where.z)
 	model.scale = Vector3.ONE * size
-	var material := GladiatorVisual.team_material(color)
+	var material := GladiatorVisual.team_material(color) if own else FoeLook.current_material(kind, color)
 	if id == FoeLook.HERO_V2:
 		FoeLook.paint_new_body(material)
-	elif not id.is_empty() and id != FoeLook.HERO:
-		material = GladiatorVisual.elite_material(color)
 	for node in model.find_children("*", "MeshInstance3D", true, false):
-		(node as MeshInstance3D).material_override = material
+		(node as MeshInstance3D).material_override = FoeLook.smooth(material) if FoeLook.is_smooth(node) else material
 		(node as MeshInstance3D).layers = FighterLight.LAYER
 	var player := model.get_node(GladiatorVisual.ANIMATION_PLAYER_PATH) as AnimationPlayer
 	player.play(clip)
