@@ -43,6 +43,7 @@ const ELITE_MARK_SHAPE: Array[Vector2] = [
 	Vector2(-0.4, 0.0), Vector2(-0.5, -0.8), Vector2(-0.22, -0.45), Vector2(0.0, -1.0), Vector2(0.22, -0.45), Vector2(0.5, -0.8), Vector2(0.4, 0.0),
 ]
 ## 被懸賞的人頭上那頂立體金冠（Bounty 畫的）占掉的高度（公尺，跟著「變大」放大；矮的人金冠小，照 HeadTop.worn_size 縮）：名牌再往上讓這麼多，金冠才不會被名牌蓋住。
+## 金冠坐在兩支角之間的（瘋牛，HeadTop.dip）已經比角尖矮一截，名牌少讓那一截：名牌照樣高過角尖，也高過金冠頂。
 const BOUNTY_CROWN_ROOM := 0.95
 ## 名字左邊那塊「懸賞」牌子：金底深色字、左邊一枚金幣，跟名字排同一行（不多占高度，站在場地上緣時才不會把名牌擠到臉上）。
 ## 離名字多遠、多高、字多大、描邊多粗、金幣半徑、左右留白、金幣跟字隔多遠。
@@ -275,7 +276,7 @@ func _draw() -> void:
 func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
-	var crown := BOUNTY_CROWN_ROOM * HeadTop.worn_size(character) * character.visual.grow_scale() if character == bounty else 0.0
+	var crown := maxf(BOUNTY_CROWN_ROOM * HeadTop.worn_size(character) * character.visual.grow_scale() - HeadTop.dip(character), 0.0) if character == bounty else 0.0
 	head.y = character.visual_height + HeadTop.height(character) + crown + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
 	# 跳起來的動作頭抬得比站直高、還會後仰：離地之後名牌改跟著真正的頭走，才不會壓到臉。

@@ -4,15 +4,22 @@ extends RefCounted
 ## 模型存的是站直的樣子。一個模型量一次、記在模型節點上：之後頭盔被打飛、做什麼動作都不變；換了模型（穿上聯賽裝備）是新的節點，會重量。
 ## 在地上一律用站直的高度（height），頭上的東西不會跟著跑步、喘氣晃。跳起來的動作頭抬得比站直高、還會後仰，
 ## 離地之後（air）頭上的東西改跟著真正的頭（point）走，才不會壓到臉、被頭穿過去。
+## 最高的不一定在頭的正上方：瘋牛最高的是兩支角的角尖，中間是空的。名牌要高過角尖，照整個頭的最高點（height、point）；
+## 金冠要坐在頭的正上方，再往下坐 dip 那一段（兩角之間的頭頂；尖帽、羽冠本來就在正中間，是 0）。
+## dip 只在地上算：跳起來頭後仰、臉朝上，金冠坐那麼低會蓋住眉眼，離地之後慢慢回到整個頭的最高點。
 
 const HEAD_BONE := &"head"
-## 記在模型節點上的兩個數字（模型還沒縮放時的公尺）：頭頂多高、頭頂比 head 骨頭高多少。
+## 記在模型節點上的三個數字（模型還沒縮放時的公尺）：頭頂多高、頭頂比 head 骨頭高多少、頭的正上方比頭頂矮多少。
 const META := &"head_top"
 const META_ROOM := &"head_room"
+const META_DIP := &"head_dip"
 ## 離地這麼高（公尺）之後整個跟著真正的頭走；從地面到這個高度之間慢慢換過去，起跳時才不會跳一格。
 const AIR_FOLLOW := 1.0
 ## 一個頂點有這麼多比重綁在 head 上才算頭上的。
 const MIN_WEIGHT := 0.5
+## 離頭的左右正中間（head 骨頭）這麼近（模型還沒縮放時的公尺）以內的頂點才算「頭的正上方」；往前往後不限，往後斜的帽尖也算。
+## 八個新造型量過：0.12 到 0.3 之間瘋牛都是兩角之間的頭頂（矮 0.55 到 0.57），其他七個都是 0。
+const MID_HALF := 0.2
 ## 戴在頭上的東西（懸賞的金冠）照個子縮小：頭頂到這麼高（公尺）以上的戴原本的大小，矮的照比例縮，最小縮到 WORN_MIN。
 ## 頭寬量過，不能用：大塊頭 0.57、矛兵 0.72 的頭跟瘦猴 0.58 差不多寬，照頭寬大隻的也會跟著變小。
 const WORN_FULL_HEIGHT := 2.6
@@ -35,6 +42,12 @@ static func point(character: SlimeCharacter) -> Vector3:
 	var skeleton := model.get_node(GladiatorVisual.SKELETON_PATH) as Skeleton3D
 	var head := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(HEAD_BONE)).origin
 	return head + Vector3.UP * float(model.get_meta(META_ROOM)) * _scale(character)
+
+
+## 頭的正上方（左右正中間：兩支角之間的頭頂、帽尖）比整個頭的最高點（height、point）矮幾公尺；沒有角的人是 0。
+## 金冠（Bounty）往下坐這麼多，名牌（WorldOverlay）讓給金冠的高度也少這麼多。離地之後（air）慢慢變回 0。
+static func dip(character: SlimeCharacter) -> float:
+	return float(_measured(character).get_meta(META_DIP)) * _scale(character) * (1.0 - air(character))
 
 
 ## 戴在他頭上的東西要縮成原本的幾成（WORN_MIN 到 1）：金冠（Bounty）照這個縮，名牌（WorldOverlay）讓給金冠的高度也照這個縮。
@@ -61,11 +74,12 @@ static func _measured(character: SlimeCharacter) -> Node3D:
 	return model
 
 
-## 量好記在模型節點上；量不到兩個數字都記 0（報一次錯）。
+## 量好記在模型節點上；量不到三個數字都記 0（報一次錯）。正中間沒有頂點也報錯，金冠照整個頭的最高點擺。
 static func _measure(model: Node3D) -> void:
 	var skeleton := model.get_node(GladiatorVisual.SKELETON_PATH) as Skeleton3D
 	var head := skeleton.find_bone(HEAD_BONE)
 	var top := 0.0
+	var middle := 0.0
 	var bone_height := 0.0
 	if head >= 0:
 		var to_model := Transform3D.IDENTITY
@@ -76,26 +90,33 @@ static func _measure(model: Node3D) -> void:
 		var head_place := to_model * skeleton.get_bone_global_rest(head)
 		bone_height = head_place.origin.y
 		for found in skeleton.find_children("*", "MeshInstance3D", true, false):
-			top = maxf(top, _part_top(found as MeshInstance3D, head_place, head))
+			var tops := _part_top(found as MeshInstance3D, head_place, head)
+			top = maxf(top, tops.x)
+			middle = maxf(middle, tops.y)
 	if top <= 0.0:
 		push_error("量頭頂：%s 沒有綁在 %s 骨頭上的網格，名牌與金冠先照一般大劍客的高度擺" % [model.scene_file_path, HEAD_BONE])
+	elif middle <= 0.0:
+		push_error("量頭頂：%s 的頭左右正中間 %.2f 公尺以內沒有頂點，金冠先照整個頭的最高點擺" % [model.scene_file_path, MID_HALF])
+		middle = top
 	model.set_meta(META, top)
+	model.set_meta(META_DIP, top - middle)
 	model.set_meta(META_ROOM, maxf(top - bone_height, 0.0))
 
 
-## 這個網格綁在 head 上的頂點最高到哪（模型座標）；沒有就是 0。head_place 是 head 骨頭站直時在模型裡的位置。
-static func _part_top(part: MeshInstance3D, head_place: Transform3D, head: int) -> float:
+## 這個網格綁在 head 上的頂點最高到哪（模型座標）：x 是全部的，y 是只算頭的左右正中間（MID_HALF 以內）的；沒有就是 0。
+## head_place 是 head 骨頭站直時在模型裡的位置。
+static func _part_top(part: MeshInstance3D, head_place: Transform3D, head: int) -> Vector2:
 	if part.skin == null or part.mesh == null:
-		return 0.0
+		return Vector2.ZERO
 	var bind := -1
 	for i in part.skin.get_bind_count():
 		var bone := part.skin.get_bind_name(i)
 		if bone == HEAD_BONE or (bone == &"" and part.skin.get_bind_bone(i) == head):
 			bind = i
 	if bind < 0:
-		return 0.0
+		return Vector2.ZERO
 	var place := head_place * part.skin.get_bind_pose(bind)
-	var top := 0.0
+	var tops := Vector2.ZERO
 	for surface in part.mesh.get_surface_count():
 		var arrays := part.mesh.surface_get_arrays(surface)
 		if arrays[Mesh.ARRAY_BONES] == null or arrays[Mesh.ARRAY_WEIGHTS] == null:
@@ -105,13 +126,16 @@ static func _part_top(part: MeshInstance3D, head_place: Transform3D, head: int) 
 		var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 		var per := bones.size() / points.size()
 		for i in points.size():
-			var y := (place * points[i]).y
-			if y <= top:
+			var at := place * points[i]
+			var in_middle := absf(at.x - head_place.origin.x) <= MID_HALF
+			if at.y <= (tops.y if in_middle else tops.x):
 				continue
 			var share := 0.0
 			for slot in per:
 				if bones[i * per + slot] == bind:
 					share += weights[i * per + slot]
 			if share >= MIN_WEIGHT:
-				top = y
-	return top
+				tops.x = maxf(tops.x, at.y)
+				if in_middle:
+					tops.y = at.y
+	return tops

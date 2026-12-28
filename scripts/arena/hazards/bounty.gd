@@ -13,6 +13,7 @@ const GEM := Color(0.85, 0.12, 0.2, 0.0)
 const CROWN_RADIUS := 0.34
 ## 金冠浮在頭頂（HeadTop 從模型量的，每個角色自己的高度）上面多高、放大幾倍、一秒轉幾圈、上下飄多少。高度加上放大後的金冠要比 WorldOverlay.BOUNTY_CROWN_ROOM 讓出來的矮。
 ## 放大幾倍是個子高的人戴的；矮的照 HeadTop.worn_size 縮小（瘦猴戴原本的大小，跳起來金冠會蓋住額頭到眼睛）。
+## 頭上最高的東西不在正中間的（瘋牛的兩支角）在地上往下坐 HeadTop.dip，金冠才是戴在兩角之間的頭頂，不是浮在角尖那麼高。
 const CROWN_LIFT := 0.12
 const CROWN_SCALE := 1.35
 const TURNS_PER_SECOND := 0.35
@@ -96,7 +97,7 @@ func _follow() -> void:
 	var top := feet + Vector3.UP * (wearer.visual_height + HeadTop.height(wearer))
 	# 跳起來的動作頭會後仰、抬得比站直高：離地之後金冠跟著真正的頭走，才不會擋在臉前面、被頭穿過去。
 	top = top.lerp(to_local(HeadTop.point(wearer)), HeadTop.air(wearer))
-	_crown.position = top + Vector3.UP * (CROWN_LIFT + BOB * sin(_age * 3.0))
+	_crown.position = top + Vector3.UP * (CROWN_LIFT - HeadTop.dip(wearer) + BOB * sin(_age * 3.0))
 	_crown.rotation.y = _age * TAU * TURNS_PER_SECOND
 	_crown.scale = Vector3.ONE * CROWN_SCALE * HeadTop.worn_size(wearer)
 
