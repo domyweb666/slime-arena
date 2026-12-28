@@ -1004,12 +1004,23 @@ func _use_model(made: Node3D) -> void:
 		mesh.material_override = _smooth_material if FoeLook.is_smooth(mesh) else _material
 		mesh.layers = FighterLight.LAYER
 		_meshes.append(mesh)
+	_tuck_under_helmet()
 	_ragdoll = Ragdoll.new()
 	_ragdoll.name = "Ragdoll"
 	add_child(_ragdoll)
-	_ragdoll.setup(_skeleton, _character, FoeLook.thickness(_new_look))
+	_ragdoll.setup(_skeleton, _character, FoeLook.thickness(_new_look), FoeLook.head_thickness(_new_look))
 	_play(&"idle", 0.0)
 	_player.advance(randf() * _clip_length(&"idle"))
+
+
+## 畫在頭盔上的東西（盾兵盔縫裡的眼睛）掛到頭盔底下：盔飛掉就跟著看不到，盔回來就一起回來。
+func _tuck_under_helmet() -> void:
+	var eyes := _skeleton.get_node_or_null(^"Eyes") as MeshInstance3D
+	var helmet := _skeleton.get_node_or_null(^"Helmet") as MeshInstance3D
+	if eyes == null or helmet == null:
+		return
+	eyes.reparent(helmet, false)
+	eyes.skeleton = eyes.get_path_to(_skeleton)
 
 
 ## 菁英自己的模型。檔案還沒有、或少了一般動作與骨頭，就回傳 null，用放大的一般大劍客頂著，印一行。

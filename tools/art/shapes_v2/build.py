@@ -3,7 +3,9 @@
 --check：不寫檔，只量烘好的跟 puppet.py 差多少、腳底與武器離地多少。說明看 README.md。"""
 import json, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)) + "/"; sys.path.insert(0, HERE)
+sys.path.append(HERE + "../motion")
 import numpy as np
+import face as facing
 from PIL import Image
 from puppet import Puppet, SIZE, T as TURN, unit
 from rig import qmat, matq, turn
@@ -57,7 +59,7 @@ class Bake:
             s.rest["handslot" + q] = m4(r, grip)
         s.rest["cloth_b"] = s.push @ m4(hero.rest["cloth_b"][0], np.array([0, .58, 0]) * SIZE); s.rest["cloth_f"] = m4(hero.rest["cloth_f"][0], s.rest["hips"][:3, 3] + hero.rest["cloth_f"][1] - hero.rest["hips"][1])
         for i, n in enumerate(s.extra):
-            if n == "Snort": s.up[n] = "head"; s.rest[n] = s.push @ m4(t=np.array([0, .775, .205]) * SIZE)
+            if n == "Snort": s.up[n] = "head"; s.rest[n] = s.push @ m4(t=np.array([0, .775, .205]) * SIZE); head = s.stand["Head"][:3, 3]; s.rest[n][:3, 3] = head + (s.rest[n][:3, 3] - head) * facing.BIG
             else: s.up[n] = s.extra[i - 1] if i else "hips"; s.rest[n] = m4(t=at(n)); MAP[n] = [(n, 1)]; LIKE[n] = n
         s.names += s.extra; s.idx = {b: i for i, b in enumerate(s.names)}; s.bind = {b: np.linalg.inv(s.rest[b]) for b in s.names}
         s.offset = {b: s.rest[b] if s.up[b] is None else s.bind[s.up[b]] @ s.rest[b] for b in s.names}
@@ -101,12 +103,16 @@ class Bake:
         for name, to in MAP.items():
             if len(to) == 1 and name in s.fixed and not name.endswith("_End"): s.skin[to[0][0]] = s.bind[to[0][0]] @ s.fixed[name]
         s.solid = full[:, [s.idx[n] for n in s.extra if n != "Snort"]].sum(1) < .5      # 尾巴碰地不算
-        s.mesh["Body"] = s.pack(b.P * SIZE, b.N, b.UV, np.ones((len(b.P), 4)), full, b.I)
+        neck, head = full[:, s.idx["head"]], s.stand["Head"][:3, 3]; s.away = neck < .01          # 頭放大、標出臉：tools/art/motion/face.py
+        s.mesh["Body"] = s.pack(facing.grow(b.P * SIZE, neck, head), b.N, b.UV, facing.mark(b.P * SIZE, neck, head), full, b.I)
         for mesh, parts in PARTS[s.who].items():
             got = []
             for part, on in parts:
                 g = p.gear[part]; W = np.zeros((len(g["P"]), n)); W[:, s.idx["Snort" if on == "Snort" else MAP[on][0][0]]] = 1; M = (m4() if on == "Snort" else s.fixed[on]) @ s.push
-                got.append((g["P"] * SIZE @ M[:3, :3].T + M[:3, 3], g["N"] @ M[:3, :3].T, g["UV"], g["C"], W, g["I"]))
+                P, N = g["P"] * SIZE @ M[:3, :3].T + M[:3, 3], g["N"] @ M[:3, :3].T
+                if mesh == "Helmet": P, N = facing.push_back(s.who, P, N)
+                if on in ("Head", "Snort"): P = facing.grow(P, np.ones(len(P)), head if on == "Snort" else s.rest["head"][:3, 3])
+                got.append((P, N, g["UV"], g["C"], W, g["I"]))
             s.mesh[mesh] = s.pack(*got[0])
         for S, q, mesh in (("Right", ".r", "Sword"), ("Left", ".l", "Sword_L")):
             if S in p.weapon: g = p.mesh[S]; W = np.zeros((len(g["P"]), n)); W[:, s.idx["handslot" + q]] = 1; R = s.rest["handslot" + q]; s.mesh[mesh] = s.pack(g["P"] * SIZE @ R[:3, :3].T + R[:3, 3], g["N"] @ R[:3, :3].T, g["UV"], g["C"], W, g["I"])
@@ -129,12 +135,12 @@ class Bake:
 
 
 def check(who):
-    """烘好的跟 puppet.py 比：身體每個點差多少公尺、腳底與武器最低離地（遊戲裡的大小）。"""
+    """烘好的跟 puppet.py 比：身體每個點（頭放大過，不算）差多少公尺、腳底與武器最低離地（遊戲裡的大小）。"""
     s = Bake(who); k = s.p.look["大小"]
     for clip in s.clips():
         bad, mean, foot, up, tip = 0, 0, [], 0, {}; ts = s.times(clip)[::2]
         for t in ts:
-            w = s.pose(clip, t); truth = dict((n, m) for n, m in s.p.parts() if n not in ("gear",)); mine = s.bent("Body", w) * k; lift = (s.push[:3, 3] + [0, s.raised, 0]) * k; up = max(up, s.raised * k); d = np.linalg.norm(mine - lift - truth["body"]["P"], axis=1); bad = max(bad, d.max()); mean = max(mean, d.mean()); foot.append(mine[:, 1].min())
+            w = s.pose(clip, t); truth = dict((n, m) for n, m in s.p.parts() if n not in ("gear",)); mine = s.bent("Body", w) * k; lift = (s.push[:3, 3] + [0, s.raised, 0]) * k; up = max(up, s.raised * k); d = np.linalg.norm(mine - lift - truth["body"]["P"], axis=1)[s.away]; bad = max(bad, d.max()); mean = max(mean, d.mean()); foot.append(mine[:, 1].min())
             for S, m in (("Right", "Sword"), ("Left", "Sword_L")):
                 if m in s.mesh: P = s.bent(m, w) * k; tip.setdefault(m, []).append(P[:, 1].min()); assert np.abs(P - lift - truth[S]["P"]).max() < 2e-3, (clip, t, m)
         print("%-7s %-12s 身體最多差 %.3f 平均 %.4f 抬高 %.3f 腳底 %+.3f～%+.3f 武器最低 %s" % (who, clip, bad, mean, up, min(foot), max(foot), " ".join("%+.3f" % min(v) for v in tip.values())))

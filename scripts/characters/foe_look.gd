@@ -13,16 +13,17 @@ const HERO_V2 := "hero_v2"
 const NEW_FOES := true
 ## size、reach 的意思跟下面 KINDS 一樣，用新造型時以這裡為準。recruit 是「打進羅馬」的新兵，bull 是頭目瘋牛。
 ## lean_hang、lean_slam：跳到最高點、砸地時整個人再倒幾弧度（動作自己就會後仰、前折，疊起來才不會過頭）。
-## thick：倒地時軀幹與頭的厚度是一般大劍客的幾倍（布娃娃用腿長推厚度，這些人腿短身體厚）。太小身體陷進沙裡，太大浮在半空中。
+## thick：倒地時軀幹的厚度是一般大劍客的幾倍（布娃娃用腿長推厚度，這些人腿短身體厚）。太小身體陷進沙裡，太大浮在半空中。
+## head：頭的厚度，頭放大了要比身體厚。太小臉埋進沙裡，太大趴著時頭會翹起來。
 const NEW_LOOKS: Dictionary[StringName, Dictionary] = {
-	&"hero_v2": {"lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3},
-	&"recruit": {"size": 1.0, "reach": 0.95, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3},
-	&"shield": {"size": 1.05, "reach": 1.0, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3},
-	&"lancer": {"size": 1.0, "reach": 2.63, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3},
-	&"bomber": {"size": 0.95, "reach": 1.1, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3},
-	&"big": {"size": 1.18, "reach": 1.48, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 2.6},
-	&"monkey": {"size": 0.78, "reach": 0.77, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 1.3},
-	&"bull": {"size": 1.2, "reach": 1.71, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 1.9},
+	&"hero_v2": {"lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3, "head": 2.0},
+	&"recruit": {"size": 1.0, "reach": 0.95, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3, "head": 2.0},
+	&"shield": {"size": 1.05, "reach": 1.0, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3, "head": 2.0},
+	&"lancer": {"size": 1.0, "reach": 2.63, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3, "head": 2.0},
+	&"bomber": {"size": 0.95, "reach": 1.1, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3, "head": 2.0},
+	&"big": {"size": 1.18, "reach": 1.48, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 2.6, "head": 3.4},
+	&"monkey": {"size": 0.78, "reach": 0.77, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 1.3, "head": 2.0},
+	&"bull": {"size": 1.2, "reach": 1.71, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 1.9, "head": 2.9},
 }
 ## size：模型要再縮放幾倍才是定案的大小（不受 body_scale 影響，規則的體型另外算）。body：規則的體型，碰撞與被打到的範圍。
 ## color：TeamPalette 的第幾個，看顏色就知道是哪一種。reach：握把到武器尖端幾公尺（刀光、墜落的武器用）。
@@ -67,9 +68,14 @@ static func current_material(id: StringName, team: Color) -> ShaderMaterial:
 	return material
 
 
-## 倒地時軀幹與頭有多厚；舊模型（look 是空的）是 1。
+## 倒地時軀幹有多厚；舊模型（look 是空的）是 1。
 static func thickness(look: StringName) -> float:
 	return NEW_LOOKS[look]["thick"] if look != &"" else 1.0
+
+
+## 倒地時頭有多厚；舊模型是 1。
+static func head_thickness(look: StringName) -> float:
+	return NEW_LOOKS[look]["head"] if look != &"" else 1.0
 
 
 ## 新造型自己的殘影剪影（scripts/debug/gladiator_bake.gd 烘的）：跳斬、被打飛各一個。

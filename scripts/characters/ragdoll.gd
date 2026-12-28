@@ -235,14 +235,16 @@ var _spring_rate := 20.0
 var _random := RandomNumberGenerator.new()
 
 
-## thickness：軀幹與頭的厚度是一般大劍客的幾倍（FoeLook.thickness）。
-func setup(skeleton: Skeleton3D, character: SlimeCharacter, thickness := 1.0) -> void:
+## thickness、head_thickness：軀幹、頭的厚度是一般大劍客的幾倍（FoeLook.thickness、head_thickness）。
+func setup(skeleton: Skeleton3D, character: SlimeCharacter, thickness := 1.0, head_thickness := 1.0) -> void:
 	config = load(CONFIG_PATH) as RagdollConfig
 	assert(config != null, "讀不到布娃娃設定 %s" % CONFIG_PATH)
 	_skeleton = skeleton
 	_character = character
 	for i in POINT_COUNT:
-		_radii.append(POINT_RADIUS[i] * (thickness if i < TORSO_POINTS else 1.0))
+		# 頭厚的人肩膀跟著墊高一半：脖子接在肩膀上，趴著時臉才不會埋進沙裡。
+		var thick := head_thickness if i == HEAD else (thickness if i < SHOULDER_L else lerpf(thickness, head_thickness, 0.5))
+		_radii.append(POINT_RADIUS[i] * (thick if i < TORSO_POINTS else 1.0))
 	_random.randomize()
 	for bone in BONES:
 		_bones.append(_find(bone))

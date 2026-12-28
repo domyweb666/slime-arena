@@ -2,7 +2,7 @@ extends Node
 ## 從大劍客模型烘出遊戲要用的小東西（開發用，正常遊玩不會載入）：十張隊伍色頭像、兩個殘影用的定格網格。
 ## 模型、貼圖或 TeamPalette 的顏色改了就重跑一次，再跑 --headless --import：
 ## godot --path . res://scenes/debug/GladiatorBake.tscn -- --bake（要開視窗，--headless 畫不出頭像）
-## 只重烘幾個對手的頭像：加 --only=shield,lancer（FoeLook.NEW_LOOKS 或 KINDS 的名字）
+## 只重烘幾個人的頭像：加 --only=shield,bull,hero_v2（FoeLook.NEW_LOOKS、KINDS 或 BOSSES 的名字）
 ## 只重烘新造型的殘影：加 --ghosts
 
 const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
@@ -17,6 +17,14 @@ const POSES: Array[Array] = [
 
 ## 重做過造型的頭目（FoeLook）與頭像上的顏色。頭像是透明底、512 見方。
 const BOSSES := {"bull": Color("b00d3a"), "wall": Color("0a7ade"), "spear": Color("12c4cf"), "champion": Color("7a2bd0")}
+
+## 新造型的頭像怎麼取景：[鏡頭裝幾公尺高, 對著 head 骨頭上面幾公尺, 往旁邊幾公尺, 鏡頭比臉高幾公尺, 身體轉幾度]。
+## 新造型的頭往上抬（遊戲鏡頭是俯看），所以從上面一點拍，不然會看到鼻孔。
+const FACE_VIEWS: Dictionary[StringName, Array] = {
+	&"hero_v2": [2.25, 0.60, 0.0, 1.9, 28.0], &"recruit": [1.7, 0.36, 0.0, 1.9, 28.0], &"shield": [1.95, 0.46, 0.0, 1.9, 6.0],
+	&"lancer": [2.2, 0.60, 0.0, 1.9, 28.0], &"bomber": [1.75, 0.30, 0.0, 1.9, 28.0], &"big": [1.4, 0.28, 0.0, 1.9, 28.0],
+	&"monkey": [1.4, 0.24, 0.0, 1.9, 28.0], &"bull": [3.3, 0.05, -0.25, 1.9, 28.0],
+}
 
 const RECRUIT_COLOR := Color(1.0, 0.88, 0.05)
 
@@ -46,7 +54,7 @@ func _run() -> void:
 		await _bake_pose(pose[0], pose[1], pose[2])
 	await _bake_new_ghosts()
 	for i in TeamPalette.COLORS.size():
-		await _bake_avatar(TeamPalette.COLORS[i], TeamPalette.AVATAR_PATH % i, FoeLook.model(FoeLook.HERO) if i == 0 else GladiatorVisual.MODEL, i != 0)
+		await _bake_avatar(TeamPalette.COLORS[i], TeamPalette.AVATAR_PATH % i, FoeLook.model(FoeLook.hero_id()) if i == 0 else GladiatorVisual.MODEL, i != 0, false, 0, &"hero_v2" if i == 0 and FoeLook.NEW_HERO else &"")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(FoeLook.DIR + "icons"))
 	for kind: StringName in FoeLook.KINDS.keys() + ([&"recruit"] if FoeLook.has_new(&"recruit") else []):
 		await _bake_foe(kind)
@@ -58,6 +66,12 @@ func _run() -> void:
 
 ## 對手的頭像，照現在用的造型。新兵在場上每個人顏色不一樣，頭像用樣張定案的黃色。
 func _bake_foe(kind: StringName) -> void:
+	if kind == &"hero_v2":
+		await _bake_avatar(TeamPalette.COLORS[0], TeamPalette.AVATAR_PATH % 0, FoeLook.model(FoeLook.HERO_V2), false, false, 0, kind)
+		return
+	if BOSSES.has(kind):
+		await _bake_avatar(BOSSES[kind], EliteData.ART_DIR + "icons/%s.png" % kind, FoeLook.current_model(kind), false, true, 512, kind)
+		return
 	var color := FoeLook.color(kind) if FoeLook.is_kind(kind) else RECRUIT_COLOR
 	await _bake_avatar(color, FoeLook.DIR + "icons/%s.png" % kind, FoeLook.current_model(kind), false, true, 0, kind)
 
@@ -152,26 +166,30 @@ func _bake_avatar(color: Color, path: String, scene: PackedScene, plain: bool, e
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(viewport)
 	var model := _pose_model(viewport, &"idle", 0.0, scene)
-	model.rotation_degrees.y = 28.0
+	var new_look := foe == &"hero_v2" or FoeLook.has_new(foe)
+	var view: Array = FACE_VIEWS[foe] if new_look else []
+	model.rotation_degrees.y = view[4] if new_look else 28.0
 	for node in model.find_children("*", "MeshInstance3D", true, false):
 		var paint := GladiatorVisual.elite_material(color) if elite else GladiatorVisual.team_material(color)
-		if FoeLook.has_new(foe):
+		if foe == &"hero_v2":
+			FoeLook.paint_new_body(paint)
+		elif new_look:
 			paint = FoeLook.current_material(foe, color)
 		(node as MeshInstance3D).material_override = FoeLook.smooth(paint) if FoeLook.is_smooth(node) else paint
 	if big == 0:
-		(model.find_child("Sword", true, false) as Node3D).visible = false
-		var shield := model.find_child("Shield", true, false) as Node3D
-		if shield != null and FoeLook.has_new(foe):
-			shield.visible = false
+		for held: String in ["Sword"] + (["Sword_L", "Shield"] if new_look else []):
+			var item := model.find_child(held, true, false) as Node3D
+			if item != null:
+				item.visible = false
 	# 身高不一樣：鏡頭對著各自的頭。
 	var skeleton := model.get_node(GladiatorVisual.SKELETON_PATH) as Skeleton3D
 	var head_at := skeleton.get_bone_global_pose(skeleton.find_bone(&"head")).origin
-	var look := Vector3(0.0, 1.76, 0.0) if plain else head_at + Vector3(0.0, -0.05 if big > 0 else (0.36 if FoeLook.has_new(foe) else 0.28), 0.0)
+	var look := Vector3(0.0, 1.76, 0.0) if plain else head_at + (Vector3(view[2], view[1], 0.0) if new_look else Vector3(0.0, -0.05 if big > 0 else 0.28, 0.0))
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 1.02 if plain else (2.5 if big > 0 else (1.5 if FoeLook.has_new(foe) else 1.35))
+	camera.size = view[0] if new_look else (1.02 if plain else (2.5 if big > 0 else 1.35))
 	viewport.add_child(camera)
-	camera.look_at_from_position(look + Vector3(0.0, 0.39, 4.0), look)
+	camera.look_at_from_position(look + (Vector3(0.0, view[3], 3.6) if new_look else Vector3(0.0, 0.39, 4.0)), look)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-40.0, 30.0, 0.0)
 	sun.light_energy = 1.3

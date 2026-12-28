@@ -115,7 +115,7 @@ class Puppet:
         if S in s.weapon: h = s.g[S+"Hand"]; s.spin(S+"Hand", between(unit((h@s.weapon[S])[:3, 1]), unit(way)))
     def aim(s, S): return unit((s.g[S+"Hand"]@s.weapon[S])[:3, 1])
     def arms(s):
-        c, k = s.clip, s.look["手勢"]; f = s.look.get("抬頭倍", {}).get(c, .3 if c == "victory" else -1. if c == "hit" else 1.); s.lift("Neck", s.look["抬頭"][0]*f); s.lift("Head", s.look["抬頭"][1]*f); B, o = s.upright()
+        c, k = s.clip, s.look["手勢"]; f = s.look.get("抬頭倍", {}).get(c, .3 if c == "victory" else -.7 if c == "hit" else 1.); s.lift("Neck", s.look["抬頭"][0]*f); s.lift("Head", s.look["抬頭"][1]*f); B, o = s.upright()
         if c == "death": B = Ti@(T@s.g["Spine2"][:3, :3]@s.rest["Spine2"][:3, :3].T@Ti)
         swing = np.array([0, 0, s.look["甩手"]*s.phase]) if c == "run" else np.zeros(3); chest = T@s.rest["Spine2"][:3, 3]; flip = np.array([-1, 1, 1]); two = bool(s.look["左手"])
         if c in k:

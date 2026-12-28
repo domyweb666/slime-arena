@@ -30,3 +30,18 @@ vec3 hero_light(vec3 albedo, float gloss, vec3 normal, vec3 view, mat4 place) {
 	float edge = smoothstep(0.50, 0.72, 1.0 - clamp(dot(n, v), 0.0, 1.0)) * smoothstep(-0.25, 0.35, dot(n, S2_TO_SUN));
 	return lit + (albedo * 0.62 + 0.16) * vec3(1.0, 0.86, 0.58) * edge * 0.85;
 }
+
+// 臉（多米 2026-12-28 選的「臉更明顯」）：只把臉打亮，幾乎不分向光背光；眼白更白、眉毛和眼線更深。albedo 是臉的貼圖顏色。
+vec3 face_light(vec3 albedo, vec3 normal, vec3 view, mat4 place) {
+	float top = max(albedo.r, max(albedo.g, albedo.b));
+	float low = min(albedo.r, min(albedo.g, albedo.b));
+	float grey = dot(albedo, vec3(0.299, 0.587, 0.114));
+	float white = smoothstep(0.34, 0.18, (top - low) / max(top, 0.001)) * smoothstep(0.16, 0.34, grey);
+	float dark = 1.0 - smoothstep(0.03, 0.13, grey);
+	// 皮膚：亮的更亮，皺紋、鼻影留深一點。
+	vec3 skin = albedo * mix(0.70, 1.28, smoothstep(0.10, 0.42, grey));
+	vec3 paint = mix(mix(skin, vec3(1.02, 1.12, 1.22), white), albedo * 0.30, dark);
+	vec3 even = paint * vec3(1.58, 1.38, 1.24);
+	even = even / (1.0 + 0.22 * even);
+	return mix(hero_light(paint, 0.0, normal, view, place), even, 0.65);
+}

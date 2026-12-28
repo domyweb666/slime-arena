@@ -7,10 +7,12 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__)) + "/"
 FOES = HERE + "../../../assets/foes/"
+sys.path.insert(0, HERE + "../motion")
+import face as facing
 
 # ---------- 角色表：做別的角色就加一行（零件名看 gear.glb、heads/parts.glb） ----------
 # outfit：網格 → [(零件, 怎麼跟著身體)]。骨頭名＝整塊跟著那根骨頭；"skin"＝貼著皮膚彎；"cape"＝披風；"hold"＝握在右手；"arm"＝綁在左前臂的盾。
-#   頭髮鬍子併進 Body，頭盔噴飛才會留在頭上；臉上的東西放 Face，遊戲看到 no_outline 就不描黑邊。
+#   頭髮鬍子併進 Body，頭盔噴飛才會留在頭上；臉上的東西放 Face，遊戲看到 no_outline 就不描黑邊。Eyes 是盔上的眼睛，遊戲把它掛在頭盔底下，盔飛掉就一起收起來。
 # hold：two＝兩手握，one＝單手、右臂往外張開 open 度，左拳擺在 left（素體站姿的位置）。
 # flap：盔的護耳太長會跟大鬍子打架時用（多高以下, 縮成幾倍長, 前緣往後收多少）。
 # head：整顆頭換成 heads/<名字>_head.glb（newhead.py）。place＝（大小, 往前, 高度, 抬頭幾度）；face＝臉的範圍（最後面, 半寬, 最低, 最高），這裡不描黑邊、貼圖最細；
@@ -18,9 +20,9 @@ FOES = HERE + "../../../assets/foes/"
 #   fur＝貼圖裡毛髮的顏色，分得出哪裡是鬍子頭髮。under＝多高以上的頭髮要壓進盔裡；bend＝(軸的往前, 高度, 幾度)：這點以下、前面的鬍子往前翹，才不會插進胸口；sweep＝(離中間多遠以外, 往前推幾倍)：兩側的鬍子往前掃，才不會從盔的護耳穿出來；slim＝脖子收細幾成，不頂到斜披布；trim＝臉以外減掉幾面。
 # steep：站著時把長桿往 toward 那個方向扳幾度。open、left 可以寫成 {"": 平常, "run": 跑步} 照動作分。grip：這段動作的握把再移幾公尺（武器卡到身體時用）。
 # fit：頭盔（放寬, 放高, 上移, 往前），頭跟主角不一樣大才要。
-FREE, GUARD, LOW = (.27, .45, .07), (.31, .57, .17), (.42, .42, .08)     # 放鬆、舉盾、盾放低露出臉
+FREE, GUARD, LOW = (.27, .45, .07), (.32, .56, .195), (.43, .41, .10)     # 放鬆、舉盾、盾放低露出臉
 CAST = {
-    "hero": dict(out="hero_v2", skin="body", outfit={
+    "hero": dict(out="hero_v2", skin="body", grip={"victory": (-.10, 0, .10)}, outfit={
         "Body": [("strap", "skin")],
         "Helmet": [("helm_roman", "head"), ("crest", "head")],
         "Pauldron_L": [("pauldron", "pauldron.l")],
@@ -34,7 +36,7 @@ CAST = {
         tone=[((212, 157, 118), (242, 153, 118)), ((219, 160, 92), (212, 138, 52)), ((228, 215, 200), (250, 242, 228)), ((100, 58, 38), (70, 34, 18)), ((75, 120, 150), (72, 142, 205))])),
     "shield": dict(hold="one", left={"": GUARD, "leap_start": LOW, "leap_air": LOW, "victory": LOW, "hit": LOW}, outfit={
         "Body": [("strap", "skin"), ("hair_shield", "head")], "Face": [("face_shield", "head")],
-        "Helmet": [("bucket", "head")], "Sword": [("short", "hold")], "Shield": [("shield", "arm")],
+        "Helmet": [("bucket", "head")], "Eyes": [("eyes", "head")], "Sword": [("short", "hold")], "Shield": [("shield", "arm")],
     }, fit=(1.10, .98, .030, 0)),
     "lancer": dict(steep=24, toward=(0, 1, 0), open=0, grip={"idle": (0, -.04, .2)}, outfit={
         "Body": [("drape", "skin")], "Face": [],
@@ -67,7 +69,7 @@ TEXTURE = 1024 if HERO or "head" in WHO else 512                 # 對手在遊�
 # ---------- 樣張定案的數字（design/裝備系統樣張-1228/gear_puppet.gd、puppet_look.gd） ----------
 SIZE = 2.04                                                      # 素體總高 1.0 → 公尺
 TURN = np.array([[0, 0, -1], [0, 1, 0], [1, 0, 0]], float)       # 素體面向 +X，遊戲面向 +Z
-LIFT = 21.0                                                      # 抬頭幾度，俯角 42 度才看得到眼睛
+LIFT = 31.0                                                      # 抬頭幾度，俯角 42 度才看得到眼睛
 SWING = {"run": 26.0, "leap_start": 10.0, "leap_air": 24.0}      # 披風往後飄幾度
 FLUTTER = {"run": 4.0, "leap_air": 4.0, "idle": 1.5, "victory": 1.5}
 UPRIGHT = (6.0, 14.0)                                            # 跳起來舉劍：頭變大了，劍往後仰會穿過頭盔。最多只准仰到「往前 6 度」，再往右手邊歪 14 度讓出臉
@@ -291,11 +293,12 @@ PAINT, SHELL = picture(body), {"Body": BI}                       # 素體的貼�
 if "head" in WHO:
     import newhead; B0 = B                                       # 貼著皮膚彎的零件還是照原本的身體，新的下巴才不會把領巾帶著跑
     raw = Glb(HERE + "heads/%s_head.glb" % ARGS.who); H, HI = raw.mesh(next(i for i, n in enumerate(raw.nodes) if "mesh" in n)); hats, k = [], 0
-    for name, _ in OUTFIT["Helmet"]:
-        G, I = gear.mesh(gear.name[name]); hats.append((fitted(G["POSITION"].astype(float) * SIZE, G["NORMAL"].astype(float))[0] / SIZE @ TURN, I.reshape(-1, 3) + k)); k += len(G["POSITION"])
-    B, BI, PAINT, face = newhead.swap(B, BI, PAINT, H, HI, picture(raw), names, WHO["head"], (np.concatenate([h[0] for h in hats]), np.concatenate([h[1] for h in hats])))
+    for name, _ in OUTFIT["Helmet"]:                             # 頭髮照頭盔推之前、推之後兩個位置都壓：露出來的瀏海才不會翹起來，後腦也不會穿出去
+        G, I = gear.mesh(gear.name[name]); P, N = fitted(G["POSITION"].astype(float) * SIZE, G["NORMAL"].astype(float))
+        for p in (P, facing.push_back(ARGS.who, P, N)[0]): hats.append((p / SIZE @ TURN, I.reshape(-1, 3) + k)); k += len(p)
+    B, BI, PAINT, front = newhead.swap(B, BI, PAINT, H, HI, picture(raw), names, WHO["head"], (np.concatenate([h[0] for h in hats]), np.concatenate([h[1] for h in hats])))
     BARE = B0["POSITION"] @ TURN.T * SIZE, weights(B0)
-    SHELL = {"Body": BI[~face].reshape(-1), "Face": BI[face].reshape(-1)}
+    SHELL = {"Body": BI[~front].reshape(-1), "Face": BI[front].reshape(-1)}
 # 身體：網格留在素體自己的站姿，綁定矩陣負責轉到新的靜止姿勢（跟樣張一模一樣，不會多扭一次）。
 skin = list(bind)
 for t, bs in MAP.items():
@@ -309,11 +312,14 @@ if "head" not in WHO: BARE = flesh, full
 
 def part(name, how):
     box = gear if name in gear.name else heads; G, I = box.mesh(box.name[name]); P, N = G["POSITION"].astype(float) * SIZE, G["NORMAL"].astype(float); W = np.zeros((len(P), len(order)))
-    if (name, how) in OUTFIT["Helmet"]: P, N = fitted(P, N)
+    if (name, how) in OUTFIT["Helmet"]:
+        P, N = fitted(P, N)
+        if name == "bucket": P[:, 1] = np.where((P[:, 1] > 1.78) & (P[:, 1] < 1.92) & (P[:, 2] > .17) & (np.abs(P[:, 0]) < .27), 1.86 + (P[:, 1] - 1.86) * 1.9, P[:, 1])   # 桶盔的眼縫（連外框）上下拉高
+        P, N = facing.push_back(ARGS.who, P, N)
     if how == "hold":
         R, T = rest["handslot.r"]; P, N = P @ R.T + T, N @ R.T; W[:, idx["handslot.r"]] = 1
     elif how == "arm":                                           # 盾：站著的時候是直的、朝前偏左一點，之後跟著前臂走
-        T = calm_at["lowerarm.l"] * .28 + calm_at["wrist.l"] * .72 + np.array([.10, 0, .125]) * SIZE; R = spin(np.array([0, 1.0, 0]), 14)
+        T = calm_at["lowerarm.l"] * .28 + calm_at["wrist.l"] * .72 + np.array([.105, 0, .14]) * SIZE; R = spin(np.array([0, 1.0, 0]), 14)
         S = rest["lowerarm.l"][0] @ calm["lowerarm.l"].T; P, N = (P @ R.T + T - calm_at["lowerarm.l"]) @ S.T + rest["lowerarm.l"][1], N @ R.T @ S.T; W[:, idx["lowerarm.l"]] = 1
     elif how == "skin":
         flesh, full = BARE; good = np.isin(full.argmax(1), [idx[b] for b in TORSO]); only = np.zeros(len(order)); only[[idx[b] for b in TORSO]] = 1
@@ -322,15 +328,32 @@ def part(name, how):
     elif how == "cape":
         k = np.clip((PIN[1] - P[:, 1]) / .28, 0, 1); k = k * k * (3 - 2 * k); W[:, idx["chest"]] = 1 - k; W[:, idx["cloth_b"]] = k
     else: W[:, idx[how]] = 1
+    if name == "barrel": P = P + [0, -.05, -.10]                    # 頭放大後，後腦才不會卡進桶子裡
     if how == "pauldron.l": P[:, 0] = np.maximum(P[:, 0], .004)    # 遊戲看「整件都在左邊」認得它是左肩甲
     return P, N, G["TEXCOORD_0"], G["COLOR_0"].astype("<f4"), W, I
 
+def slot_eyes():
+    """盾兵眼縫裡的一對白眼睛：上緣往鼻子斜下去（兇），中間一顆黑眼珠。頂點色的透明度 .85＝直接用這個顏色，不打光。"""
+    P, N, C, I = [], [], [], []; many = 16; a = np.arange(many) * 2 * np.pi / many
+    for side in (-1, 1):
+        out_, along = unit(np.array([side * .45, 0, .89])), unit(np.array([.89, 0, -side * .45]))
+        for wide, high, shift, ahead, color in EYES:
+            shift = -side * shift; x, y = np.cos(a) * wide, np.sin(a) * high; y = np.minimum(y, .024 + (x + shift) * side * .30)
+            rim = np.array([side * .140, 1.855, .325]) + out_ * ahead + np.outer(x + shift, along) + np.outer(y, [0, 1.0, 0]); first = sum(map(len, P))
+            P.append(np.r_[rim, [rim.mean(0) + out_ * .010]]); N.append(np.tile(out_, (many + 1, 1))); C.append(np.tile(color, (many + 1, 1))); I += [(first + many, first + k, first + (k + 1) % many) for k in range(many)]
+    P, N = facing.push_back(ARGS.who, np.concatenate(P), np.concatenate(N)); W = np.zeros((len(P), len(order))); W[:, idx["head"]] = 1
+    return P, N, np.full((len(P), 2), -1.0), np.concatenate(C).astype("<f4"), W, np.array(I).reshape(-1)
+EYES = [(.082, .058, 0, .040, (1, 1, .97, .85)), (.030, .044, .018, .050, (.05, .04, .05, .85))]     # 眼白、眼珠：半寬, 半高, 往鼻子靠, 離縫多遠, 顏色
+
 meshes = {}
 for m, parts in OUTFIT.items():
-    got = [part(*p) for p in parts]
+    got = [part(*p) if p != ("eyes", "head") else slot_eyes() for p in parts]
     if m in SHELL:
         use, tri = (np.arange(len(flesh)), BI) if m == "Body" and "Face" not in SHELL else np.unique(SHELL[m], return_inverse=True)
         got.insert(0, (flesh[use], B["NORMAL"][use] @ TURN.T, B["TEXCOORD_0"][use], np.ones((len(use), 4), "<f4"), full[use], tri.reshape(-1)))
+    for k, (P, N, U, C, W, I) in enumerate(got):                 # 標出臉、把頭放大（tools/art/motion/face.py）
+        head, share = rest["head"][1], W[:, idx["head"]] / W.sum(1); skinned = U[:, 0] > -.5
+        got[k] = (facing.grow(P, share, head), N, U, np.where(skinned[:, None], facing.mark(P, share, head), C).astype("<f4"), W, I)
     base = np.cumsum([0] + [len(g[0]) for g in got])
     J, W = four(np.concatenate([g[4] for g in got]))
     meshes[m] = dict(P=np.concatenate([g[0] for g in got]).astype("<f4"), N=np.concatenate([g[1] for g in got]).astype("<f4"), U=np.concatenate([g[2] for g in got]).astype("<f4"),
@@ -382,7 +405,7 @@ for m, g in meshes.items():
     at = dict(POSITION=add(g["P"], "VEC3", 5126, 34962, min=g["P"].min(0).tolist(), max=g["P"].max(0).tolist()), NORMAL=add(g["N"], "VEC3", 5126, 34962), TEXCOORD_0=add(g["U"], "VEC2", 5126, 34962),
               COLOR_0=add(g["C"], "VEC4", 5126, 34962), JOINTS_0=add(g["J"], "VEC4", 5123, 34962), WEIGHTS_0=add(g["W"], "VEC4", 5126, 34962))
     out.append(dict(name=m, primitives=[dict(attributes=at, indices=add(g["I"].astype("<u4"), "SCALAR", 5125, 34963), material=0)]))
-    rig["children"].append(len(nodes)); nodes.append(dict(name=m, mesh=len(out) - 1, skin=1 if m in SHELL else 0, extras={"bone": BONE.get(m, ""), **({"no_outline": True} if m == "Face" else {})}))
+    rig["children"].append(len(nodes)); nodes.append(dict(name=m, mesh=len(out) - 1, skin=1 if m in SHELL else 0, extras={"bone": BONE.get(m, ""), **({"no_outline": True} if m in ("Face", "Eyes") else {})}))
 anims = []
 for name, (times, poses) in clips.items():
     ti = add(times.astype("<f4"), "SCALAR", 5126, min=[float(times.min())], max=[float(times.max())]); ch, sa = [], []
@@ -405,4 +428,4 @@ Image.new("RGB", (4, 4)).save(FOES + SKIN + "_mask.png")                 # 素�
 print("寫好", OUT + ".glb", "%.0f KB" % (os.path.getsize(FOES + OUT + ".glb") / 1024))
 if not ARGS.plain:   # 動作加大：強度表在 tools/art/motion/exaggerate.py
     made = FOES + OUT + ".glb"
-    subprocess.run([sys.executable, HERE + "../motion/exaggerate.py", made, made, "--hold=" + HOLD] + ([] if HERO else ["--floor", "--grip=" + json.dumps(WHO.get("grip", {}))]), check=True, env=dict(os.environ, PYTHONUTF8="1"))
+    subprocess.run([sys.executable, HERE + "../motion/exaggerate.py", made, made, "--hold=" + HOLD] + ["--grip=" + json.dumps(WHO.get("grip", {}))] + ([] if HERO else ["--floor"]), check=True, env=dict(os.environ, PYTHONUTF8="1"))

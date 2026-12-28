@@ -12,6 +12,8 @@ python tools/art/shapes_v2/build.py --check    # 不寫檔，量跟算出來的�
 sh .autotest/onelife-rules/g.sh imp 300 --headless --import
 ```
 
+頭放大、頭盔往後推、把臉打亮跟主角同一套，看 `tools/art/hero_v2/README.md` 的「臉更明顯」。
+
 三個 `.glb.import` 的 `animation/fps` 要是 60。設成 30，跳斬往下砸那一段會少一半的格子。
 
 ## 檔案
@@ -23,4 +25,4 @@ sh .autotest/onelife-rules/g.sh imp 300 --headless --import
 - `moves_hero.glb`：身體動作的來源，2026-12-28 那天的 `hero_v2.glb`。主角之後改動作，這三隻不會跟著變。
 - 招式動作（`crack_*`、`triple_tired`、`bull_*`、`intro_*`）從 `assets/foes/{big,monkey,bull}.glb` 讀，所以舊模型不能刪。
 - `rig.py`、`glb.py`、`view.py`：讀檔、算骨頭、離線畫圖。
-- `icons.gd`：重烘三隻的頭像。`play.gd`：真的開一場，連拍跳斬、連跳、衝撞、被打死。`sheet.py`：把拍好的格子拼成一張。
+- `play.gd`：真的開一場，連拍跳斬、連跳、衝撞、被打死。`sheet.py`：把拍好的格子拼成一張。

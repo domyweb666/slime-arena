@@ -30,6 +30,19 @@ sh .autotest/onelife-rules/g.sh look 60 "res://tools/art/hero_v2/Look.tscn" --re
 
 `tools/art/motion/` 每個角色都能用：`python exaggerate.py 輸入.glb 輸出.glb`。
 
+## 臉更明顯（八個角色共用）
+
+多米 2026-12-28 選「全套」：頭放大 1.25 倍、多抬 10 度、頭盔往後推、只把臉打亮。數字都在 `tools/art/motion/face.py`，`shapes_v2/build.py` 也用它。
+
+- 頭多大：`BIG`。做進頂點，骨頭沒有縮放，噴飛的頭盔才不會縮回去。
+- 頭盔推多少：`HATS`，一人一行。
+- 抬頭：這五個人改 `build.py` 的 `LIFT`，大塊頭、瘦猴、瘋牛改 `cast.json` 的「抬頭」。
+- 哪裡是臉：寫在有貼圖那些點的頂點色紅色，1 不是、0 是。`gladiator_team.gdshader` 和倒下淡出的 `gladiator_ghost.gdshader` 看到就打亮，亮法在 `shaders/style2/hero_light.gdshaderinc` 的 `face_light`。
+- 盾兵盔縫裡的眼睛是 `build.py` 的 `slot_eyes()`，做成自己的網格 `Eyes`，遊戲把它掛在頭盔底下，盔飛掉就一起不見。
+- 倒地時頭離沙子多高：`foe_look.gd` 的 `NEW_LOOKS` 的 `head`。
+
+改完要重烘殘影和頭像：`scenes/debug/GladiatorBake.tscn -- --bake --ghosts`、`-- --bake --only=hero_v2,recruit,shield,lancer,bomber,big,monkey,bull`，再匯入一次。頭像怎麼取景在 `gladiator_bake.gd` 的 `FACE_VIEWS`。
+
 ## 檔案
 
 - `body.glb`：Tripo 生的共用素體，總高 1.0，面向 +X，Mixamo 骨架。
