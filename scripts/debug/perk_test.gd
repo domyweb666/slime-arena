@@ -479,7 +479,7 @@ func _test_streak_and_pant() -> void:
 			c[1].perks.add(&"combo_four")
 		c[0].perks.on_landed(Vector3(-5, 0, 0), none)
 		var stunned := snappedf(c[0].stun_left(), 0.05)
-		_check(stunned == (1.0 if how == 1 else 0.0), "存四跳、%s：打空喘 %.2f 秒" % [_who_has()[how], stunned])
+		_check(stunned == (0.5 if how == 1 else 0.0), "存四跳、%s：打空喘 %.2f 秒" % [_who_has()[how], stunned])
 		await _watch()
 	_setup(c[0], [&"combo_four"], {c[0]: Vector3(-1, 0, 0), c[1]: Vector3(0, 0, 0)})
 	var landed := DamageSystem.circle_attack(c[0], Vector3(-0.5, 0, 0), 1.8, 50)

@@ -168,7 +168,7 @@ const PERKS: Array[Dictionary] = [
 	{"id": &"combo_quick", "name": "回得更快", "line": "用掉的跳斬，更快回來", "school": &"combo", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"combo_store", "name": "多存一跳", "line": "跳斬可以多存一次", "school": &"combo", "rarity": Rarity.COMMON, "ready": true, "not_with": [&"risk_giant"]},
 	{"id": &"combo_streak", "name": "越砸越痛", "line": "連續砸中越來越痛，打空重來", "school": &"combo", "rarity": Rarity.RARE, "ready": true},
-	{"id": &"combo_four", "name": "存四跳", "line": "可以存四次，打空要喘 1 秒", "school": &"combo", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"risk_giant"]},
+	{"id": &"combo_four", "name": "存四跳", "line": "可以存四次，打空要喘半秒", "school": &"combo", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"risk_giant"]},
 	{"id": &"trap_echo", "name": "再震一次", "line": "落地 1 秒後，同一個地方再震一小圈", "school": &"trap", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"trap_decoy", "name": "留個假人", "line": "起跳的地方留個假的你，對手會去砸它", "school": &"trap", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"trap_pull", "name": "吸過來", "line": "落地沒砸到人，附近的人被吸過來", "school": &"trap", "rarity": Rarity.RARE, "ready": true},

@@ -36,9 +36,11 @@ const STEER_WALL_CLEAR := 0.25
 ## 回得更快：一格回來的秒數剩幾成。
 const QUICK_TIME_SCALE := 0.65
 ## 多存一跳：多幾格。存四跳：變成幾格、打空站著喘幾秒。兩張都拿就是四格再多一格。
+## 代打從來不會把格子用光，所以「回得更快」「多存一跳」單帶跟沒帶每一場都一模一樣（多 0），「存四跳」只吃得到打空要喘的壞處：
+## 一場打空 4 次，喘 1 秒單帶少 8 個百分點、贏的場剩血 78 掉到 46；喘 0.5 秒少 4（80 場 54%，沒帶 58%）。多的格子真人才用得到。
 const STORE_EXTRA := 1
 const FOUR_CHARGES := 4
-const FOUR_PANT_TIME := 1.0
+const FOUR_PANT_TIME := 0.5
 ## 越砸越痛：連續砸中，每一下多扣幾滴、最多疊幾層；打空歸零。
 const STREAK_STEP := 15
 const STREAK_MOST := 3
