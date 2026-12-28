@@ -1,4 +1,4 @@
-# 主角新造型（大頭卡通）
+# 主角與四個小兵的新造型（大頭卡通）
 
 對戰裡的主角用 `assets/foes/hero_v2.glb`，骨頭、節點、動作的名字跟舊的 `hero.glb` 一樣，動作有加大，長度與時間點沒變，規則也沒變。
 
@@ -33,20 +33,47 @@ sh .autotest/onelife-rules/g.sh look 60 "res://tools/art/hero_v2/Look.tscn" --re
 ## 檔案
 
 - `body.glb`：Tripo 生的共用素體，總高 1.0，面向 +X，Mixamo 骨架。
+- `heads/`：四個小兵的素體（膚色不同）；`recruit_head.glb`、`lancer_head.glb`、`bomber_head.glb` 是 Tripo 生的整顆頭；`parts.glb` 是舊的頭髮鬍子零件，現在只剩盾兵在用。來源在 `design/頭部樣張-1228/`、`design/頭部重做-1228/`。
+- `newhead.py`：`build.py` 用它把素體的頭換成整顆頭。
 - `gear.glb`：Sculta 做的 20 個零件，顏色在頂點色裡。原始碼在 `parts/gear.sculta`，改了跑 `parts/run.sh`，再跑 `build.py`。
 - `build.py`：把上面兩個裝到舊骨頭名字的骨架上，動作從 `assets/foes/hero.glb` 換算，最後叫 `tools/art/motion/exaggerate.py` 加大。輸出 `hero_v2.glb`、`body_base.png`（素體貼圖）、`body_mask.png`（全黑）。
+- `foes_shot.gd`、`FoesShot.tscn`：開一站檢查對手的樣子。
 - `play.gd`、`Play.tscn`：真的開一場「打進羅馬」錄影，用法寫在檔頭。
 
-## 換別的角色
+## 四個小兵（新兵、盾兵、矛兵、炸彈兵）
 
-素體、零件、動作來源、輸出檔名都是參數：
+同一支 `build.py`，每個人是角色表 `CAST` 裡的一行：
 
 ```sh
-python tools/art/hero_v2/build.py --body 新素體.glb --moves assets/foes/shield.glb --out shield_v2 --skin shield_v2
+python tools/art/hero_v2/build.py --who=recruit     # 還有 shield、lancer、bomber，一個約半分鐘
+sh .autotest/onelife-rules/g.sh imp 300 --headless --import
+sh .autotest/onelife-rules/g.sh look 60 "res://tools/art/hero_v2/Look.tscn" --resolution 1920x1080 -- --look --model=recruit_v2
+sh .autotest/onelife-rules/g.sh shot 200 "res://tools/art/hero_v2/FoesShot.tscn" --resolution 1280x720 --fixed-fps 30 -- --autotest-run --staged --station=hard --only=pose,die
 ```
 
-素體的骨架與骨頭順序要跟 `body.glb` 一樣。還要自己動手的：
+輸出 `assets/foes/<名字>_v2.glb`、`<名字>_base.png`（盾兵 512，換過頭的三個 1024）、`<名字>_mask.png`。最後一行是真的開一站，把站、跑、跳斬、打倒各拍一張，存在 `.autotest/hero_v2/shot/`；`--only=fight` 放他們自己打。頭像用 `scenes/debug/GladiatorBake.tscn -- --bake --only=recruit,shield,lancer,bomber` 重烘。
 
-- 穿什麼改 `build.py` 最上面的 `OUTFIT`。掛在頭上的零件（髮鬚也是）寫 `("零件名", "head")`，零件要在 `--gear` 那個檔裡，或先併進去。
-- 拿單手武器、盾、長矛、炸彈的手臂姿勢還沒搬過來，樣張的算法在 `design/裝備系統樣張-1228/gear_puppet.gd` 的 `_reach_left`。
-- `foe_look.gd` 的 `paint_new_body` 現在只認 `body_base.png`，每個角色貼圖不同時要多收一個名字。
+角色表的欄位寫在 `CAST` 上面的註解。武器卡進身體、擋到臉時改 `open`（右臂張開幾度）、`left`（左拳位置）、`grip`（握把再移幾公尺），改完用 `clash.py` 看數字。
+
+## 換整顆頭（新兵、矛兵、炸彈兵）
+
+`CAST` 那一行寫了 `head=dict(...)` 就會換。每一格的意思寫在 `CAST` 上面的註解。
+
+- 頭太大、太高、太前面：`place`。脖子的接縫會自己貼好，顏色也會接上身體。
+- 顏色不對：`tone`，左邊是 Tripo 貼圖裡的顏色，右邊是想要的顏色。
+- 頭髮穿出頭盔：先看 `build.py` 印的「壓完還穿出盔殼的點」，現在三個人都是 0 或 1。多的話把 `under` 調低，或把 `fit` 放寬。
+- 鬍子插進胸口或護耳：`bend`、`sweep`；護耳太長用 `flap` 縮短。
+- 只想先看樣子、不蓋掉遊戲的檔：加 `--out=../../某資料夾/recruit_v2 --skin=../../某資料夾/recruit`。
+
+換一顆新的頭：檔案放 `heads/<名字>_head.glb`，面向 +X、要解壓過、含脖子。
+
+## 遊戲怎麼用
+
+- 換回舊的：`foe_look.gd` 的 `NEW_FOES` 改成 `false`。單一個角色想換回去，把它的 `_v2.glb` 拿掉，會自動用舊模型。
+- 大小、武器長度、跳斬時身體再倒幾度：`foe_look.gd` 的 `NEW_LOOKS`，一個角色一列。
+- 每個網格在模型檔裡寫 `extras.bone`：倒下時跟著哪根骨頭噴飛，空的就留在身上。頭髮鬍子在 `Body` 和 `Face`，盔飛掉還在。
+- 臉上的眼睛、眉毛、鼻子放 `Face`，`extras.no_outline` 是 `true`，遊戲就不描黑邊，不然整張臉會糊成黑的。
+
+## 再加一個角色
+
+體型一樣的：素體放 `heads/<名字>.glb`（骨架與骨頭順序要跟 `body.glb` 一樣），`CAST` 加一行，`NEW_LOOKS` 加一行。體型不一樣的（大塊頭、瘦猴、瘋牛）看 `tools/art/shapes_v2/`。

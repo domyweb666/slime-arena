@@ -1,33 +1,68 @@
-"""大頭卡通主角：把 Tripo 的共用素體（body.glb）與 Sculta 的裝備（gear.glb）裝到「舊骨頭名字、新比例」的骨架上，
+"""大頭卡通的主角與四個小兵：把 Tripo 的共用素體（body.glb）與 Sculta 的裝備（gear.glb）裝到「舊骨頭名字、新比例」的骨架上，
 十一段動作照舊的換算過來，寫成跟 assets/foes/hero.glb 同樣結構的 glb。要 numpy、Pillow、scipy、numba。
-用法：python build.py（約一分鐘）。做完要跑一次 Godot --headless --import。做法與換回舊的看 README.md。"""
+用法：python build.py [--who=recruit]（一個約半分鐘，沒寫就是主角）。做完要跑一次 Godot --headless --import。做法與換回舊的看 README.md。"""
 import argparse, io, json, os, struct, subprocess, sys
 import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__)) + "/"
 FOES = HERE + "../../../assets/foes/"
+
+# ---------- 角色表：做別的角色就加一行（零件名看 gear.glb、heads/parts.glb） ----------
+# outfit：網格 → [(零件, 怎麼跟著身體)]。骨頭名＝整塊跟著那根骨頭；"skin"＝貼著皮膚彎；"cape"＝披風；"hold"＝握在右手；"arm"＝綁在左前臂的盾。
+#   頭髮鬍子併進 Body，頭盔噴飛才會留在頭上；臉上的東西放 Face，遊戲看到 no_outline 就不描黑邊。
+# hold：two＝兩手握，one＝單手、右臂往外張開 open 度，左拳擺在 left（素體站姿的位置）。
+# flap：盔的護耳太長會跟大鬍子打架時用（多高以下, 縮成幾倍長, 前緣往後收多少）。
+# head：整顆頭換成 heads/<名字>_head.glb（newhead.py）。place＝（大小, 往前, 高度, 抬頭幾度）；face＝臉的範圍（最後面, 半寬, 最低, 最高），這裡不描黑邊、貼圖最細；
+#   tone＝[(貼圖原本的顏色, 要變成的顏色)]，皮膚、毛髮、眼白各一對；lift＜1 把烤進去的陰影拉淡，rich 是彩度。
+#   fur＝貼圖裡毛髮的顏色，分得出哪裡是鬍子頭髮。under＝多高以上的頭髮要壓進盔裡；bend＝(軸的往前, 高度, 幾度)：這點以下、前面的鬍子往前翹，才不會插進胸口；sweep＝(離中間多遠以外, 往前推幾倍)：兩側的鬍子往前掃，才不會從盔的護耳穿出來；slim＝脖子收細幾成，不頂到斜披布；trim＝臉以外減掉幾面。
+# steep：站著時把長桿往 toward 那個方向扳幾度。open、left 可以寫成 {"": 平常, "run": 跑步} 照動作分。grip：這段動作的握把再移幾公尺（武器卡到身體時用）。
+# fit：頭盔（放寬, 放高, 上移, 往前），頭跟主角不一樣大才要。
+FREE, GUARD, LOW = (.27, .45, .07), (.31, .57, .17), (.42, .42, .08)     # 放鬆、舉盾、盾放低露出臉
+CAST = {
+    "hero": dict(out="hero_v2", skin="body", outfit={
+        "Body": [("strap", "skin")],
+        "Helmet": [("helm_roman", "head"), ("crest", "head")],
+        "Pauldron_L": [("pauldron", "pauldron.l")],
+        "Sword": [("sword", "hold")],
+        "Cape": [("cape_roll", "skin"), ("cape", "cape")],
+    }),
+    "recruit": dict(hold="one", grip={"run": (-.05, -.12, .1), "victory": (-.15, 0, .12)}, outfit={
+        "Body": [("neckerchief", "skin")], "Face": [],
+        "Helmet": [("pot", "head")], "Sword": [("short", "hold")],
+    }, fit=(1.03, 1, .012, 0), head=dict(place=(.37, -.012, .878, 0), face=(.02, .087, .752, .985), lift=.94, fur=(200, 142, 74), under=.86,
+        tone=[((212, 157, 118), (242, 153, 118)), ((219, 160, 92), (212, 138, 52)), ((228, 215, 200), (250, 242, 228)), ((100, 58, 38), (70, 34, 18)), ((75, 120, 150), (72, 142, 205))])),
+    "shield": dict(hold="one", left={"": GUARD, "leap_start": LOW, "leap_air": LOW, "victory": LOW, "hit": LOW}, outfit={
+        "Body": [("strap", "skin"), ("hair_shield", "head")], "Face": [("face_shield", "head")],
+        "Helmet": [("bucket", "head")], "Sword": [("short", "hold")], "Shield": [("shield", "arm")],
+    }, fit=(1.10, .98, .030, 0)),
+    "lancer": dict(steep=24, toward=(0, 1, 0), open=0, grip={"idle": (0, -.04, .2)}, outfit={
+        "Body": [("drape", "skin")], "Face": [],
+        "Helmet": [("cone", "head")], "Sword": [("spear", "hold")],
+    }, fit=(1, 1, .045, -.012), head=dict(place=(.385, -.012, .839, 0), face=(.02, .072, .765, .985), lift=.94, fur=(85, 48, 32), slim=.36, bend=(.10, .765, 40),
+        tone=[((200, 145, 114), (208, 126, 82)), ((130, 98, 84), (112, 68, 46)), ((78, 44, 29), (46, 22, 13)), ((225, 220, 210), (250, 244, 232)), ((95, 125, 40), (108, 158, 40))])),
+    "bomber": dict(hold="one", grip={"idle": (-.05, -.02, .08), "run": (-.12, 0, 0)}, open={"": 74, "run": 40, "attack_2": 95, "leap_start": 118, "leap_air": 118, "leap_slam": 70, "victory": 105}, outfit={
+        "Body": [("sling", "skin")], "Face": [],
+        "Helmet": [("cap", "head"), ("goggles", "head")], "Barrel": [("barrel", "chest")], "Sword": [("bomb", "hold")],
+    }, fit=(1.07, 1, .050, -.012), flap=(.94, .55, .085), head=dict(place=(.40, 0, .838, 0), face=(.02, .078, .762, .96), lift=.94, fur=(180, 72, 38), bend=(.07, .775, 24), sweep=(.085, .45), trim=300,
+        tone=[((220, 170, 150), (240, 146, 106)), ((230, 192, 174), (252, 170, 128)), ((225, 220, 210), (250, 244, 232)), ((210, 182, 146), (240, 222, 192))])),
+}
+BONE = {"Helmet": "head", "Pauldron_L": "pauldron.l", "Sword": "handslot.r", "Cape": "chest", "Shield": "lowerarm.l", "Barrel": "chest"}   # 倒下時跟著哪根骨頭噴飛；沒寫的留在身上
+
 ASK = argparse.ArgumentParser()
-ASK.add_argument("--body", default=HERE + "body.glb", help="素體，骨架要跟 body.glb 一樣")
+ASK.add_argument("--who", default="hero", choices=list(CAST), help="角色表裡的哪一個")
+ASK.add_argument("--body", help="素體，骨架要跟 body.glb 一樣")
 ASK.add_argument("--gear", default=HERE + "gear.glb", help="零件")
 ASK.add_argument("--moves", default=FOES + "hero.glb", help="骨頭名字與動作從哪個舊模型來")
-ASK.add_argument("--out", default="hero_v2", help="assets/foes/ 底下的模型檔名")
-ASK.add_argument("--skin", default="body", help="貼圖檔名的開頭：<skin>_base.png、<skin>_mask.png")
+ASK.add_argument("--out", help="assets/foes/ 底下的模型檔名")
+ASK.add_argument("--skin", help="貼圖檔名的開頭：<skin>_base.png、<skin>_mask.png")
 ASK.add_argument("--plain", action="store_true", help="動作照舊的，不加大")
 ARGS = ASK.parse_args()
-OLD, OUT = ARGS.moves, ARGS.out
-TEXTURE = 1024
-
-# ---------- 角色表：做別的角色就加一份（零件名看 gear.glb） ----------
-# 網格 → [(零件, 怎麼跟著身體)]。骨頭名＝整塊跟著那根骨頭；"skin"＝貼著皮膚彎；"cape"＝披風；"hold"＝握在右手。
-OUTFIT = {
-    "Body": [("strap", "skin")],
-    "Helmet": [("helm_roman", "head"), ("crest", "head")],
-    "Pauldron_L": [("pauldron", "pauldron.l")],
-    "Sword": [("sword", "hold")],
-    "Cape": [("cape_roll", "skin"), ("cape", "cape")],
-}
-BONE = {"Helmet": "head", "Pauldron_L": "pauldron.l", "Sword": "handslot.r", "Cape": "chest"}
+WHO = CAST[ARGS.who]; HERO = ARGS.who == "hero"
+OLD, OUT, SKIN = ARGS.moves, ARGS.out or WHO.get("out", ARGS.who + "_v2"), ARGS.skin or WHO.get("skin", ARGS.who)
+BODY = ARGS.body or HERE + ("body.glb" if HERO else "heads/%s.glb" % ARGS.who)
+OUTFIT, HOLD = WHO["outfit"], WHO.get("hold", "two")
+TEXTURE = 1024 if HERO or "head" in WHO else 512                 # 對手在遊戲的距離看不出差別，手機比較省；換過頭的臉要清楚，用大張
 
 # ---------- 樣張定案的數字（design/裝備系統樣張-1228/gear_puppet.gd、puppet_look.gd） ----------
 SIZE = 2.04                                                      # 素體總高 1.0 → 公尺
@@ -36,6 +71,7 @@ LIFT = 21.0                                                      # 抬頭幾度�
 SWING = {"run": 26.0, "leap_start": 10.0, "leap_air": 24.0}      # 披風往後飄幾度
 FLUTTER = {"run": 4.0, "leap_air": 4.0, "idle": 1.5, "victory": 1.5}
 UPRIGHT = (6.0, 14.0)                                            # 跳起來舉劍：頭變大了，劍往後仰會穿過頭盔。最多只准仰到「往前 6 度」，再往右手邊歪 14 度讓出臉
+CHEST, OPEN = np.array([0, .645, .03]) * SIZE, 42.0              # 胸口（左拳的位置從這裡量）；單手拿東西時右臂往外張開幾度，才不會遮住臉
 PIN = np.array([0, 0.765, -0.15]) * SIZE                         # 披風掛在脖子後面這一點
 HINGE = np.array([0, 0.58, 0]) * SIZE                                          # 披風的骨頭放在身體裡面：放在背後的話，布娃娃仰躺時會沉到地下
 
@@ -92,7 +128,7 @@ def frame(along, up):
 def m4(r, t=(0, 0, 0)):
     m = np.eye(4); m[:3, :3] = r; m[:3, 3] = t; return m
 
-old, body, gear = Glb(OLD), Glb(ARGS.body), Glb(ARGS.gear)
+old, body, gear, heads = Glb(OLD), Glb(BODY), Glb(ARGS.gear), Glb(HERE + "heads/parts.glb")
 ids = {n: i for n, i in old.name.items() if "mesh" not in old.nodes[i]}
 oldrest = {n: old.world(i) for n, i in ids.items()}
 trip = {n: (TURN @ body.world(i)[0], TURN @ body.world(i)[1] * SIZE) for n, i in body.name.items()}   # 素體站姿，遊戲的方向、公尺
@@ -138,6 +174,28 @@ ratio = rest["upperleg.l"][1][1] / oldrest["upperleg.l"][1][1]
 print("髖關節 %.3f 公尺（舊的 %.3f）" % (rest["upperleg.l"][1][1], oldrest["upperleg.l"][1][1]))
 miss = 0.0
 
+def by_clip(what, clip, usual):
+    """角色表裡可以寫一個值，也可以照動作分：{"": 平常, "run": 跑步}。"""
+    v = WHO.get(what, usual); return v.get(clip, v[""]) if isinstance(v, dict) else v
+
+ROLL = None                                                      # 站著時左前臂相對上半身的方向：每一格都照這個擺，盾才不會翻平
+
+def left_free(clip, rot, at, was_hand):
+    """單手的人：左拳要到哪、上半身的方向（只留左右轉，前傾跟三成）。"""
+    lean = rot["chest"] @ rest["chest"][0].T; front = lean @ [0, 0, 1.0]
+    flat = spin(np.array([0, 1.0, 0]), np.degrees(np.arctan2(front[0], front[2]))); v = quat(flat.T @ lean); v = v if v[3] >= 0 else -v
+    part = 2 * np.degrees(np.arctan2(np.linalg.norm(v[:3]), v[3])); body_ = flat @ (spin(v[:3], part * .3) if part > .01 else np.eye(3))
+    fist = at["chest"] + lean @ (CHEST - rest["chest"][1]) + body_ @ (np.array(by_clip("left", clip, FREE)) * SIZE - CHEST)
+    return fist - was_hand @ offset["handslot.l"], body_
+
+def set_fore(rot, at, body_):
+    """左前臂不要自己打轉，手掌照素體自己的樣子接在前臂上。"""
+    global ROLL
+    if ROLL is None: ROLL = body_.T @ rot["lowerarm.l"]
+    fore = body_ @ ROLL; rot["lowerarm.l"] = swing(fore @ offset["wrist.l"], at["wrist.l"] - at["lowerarm.l"]) @ fore
+    bare = rot["lowerarm.l"] @ rest["lowerarm.l"][0].T @ pose("LeftForeArm")[0] @ pose("LeftHand")[0].T
+    for b in ("wrist.l", "hand.l", "handslot.l"): rot[b] = bare @ rest[b][0]
+
 def forward(rot, hips, cape=None):
     at = {"GladiatorRig": np.zeros(3)}
     for b in chain:
@@ -154,7 +212,13 @@ def frame_pose(clip, w, t, length):
     rot["head"] = spin(turn[:, 0], -LIFT * (0.3 if clip == "victory" else 1)) @ rot["head"]
     for s in (".l", ".r"): rot["pauldron" + s] = rot["shoulder" + s] @ rest["shoulder" + s][0].T @ rest["pauldron" + s][0]   # 肩甲固定在肩膀上
     apart = was["handslot.l"][1] - was["handslot.r"][1]
-    if clip.startswith("leap_"):
+    if not HERO:
+        out_ = spin(np.array([0, 1.0, 0]), -by_clip("open", clip, OPEN)); apart = out_ @ apart
+        for b in ("upperarm.r", "lowerarm.r", "wrist.r", "hand.r", "handslot.r"): rot[b] = out_ @ rot[b]
+    if clip == "idle" and "steep" in WHO:
+        pole_ = rot["handslot.r"] @ blade; up_ = spin(np.cross(pole_, unit(np.array(WHO["toward"]))), WHO["steep"]); apart = up_ @ apart
+        for b in ("wrist.r", "hand.r", "handslot.r", "wrist.l", "hand.l", "handslot.l"): rot[b] = up_ @ rot[b]
+    if HOLD == "two" and clip.startswith("leap_"):
         d = was["handslot.r"][0] @ blade; back = np.degrees(np.arctan2(d[2], d[1])); up = max(UPRIGHT[0] - back, 0) if back > -150 else 0
         fixup = spin(np.array([0, 0, 1.0]), UPRIGHT[1] * min(up / 40, 1)) @ spin(np.array([1.0, 0, 0]), up)
         apart = fixup @ apart
@@ -168,6 +232,7 @@ def frame_pose(clip, w, t, length):
     at = forward(rot, hips, cape)
     # 左手彎到握住劍柄：兩隻手的距離照舊的。
     goal = at["handslot.r"] + apart - rot["hand.l"] @ offset["handslot.l"]
+    if HOLD == "one": goal, body_ = left_free(clip, rot, at, rot["hand.l"])
     s, e, h = at["upperarm.l"], at["lowerarm.l"], at["wrist.l"]
     a, b = np.linalg.norm(e - s), np.linalg.norm(h - e)
     way = goal - s; far = np.clip(np.linalg.norm(way), abs(a - b) + .001, a + b - .001); miss = max(miss, abs(far - np.linalg.norm(way))); way = unit(way)
@@ -176,7 +241,14 @@ def frame_pose(clip, w, t, length):
     rot["upperarm.l"] = swing(e - s, elbow - s) @ rot["upperarm.l"]
     rot["lowerarm.l"] = swing(h - e, end - elbow) @ rot["lowerarm.l"]
     rot["wrist.l"] = rot["hand.l"]
+    if HOLD == "one": set_fore(rot, forward(rot, hips, cape), body_)
     return rot, forward(rot, hips, cape)
+
+def old_pose(an, k):
+    keys = {(c["target"]["node"], c["target"]["path"]): old.view(an["samplers"][c["sampler"]]["output"]) for c in an["channels"]}; many = max(map(len, keys.values()))
+    now = {key: (v[k] if len(v) == many else v[0]) for key, v in keys.items()}; return {b: old.world(ids[b], now) for b in chain}
+if HOLD == "one":                                                # 站著的那一格先算：左前臂的方向、盾掛的角度都照它
+    calm, calm_at = frame_pose("idle", old_pose(next(a for a in old.j["animations"] if a["name"] == "idle"), 9), .3, 2.0)
 
 clips = {}
 for an in old.j["animations"]:
@@ -199,6 +271,31 @@ def to_old(n):
     if n in MAP: return MAP[n]
     assert "Hand" in n, n
     return ["hand.l" if n.startswith("Left") else "hand.r"]
+def unit_rows(v): return v / np.linalg.norm(v, axis=1, keepdims=True)
+def picture(box):
+    v = box.j["bufferViews"][box.j["images"][0]["bufferView"]]; return Image.open(io.BytesIO(box.b[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]])).convert("RGB")
+def fitted(P, N):
+    """頭盔照角色表的 fit 放寬、墊高。"""
+    if "fit" not in WHO: return P, N
+    if "flap" in WHO:
+        y0, short, back = WHO["flap"]; Q = P / SIZE; k = np.clip((y0 - Q[:, 1]) / .06, 0, 1); k = k * k * (3 - 2 * k); P = np.c_[Q[:, 0], np.where(Q[:, 1] < y0, y0 - (y0 - Q[:, 1]) * short, Q[:, 1]), Q[:, 2] - back * k * np.clip((Q[:, 2] + .06) / .14, 0, 1)] * SIZE
+    wide, high, up, ahead = WHO["fit"]; k = np.array([wide, high, wide]); top = np.array([0, .9, 0]) * SIZE; return top + (P - top) * k + np.array([0, up, ahead]) * SIZE, unit_rows(N / k)
+def weights(B):
+    full = np.zeros((len(B["POSITION"]), len(order)))
+    for k in range(4):
+        for v, (j, w) in enumerate(zip(B["JOINTS_0"][:, k], B["WEIGHTS_0"][:, k])):
+            bs = to_old(names[j])
+            for b in bs: full[v, idx[b]] += w / len(bs)
+    return full
+PAINT, SHELL = picture(body), {"Body": BI}                       # 素體的貼圖；素體的三角形分給哪個網格
+if "head" in WHO:
+    import newhead; B0 = B                                       # 貼著皮膚彎的零件還是照原本的身體，新的下巴才不會把領巾帶著跑
+    raw = Glb(HERE + "heads/%s_head.glb" % ARGS.who); H, HI = raw.mesh(next(i for i, n in enumerate(raw.nodes) if "mesh" in n)); hats, k = [], 0
+    for name, _ in OUTFIT["Helmet"]:
+        G, I = gear.mesh(gear.name[name]); hats.append((fitted(G["POSITION"].astype(float) * SIZE, G["NORMAL"].astype(float))[0] / SIZE @ TURN, I.reshape(-1, 3) + k)); k += len(G["POSITION"])
+    B, BI, PAINT, face = newhead.swap(B, BI, PAINT, H, HI, picture(raw), names, WHO["head"], (np.concatenate([h[0] for h in hats]), np.concatenate([h[1] for h in hats])))
+    BARE = B0["POSITION"] @ TURN.T * SIZE, weights(B0)
+    SHELL = {"Body": BI[~face].reshape(-1), "Face": BI[face].reshape(-1)}
 # 身體：網格留在素體自己的站姿，綁定矩陣負責轉到新的靜止姿勢（跟樣張一模一樣，不會多扭一次）。
 skin = list(bind)
 for t, bs in MAP.items():
@@ -207,19 +304,19 @@ for t, bs in MAP.items():
 def four(W):
     top = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, top, 1); w /= w.sum(1, keepdims=True); top[w <= 0] = 0
     return top.astype("<u2"), w.astype("<f4")
-full = np.zeros((len(B["POSITION"]), len(order)))
-for k in range(4):
-    for v, (j, w) in enumerate(zip(B["JOINTS_0"][:, k], B["WEIGHTS_0"][:, k])):
-        bs = to_old(names[j])
-        for b in bs: full[v, idx[b]] += w / len(bs)
-flesh = B["POSITION"] @ TURN.T * SIZE
+flesh, full = B["POSITION"] @ TURN.T * SIZE, weights(B)
+if "head" not in WHO: BARE = flesh, full
 
 def part(name, how):
-    G, I = gear.mesh(gear.name[name]); P, N = G["POSITION"].astype(float) * SIZE, G["NORMAL"].astype(float); W = np.zeros((len(P), len(order)))
+    box = gear if name in gear.name else heads; G, I = box.mesh(box.name[name]); P, N = G["POSITION"].astype(float) * SIZE, G["NORMAL"].astype(float); W = np.zeros((len(P), len(order)))
+    if (name, how) in OUTFIT["Helmet"]: P, N = fitted(P, N)
     if how == "hold":
         R, T = rest["handslot.r"]; P, N = P @ R.T + T, N @ R.T; W[:, idx["handslot.r"]] = 1
+    elif how == "arm":                                           # 盾：站著的時候是直的、朝前偏左一點，之後跟著前臂走
+        T = calm_at["lowerarm.l"] * .28 + calm_at["wrist.l"] * .72 + np.array([.10, 0, .125]) * SIZE; R = spin(np.array([0, 1.0, 0]), 14)
+        S = rest["lowerarm.l"][0] @ calm["lowerarm.l"].T; P, N = (P @ R.T + T - calm_at["lowerarm.l"]) @ S.T + rest["lowerarm.l"][1], N @ R.T @ S.T; W[:, idx["lowerarm.l"]] = 1
     elif how == "skin":
-        good = np.isin(full.argmax(1), [idx[b] for b in TORSO]); only = np.zeros(len(order)); only[[idx[b] for b in TORSO]] = 1
+        flesh, full = BARE; good = np.isin(full.argmax(1), [idx[b] for b in TORSO]); only = np.zeros(len(order)); only[[idx[b] for b in TORSO]] = 1
         d = ((P[:, None] - flesh[good][None]) ** 2).sum(2) / SIZE ** 2
         W = np.where(d < .0064, 1 / (d + .0002) ** 2, 0) @ (full[good] * only); W[W.sum(1) == 0, idx["chest"]] = 1
     elif how == "cape":
@@ -231,7 +328,9 @@ def part(name, how):
 meshes = {}
 for m, parts in OUTFIT.items():
     got = [part(*p) for p in parts]
-    if m == "Body": got.insert(0, (flesh, B["NORMAL"] @ TURN.T, B["TEXCOORD_0"], np.ones((len(flesh), 4), "<f4"), full, BI))
+    if m in SHELL:
+        use, tri = (np.arange(len(flesh)), BI) if m == "Body" and "Face" not in SHELL else np.unique(SHELL[m], return_inverse=True)
+        got.insert(0, (flesh[use], B["NORMAL"][use] @ TURN.T, B["TEXCOORD_0"][use], np.ones((len(use), 4), "<f4"), full[use], tri.reshape(-1)))
     base = np.cumsum([0] + [len(g[0]) for g in got])
     J, W = four(np.concatenate([g[4] for g in got]))
     meshes[m] = dict(P=np.concatenate([g[0] for g in got]).astype("<f4"), N=np.concatenate([g[1] for g in got]).astype("<f4"), U=np.concatenate([g[2] for g in got]).astype("<f4"),
@@ -283,7 +382,7 @@ for m, g in meshes.items():
     at = dict(POSITION=add(g["P"], "VEC3", 5126, 34962, min=g["P"].min(0).tolist(), max=g["P"].max(0).tolist()), NORMAL=add(g["N"], "VEC3", 5126, 34962), TEXCOORD_0=add(g["U"], "VEC2", 5126, 34962),
               COLOR_0=add(g["C"], "VEC4", 5126, 34962), JOINTS_0=add(g["J"], "VEC4", 5123, 34962), WEIGHTS_0=add(g["W"], "VEC4", 5126, 34962))
     out.append(dict(name=m, primitives=[dict(attributes=at, indices=add(g["I"].astype("<u4"), "SCALAR", 5125, 34963), material=0)]))
-    rig["children"].append(len(nodes)); nodes.append(dict(name=m, mesh=len(out) - 1, skin=1 if m == "Body" else 0, extras={"bone": BONE.get(m, "")}))
+    rig["children"].append(len(nodes)); nodes.append(dict(name=m, mesh=len(out) - 1, skin=1 if m in SHELL else 0, extras={"bone": BONE.get(m, ""), **({"no_outline": True} if m == "Face" else {})}))
 anims = []
 for name, (times, poses) in clips.items():
     ti = add(times.astype("<f4"), "SCALAR", 5126, min=[float(times.min())], max=[float(times.max())]); ch, sa = [], []
@@ -301,10 +400,9 @@ while len(buf) % 4: buf.append(0)
 j["buffers"] = [dict(byteLength=len(buf))]
 js = json.dumps(j, separators=(",", ":"), ensure_ascii=False).encode(); js += b" " * (-len(js) % 4)
 open(FOES + OUT + ".glb", "wb").write(struct.pack("<4sII", b"glTF", 2, 28 + len(js) + len(buf)) + struct.pack("<I4s", len(js), b"JSON") + js + struct.pack("<I4s", len(buf), b"BIN\0") + bytes(buf))
-v = body.j["bufferViews"][body.j["images"][0]["bufferView"]]
-Image.open(io.BytesIO(body.b[v.get("byteOffset", 0):v.get("byteOffset", 0) + v["byteLength"]])).convert("RGB").resize((TEXTURE, TEXTURE), Image.LANCZOS).save(FOES + ARGS.skin + "_base.png", optimize=True)
-Image.new("RGB", (4, 4)).save(FOES + ARGS.skin + "_mask.png")                 # 素體沒有隊伍色也沒有反光，全黑
+PAINT.resize((TEXTURE, TEXTURE), Image.LANCZOS).save(FOES + SKIN + "_base.png", optimize=True)
+Image.new("RGB", (4, 4)).save(FOES + SKIN + "_mask.png")                 # 素體沒有隊伍色也沒有反光，全黑
 print("寫好", OUT + ".glb", "%.0f KB" % (os.path.getsize(FOES + OUT + ".glb") / 1024))
 if not ARGS.plain:   # 動作加大：強度表在 tools/art/motion/exaggerate.py
     made = FOES + OUT + ".glb"
-    subprocess.run([sys.executable, HERE + "../motion/exaggerate.py", made, made], check=True, env=dict(os.environ, PYTHONUTF8="1"))
+    subprocess.run([sys.executable, HERE + "../motion/exaggerate.py", made, made, "--hold=" + HOLD] + ([] if HERO else ["--floor", "--grip=" + json.dumps(WHO.get("grip", {}))]), check=True, env=dict(os.environ, PYTHONUTF8="1"))
