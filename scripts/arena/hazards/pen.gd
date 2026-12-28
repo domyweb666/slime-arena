@@ -3,11 +3,11 @@ extends Hazard
 ## 人在空中（跳斬、被打飛）就過得去；站在長條裡被撞到扣血、撞飛。一趟每個人最多撞到一下，電腦對手也一樣。
 ## 剛被人打飛、落在長條裡被撞到的，算打飛他的人的（跟掉出圈外同一個算法）。
 ## 電腦會算好時間跳（sweep_reaches_in）。數字在 RunData.HAZARDS 的 pen。
-## 牛用瘋牛的模型（assets/foes/bull.glb）在這裡整頭蓋一層深色，不動造型檔；腳下的影子跟角色同一種（DropShadow）；門用程式拼（HazardMesh）。
+## 牛用瘋牛現在的造型（FoeLook.current_model）在這裡整頭蓋一層深色，不動造型檔；腳下的影子跟角色同一種（DropShadow）；門用程式拼（HazardMesh）。
 
 const HazardMesh := preload("res://scripts/arena/hazards/hazard_mesh.gd")
 const HazardMarks := preload("res://scripts/arena/hazards/hazard_marks.gd")
-const BULL_MODEL := "res://assets/foes/bull.glb"
+const BULL := &"bull"
 
 enum Phase { WAIT, WARN, RUN }
 
@@ -20,8 +20,8 @@ const SIDE_SHARE := 0.7
 const AI_MARGIN := 0.3
 const ARROW_SIZE := 1.4
 const ARROW_GAP := 3.6
-## 牛的模型站直、連牛角頭盔多高（公尺）。衝的時候整個人往前壓低，看起來矮很多：4.4 大約是一般對手的 1.3 倍大（比瘋牛的 1.22 倍再大一點）。
-const BULL_HEIGHT := 4.4
+## 牛的模型站直、連牛角多高（公尺）。衝的時候整個人往前壓低，看起來矮很多：3.1 大約是造型原本的 1.3 倍大（比頭目瘋牛的 1.2 倍再大一點）。
+const BULL_HEIGHT := 3.1
 const BULL_COLOR := Color("2b1d18")
 ## 整頭牛再蓋一層這麼濃的 BULL_COLOR：隊伍色只染得到布料那幾塊，身體還是瘋牛原本的顏色，跟對手瘋牛分不出來。
 const BULL_SHADE := 0.8
@@ -204,14 +204,14 @@ func _build_bull() -> void:
 	_bull.name = "Bull"
 	add_child(_bull)
 	_bull.hide()
-	var scene := load(BULL_MODEL) as PackedScene
-	assert(scene != null, "牛欄：讀不到牛的模型 %s" % BULL_MODEL)
+	var scene := FoeLook.current_model(BULL)
+	assert(scene != null, "牛欄：讀不到牛的模型 %s" % BULL)
 	var model := scene.instantiate() as Node3D
 	_bull.add_child(model)
 	_bull_model = model
 	var radius := Cfg.data.body_radius * BULL_SHADOW
 	_bull.add_child(DropShadow.create(radius * GladiatorVisual.SHADOW_SCALE, radius * GladiatorVisual.SHADOW_REACH_RATIO))
-	var material := GladiatorVisual.elite_material(BULL_COLOR)
+	var material := FoeLook.current_material(BULL, BULL_COLOR)
 	var shade := StandardMaterial3D.new()
 	shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
