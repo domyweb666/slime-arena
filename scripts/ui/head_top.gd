@@ -13,6 +13,10 @@ const META_ROOM := &"head_room"
 const AIR_FOLLOW := 1.0
 ## 一個頂點有這麼多比重綁在 head 上才算頭上的。
 const MIN_WEIGHT := 0.5
+## 戴在頭上的東西（懸賞的金冠）照個子縮小：頭頂到這麼高（公尺）以上的戴原本的大小，矮的照比例縮，最小縮到 WORN_MIN。
+## 頭寬量過，不能用：大塊頭 0.57、矛兵 0.72 的頭跟瘦猴 0.58 差不多寬，照頭寬大隻的也會跟著變小。
+const WORN_FULL_HEIGHT := 2.6
+const WORN_MIN := 0.6
 
 
 ## 頭頂離腳底幾公尺（體型、「變大」都算進去了）。量不到會報錯，改用一般大劍客的高度（GladiatorVisual.TOP_RATIO）。
@@ -31,6 +35,11 @@ static func point(character: SlimeCharacter) -> Vector3:
 	var skeleton := model.get_node(GladiatorVisual.SKELETON_PATH) as Skeleton3D
 	var head := skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(HEAD_BONE)).origin
 	return head + Vector3.UP * float(model.get_meta(META_ROOM)) * _scale(character)
+
+
+## 戴在他頭上的東西要縮成原本的幾成（WORN_MIN 到 1）：金冠（Bounty）照這個縮，名牌（WorldOverlay）讓給金冠的高度也照這個縮。
+static func worn_size(character: SlimeCharacter) -> float:
+	return clampf(height(character) / WORN_FULL_HEIGHT, WORN_MIN, 1.0)
 
 
 ## 離地多高了，換成 0（在地上，用站直的高度）到 1（整個跟著真正的頭走）。

@@ -12,6 +12,7 @@ const GOLD_DARK := Color(0.78, 0.5, 0.1, 0.0)
 const GEM := Color(0.85, 0.12, 0.2, 0.0)
 const CROWN_RADIUS := 0.34
 ## 金冠浮在頭頂（HeadTop 從模型量的，每個角色自己的高度）上面多高、放大幾倍、一秒轉幾圈、上下飄多少。高度加上放大後的金冠要比 WorldOverlay.BOUNTY_CROWN_ROOM 讓出來的矮。
+## 放大幾倍是個子高的人戴的；矮的照 HeadTop.worn_size 縮小（瘦猴戴原本的大小，跳起來金冠會蓋住額頭到眼睛）。
 const CROWN_LIFT := 0.12
 const CROWN_SCALE := 1.35
 const TURNS_PER_SECOND := 0.35
@@ -97,6 +98,7 @@ func _follow() -> void:
 	top = top.lerp(to_local(HeadTop.point(wearer)), HeadTop.air(wearer))
 	_crown.position = top + Vector3.UP * (CROWN_LIFT + BOB * sin(_age * 3.0))
 	_crown.rotation.y = _age * TAU * TURNS_PER_SECOND
+	_crown.scale = Vector3.ONE * CROWN_SCALE * HeadTop.worn_size(wearer)
 
 
 func _build() -> void:
@@ -107,7 +109,6 @@ func _build() -> void:
 		made.trunk(out + Vector3.UP * 0.18, out * 1.12 + Vector3.UP * 0.52, 0.13, 0.0, GOLD, GOLD_DARK, 4)
 		made.trunk(out * 1.02 + Vector3.UP * 0.06, out * 1.14 + Vector3.UP * 0.06, 0.06, 0.03, GEM, GEM, 4)
 	_crown = made.instance("Crown")
-	_crown.scale = Vector3.ONE * CROWN_SCALE
 	_crown.hide()
 	add_child(_crown)
 	_ring = GroundRing.new()
