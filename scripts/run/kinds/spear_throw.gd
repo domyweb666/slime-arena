@@ -76,7 +76,12 @@ func can_start() -> bool:
 
 
 func errand() -> Vector3:
-	return landed_at if is_unarmed() and not stuck.is_empty() else Vector3.INF
+	return landed_at if is_unarmed() and not stuck.is_empty() else super()
+
+
+## 手上沒矛就丟不了：不用先走過去，也不用幫他留名額。
+func is_due() -> bool:
+	return super() and not is_unarmed()
 
 
 ## 手上沒武器的那段都算破綻。
@@ -176,14 +181,6 @@ func _warn_again() -> void:
 	front = 0.0
 	_enter(Phase.WARN, NEXT_WARN)
 	_aim()
-
-
-func _nearest_foe() -> SlimeCharacter:
-	var best: SlimeCharacter = null
-	for other in others():
-		if _character.is_foe(other) and (best == null or _character.flat_distance_to(other.global_position) < _character.flat_distance_to(best.global_position)):
-			best = other
-	return best
 
 
 func _nearest_stuck() -> int:

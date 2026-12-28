@@ -17,6 +17,10 @@ const MAX_SHARE := 0.8
 const LEAD_TIME := 0.25
 ## 等了這麼多秒還沒有好時機，就放寬條件。
 const PATIENCE := 2.5
+## 冷卻剩不到這麼多秒就算「快好了」（eager 的人用）。
+const DUE_LEAD := 1.0
+## 快好了、對手卻在出招距離外：走到比最遠出招距離再近這麼多的地方站定。
+const DUE_STEP_IN := 0.5
 
 var id := ""
 var data: Dictionary = {}
@@ -36,6 +40,9 @@ var casts := 0
 var roaring := false
 ## 電腦給：把落點拉回安全區裡（point -> point）。沒給就不管。
 var keep_safe := Callable()
+## 第 8 站的頭目用（BossKind 打開）：招式快好了就自己走進出招距離（errand），同隊輪流時幫他留一個名額（TeamTurns）。
+## 不開的話，習慣站遠的電腦會一直待在出招距離外，名額又被小兵輪流佔著，整場出不了招。
+var eager := false
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -109,8 +116,29 @@ func hits_allies() -> bool:
 
 
 ## 有事要先走過去做的地方（獵人撿矛）；沒有就是 INF。電腦看這個決定往哪走。
+## eager 的人招式快好了、最近的對手卻在出招距離外：走到出得了招的地方站定。
 func errand() -> Vector3:
-	return Vector3.INF
+	var foe := _nearest_foe() if is_due() else null
+	if foe == null:
+		return Vector3.INF
+	var stand_at := float(data["far"]) - DUE_STEP_IN
+	var away := _character.global_position - foe.global_position
+	away.y = 0.0
+	return foe.global_position + away.normalized() * stand_at if away.length() > stand_at else Vector3.INF
+
+
+## eager 的人招式快好了：冷卻剩不到 DUE_LEAD 秒、人也能動。
+func is_due() -> bool:
+	return eager and cooldown_left <= DUE_LEAD and phase == Phase.NONE and _character.can_act()
+
+
+## 快好了、對手也在出招距離裡：同隊輪流（TeamTurns）要留一個名額給他。
+func wants_turn() -> bool:
+	var foe := _nearest_foe() if is_due() else null
+	if foe == null:
+		return false
+	var distance := _character.flat_distance_to(foe.global_position)
+	return distance >= float(data["near"]) and distance <= float(data["far"])
 
 
 ## 震波還有幾秒掃到 point（沒有要跳過去的東西就是 INF）。
@@ -321,6 +349,15 @@ func others() -> Array[SlimeCharacter]:
 		if other != _character and (hits_allies() or _character.is_foe(other)) and other.is_alive() and not other.is_invulnerable():
 			list.append(other)
 	return list
+
+
+## 最近的對手（打得到的）；沒有就是 null。
+func _nearest_foe() -> SlimeCharacter:
+	var best: SlimeCharacter = null
+	for other in others():
+		if _character.is_foe(other) and (best == null or _character.flat_distance_to(other.global_position) < _character.flat_distance_to(best.global_position)):
+			best = other
+	return best
 
 
 ## 打得到的邊緣多算一點，跟跳斬同一個數；體型大的人範圍跟著大。

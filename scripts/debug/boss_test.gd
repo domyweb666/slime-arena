@@ -1,6 +1,6 @@
 extends Node
 ## 第 8 站三個頭目（鐵牆、獵人、冠軍）的測試（正常遊玩不會載入）：帶誰、血量、頭目版的招式與數字、紅色警示至少 0.6 秒、
-## 血剩一半換招、換招後的新招、三個人輪流上、登場牌，還有聯賽版沒被動到。
+## 血剩一半換招、換招後的新招、三個人輪流上（同時打得到玩家的最多兩個、頭目的招式一定排得到）、登場牌，還有聯賽版沒被動到。
 ## 用法：godot --headless --fixed-fps 60 --path . res://scenes/debug/BossTest.tscn -- --autotest-boss
 ## 加 --autotest-shots（不要 headless）：換招與新招截圖到 .autotest/bosses/。
 
@@ -17,6 +17,9 @@ const Phase := SignatureMove.Phase
 ## 紅色出現到打到人最少幾秒（差一幀以內算到）。
 const MIN_RED := 0.6
 const FRAME := 0.02
+## 頭目的招式最晚第幾秒要出第一次：開場冷卻 SignatureMove.FIRST_WAIT，加上等時機的 PATIENCE（玩家站著不動，鐵牆等不到「有人逼近」），
+## 再留 2 秒（玩家被小兵打飛到出招距離外，他要再走過去；20 個種子量到最晚 9.2 秒，修好之前是 9～20 秒或整場沒出）。
+const FIRST_MOVE_BY := SignatureMove.FIRST_WAIT + SignatureMove.PATIENCE + 2.0
 ## 每個頭目：帶的小兵、血、自己的跳斬多痛、頭目版的招式、聯賽版的招式。
 const BOSSES: Dictionary[StringName, Dictionary] = {
 	&"wall": {"helpers": [&"recruit", &"recruit", &"recruit"], "helper_damage": 0.7, "hp": 420, "slash": 35, "move": Guard, "league": "res://scripts/elite/moves/guard_move.gd"},
@@ -130,7 +133,7 @@ func _test_change(id: StringName) -> void:
 	_check(not move.roaring and kind.changed, "%s：只換一次招" % who)
 
 
-## 三個人都盯玩家，同時出招的最多兩個。
+## 三個人都盯玩家，同時打得到玩家的最多兩個；頭目的招式不會被小兵擋到排不到。
 func _test_team(id: StringName) -> void:
 	await _open(id)
 	var who: String = RunData.kind(id)["name"]
@@ -146,14 +149,35 @@ func _test_team(id: StringName) -> void:
 		_ai(foe, true)
 	var most := 0
 	var fought: Dictionary[SlimeCharacter, bool] = {}
+	var clock := 0.0
+	var first_move := -1.0
 	for i in 60 * 30:
-		var busy := foes.filter(func(foe: SlimeCharacter) -> bool: return foe.is_alive() and TeamTurns.is_attacking(foe))
+		var busy := foes.filter(_threatens_me)
 		most = maxi(most, busy.size())
 		for foe: SlimeCharacter in busy:
 			fought[foe] = true
+		if first_move < 0.0 and _boss.signature.is_threatening():
+			first_move = clock
 		await get_tree().process_frame
-	_check(most <= TeamTurns.ATTACKERS, "%s：30 秒裡同時出招最多 %d 個（量到 %d）" % [who, TeamTurns.ATTACKERS, most])
+		clock += get_process_delta_time()
+	_check(most <= TeamTurns.ATTACKERS, "%s：30 秒裡同時打得到玩家的最多 %d 個（量到 %d）" % [who, TeamTurns.ATTACKERS, most])
 	_check(fought.has(_boss), "%s：頭目有出招" % who)
+	_check(first_move >= 0.0 and first_move <= FIRST_MOVE_BY, "%s：頭目的招式排得到，第一次在第 %.1f 秒（最晚第 %.1f 秒）" % [who, first_move, FIRST_MOVE_BY])
+
+
+## 這個人現在的出手打不打得到玩家。瞄準、招式的警示與出招、瘦猴兩下之間都算；已經跳出去的看落點圈罩不罩得到玩家
+## （寬限跟電腦判斷要不要閃同一個算法）。原本是數 TeamTurns.is_attacking 的人數，可是獵人的矛連自己人也射得中，
+## 小兵會往旁邊跳開躲矛：那一跳照樣佔名額，落點卻在四公尺外、傷不到玩家，量測裡超過兩個的每一次都是這種跳開。
+func _threatens_me(foe: SlimeCharacter) -> bool:
+	if not foe.is_alive() or not TeamTurns.is_attacking(foe):
+		return false
+	if not foe.slash.is_casting():
+		return true
+	var margin := Cfg.data.slash_hit_leniency + AIController.DODGE_MARGIN
+	var area := foe.slash.cast_area()
+	if area != null:
+		return area.contains(_me.global_position, margin)
+	return _me.flat_distance_to(foe.slash.cast_target) < foe.slash.cast_radius() + margin
 
 
 ## 聯賽的同一個人還是原本那一支招式、原本的數字。

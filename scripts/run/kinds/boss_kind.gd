@@ -39,6 +39,8 @@ func begin() -> void:
 	old.free()
 	character.stats.slash_damage = _slash_damage()
 	move = SignatureMove.create(move_id, data)
+	# 招式快好了就走進出招距離、同隊留一個名額給他：不然三個小兵輪流佔著，他整場排不到。
+	move.eager = true
 	character.signature = move
 	character.add_child(move)
 	_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

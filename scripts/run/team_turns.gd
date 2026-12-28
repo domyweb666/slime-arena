@@ -3,6 +3,7 @@ extends Node
 ## 同一隊的對手輪流上（GameManager 在 enemies_allied 的場次放一個，每種對手都適用）：
 ## 每個人都可以盯著同一個人，不會有一隻找不到目標在旁邊閒晃；但是同時出招的最多兩個，
 ## 有人跳出去之後也要隔一下才換下一個，被圍的人才有空檔反擊。
+## 頭目的招式快好了（SignatureMove.wants_turn）就留一個名額給他，小兵那段時間最多只佔另一個：加起來還是兩個。
 
 const ATTACKERS := 2
 const WATCHERS := 9.0
@@ -51,11 +52,17 @@ func _process(delta: float) -> void:
 	if mates.size() <= 1:
 		return
 	var busy := mates.filter(func(ai: AIController) -> bool: return is_attacking(ai._character))
+	# 等著出招的頭目：其他人只能用 room 個名額，多出來還在瞄準的收回去。
+	var keeper: AIController = null
+	for ai in mates:
+		if ai not in busy and ai._character.signature != null and ai._character.signature.wants_turn():
+			keeper = ai
+	var room := ATTACKERS if keeper == null else ATTACKERS - 1
 	for i in range(busy.size() - 1, -1, -1):
-		if busy.size() > ATTACKERS and busy[i]._character.slash.is_aiming:
+		if busy.size() > room and busy[i]._character.slash.is_aiming:
 			busy[i]._character.slash.cancel_aim()
 			busy.remove_at(i)
-	var full := busy.size() >= ATTACKERS
+	var full := busy.size() >= room
 	if not full and _gap_left <= -HEAD_START:
 		return
 	var first: AIController = null
@@ -68,7 +75,7 @@ func _process(delta: float) -> void:
 			continue
 		ai._ready_time = minf(ai._ready_time, ai._profile.hesitation - TURN_WAIT)
 		ai._punish_left = 0.0
-		if full:
+		if busy.size() >= (ATTACKERS if ai == keeper else room):
 			ai._crowd_wait = maxf(ai._crowd_wait, 0.1)
 			var move := ai._character.signature
 			if move != null and not move.is_casting():
