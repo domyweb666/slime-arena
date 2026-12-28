@@ -80,8 +80,9 @@ const STATIONS: Array[Dictionary] = [
 	{
 		"id": &"log", "step": 5, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "滾木", "line": "大木頭滾過來就跳起來",
 		# 代打（3 張牌加二段、滿血）：電腦普通是 78～82%；改困難是 66%（80 場，一場 20 秒）。
+		# 瘋牛放軟、牌砍過之後整趟連打 200 趟，這一站困難只剩 57%（8/14），第 5～7 站合起來只有一半的人活著走完，改回普通：隨機三張牌加隨機強化 82%（40 場）。
 		"fighters": 5, "opponent_hp": 110, "hazards": [&"log"], "kinds": [&"big", &"monkey", &"shield", &"recruit"], "elites": [], "allied": false,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.HARD,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
 		"id": &"ring", "step": 5, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "小擂台", "line": "圈一開始就很小，牆很遠",
@@ -94,8 +95,9 @@ const STATIONS: Array[Dictionary] = [
 	# ---------- 第 6 站：木造，上面兩種硬仗抽一種，下面是商人 ----------
 	{
 		"id": &"pen", "step": 6, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "牛欄", "line": "牛會從門衝出來，跳起來就沒事",
+		# 整趟連打 200 趟這一站電腦困難是 50%（9/18）；改普通，隨機四張牌加隨機強化、血 135 是 68%（40 場，一場 22 秒）。
 		"fighters": 5, "opponent_hp": 120, "hazards": [&"pen"], "kinds": [&"spin", &"net", &"shield", &"recruit"], "elites": ["spin"], "allied": false,
-		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.HARD,
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
 		"id": &"bounty", "step": 6, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "懸賞", "line": "打倒戴金冠的人多拿 3 個頭盔",
@@ -155,7 +157,8 @@ const HAZARDS: Array[Dictionary] = [
 	{"id": &"ring", "name": "小擂台", "line": "圈一開始就很小", "zone_scale": 0.7},
 	{"id": &"pen", "name": "牛欄", "line": "牛衝出來就跳起來", "every": 8.0, "warn": 1.0, "width": 2.0, "speed": 18.0, "damage": 35, "push": 6.0},
 	{"id": &"bounty", "name": "懸賞", "line": "打倒戴金冠的人多拿頭盔", "helmets": 3, "pull": 6.0},
-	{"id": &"siege", "name": "圍攻", "line": "一波一波進來", "wave_time": 16.0, "enter_safe": 1.0, "damage_scale": 0.6},
+	# 圍攻的傷害：6 折時整趟連打 200 趟只有 40% 的人過（8/20）；4.5 折是 78%（隨機五張牌加隨機強化、血 135，40 場，一場 52 秒）；取中間 5 折（沒有單獨量）。
+	{"id": &"siege", "name": "圍攻", "line": "一波一波進來", "wave_time": 16.0, "enter_safe": 1.0, "damage_scale": 0.5},
 ]
 
 const SCHOOLS: Dictionary[StringName, String] = {&"wall": "撞牆", &"crash": "撞人", &"combo": "連跳", &"trap": "陷阱", &"risk": "玩命"}
