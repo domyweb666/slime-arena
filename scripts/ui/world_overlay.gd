@@ -4,6 +4,7 @@ extends Control
 ## 用鏡頭把世界座標投影到畫面上再畫，字才清楚。
 ## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：白字粗描邊，血條是深色的槽加粗描邊；
 ## 自己是綠條、淺綠名字、頭上一個箭頭；頭目（菁英）是橘條、黃名字，條與字都大一號，名字上方一頂金冠。
+## 懸賞站被懸賞的人：名牌抬到他頭上那頂立體金冠的上面，名字左邊多一塊寫著「懸賞」的金牌子（跟頭目名字上方的小金冠分得開）。
 
 ## 血條裡面那一段多大、外面的描邊多粗（底下另外有 Kit.BAR_DEPTH 的厚度）。頭目的大一號。
 const BAR_SIZE := Vector2(89.0, 10.0)
@@ -43,6 +44,21 @@ const ELITE_MARK_ROOM := ELITE_MARK_GAP + ELITE_MARK_SIZE.y + ELITE_MARK_OUTLINE
 const ELITE_MARK_SHAPE: Array[Vector2] = [
 	Vector2(-0.4, 0.0), Vector2(-0.5, -0.8), Vector2(-0.22, -0.45), Vector2(0.0, -1.0), Vector2(0.22, -0.45), Vector2(0.5, -0.8), Vector2(0.4, 0.0),
 ]
+## 被懸賞的人頭上那頂立體金冠（Bounty 畫的）占掉的高度（公尺，跟著「變大」放大）：名牌再往上讓這麼多，金冠才不會被名牌蓋住。
+const BOUNTY_CROWN_ROOM := 0.95
+## 名字左邊那塊「懸賞」牌子：金底深色字、左邊一枚金幣，跟名字排同一行（不多占高度，站在場地上緣時才不會把名牌擠到臉上）。
+## 離名字多遠、多高、字多大、描邊多粗、金幣半徑、左右留白、金幣跟字隔多遠。
+const BOUNTY_TEXT := "懸賞"
+const BOUNTY_MARK_GAP := 7.0
+const BOUNTY_MARK_HEIGHT := 26.0
+const BOUNTY_FONT_SIZE := 19
+const BOUNTY_MARK_OUTLINE := 3.0
+const BOUNTY_COIN_RADIUS := 8.0
+const BOUNTY_MARK_PAD := 7.0
+const BOUNTY_COIN_GAP := 4.0
+const BOUNTY_FILL := FlatPalette.GOLD
+const BOUNTY_COIN := FlatPalette.CREAM
+const BOUNTY_COIN_RIM := FlatPalette.AMBER
 ## 名牌跟時間牌至少隔幾像素；名牌橫向靠近時間牌這麼近（像素）就開始慢慢往下讓，走過去時才不會突然跳一下。
 const PLATE_GAP := 6.0
 const PLATE_APPROACH := 40.0
@@ -81,6 +97,8 @@ var corner_plates: Array[Control] = []
 var notice_area := Rect2()
 ## 畫面中間的大橫幅現在占的一塊（SuddenDeathHud 給）：底下的人把名字收起來，才不會只露出半截字。
 var banner_area := Rect2()
+## 懸賞站現在被懸賞的人（Bounty 給；沒有、領走了就是 null）。
+var bounty: SlimeCharacter
 
 var _camera: Camera3D
 var _characters: Array[SlimeCharacter] = []
@@ -135,13 +153,13 @@ func _shown_others() -> Array[SlimeCharacter]:
 	return shown
 
 
-## 排名牌：自己的不動，其他人由近到遠一個一個放（頭目排最前面）。先放所有的血條，再看名字有沒有地方放。
-## 頭目的名字與金冠不會因為撞到別人的名牌收起來：他先占位置，其他對手的血條與名字讓開他。
+## 排名牌：自己的不動，其他人由近到遠一個一個放（頭目、被懸賞的人排最前面）。先放所有的血條，再看名字有沒有地方放。
+## 頭目的名字與金冠、被懸賞的人的名字與牌子不會因為撞到別人的名牌收起來：他們先占位置，其他對手的血條與名字讓開。
 func _lay_out_tags(delta: float) -> void:
 	var shown: Array[SlimeCharacter] = []
-	for boss_turn: bool in [true, false]:
+	for first_turn: bool in [true, false]:
 		for character in _shown_others():
-			if _is_boss(character) == boss_turn:
+			if _keeps_name(character) == first_turn:
 				shown.append(character)
 	var taken: Array[Rect2] = []
 	if notice_area.has_area():
@@ -169,7 +187,7 @@ func _lay_out_tags(delta: float) -> void:
 		if free:
 			bar.position.y += wanted
 			taken.append(bar)
-		if _is_boss(character):
+		if _keeps_name(character):
 			taken.append(name_rect(character))
 	if banner_area.has_area():
 		taken.append(banner_area)
@@ -177,8 +195,8 @@ func _lay_out_tags(delta: float) -> void:
 		var words := name_rect(character)
 		var alpha: float = _name_alphas.get(character, 1.0)
 		var fits: bool
-		if _is_boss(character):
-			# 頭目的名字只在會被畫面上的提示或大橫幅蓋住時才收。
+		if _keeps_name(character):
+			# 頭目、被懸賞的人的名字只在會被畫面上的提示或大橫幅蓋住時才收。
 			fits = not (words.intersects(notice_area) or words.intersects(banner_area))
 		else:
 			fits = not _hits_any(words if alpha > 0.5 else words.grow_individual(NAME_CLEARANCE, NAME_CLEARANCE, NAME_CLEARANCE, 0.0), taken)
@@ -211,6 +229,11 @@ func _name_size(character: SlimeCharacter) -> int:
 
 func _is_boss(character: SlimeCharacter) -> bool:
 	return character != null and not character.is_local_player and not character.elite_id.is_empty()
+
+
+## 名字不會因為擠在一起收起來的人：頭目、被懸賞的人。
+func _keeps_name(character: SlimeCharacter) -> bool:
+	return _is_boss(character) or (character != null and character == bounty)
 
 
 func _hits_any(rect: Rect2, taken: Array[Rect2]) -> bool:
@@ -255,7 +278,8 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
 	var crest := OWN_CREST_ROOM if character.is_local_player else 0.0
-	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM + crest) * character.visual.grow_scale() + BAR_LIFT
+	var crown := BOUNTY_CROWN_ROOM if character == bounty else 0.0
+	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM + crest + crown) * character.visual.grow_scale() + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
 	# 頭目的條與名字大一號，往下多讓那麼多。
 	var bigger := _bar_size(character).y - BAR_SIZE.y + _name_size(character) - NAME_FONT_SIZE
@@ -303,7 +327,7 @@ func tag_rect(character: SlimeCharacter) -> Rect2:
 
 func _tag_rect_at(character: SlimeCharacter, anchor: Vector2) -> Rect2:
 	var bar := _bar_size(character)
-	var name_width := get_theme_default_font().get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _name_size(character)).x
+	var name_width := get_theme_default_font().get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _name_size(character)).x + _bounty_room(character)
 	var side := maxf(name_width, bar.x + BAR_BORDER * 2.0) * 0.5
 	var above := bar.y + NAME_GAP + _name_size(character) + _mark_room(character)
 	return Rect2(anchor.x - side, anchor.y - above, side * 2.0, above + BAR_BORDER)
@@ -314,6 +338,17 @@ func _mark_room(character: SlimeCharacter) -> float:
 	if character.is_local_player:
 		return OWN_ARROW_ROOM
 	return 0.0 if character.elite_id.is_empty() else ELITE_MARK_ROOM
+
+
+## 「懸賞」牌子（含描邊）多寬。
+func _bounty_mark_width() -> float:
+	var words := get_theme_default_font().get_string_size(BOUNTY_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1.0, BOUNTY_FONT_SIZE).x
+	return (BOUNTY_MARK_PAD + BOUNTY_MARK_OUTLINE) * 2.0 + BOUNTY_COIN_RADIUS * 2.0 + BOUNTY_COIN_GAP + words
+
+
+## 被懸賞的人名字那一行多出來的寬度（牌子加上跟名字的間隔）；別人是 0。
+func _bounty_room(character: SlimeCharacter) -> float:
+	return _bounty_mark_width() + BOUNTY_MARK_GAP if character == bounty and not character.is_local_player else 0.0
 
 
 ## 自己在畫面上占的兩塊：身體、頭上的名牌（箭頭、名字、血條）。
@@ -348,7 +383,13 @@ func _draw_health_bar(font: Font, character: SlimeCharacter) -> void:
 	var top_center := top_left + Vector2(bar.x * 0.5, 0.0)
 	if name_alpha > 0.0:
 		var name_color := KitColors.OWN_NAME if character.is_local_player else (KitColors.BOSS_NAME if boss else KitColors.WHITE)
-		_draw_outlined_text(font, top_center + Vector2(0.0, -NAME_GAP), character.display_name, name_size, Color(name_color, name_alpha))
+		# 被懸賞的人：「懸賞」牌子在左、名字在右，兩個一起置中。
+		var shift := _bounty_room(character) * 0.5
+		_draw_outlined_text(font, top_center + Vector2(shift, -NAME_GAP), character.display_name, name_size, Color(name_color, name_alpha))
+		if shift > 0.0:
+			var words := font.get_string_size(character.display_name, HORIZONTAL_ALIGNMENT_LEFT, -1.0, name_size).x
+			var middle := -NAME_GAP - (font.get_ascent(name_size) - font.get_descent(name_size)) * 0.5
+			_draw_bounty_mark(font, top_center + Vector2(-shift - words * 0.5, middle), name_alpha)
 	# 名字上方：持有的技能書一本一顆色點（看得出誰拿著致命），再上面是「暈」。自己的先畫箭頭、菁英先畫金冠，其他的往上讓。
 	if character.is_local_player:
 		_draw_own_arrow(top_center - Vector2(0.0, NAME_GAP + name_size + OWN_ARROW_GAP))
@@ -385,6 +426,21 @@ func _draw_elite_mark(bottom: Vector2, alpha: float) -> void:
 	edge.append_array([points[0], points[1]])
 	draw_polyline(edge, Color(KitColors.OUTLINE, alpha), ELITE_MARK_OUTLINE * 2.0, true)
 	draw_colored_polygon(points, Color(KitColors.BOSS_NAME, alpha))
+
+
+## 被懸賞的人名字左邊的牌子：金底、深色描邊、左邊一枚金幣、右邊「懸賞」兩個字。left_middle 是牌子（含描邊）左緣的中點。跟名字一起淡掉。
+func _draw_bounty_mark(font: Font, left_middle: Vector2, alpha: float) -> void:
+	var outer := Rect2(left_middle.x, left_middle.y - BOUNTY_MARK_HEIGHT * 0.5 - BOUNTY_MARK_OUTLINE, _bounty_mark_width(), BOUNTY_MARK_HEIGHT + BOUNTY_MARK_OUTLINE * 2.0)
+	var plate := outer.grow(-BOUNTY_MARK_OUTLINE)
+	Kit.fill_round(self, outer, Color(KitColors.OUTLINE, alpha), outer.size.y * 0.5)
+	Kit.fill_round(self, plate, Color(BOUNTY_FILL, alpha), plate.size.y * 0.5)
+	var center := Vector2(plate.position.x + BOUNTY_MARK_PAD + BOUNTY_COIN_RADIUS, left_middle.y)
+	draw_circle(center, BOUNTY_COIN_RADIUS + 2.0, Color(KitColors.OUTLINE, alpha))
+	draw_circle(center, BOUNTY_COIN_RADIUS, Color(BOUNTY_COIN_RIM, alpha))
+	draw_circle(center, BOUNTY_COIN_RADIUS - 2.5, Color(BOUNTY_COIN, alpha))
+	draw_rect(Rect2(center - Vector2(1.5, 3.5), Vector2(3.0, 7.0)), Color(BOUNTY_COIN_RIM, alpha))
+	var baseline := left_middle.y + (font.get_ascent(BOUNTY_FONT_SIZE) - font.get_descent(BOUNTY_FONT_SIZE)) * 0.5
+	draw_string(font, Vector2(center.x + BOUNTY_COIN_RADIUS + BOUNTY_COIN_GAP, baseline), BOUNTY_TEXT, HORIZONTAL_ALIGNMENT_LEFT, -1.0, BOUNTY_FONT_SIZE, Color(KitColors.OUTLINE, alpha))
 
 
 ## 以 center 為中心橫排畫一列色點。
