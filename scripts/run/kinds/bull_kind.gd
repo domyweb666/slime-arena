@@ -5,10 +5,12 @@ extends EnemyKind
 const Charge := preload("res://scripts/run/kinds/bull_charge.gd")
 const MAD_RATIO := 0.5
 ## 頭目版衝撞改的參數，其他照 EliteData 的瘋牛。他有兩個幫手，所以每一下比較不痛、撞牆暈比較久。
-const CHANGES := {"wait": Vector2(9.0, 12.0), "damage": 25, "wall_rest": 2.0}
+## 代打照整趟量到的進場狀態（血 118、三張牌）：衝撞 25、小兵 6 折是 48%，整趟有三分之一的人倒在這一站；
+## 衝撞 20、小兵 4 折是 70%（80 場，一場 47 秒）。只降小兵是 52%，只把血 420 降到 340 是 52%，進場血多 22 滴沒差。
+const CHANGES := {"wait": Vector2(9.0, 12.0), "damage": 20, "wall_rest": 2.0}
 const SLASH_DAMAGE := 25
 ## 他的小兵跳斬只有平常的幾成痛：三個打一個，照平常的三下就倒。
-const HELPER_DAMAGE := 0.6
+const HELPER_DAMAGE := 0.4
 const MAD_COLOR := Color(1.0, 0.16, 0.02)
 ## 吼的時候震幾下、每下隔幾秒。
 const QUAKES := 3

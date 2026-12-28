@@ -124,17 +124,21 @@ const STATIONS: Array[Dictionary] = [
 	# ---------- 第 8 站：羅馬，三個頭目出一個（pick_final_boss） ----------
 	{
 		"id": &"boss_wall", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "鐵牆", "line": "正面砸會被彈開，跳到他背後砸",
-		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"wall", &"bomber", &"recruit"], "elites": ["wall"], "allied": true,
+		# 整趟連打量到走到這裡的人平均還有 147 滴血、五張牌加一個強化，照這個進場狀態量（代打，各 80 場）：
+		# 原本帶炸彈兵加新兵、小兵打 6 折、盾擊 20 是 85%；改成三個新兵（血 130、不打折）、盾擊 30 是 45%，一場 39 秒。
+		"fighters": 5, "opponent_hp": 130, "hazards": [], "kinds": [&"wall", &"recruit", &"recruit", &"recruit"], "elites": ["wall"], "allied": true,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
 		"id": &"boss_spear", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "獵人", "line": "矛丟出來就閃，他去撿矛時砸他",
-		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"spear", &"monkey", &"recruit"], "elites": ["spear"], "allied": true,
+		# 同上的進場狀態：原本帶瘦猴加新兵、小兵打 6 折、矛 25 是 80%；改成瘦猴加兩個新兵（新兵血 130、不打折）、矛 35 而且丟得更勤是 54%，一場 37 秒。
+		"fighters": 5, "opponent_hp": 130, "hazards": [], "kinds": [&"spear", &"monkey", &"recruit", &"recruit"], "elites": ["spear"], "allied": true,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
 		"id": &"boss_champion", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "冠軍", "line": "震波來了就跳起來",
-		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"champion", &"recruit", &"recruit"], "elites": ["champion"], "allied": true,
+		# 同上的進場狀態：原本新兵血 90、打 6 折、招式打七折是 65%；新兵血 130、不打折、招式不打折（每跳 28、震波 22）是 44%，一場 36 秒。
+		"fighters": 4, "opponent_hp": 130, "hazards": [], "kinds": [&"champion", &"recruit", &"recruit"], "elites": ["champion"], "allied": true,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 ]

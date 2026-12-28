@@ -6,8 +6,9 @@ extends EnemyKind
 
 const HALF := 0.5
 const SLASH_DAMAGE := 25
-## 他的小兵跳斬只有平常的幾成痛：三個打一個，照平常的三下就倒。
-const HELPER_DAMAGE := 0.6
+## 他的小兵跳斬是平常的幾成痛。原本打 6 折（三個打一個，照平常的三下就倒）；整趟連打量到走到第 8 站的人幾乎滿血（平均 147 滴），
+## 6 折時三個頭目是 65～85%，所以收回折扣（各站量到的數字寫在 RunData 那一站）。
+const HELPER_DAMAGE := 1.0
 ## 換招那一下停幾秒；停完最慢幾秒後出新招。
 const ROAR_TIME := 1.0
 const NEXT_WAIT := 1.5
