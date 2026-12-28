@@ -5,12 +5,13 @@ extends Hazard
 ## 金冠浮在頭頂正上方，名牌（WorldOverlay）讓到金冠上面、名字上方多一塊「懸賞」的牌子：是誰由這裡告訴 WorldOverlay.bounty。
 
 const HazardMesh := preload("res://scripts/arena/hazards/hazard_mesh.gd")
+const HeadTop := preload("res://scripts/ui/head_top.gd")
 
 const GOLD := Color(1.0, 0.75, 0.2, 0.0)
 const GOLD_DARK := Color(0.78, 0.5, 0.1, 0.0)
 const GEM := Color(0.85, 0.12, 0.2, 0.0)
 const CROWN_RADIUS := 0.34
-## 金冠浮在頭頂上面多高、放大幾倍、一秒轉幾圈、上下飄多少。高度加上放大後的金冠要比 WorldOverlay.BOUNTY_CROWN_ROOM 讓出來的矮。
+## 金冠浮在頭頂（HeadTop 從模型量的，每個角色自己的高度）上面多高、放大幾倍、一秒轉幾圈、上下飄多少。高度加上放大後的金冠要比 WorldOverlay.BOUNTY_CROWN_ROOM 讓出來的矮。
 const CROWN_LIFT := 0.12
 const CROWN_SCALE := 1.35
 const TURNS_PER_SECOND := 0.35
@@ -91,7 +92,10 @@ func _follow() -> void:
 		return
 	var feet := to_local(wearer.global_position)
 	_ring.position = Vector3(feet.x, RING_HEIGHT, feet.z)
-	_crown.position = feet + Vector3.UP * (wearer.visual_height + Cfg.data.body_height * wearer.body_scale() * 1.12 + CROWN_LIFT + BOB * sin(_age * 3.0))
+	var top := feet + Vector3.UP * (wearer.visual_height + HeadTop.height(wearer))
+	# 跳起來的動作頭會後仰、抬得比站直高：離地之後金冠跟著真正的頭走，才不會擋在臉前面、被頭穿過去。
+	top = top.lerp(to_local(HeadTop.point(wearer)), HeadTop.air(wearer))
+	_crown.position = top + Vector3.UP * (CROWN_LIFT + BOB * sin(_age * 3.0))
 	_crown.rotation.y = _age * TAU * TURNS_PER_SECOND
 
 
