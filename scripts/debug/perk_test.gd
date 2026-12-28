@@ -418,8 +418,8 @@ func _test_stat_cards() -> void:
 		_check([foe.stats.slash_charges, foe.stats.slash_charge_time, foe.stats.slash_radius] == base, "%s：對手的跳斬沒變" % [cards])
 	var want := {
 		"[]": [base[0], 100, 100, base[0]], str([&"combo_quick"]): [base[0], 65, 100, base[0]], str([&"combo_store"]): [base[0] + 1, 100, 100, base[0] + 1],
-		str([&"combo_four"]): [4, 100, 100, 4], str([&"combo_store", &"combo_four"]): [5, 100, 100, 5], str([&"risk_giant"]): [1, 100, 135, 1],
-		str([&"combo_quick", &"risk_giant"]): [1, 65, 135, 1],
+		str([&"combo_four"]): [4, 100, 100, 4], str([&"combo_store", &"combo_four"]): [5, 100, 100, 5], str([&"risk_giant"]): [1, 100, 125, 1],
+		str([&"combo_quick", &"risk_giant"]): [1, 65, 125, 1],
 	}
 	for key: String in want:
 		_check(rows[key] == want[key], "%s：存幾跳、回多快（％）、圈多大（％）、手上幾格 %s" % [key, rows[key]])

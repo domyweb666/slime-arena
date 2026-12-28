@@ -373,6 +373,12 @@ func _test_every_station() -> void:
 		for i in entry["elites"].size():
 			ok = ok and foes[i].elite_id == entry["elites"][i] and foes[i].signature != null
 		_check(ok, "%s（第 %d 站）：%.0f 公尺、%d 個人、對手與規則照資料表" % [entry["name"], entry["step"], size, entry["fighters"]])
+		if entry.has("foe_damage"):
+			# 沒打折時各種對手的跳斬多痛（大塊頭、瘦猴自己的數字在 big_kind.gd、monkey_kind.gd）。
+			var usual: Dictionary[StringName, int] = {&"recruit": Cfg.data.slash_damage, &"big": 60, &"monkey": 32}
+			var scale: float = entry["foe_damage"]
+			_check(foes.all(func(foe: SlimeCharacter) -> bool: return foe.stats.slash_damage == roundi(usual[foe.kind.id] * scale)) and gm.player.stats.slash_damage == RunData.player_stats().slash_damage,
+				"%s：對手的跳斬只有 %.1f 倍痛（%s），玩家的沒變" % [entry["name"], scale, foes.map(func(foe: SlimeCharacter) -> int: return foe.stats.slash_damage)])
 		var leader: SlimeCharacter = foes[0]
 		var hp: int = RunData.kind(leader.kind.id)["hp"]
 		if hp > 0:

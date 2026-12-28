@@ -39,13 +39,17 @@ const VENUES: Array[Dictionary] = [
 ## elites 照 MatchRules.elites（頭目、帶隊的人的體型、造型、招式走原本那套），排在 kinds 的最前面幾個；allied 是對手全部同一隊；
 ## helmets 贏了多拿幾個；rare 三選一保證一張稀有以上；hard 是硬仗（路線圖上要看得出來）；
 ## zone_pace 是縮圈時間乘幾倍；difficulty 是電腦多強。
-## 有才寫的：heal 打贏補多少（沒寫是 WIN_HEAL）；boon 打贏不選牌、改選跳斬的強化；waves 圍攻每一波是 kinds 的哪幾格。
-## 前 4 站是第一段量好的，數字不准動。
+## 有才寫的：heal 打贏補多少（沒寫是 WIN_HEAL）；boon 打贏不選牌、改選跳斬的強化；waves 圍攻每一波是 kinds 的哪幾格；
+## foe_damage 這一站對手的跳斬只有幾成痛（RunMatch.soften_foes）。
+## 前 4 站的人數、血、縮圈是第一段量好的，不准動（route 測試會比）。
 const STATIONS: Array[Dictionary] = [
 	{
 		"id": &"sand", "step": 1, "lane": 0, "venue": &"sand", "kind": StationKind.FIGHT, "name": "沙坑", "line": "沒有特別規則",
 		"fighters": 3, "opponent_hp": 100, "hazards": [], "kinds": [&"recruit", &"recruit"], "elites": [], "allied": false,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.4, "difficulty": MatchSetup.Difficulty.EASY,
+		# 對手的跳斬打 7 折、打贏補滿（整趟連打，每批 100 趟）：打 7 折這一站過關 88% 變 96%。殘血（不到 100 滴）進第 2 站的人只有一半過，
+		# 滿血進去的 84%；補滿之後第 2 站過關 77% 變 85%。第 2 站自己也打 7 折試過，滿血進場的人 83% 與 84%，量不出差別，沒留。
+		"foe_damage": 0.7, "heal": 1.0,
 	},
 	{
 		"id": &"spikes", "step": 2, "lane": 0, "venue": &"sand", "kind": StationKind.FIGHT, "name": "尖刺牆", "line": "撞上牆會扣血，你也一樣",
@@ -129,7 +133,9 @@ const STATIONS: Array[Dictionary] = [
 		"id": &"boss_wall", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "鐵牆", "line": "正面砸會被彈開，跳到他背後砸",
 		# 整趟連打量到走到這裡的人平均還有 147 滴血、五張牌加一個強化，照這個進場狀態量（代打，各 80 場）：
 		# 原本帶炸彈兵加新兵、小兵打 6 折、盾擊 20 是 85%；改成三個新兵（血 130、不打折）、盾擊 30 是 45%，一場 39 秒。
-		"fighters": 5, "opponent_hp": 130, "hazards": [], "kinds": [&"wall", &"recruit", &"recruit", &"recruit"], "elites": ["wall"], "allied": true,
+		# 整趟裡他比單站難打很多（走到這裡的人牌比較少）：14 場只贏 1 場。新兵血 130 改 100（兩下倒；110 還是三下，單站 44%、100 是 42%，代打量不出差別），
+		# 新兵跳斬再打 7 折（WallKind）之後整趟 17 場贏 10 場。
+		"fighters": 5, "opponent_hp": 100, "hazards": [], "kinds": [&"wall", &"recruit", &"recruit", &"recruit"], "elites": ["wall"], "allied": true,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.HARD,
 	},
 	{
@@ -141,7 +147,8 @@ const STATIONS: Array[Dictionary] = [
 	{
 		"id": &"boss_champion", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "冠軍", "line": "震波來了就跳起來",
 		# 同上的進場狀態：原本新兵血 90、打 6 折、招式打七折是 65%；新兵血 130、不打折、招式不打折（每跳 28、震波 22）是 44%，一場 36 秒。
-		"fighters": 4, "opponent_hp": 130, "hazards": [], "kinds": [&"champion", &"recruit", &"recruit"], "elites": ["champion"], "allied": true,
+		# 整趟裡 32 場只贏 8 場。新兵血 130 改 100、新兵跳斬打 8 折（ChampionKind）之後整趟 7 場贏 6 場，場數太少，可能鬆過頭，要再單獨量。
+		"fighters": 4, "opponent_hp": 100, "hazards": [], "kinds": [&"champion", &"recruit", &"recruit"], "elites": ["champion"], "allied": true,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 ]
@@ -184,7 +191,7 @@ const PERKS: Array[Dictionary] = [
 	{"id": &"risk_outside", "name": "圈外回血", "line": "站在圈外砸中人，回 15 血", "school": &"risk", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"risk_feast", "name": "打倒回血", "line": "每打倒一個人回 15 血", "school": &"risk", "rarity": Rarity.COMMON, "ready": true},
 	{"id": &"risk_last", "name": "擋下致命一擊", "line": "會倒下的那一下不算，一場一次", "school": &"risk", "rarity": Rarity.RARE, "ready": true},
-	{"id": &"risk_giant", "name": "超大一跳", "line": "砸的圈大三成多，只存一跳，砸中不還", "school": &"risk", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"combo_store", &"combo_four"]},
+	{"id": &"risk_giant", "name": "超大一跳", "line": "砸的圈大兩成半，只存一跳，砸中不還", "school": &"risk", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"combo_store", &"combo_four"]},
 ]
 
 ## 跳斬的強化：就是原本的五本技能書（SkillBook），打贏瘋牛後抽三個擺出來選一個，這一趟帶著，一次只帶一個。
@@ -202,7 +209,7 @@ const BOONS: Array[Dictionary] = [
 ]
 
 ## 對手：hp 是 0 就用那一站的 opponent_hp（帶隊的人再乘 EliteData 的倍率）。行為腳本在 EnemyKind.BEHAVIORS。boss 是頭目。
-## net 之後七種是第二段的：腳本還是空的（照新兵打，帶隊的人與頭目先用舊聯賽的招式頂著）。
+## net 之後七種是第二段的，腳本都寫好了（scripts/run/kinds/）：帶隊的人沿用聯賽的招式，三個頭目換成頭目版那一支（BossKind）。
 const KINDS: Array[Dictionary] = [
 	{"id": &"recruit", "name": "新兵", "line": "只會普通跳斬", "hp": 0},
 	{"id": &"shield", "name": "盾兵", "line": "正面砸不動，砸他背後", "hp": 90},

@@ -762,6 +762,9 @@ func _ready() -> void:
 		if not _run_move.is_empty() and not character.elite_id.is_empty():
 			character.signature.data = character.signature.data.duplicate()
 			character.signature.data.merge(_run_move, true)
+		if not _run_station.is_empty() and character == _chars[0]:
+			# 遊戲裡是 RunMatch.setup 做的，模擬沒有 RunMatch。
+			RunMatch.soften_foes(_run_station, character)
 		_prev_hp.append(character.health.ratio())
 		_kills.append(0)
 		_deaths.append(0)

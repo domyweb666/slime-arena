@@ -7,7 +7,7 @@ extends EnemyKind
 const HALF := 0.5
 const SLASH_DAMAGE := 25
 ## 他的小兵跳斬是平常的幾成痛。原本打 6 折（三個打一個，照平常的三下就倒）；整趟連打量到走到第 8 站的人幾乎滿血（平均 147 滴），
-## 6 折時三個頭目是 65～85%，所以收回折扣（各站量到的數字寫在 RunData 那一站）。
+## 6 折時三個頭目是 65～85%，所以收回折扣（各站量到的數字寫在 RunData 那一站）。鐵牆、冠軍後來各自再打折（_helper_damage）。
 const HELPER_DAMAGE := 1.0
 ## 換招那一下停幾秒；停完最慢幾秒後出新招。
 const ROAR_TIME := 1.0
@@ -86,6 +86,11 @@ func _slash_damage() -> int:
 	return SLASH_DAMAGE
 
 
+## 他的小兵跳斬是平常的幾成痛。
+func _helper_damage() -> float:
+	return HELPER_DAMAGE
+
+
 # ---------- 共用 ----------
 
 ## 開打第一幀做一次（begin 的時候小兵還沒進場）。
@@ -94,7 +99,7 @@ func _tame_helpers() -> void:
 		return
 	_helpers_ready = true
 	for other in helpers():
-		other.stats.slash_damage = roundi(other.stats.slash_damage * HELPER_DAMAGE)
+		other.stats.slash_damage = roundi(other.stats.slash_damage * _helper_damage())
 
 
 ## 跟他同一隊的小兵（倒下的也算）。

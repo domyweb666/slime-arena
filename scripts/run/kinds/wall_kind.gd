@@ -8,6 +8,8 @@ const CHANGES := {"damage": 30, "red": 0.6, "wait": Vector2(5.0, 7.0)}
 ## 他很重：被打飛、撞飛的距離只有平常的一半（不然靠撞牆的牌幾下就倒）。自己的跳斬比別的頭目痛，因為盾擊很少撞到人。
 const KNOCK_TAKEN := 0.5
 const WALL_SLASH := 35
+## 他的三個新兵跳斬打 7 折（另外兩個頭目的小兵不打折）：整趟連打 220 趟裡打到他 14 場只贏 1 場，倒下的那幾場大多是被新兵扣掉 100 滴以上。
+const WALL_HELPER_DAMAGE := 0.7
 ## 換招之後：盾最多舉 2 秒，舉滿 1 秒有人貼到面前就撞。
 const LATE_CHANGES := {"warn": 2.0, "hold_min": 1.0}
 
@@ -30,6 +32,10 @@ func _on_changed() -> void:
 
 func _slash_damage() -> int:
 	return WALL_SLASH
+
+
+func _helper_damage() -> float:
+	return WALL_HELPER_DAMAGE
 
 
 func knock_taken() -> float:

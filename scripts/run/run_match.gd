@@ -23,11 +23,24 @@ func setup(match_manager: MatchManager, player: SlimeCharacter, progress: RunPro
 	run = progress
 	station = RunData.station(progress.station)
 	_player = player
+	soften_foes(station, player)
 	match_manager.death_resolved.connect(_on_death_resolved)
 	match_manager.sudden_death_started.connect(func(_fighters) -> void: _hp_before_sudden = _player.health.hp)
 	# 勝負一定就記，不等決勝特寫播完：這時關掉遊戲也算數。
 	match_manager.decisive_kill.connect(func(_victim, _killer, winner: SlimeCharacter) -> void: _record(winner))
 	match_manager.match_ended.connect(_record)
+
+
+## 這一站有寫 foe_damage：場上除了 player 以外每個人的跳斬只有那麼多成痛。開打前做一次（對手都進場、各自的種類都套好之後）。
+## 模擬沒有 RunMatch，Sim 自己呼叫這一支。圍攻那一站的折扣另外在 Hazard 的 siege 裡（連招式一起折）。
+static func soften_foes(entry: Dictionary, player: SlimeCharacter) -> void:
+	if not entry.has("foe_damage"):
+		return
+	var scale: float = entry["foe_damage"]
+	for node in player.get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var foe := node as SlimeCharacter
+		if foe != player:
+			foe.stats.slash_damage = roundi(foe.stats.slash_damage * scale)
 
 
 ## 打到一半放棄這一趟：照倒下記，這一趟結束，打倒人的頭盔留著。勝負已經記了就不動。

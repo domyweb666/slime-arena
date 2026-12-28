@@ -19,9 +19,9 @@ const MIN_RED := 0.6
 const FRAME := 0.02
 ## 每個頭目：帶的小兵、血、自己的跳斬多痛、頭目版的招式、聯賽版的招式。
 const BOSSES: Dictionary[StringName, Dictionary] = {
-	&"wall": {"helpers": [&"recruit", &"recruit", &"recruit"], "hp": 420, "slash": 35, "move": Guard, "league": "res://scripts/elite/moves/guard_move.gd"},
-	&"spear": {"helpers": [&"monkey", &"recruit", &"recruit"], "hp": 420, "slash": 35, "move": Throw, "league": "res://scripts/elite/moves/spear_move.gd"},
-	&"champion": {"helpers": [&"recruit", &"recruit"], "hp": 400, "slash": 25, "move": Leap, "league": "res://scripts/elite/moves/champion_move.gd"},
+	&"wall": {"helpers": [&"recruit", &"recruit", &"recruit"], "helper_damage": 0.7, "hp": 420, "slash": 35, "move": Guard, "league": "res://scripts/elite/moves/guard_move.gd"},
+	&"spear": {"helpers": [&"monkey", &"recruit", &"recruit"], "helper_damage": 1.0, "hp": 420, "slash": 35, "move": Throw, "league": "res://scripts/elite/moves/spear_move.gd"},
+	&"champion": {"helpers": [&"recruit", &"recruit"], "helper_damage": 0.8, "hp": 400, "slash": 25, "move": Leap, "league": "res://scripts/elite/moves/champion_move.gd"},
 }
 
 var _passes := 0
@@ -91,8 +91,8 @@ func _test_station(id: StringName) -> void:
 	var tamed := true
 	for helper in _helpers:
 		var usual := 32 if helper.kind.id == &"monkey" else Cfg.data.slash_damage
-		tamed = tamed and helper.stats.slash_damage == roundi(usual * BossKind.HELPER_DAMAGE)
-	_check(tamed, "%s：小兵的跳斬是平常的 %.1f 倍（%s）" % [who, BossKind.HELPER_DAMAGE, _helpers.map(func(helper: SlimeCharacter) -> int: return helper.stats.slash_damage)])
+		tamed = tamed and helper.stats.slash_damage == roundi(usual * float(want["helper_damage"]))
+	_check(tamed, "%s：小兵的跳斬是平常的 %.1f 倍（%s）" % [who, want["helper_damage"], _helpers.map(func(helper: SlimeCharacter) -> int: return helper.stats.slash_damage)])
 	_check(RunData.loot_for(_boss) == RunData.LOOT_BOSS, "%s：打倒拿 %d 個頭盔" % [who, RunData.LOOT_BOSS])
 	_check(float(kind.move.data["warn"]) >= MIN_RED or float(kind.move.data.get("red", 0.0)) >= MIN_RED, "%s：第一個紅色警示至少 %.1f 秒" % [who, MIN_RED])
 
