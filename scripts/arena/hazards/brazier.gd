@@ -14,6 +14,8 @@ const FIRE_WALL_MARGIN := 0.6
 const FIRST_ANGLE_DEG := -90.0
 const COLLIDER_HEIGHT := 4.0
 const BOWL_HEIGHT := 0.95
+## 盆上那一撮火多高（公尺）：跟場邊的火把差不多大，遠遠就看得出這是火盆。
+const FLAME_TALL := 1.7
 const TIP_DEG := 82.0
 const TIP_TIME := 0.22
 const IRON := Color(0.2, 0.19, 0.2, 0.0)
@@ -29,7 +31,7 @@ class Bowl:
 	var standing := true
 	var body: Node3D
 	var wall: StaticBody3D
-	var flame: CPUParticles3D
+	var flame: MeshInstance3D
 
 
 var bowls: Array[Bowl] = []
@@ -140,7 +142,7 @@ func tip(bowl: Bowl, direction: Vector3, by: SlimeCharacter) -> void:
 	var way := Vector3(direction.x, 0.0, direction.z)
 	way = way.normalized() if way.length() > 0.05 else ArenaBounds.inward(bowl.at)
 	bowl.wall.collision_layer = 0
-	bowl.flame.emitting = false
+	bowl.flame.visible = false
 	# 往那個方向倒：繞著盆腳、垂直倒下去的那條軸轉。
 	var axis := Vector3.UP.cross(way).normalized()
 	var tween := bowl.body.create_tween()
@@ -173,7 +175,7 @@ func _build(bowl: Bowl) -> void:
 	bowl.body.name = "Bowl%d" % bowls.find(bowl)
 	bowl.body.position = bowl.at
 	bowl.body.add_child(made.instance("Model"))
-	bowl.flame = FirePatch.flames(BODY_RADIUS * 1.3, 10, 0.8, FirePatch.DANGER_FLAME)
+	bowl.flame = FirePatch.flame(FLAME_TALL, false, bowls.find(bowl))
 	bowl.flame.position.y = BOWL_HEIGHT
 	bowl.body.add_child(bowl.flame)
 	add_child(bowl.body)

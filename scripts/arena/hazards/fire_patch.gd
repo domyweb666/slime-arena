@@ -6,26 +6,40 @@ extends Node3D
 ## 被燒倒算 by 打倒的（by 是 null、或燒到 by 自己那一邊，就不算任何人的）。好幾片火疊在一起只算一片，不會加倍扣。
 ## 數字預設照 RunData.HAZARDS 的 brazier；要改就改 light() 回傳的那個節點的 damage、tick、grace。
 ## 電腦會把火當成不能踩的地方繞開、落點也不取在火裡（借 Hazard 那一套，跟場上的木桶一樣）。
-## 顏色：會燒到本機玩家的是紅邊紅火；本機玩家自己放、燒不到自己的是金邊黃火（紅色只給要躲的東西）。
+## 樣子：地上一整片填滿的橘色（沒有邊線，跟對手落點的紅圈分得開），上面站著幾撮會動的火苗（跟場邊火把同一支著色器）。
+## 顏色：會燒到本機玩家的是橘紅的火；本機玩家自己放、燒不到自己的是金邊黃火（紅色只給要躲的東西）。
 
 const GROUP := &"fire_patches"
-const CHIPS_PATH := "res://assets/flat/vfx/chips/chips.png"
-## 燒完之後火苗多久散光。
+## 火苗跟場邊的火把同一套：一片面向鏡頭的光，火舌用雜訊往上捲（assets/arena/arena_loader.gd 的 _light_fire）。
+const FLAME_SHADER := preload("res://shaders/style2/fire.gdshader")
+const FLAME_NOISE := "res://assets/arena/style2/dirt.png"
+## 自己放的火：把那支著色器裡火舌的三個顏色換成偏金黃的（直接從原本那支改出來，原本的改了這裡會跟著改）。
+const FLAME_COLORS := "vec3 flame = vec3(1.0, 0.20, 0.03) * smoothstep(0.02, 0.35, heat) + vec3(0.6, 0.62, 0.08) * smoothstep(0.28, 0.65, heat) + vec3(0.2, 0.5, 0.55) * smoothstep(0.62, 1.0, heat);"
+const OWN_FLAME_COLORS := "vec3 flame = vec3(1.0, 0.58, 0.02) * smoothstep(0.02, 0.35, heat) + vec3(0.42, 0.36, 0.12) * smoothstep(0.28, 0.65, heat) + vec3(0.2, 0.3, 0.45) * smoothstep(0.62, 1.0, heat);"
+## 火苗的材質一共只有這幾個（每個晃的節奏不一樣），所有的火共用，不會每放一片火就多幾個。
+const FLAME_SEEDS := 4
+## 燒完之後火苗多久縮掉。
 const FADE_TIME := 0.45
 const RING_HEIGHT := 0.04
-const DANGER_EDGE := EliteVfx.RED
-const DANGER_FILL := Color(1.0, 0.25, 0.04, 0.34)
-const DANGER_FLAME: Array[Color] = [Color(1.0, 0.86, 0.35), Color(1.0, 0.42, 0.08), Color(0.75, 0.08, 0.02, 0.0)]
+const DANGER_FILL := Color(1.0, 0.36, 0.03, 0.62)
 const OWN_EDGE := FlatPalette.GOLD
-const OWN_FILL := Color(1.0, 0.78, 0.2, 0.26)
-const OWN_FLAME: Array[Color] = [Color(1.0, 0.98, 0.75), Color(1.0, 0.8, 0.25), Color(0.9, 0.55, 0.1, 0.0)]
-## 每平方公尺幾片火苗、最少最多幾片。
-const FLAMES_PER_AREA := 3.2
-const FLAMES_MIN := 10
-const FLAMES_MAX := 56
+const OWN_FILL := Color(1.0, 0.78, 0.2, 0.42)
+## 一片火幾撮火苗：每平方公尺幾撮、最少最多幾撮（手機上每撮是一片半透明的大面，不能多）。
+const FLAMES_PER_AREA := 0.6
+const FLAMES_MIN := 3
+const FLAMES_MAX := 10
+## 火苗多高：半徑的幾倍，最矮最高幾公尺；每撮再照這個範圍有高有矮。
+const FLAME_TALL_RATIO := 0.95
+const FLAME_TALL_MIN := 1.1
+const FLAME_TALL_MAX := 2.1
+const FLAME_TALL_SPREAD := Vector2(0.75, 1.15)
+## 火苗最遠站到半徑的幾成（再外面火舌會伸出那一片地）。
+const FLAME_REACH := 0.78
 
 ## 每個人在火裡的狀況：[離下一次扣血還有幾秒, 上一次有火燒到他是第幾幀, 那一幀是哪一片火]。所有的火共用，疊在一起才不會加倍。
 static var _heat: Dictionary = {}
+static var _flame_materials: Dictionary[String, ShaderMaterial] = {}
+static var _own_flame_shader: Shader
 
 var radius := 0.0
 var time_left := 0.0
@@ -39,7 +53,7 @@ var grace: float = RunData.hazard(&"brazier")["grace"]
 var burns := 0
 
 var _ring: GroundRing
-var _flames: CPUParticles3D
+var _flames: Node3D
 var _spot: CrowdBarrelSpot
 var _age := 0.0
 
@@ -67,59 +81,40 @@ static func burning_at(tree: SceneTree, point: Vector3) -> bool:
 	return false
 
 
-## 一撮往上竄的火苗（火盆上那一小撮也用這個）。寬 width 公尺的圓裡冒出來，amount 片，tall 是竄多高的倍數。
-static func flames(width: float, amount: int, tall: float, colors: Array[Color]) -> CPUParticles3D:
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.vertex_color_use_as_albedo = true
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	material.billboard_keep_scale = true
-	if ResourceLoader.exists(CHIPS_PATH):
-		material.albedo_texture = load(CHIPS_PATH) as Texture2D
-		material.particles_anim_h_frames = 2
-		material.particles_anim_v_frames = 2
-		material.particles_anim_loop = false
-	else:
-		push_error("FirePatch：火苗的圖讀不到：%s，先用方塊頂著" % CHIPS_PATH)
+## 一撮往上竄的火苗（火盆上那一撮也用這個）：tall 公尺高，腳在節點的原點。own 是本機玩家自己放的（偏金黃）。
+## which 選第幾個材質（晃的節奏不一樣），隨便給，會自己繞回來。
+static func flame(tall: float, own := false, which := 0) -> MeshInstance3D:
+	assert(tall > 0.0, "火苗的高度要大於 0：%.2f" % tall)
 	var quad := QuadMesh.new()
-	quad.size = Vector2(0.5, 0.7)
-	quad.material = material
-	var shrink := Curve.new()
-	shrink.add_point(Vector2(0.0, 0.55))
-	shrink.add_point(Vector2(0.25, 1.0))
-	shrink.add_point(Vector2(1.0, 0.15))
-	var ramp := Gradient.new()
-	ramp.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-	ramp.colors = PackedColorArray(colors)
-	var particles := CPUParticles3D.new()
-	particles.name = "Flames"
-	particles.mesh = quad
-	particles.amount = amount
-	particles.lifetime = 0.6
-	particles.randomness = 0.5
-	particles.lifetime_randomness = 0.35
-	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
-	particles.emission_ring_axis = Vector3.UP
-	particles.emission_ring_height = 0.05
-	particles.emission_ring_radius = width * 0.5
-	particles.emission_ring_inner_radius = 0.0
-	particles.direction = Vector3.UP
-	particles.spread = 14.0
-	particles.gravity = Vector3(0.0, 2.5, 0.0)
-	particles.initial_velocity_min = 1.1 * tall
-	particles.initial_velocity_max = 2.4 * tall
-	particles.angle_min = -25.0
-	particles.angle_max = 25.0
-	particles.anim_offset_min = 0.0
-	particles.anim_offset_max = 1.0
-	particles.scale_amount_min = 0.7
-	particles.scale_amount_max = 1.5
-	particles.scale_amount_curve = shrink
-	particles.color_ramp = ramp
-	particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return particles
+	quad.size = Vector2(tall, tall) * 1.35
+	quad.center_offset = Vector3(0.0, quad.size.y * 0.3, 0.0)
+	var made := MeshInstance3D.new()
+	made.name = "Flame"
+	made.mesh = quad
+	made.material_override = _flame_material(own, posmod(which, FLAME_SEEDS))
+	made.extra_cull_margin = quad.size.y
+	made.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return made
+
+
+static func _flame_material(own: bool, which: int) -> ShaderMaterial:
+	var key := "%s%d" % ["own" if own else "danger", which]
+	if not _flame_materials.has(key):
+		assert(ResourceLoader.exists(FLAME_NOISE), "FirePatch：火苗的雜訊圖讀不到：%s" % FLAME_NOISE)
+		var material := ShaderMaterial.new()
+		material.shader = _own_shader() if own else FLAME_SHADER
+		material.set_shader_parameter(&"noise_tex", load(FLAME_NOISE))
+		material.set_shader_parameter(&"seed", 1.7 * which + (0.9 if own else 0.0))
+		_flame_materials[key] = material
+	return _flame_materials[key]
+
+
+static func _own_shader() -> Shader:
+	if _own_flame_shader == null:
+		_own_flame_shader = Shader.new()
+		_own_flame_shader.code = FLAME_SHADER.code.replace(FLAME_COLORS, OWN_FLAME_COLORS)
+		assert(_own_flame_shader.code != FLAME_SHADER.code, "火的著色器裡找不到火舌顏色那一行，自己放的火換不了顏色")
+	return _own_flame_shader
 
 
 func _ready() -> void:
@@ -135,11 +130,22 @@ func _ready() -> void:
 	_ring.name = "Ring"
 	_ring.position.y = RING_HEIGHT
 	_ring.set_radius(radius)
-	_ring.set_ring_width(0.07)
-	_ring.set_colors(OWN_EDGE if own else DANGER_EDGE, OWN_FILL if own else DANGER_FILL)
+	# 會燒到人的那一種沒有邊線，整片填滿：紅色的圈線留給「對手要砸下來」的預告。
+	_ring.set_ring_width(0.07 if own else 0.0)
+	_ring.set_colors(OWN_EDGE, OWN_FILL if own else DANGER_FILL)
 	add_child(_ring)
-	_flames = flames(radius * 1.8, clampi(roundi(PI * radius * radius * FLAMES_PER_AREA), FLAMES_MIN, FLAMES_MAX), 1.0, OWN_FLAME if own else DANGER_FLAME)
+	_flames = Node3D.new()
+	_flames.name = "Flames"
 	add_child(_flames)
+	# 火苗照向日葵的排法從中間往外擺，整片都有、不會擠在一起；高矮照位置錯開。
+	var count := clampi(roundi(PI * radius * radius * FLAMES_PER_AREA), FLAMES_MIN, FLAMES_MAX)
+	var tall := clampf(radius * FLAME_TALL_RATIO, FLAME_TALL_MIN, FLAME_TALL_MAX)
+	for i in count:
+		var out := Vector3.RIGHT.rotated(Vector3.UP, i * 2.4) * (radius * FLAME_REACH * sqrt((i + 0.5) / count))
+		var one := flame(tall * lerpf(FLAME_TALL_SPREAD.y, FLAME_TALL_SPREAD.x, fposmod(i * 0.618, 1.0)), own, i)
+		one.position = out
+		_flames.add_child(one)
+	_flames.scale = Vector3.ONE * 0.01
 	_spot = CrowdBarrelSpot.new()
 	_spot.name = "Spot"
 	_spot.radius = radius
@@ -164,6 +170,7 @@ func _process(delta: float) -> void:
 	time_left -= delta
 	# 剛點起來從中間燒開，快燒完時一閃一閃。
 	_ring.set_radius(radius * minf(_age / 0.18, 1.0))
+	_flames.scale = Vector3.ONE * clampf(_age / 0.18, 0.01, 1.0)
 	_ring.set_opacity(1.0 if time_left > 1.0 or fmod(time_left * 6.0, 1.0) < 0.6 else 0.45)
 	if time_left <= 0.0:
 		_go_out()
@@ -217,11 +224,10 @@ func _burn(character: SlimeCharacter) -> void:
 
 func _go_out() -> void:
 	time_left = 0.0
-	_flames.emitting = false
 	_spot.remove_from_group(Hazard.GROUP)
 	var tween := create_tween()
 	tween.tween_method(_ring.set_opacity, 0.45, 0.0, FADE_TIME)
-	tween.tween_interval(_flames.lifetime)
+	tween.parallel().tween_property(_flames, ^"scale", Vector3(1.0, 0.01, 1.0), FADE_TIME)
 	tween.tween_callback(queue_free)
 
 
