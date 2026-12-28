@@ -216,12 +216,17 @@ func _test_road() -> void:
 	# 第 8 站：倒下不放慶祝，也不給「自由了」。
 	var last: Dictionary = run.lineup(8)[0]
 	var kept := _bytes(RunProgress.TEST_PATH)
+	# 這一場固定帶著「擋下致命一擊」（牌照種子抽，三趟大約一趟會抽到；以前抽到的那幾趟就卡在這裡）：第一下被擋掉、補第二下才倒，結算一樣要出得來。
+	# 加在 kept 之後，下面讀回去的那份存檔沒有這張。
+	if not &"risk_last" in run.perks:
+		run.perks.append(&"risk_last")
 	run.enter(last["id"])
 	await _open(MATCH)
 	gm = await _match()
 	shown = [false]
 	gm.hud._result.visibility_changed.connect(func() -> void: shown[0] = true)
 	_take_down(gm.player, gm.characters[1])
+	_check(gm.player.perks.triggers.get(&"risk_last", 0) == 1 and not gm.player.is_alive(), "第 8 站帶著「擋下致命一擊」：第一下被擋掉，補第二下才倒")
 	await _screen()
 	_check(not shown[0] and run.state == State.RESULT and not run.won and not AchievementProgress.load_saved().has("free"), "第 8 站倒下：不放慶祝，直接結算，沒有「自由了」")
 	# 回到進第 8 站之前，這次打贏。
@@ -300,6 +305,11 @@ func _fresh_shown(screen: RunScreen) -> Array[String]:
 func _take_down(victim: SlimeCharacter, by: SlimeCharacter) -> void:
 	victim.invuln_left = 0.0
 	victim.receive_hit(by, victim.health.max_hp, Vector3.RIGHT)
+	# 手上有「擋下致命一擊」的人第一下不算，再補一下（這一趟的牌是照種子抽的，三趟大約有一趟會抽到）。
+	if victim.is_alive():
+		victim.receive_hit(by, victim.health.max_hp, Vector3.RIGHT)
+	if victim.is_alive():
+		_check(false, "打不倒%s（補了第二下還站著）" % victim.display_name)
 
 
 func _win(gm: GameManager) -> void:
