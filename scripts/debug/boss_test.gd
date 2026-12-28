@@ -165,19 +165,10 @@ func _test_team(id: StringName) -> void:
 	_check(first_move >= 0.0 and first_move <= FIRST_MOVE_BY, "%s：頭目的招式排得到，第一次在第 %.1f 秒（最晚第 %.1f 秒）" % [who, first_move, FIRST_MOVE_BY])
 
 
-## 這個人現在的出手打不打得到玩家。瞄準、招式的警示與出招、瘦猴兩下之間都算；已經跳出去的看落點圈罩不罩得到玩家
-## （寬限跟電腦判斷要不要閃同一個算法）。原本是數 TeamTurns.is_attacking 的人數，可是獵人的矛連自己人也射得中，
-## 小兵會往旁邊跳開躲矛：那一跳照樣佔名額，落點卻在四公尺外、傷不到玩家，量測裡超過兩個的每一次都是這種跳開。
+## 這個人現在的出手打不打得到玩家（TeamTurns.threatens，kind_test 也用同一個算法）。原本是數 TeamTurns.is_attacking 的人數，
+## 可是獵人的矛連自己人也射得中，小兵會往旁邊跳開躲矛：那一跳照樣佔名額，落點卻在四公尺外、傷不到玩家，量測裡超過兩個的每一次都是這種跳開。
 func _threatens_me(foe: SlimeCharacter) -> bool:
-	if not foe.is_alive() or not TeamTurns.is_attacking(foe):
-		return false
-	if not foe.slash.is_casting():
-		return true
-	var margin := Cfg.data.slash_hit_leniency + AIController.DODGE_MARGIN
-	var area := foe.slash.cast_area()
-	if area != null:
-		return area.contains(_me.global_position, margin)
-	return _me.flat_distance_to(foe.slash.cast_target) < foe.slash.cast_radius() + margin
+	return TeamTurns.threatens(foe, _me)
 
 
 ## 聯賽的同一個人還是原本那一支招式、原本的數字。

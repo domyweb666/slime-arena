@@ -331,7 +331,7 @@ func _test_bull_rush() -> void:
 	_check(farthest < 5.0 and charge.dizzy and charge.phase_length == 2.5, "瘋牛：縮圈後不衝出圈，一樣暈（最遠 %.1f）" % farthest)
 
 
-## 三個人都盯玩家，同時出招的最多兩個。
+## 三個人都盯玩家，同時打得到玩家的最多兩個。
 func _test_bull_team() -> void:
 	await _open_boss()
 	await _watch_team("瘋牛")
@@ -343,6 +343,10 @@ func _test_mixed_team() -> void:
 	await _watch_team("混合隊")
 
 
+## 數的是打得到玩家的人（TeamTurns.threatens，跟 boss_test 同一個算法），不是 TeamTurns.is_attacking 的人數：
+## 瘋牛的衝撞連自己人也撞得到，紅區一亮兩個小兵會跳開躲，那一跳照樣佔名額，落點卻離玩家六、七公尺。
+## turns_probe 量瘋牛站 20 個種子各 40 秒：is_attacking 數到 3 的有 2 場，都是「衝撞警示加兩個小兵跳開」，
+## 那之後 3 秒玩家只被瘋牛撞到一下；只數打得到玩家的，20 場最大值都是 2。
 func _watch_team(who: String) -> void:
 	_me.health.max_hp = 99999
 	_me.health.hp = 99999
@@ -353,12 +357,12 @@ func _watch_team(who: String) -> void:
 	var most := 0
 	var fought: Dictionary[SlimeCharacter, bool] = {}
 	for i in 60 * 40:
-		var busy := _foes.filter(TeamTurns.is_attacking)
+		var busy := _foes.filter(func(foe: SlimeCharacter) -> bool: return TeamTurns.threatens(foe, _me))
 		most = maxi(most, busy.size())
 		for foe: SlimeCharacter in busy:
 			fought[foe] = true
 		await get_tree().process_frame
-	_check(most == 2, "%s：40 秒裡同時出招最多 2 個（量到 %d）" % [who, most])
+	_check(most == 2, "%s：40 秒裡同時打得到玩家的最多 2 個（量到 %d）" % [who, most])
 	_check(fought.size() == 3, "%s：三個人都有出招" % who)
 
 

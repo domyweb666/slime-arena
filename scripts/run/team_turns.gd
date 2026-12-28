@@ -91,3 +91,18 @@ static func is_attacking(who: SlimeCharacter) -> bool:
 	if who.slash.is_aiming or who.slash.is_casting() or (who.signature != null and who.signature.is_threatening()):
 		return true
 	return who.kind != null and who.kind.get(&"_next_leap") == true
+
+
+## 這個人現在的出手打不打得到 victim（測試與量測數「同時幾個人在打他」用）：瞄準、招式的警示與出招、瘦猴兩下之間都算；
+## 已經跳出去的看落點圈罩不罩得到他，寬限跟電腦判斷要不要閃同一個算法。
+## 只數 is_attacking 會多算：頭目的招式連自己人也打得到（獵人的矛、瘋牛的衝撞），小兵會跳開躲，那一跳照樣佔名額，落點卻在好幾公尺外。
+static func threatens(who: SlimeCharacter, victim: SlimeCharacter) -> bool:
+	if not who.is_alive() or not is_attacking(who):
+		return false
+	if not who.slash.is_casting():
+		return true
+	var margin := Cfg.data.slash_hit_leniency + AIController.DODGE_MARGIN
+	var area := who.slash.cast_area()
+	if area != null:
+		return area.contains(victim.global_position, margin)
+	return victim.flat_distance_to(who.slash.cast_target) < who.slash.cast_radius() + margin

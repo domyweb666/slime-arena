@@ -6,7 +6,7 @@ extends Node
 ##   godot --headless --fixed-fps 60 --path . res://scenes/debug/TurnsProbe.tscn -- --autotest-turns --tp-boss=wall --tp-seeds=20 --tp-out=wall
 ## 代打（--tp-live，跟 sim.gd 的參數一起下）：場次、代打玩家、種子都照 sim.gd，這支只在旁邊看，每場從頭看到結束。
 ##   godot --headless --fixed-fps 60 --path . res://scenes/debug/TurnsProbe.tscn -- --autotest-turns --tp-live --tp-out=wall_live --sim --sim-matches=40 --sim-run=boss_wall
-## --tp-boss=wall|spear|champion（站樁用，不寫就三個都打）、--tp-seeds=幾個種子（預設 20）、--tp-seed-from=從第幾號種子（預設 1）、
+## --tp-boss=wall|spear|champion|bull（站樁用，不寫就打第 8 站那三個；bull 是第 4 站的瘋牛，擺法跟 kind_test 的「三個人輪流上」一樣：大家站出生點）、--tp-seeds=幾個種子（預設 20）、--tp-seed-from=從第幾號種子（預設 1）、
 ## --tp-seconds=每場看幾秒（預設 30；代打時是「前幾秒」的那個幾秒）、--tp-out=名字（結果寫到 .autotest/tp_<名字>.json，一場一列）。
 
 const FLAG := "--autotest-turns"
@@ -15,10 +15,13 @@ const VALUE_FLAGS: Array[String] = ["--tp-boss", "--tp-seeds", "--tp-seed-from",
 const MATCH := "res://scenes/main/Main.tscn"
 const OUT_DIR := "res://.autotest/"
 const BOSSES: Array[StringName] = [&"wall", &"spear", &"champion"]
+## 第 4 站的瘋牛：要指名才打（--tp-boss=bull），站的 id 不是 boss_ 開頭。
+const BULL := &"bull"
+const BULL_STATION := &"boss"
+## 超過兩個人之後幾秒內，玩家實際被幾個不同的人打到、扣幾滴（每段細節都附）。
+const AFTERMATH := 3.0
 ## 一場最多記幾段「超過兩個人」的細節（次數照算，細節只留前幾段）。
 const EPISODES_KEPT := 12
-## 跳出去的那一下，落點圈再多算這麼寬還罩得到玩家，才算在打玩家（跟電腦判斷要不要閃同一個算法）。
-const REACH_MARGIN := AIController.DODGE_MARGIN
 
 var _live := false
 var _bosses: Array[StringName] = []
@@ -73,7 +76,7 @@ func _read(arguments: PackedStringArray) -> bool:
 			return false
 		match flag:
 			"--tp-boss":
-				if not StringName(value) in BOSSES:
+				if not StringName(value) in BOSSES and StringName(value) != BULL:
 					return false
 				_bosses.assign([StringName(value)])
 			"--tp-seeds":
@@ -103,7 +106,7 @@ func _run() -> void:
 
 func _stand_match(id: StringName, match_seed: int) -> void:
 	seed(match_seed)
-	var entry := RunData.station(StringName("boss_%s" % id))
+	var entry := RunData.station(BULL_STATION if id == BULL else StringName("boss_%s" % id))
 	RunProgress.forget()
 	var run := RunProgress.current()
 	run.station = entry["id"]
@@ -132,10 +135,11 @@ func _stand_match(id: StringName, match_seed: int) -> void:
 	var me := gm.player
 	me.health.max_hp = 99999
 	me.health.hp = 99999
-	_place(gm.characters[1], Vector3(-4, 0, 0), Vector3.RIGHT)
-	_place(gm.characters[2], Vector3(0, 0, 5), Vector3.BACK)
-	_place(gm.characters[3], Vector3(0, 0, -5), Vector3.FORWARD)
-	me.stand_at(Vector3(3, 0, 0), Vector3(3, 0, 0) + Vector3.LEFT)
+	if id != BULL:
+		_place(gm.characters[1], Vector3(-4, 0, 0), Vector3.RIGHT)
+		_place(gm.characters[2], Vector3(0, 0, 5), Vector3.BACK)
+		_place(gm.characters[3], Vector3(0, 0, -5), Vector3.FORWARD)
+		me.stand_at(Vector3(3, 0, 0), Vector3(3, 0, 0) + Vector3.LEFT)
 	_begin_row(gm, {"boss": String(id), "seed": match_seed, "mode": "stand"})
 	while _clock < _seconds:
 		await get_tree().process_frame
@@ -217,6 +221,15 @@ func _end_row() -> void:
 	if _row.is_empty():
 		return
 	_row["length"] = snappedf(_clock, 0.01)
+	for episode: Dictionary in (_row["episodes"] as Array) + (_row["episodes_at_me"] as Array):
+		var by: Dictionary[String, bool] = {}
+		var lost := 0
+		for hit: Array in _row["hits"]:
+			if hit[0] >= episode["at"] and hit[0] <= episode["at"] + AFTERMATH:
+				by[hit[1]] = true
+				lost += hit[2]
+		episode["hit_by"] = by.keys()
+		episode["lost"] = lost
 	_row["player_hp_left"] = _me.health.hp if is_instance_valid(_me) else -1
 	print("[tp] %s 種子 %d：頭目第一次動作 %.1f 秒、第一招 %.1f 秒、招式 %d 次、跳斬 %d 次；同時出招最多 %d 個（已經出手的最多 %d 個），超過兩個 %d 次" % [
 		_row["boss"], _row["seed"], _row["first_any"], _row["first_move"], _row["moves"], _row["slashes"], _row["most"], _row["most_committed"], _row["over_times"],
@@ -268,15 +281,7 @@ func _sample(delta: float) -> void:
 
 ## 這個正在出招的人打不打得到玩家：頭目換招停著的那一下不算；已經跳出去的看落點圈罩不罩得到玩家現在的位置。
 func _can_hurt_me(foe: SlimeCharacter) -> bool:
-	if foe.signature != null and foe.signature.roaring:
-		return false
-	if not foe.slash.is_casting():
-		return true
-	var margin := Cfg.data.slash_hit_leniency + REACH_MARGIN
-	var area := foe.slash.cast_area()
-	if area != null:
-		return area.contains(_me.global_position, margin)
-	return _me.flat_distance_to(foe.slash.cast_target) < foe.slash.cast_radius() + margin
+	return not (foe.signature != null and foe.signature.roaring) and TeamTurns.threatens(foe, _me)
 
 
 func _ai_of(character: SlimeCharacter) -> AIController:
@@ -326,7 +331,7 @@ func _describe(foe: SlimeCharacter) -> String:
 		what = "%s（%s）" % ["起跳" if foe.state == SlimeCharacter.State.WINDUP else "空中", _jump_note.get(foe, "?")]
 	elif foe.kind != null and foe.kind.get(&"_next_leap") == true:
 		what = "兩下之間"
-	return "%s#%d %s" % [foe.kind.id if foe.kind != null else &"?", _gm.characters.find(foe), what]
+	return "%s#%d %s｜人離玩家 %.1f 公尺、%s" % [foe.kind.id if foe.kind != null else &"?", _gm.characters.find(foe), what, _me.flat_distance_to(foe.global_position), "打得到" if _can_hurt_me(foe) else "打不到"]
 
 
 func _on_slash_started(who: SlimeCharacter, at: Vector3) -> void:
