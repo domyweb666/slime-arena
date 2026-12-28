@@ -2,6 +2,7 @@ extends LaneMove
 ## 頭目獵人的矛。跟聯賽的獵人（spear_move.gd）一樣：丟矛、射中第一個人就拉到面前，矛插在地上要自己走過去拔。
 ## 不一樣的地方：連自己的小兵也射得中、拉得走（躲在小兵後面有用）；
 ## 換招之後（mad）帶兩支矛，一次連丟兩支，第二支重新瞄準、重新亮紅條。兩支都插在地上等他拔，手上有一支就能再丟。
+## 紅條很窄，壓在羅馬場的馬賽克地板上原本幾乎看不到：這裡在 EliteVfx 的紅條底下再墊一層（深色的寬邊加一道濃紅），界線照樣是 EliteVfx 畫的那一條。
 
 ## 拉到離自己多遠、花幾秒。
 const PULL_GAP := 1.6
@@ -12,6 +13,12 @@ const PICK_DISTANCE := 1.0
 const NEXT_WARN := 0.6
 ## 手上沒矛的那段時間記成這麼長的限制，拿回一支就拿掉。
 const EMPTY_TIME := 3600.0
+## 紅條底下墊的那一層：離地多高（EliteVfx 的紅條是 0.09）、深色邊比紅條往外多寬、深色與濃紅的顏色。畫在 EliteVfx（4）下面。
+const UNDER_HEIGHT := 0.08
+const UNDER_GROW := 0.2
+const UNDER_INK := Color(0.13, 0.02, 0.02, 0.66)
+const UNDER_RED := Color(1.0, 0.1, 0.03, 0.5)
+const UNDER_PRIORITY := 3
 
 var mad := false
 ## 他現在要去拔的那一支插在哪（電腦往這裡走、地上的金圈畫在這裡）。
@@ -24,6 +31,8 @@ var throw := 0
 var _pick_time := 0.0
 ## 飛出去的那一支。
 var _flying: Node3D
+var _under: MeshInstance3D
+var _under_draw := ImmediateMesh.new()
 
 
 func _ready() -> void:
@@ -31,6 +40,21 @@ func _ready() -> void:
 	_flying = SpearShot.make_model(_character)
 	_flying.visible = false
 	add_child(_flying)
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	paint.disable_fog = true
+	paint.render_priority = UNDER_PRIORITY
+	_under = MeshInstance3D.new()
+	_under.name = "LaneUnder"
+	_under.mesh = _under_draw
+	_under.material_override = paint
+	_under.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_under.visible = false
+	add_child(_under)
 
 
 ## 矛連自己的小兵也射得中。
@@ -79,9 +103,31 @@ func tick(delta: float) -> void:
 			_pick_time = 0.0
 			_take_back(near)
 	_sync_limit()
+	_draw_under()
 	_flying.visible = phase == Phase.ACTIVE
 	if phase == Phase.ACTIVE:
 		SpearShot.place_model(_flying, area.origin + area.direction * front, area.direction, false)
+
+
+## 警示、矛在飛的時候，把紅條底下那一層照現在的紅條重畫；其他時候收起來。
+func _draw_under() -> void:
+	_under.visible = is_threatening() and area != null and area.length > 0.01
+	if not _under.visible:
+		return
+	var ahead := area.direction
+	var aside := Vector3(-ahead.z, 0.0, ahead.x)
+	var from := Vector3(area.origin.x, UNDER_HEIGHT, area.origin.z)
+	_under_draw.clear_surfaces()
+	_under_draw.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for layer: Array in [[UNDER_GROW, UNDER_INK], [0.0, UNDER_RED]]:
+		var grow: float = layer[0]
+		var wide := aside * (area.half_width + grow)
+		var near := from - ahead * grow
+		var far := from + ahead * (area.length + grow)
+		_under_draw.surface_set_color(layer[1])
+		for corner: Vector3 in [near - wide, near + wide, far + wide, near - wide, far + wide, far - wide]:
+			_under_draw.surface_add_vertex(corner)
+	_under_draw.surface_end()
 
 
 func reset() -> void:
