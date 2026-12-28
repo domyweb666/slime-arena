@@ -44,8 +44,10 @@ const FOUR_PANT_TIME := 0.5
 ## 越砸越痛：連續砸中，每一下多扣幾滴、最多疊幾層；打空歸零。
 const STREAK_STEP := 15
 const STREAK_MOST := 3
-## 再震一次：落地幾秒後、扣幾滴、打飛的距離是平常的幾成、圈是那一跳的幾成。
-## 代打在滾木站單帶（不帶 58%）：圈跟那一跳一樣大時扣 25 是 75%、扣 15 是 82%，扣幾滴沒差，強在把靠過來的人震開；圈縮成七成是 68%（多 10）。
+## 再震一次：砸中人的那一跳才震；落地幾秒後、扣幾滴、打飛的距離是平常的幾成、圈是那一跳的幾成。
+## 代打在滾木站單帶，原本每一跳都震：圈一樣大時扣 25 是 75%、扣 15 是 82%（那時不帶 58%），扣幾滴沒差，強在打空之後把靠過來的人震開；
+## 圈縮成七成還是 66%（不帶 50%，多 16），而且跟「吸過來」接得剛好（吸到腳邊 0.98 秒、震 1 秒），陷阱派四張一起帶 95%。
+## 改成砸中人才震（打空歸「吸過來」管）：單帶 49%（少 1）、四張一起 75%（多 25）。各 80 場。
 const ECHO_DELAY := 1.0
 const ECHO_DAMAGE := 25
 const ECHO_KNOCK_RATIO := 0.5
@@ -341,7 +343,7 @@ func _land_cards(center: Vector3, victims: Array[SlimeCharacter]) -> void:
 	if has(&"trap_fire") and _fire_from.is_finite():
 		_light_path(_fire_from, center)
 	_fire_from = Vector3.INF
-	if has(&"trap_echo"):
+	if has(&"trap_echo") and not missed:
 		var radius := _character.slash.cast_radius() * ECHO_RADIUS_RATIO
 		_echoes.append({"at": center, "radius": radius, "left": ECHO_DELAY})
 		PerkVfx.echo_mark(_character.get_parent(), center, radius, ECHO_DELAY)

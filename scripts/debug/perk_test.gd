@@ -497,6 +497,8 @@ func _test_echo() -> void:
 	# 平常被砸一下飛多遠，拿來比。
 	# 再震的圈是那一跳的七成（1.8 公尺的跳斬震 1.26 公尺）：c[3] 站在 2.1 公尺外，一樣大的圈震得到、七成的震不到。
 	var edge := center + Vector3(0, 0, 2.1)
+	# 砸中人的那一跳才震：這裡當成砸中了站在遠處的 c[2]（不真的扣他血）。
+	var hit: Array[SlimeCharacter] = [c[2]]
 	_setup(c[0], [], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5)})
 	c[1].receive_hit(c[0], 25, Vector3.RIGHT)
 	await _watch()
@@ -506,7 +508,7 @@ func _test_echo() -> void:
 		if how == 2:
 			c[1].perks.add(&"trap_echo")
 		c[0].slash.show_landing(1.8)
-		c[0].perks.on_landed(center, none)
+		c[0].perks.on_landed(center, hit)
 		await get_tree().create_timer(0.8).timeout
 		var early := _lost(c[1])
 		await get_tree().create_timer(0.4).timeout
@@ -516,17 +518,24 @@ func _test_echo() -> void:
 		if how == 1:
 			var moved := c[1].global_position.distance_to(spot)
 			_check(absf(moved / full - 0.5) < 0.12, "再震一次：打飛的距離是平常的一半（%.1f、平常 %.1f 公尺）" % [moved, full])
+	# 打空的那一跳不震。
+	_setup(c[0], [&"trap_echo"], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5)})
+	var echoed: int = c[0].perks.triggers.get(&"trap_echo", 0)
+	c[0].slash.show_landing(1.8)
+	c[0].perks.on_landed(center, none)
+	await get_tree().create_timer(1.2).timeout
+	_check(_lost(c[1]) == 0 and c[0].perks.triggers.get(&"trap_echo", 0) == echoed, "再震一次：打空的那一跳不震")
 	# 震倒算我打倒的；我先倒下就不震了。
 	_setup(c[0], [&"trap_echo"], {c[0]: Vector3(0, 0, -6), c[1]: spot, c[2]: Vector3(0, 0, 5)})
 	c[1].health.hp = 20
 	var downs := c[0].takedowns
 	c[0].slash.show_landing(1.8)
-	c[0].perks.on_landed(center, none)
+	c[0].perks.on_landed(center, hit)
 	await get_tree().create_timer(1.2).timeout
 	_check(not c[1].is_alive() and c[0].takedowns == downs + 1, "再震一次：震倒算出手的人打倒的")
 	c[2].perks.add(&"trap_echo")
 	c[2].slash.show_landing(1.8)
-	c[2].perks.on_landed(Vector3(0, 0, -6), none)
+	c[2].perks.on_landed(Vector3(0, 0, -6), [c[3]] as Array[SlimeCharacter])
 	_take_down(c[2], c[0])
 	await get_tree().create_timer(1.3).timeout
 	_check(_lost(c[0]) == 0, "再震一次：放的人先倒下就不震了")
