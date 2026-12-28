@@ -164,7 +164,7 @@ func _test_progress() -> void:
 	_check(again.state == RunProgress.State.RESULT and not again.won and again.left_mid_fight and again.choices().is_empty(), "打到一半關掉：回來這一趟已經結束（細節在 route 那一組測）")
 	run.save()
 	run.finish_fight(true, 60, 2, 2)
-	_check(run.state == RunProgress.State.PICK and run.hp == 60 + roundi(most * 0.15) and run.offer.size() == 3 and run.helmets == 2, "贏了：剩的血帶著、補 15%、三張牌、頭盔入袋")
+	_check(run.state == RunProgress.State.PICK and run.hp == 60 + roundi(most * RunData.WIN_HEAL) and run.offer.size() == 3 and run.helmets == 2, "贏了：剩的血帶著、補 30%、三張牌、頭盔入袋")
 	again = RunProgress.load_saved()
 	_check(again.state == RunProgress.State.PICK and again.offer == run.offer and again.hp == run.hp, "還沒選就關掉：同一組三張")
 	var other := RunData.PERKS.filter(func(e: Dictionary) -> bool: return not e["id"] in run.offer)[0]["id"] as StringName
@@ -244,7 +244,7 @@ func _test_full_run() -> void:
 
 	gm.player.health.hp = 70
 	screen = await _win(gm)
-	_check(run.hp == 70 + roundi(run.max_hp() * 0.15) and run.helmets == 2 and screen.page is RunPick, "贏了：不走舊的結算頁，直接到選牌；剩的血帶著")
+	_check(run.hp == 70 + roundi(run.max_hp() * RunData.WIN_HEAL) and run.helmets == 2 and screen.page is RunPick, "贏了：不走舊的結算頁，直接到選牌；剩的血帶著")
 	var card := run.offer[0]
 	await _take(screen, card, "第一張牌")
 	_check(screen.page is RunMap and run.perks == ([card] as Array[StringName]), "選完回路線圖")

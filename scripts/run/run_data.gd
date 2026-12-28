@@ -9,7 +9,8 @@ enum StationKind { FIGHT, REST, BOSS, SHOP, EVENT }
 enum Rarity { COMMON, RARE, LEGEND }
 
 ## 打贏一場補多少、休息補多少（占血量上限）。站上有寫 heal 的照站上的。
-const WIN_HEAL := 0.15
+## 打贏原本補 15%：整趟連打 100 趟，第 2 站只有 66% 的人過、走過瘋牛的 34%；改 30% 是 84%、42%（單站把進場血調高量不出差別，差在殘血進場的那些人）。
+const WIN_HEAL := 0.3
 const REST_HEAL := 0.4
 ## 頭盔：打倒一般對手、打倒頭目各拿幾個。
 const LOOT_NORMAL := 1
