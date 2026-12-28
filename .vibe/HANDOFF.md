@@ -13,21 +13,24 @@
 ## 角色風格與裝備系統（2026-12-28 下午更新）
 
 - **現況**：主角與七個角色（新兵、盾兵、矛兵、炸彈兵、大塊頭、瘦猴、瘋牛）的大頭卡通新造型都在遊戲裡。提交：主角 `da85850`、`ac1404b`；七個角色 `e9cb6db`；新兵、矛兵、炸彈兵換 Tripo 新臉 `ef6809a`；刀光第二版 `aec73e4`。都在 `work/road-1226`，沒 push、沒併 main
-- **正在做（多米 2026-12-28 選「照全套做」）**：頭放大 1.25 倍＋頭多抬 10 度、頭盔往後推＋只把臉打亮，鏡頭不動，八個角色都要。會話「Tripo 3D 角色對照」派的子代理在做，**工作區沒提交的 `assets/foes/`、`tools/art/`、`gladiator_team.gdshader`、`scripts/characters/` 改動就是它的，別還原、別另外派人重做**。樣張在 `design/臉更明顯-1228/`。改的地方：
-  - `tools/art/hero_v2/build.py`：`LIFT` 21 改 31、`fitted()` 加後仰、頭與頭盔頂點以頭骨為中心放大（做進模型，不要在遊戲裡放大骨頭，噴飛的盔會縮回去）、頂點色標出哪裡是臉
-  - `tools/art/shapes_v2/cast.json` 的「抬頭」與同資料夾 `build.py`
-  - `assets/gladiator/gladiator_team.gdshader` 照 `.autotest/faces/face.gdshader` 搬（`.autotest/` 不進版控，別清掉）
-  - 盾兵桶盔的眼縫是實心的，要加一對白眼睛（樣張沒做成功）
-  - `ragdoll.gd` 的頭可能要單獨加厚；殘影、頭像重烘，`gladiator_bake.gd` 取景拉遠
-  - 做完重跑整套測試、重錄 `design/角色接進遊戲-1228/5_實戰.mp4`
+- **臉更明顯做進遊戲了**（多米 2026-12-28 選「照全套做」，提交訊息「臉更明顯：八個角色的頭放大」）：頭 1.25 倍、多抬 10 度、頭盔往後推、臉打亮，數字在 `tools/art/motion/face.py`，倒地的頭厚度在 `NEW_LOOKS` 的 `head`。圖在 `design/臉更明顯-1228/` 的 `4_`～`7_`，主對話看過 4、5、7，6 沒看。七組測試全過（foekind 94、kind 51、ragdoll 182、elitelook 57、perk 375、skill 186、run 228）
 - **還沒處理**：第二段頭目鐵牆、獵人、冠軍，帶隊的陀螺、裂地、三連跳，還有網手，都還是舊模型。新造型多米沒看過，要先做樣張給他點頭
 - **換回舊造型**：`foe_look.gd` 的 `NEW_HERO`、`NEW_FOES` 改 `false`（試過）。每個角色的大小、武器長度、倒地厚度在 `NEW_LOOKS`
 - **怎麼重做**：主角與四個小兵看 `tools/art/hero_v2/README.md`（`build.py --who=`，新臉在 `newhead.py`）；大塊頭、瘦猴、瘋牛看 `tools/art/shapes_v2/README.md`。舊的 `big.glb`、`monkey.glb`、`bull.glb` 不能刪，重烘要讀。改完模型要重烘殘影與頭像：`GladiatorBake.tscn -- --bake --ghosts`、`--bake --only=名字`
 - **多米定案，別再重問**：風格 B 大頭卡通；裝備誇張；頭每隻不一樣；動作「很誇張」（砸地第 3 格起 0.55）；大塊頭、瘦猴、瘋牛用 Tripo 身體加我們的裝備；刀光要有
 - **花錢的**：Tripo 骨架 60 點額度用完別再送；fal 一張約 0.06 美元，要花先問。Canva 這個月 AI 額度用完，Codex 到 2027-01-12。Tripo 匯出的 GLB 有壓縮，要先用 Blender 5.3 解開（`design/頭部重做-1228/做法/render.py`）
-- **已知瑕疵**：矛兵、炸彈兵的鬍子跳起來和砸地時會插進身體（要改動作才根治）；砸地時臉被盔或木桶擋住；瘋牛趴著時臉有一部分在沙裡；主角趴著時披風硬挺挺浮著。手機效能沒量（一人約 9,400～11,800 面）
+- **已知瑕疵**：頭放大後，瘋牛的鬍子鬃毛在砸地、起跳時插進身體比以前多，主角起跳時手碰到頭也深一點；矛兵、炸彈兵的鬍子跳起來和砸地時會插進身體（要改動作才根治）；砸地時臉被盔或木桶擋住；瘋牛趴著時臉有一部分在沙裡；主角趴著時披風硬挺挺浮著。手機效能沒量（一人約 9,400～11,800 面）
 - **跟「專案簡易啟動方式」（`local_d60648a6-e28f-44d7-9557-34572ae4eded`）的現況**：它做完了牛欄的牛 `2e37c6c`、金冠 `d7de822`、名牌 `732ab20`（高度由 `scripts/ui/head_top.gd` 從模型量，頭放大後會自己跟上；它讀 `visual._model` 與 `extras.bone`，這兩個別改名）、鐵牆不出招 `300e629`。`kind_test.gd`「瘋牛：同時出招最多 2 個」與 elite「有人貼著舉 2 秒就撞」兩項偶發它也修好了。臉的做法定案並做完後，通知它整批重烘牌面圖
-- **接手第一步**：先看那個子代理做完沒（`design/臉更明顯-1228/` 有 `4_`～`7_` 四張圖就是做完了；沒有就先問多米原本的對話還在不在跑）。做完後：看四張圖驗收（盾兵眼睛、倒地不陷沙、頭像與開始畫面沒切到頭、金冠名牌沒壓臉）→ 跑整套 29 組（`sh .autotest/foes_v2/all.sh`）→ 重錄 `5_實戰.mp4`（`.autotest/foes_v2/films.sh`，參數 `"fry 1 110 1000 fry" "shape 2 120 900 shape" "bull 1 70 1300 bull"`，傳手機要壓到 30 MB 以下）→ 指定檔名提交 → 影片傳給多米 → 通知「專案簡易啟動方式」整批重烘牌面圖
+- **接手第一步（都還沒做，派一個子代理照順序收尾）**：
+  1. 舊模型每隻差 1～7 個像素：`gladiator_team.gdshader` 與 `gladiator_ghost.gdshader` 先照舊寫 `texture(base_tex, UV)`，`face > 0.0` 才另外取偏移 `-1.0` 那張給 `face_light`。驗：`sh .autotest/faces2/g.sh same 60 "res://.autotest/faces2/Same.tscn" --resolution 1280x720`，log 的 `[same]` 要全是 0
+  2. 金冠與名牌：`sh .autotest/nl_still.sh solo`，看 `.autotest/watch2/新造型_單人_*.png`。有問題請「專案簡易啟動方式」改
+  3. 開始畫面實際截圖，主角羽冠別被切到（算出來離上緣約 28 像素）
+  4. 看 `6_倒下.png` 與 `.autotest/faces2/fade.png`（閃白、半透明）；`5_八個近看.png` 跳到最高點那欄取景切到頭，改 `.autotest/faces2/shoot.gd` 的 `_one()` 重拍，再跑 `python .autotest/faces2/sheets.py 5`
+  5. `NEW_HERO`、`NEW_FOES` 各改 `false` 試一次再改回來
+  6. 整套 29 組：`sh .autotest/foes_v2/all.sh`
+  7. 重錄 `design/角色接進遊戲-1228/5_實戰.mp4`：`sh .autotest/foes_v2/films.sh "fry 1 110 1000 fry" "shape 2 120 900 shape" "bull 1 70 1300 bull"`，再用 ffmpeg 接；傳手機要壓到 30 MB 以下
+  8. 主對話驗收、指定檔名提交，影片和 `4_做進遊戲後.png` 傳給多米，通知「專案簡易啟動方式」整批重烘牌面圖
+  9. 之後才是第二段還用舊模型的頭目、帶隊的人、網手：先做樣張給多米看
 - `kind` 與 `elite` 兩項偶發已修（`482739c`、`b16a0d5`，都是測試的問題），之後再紅就是真的
 - 跟會話「專案簡易啟動方式」（做第二段）的分工：我們管 `gladiator_visual.gd`、`ragdoll.gd`、`gear_look.gd`、`assets/foes/`、`tools/art/hero_v2/`；`foe_look.gd` 兩邊都可加自己的列。換主角的提交編號要通知它，牌面圖重烘與開始畫面由它處理。ragdoll、kind、foekind、elitelook、perk 五組變紅由我們修
 
