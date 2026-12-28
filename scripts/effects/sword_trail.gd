@@ -1,11 +1,13 @@
 class_name SwordTrail
 extends MeshInstance3D
-## 跳斬樣張「裂地」：往下砸的時候大劍拉出一道殘影（劍身掃過的面），很快淡掉。
+## 刀光：跳斬往下砸的時候武器拉出一道殘影（武器掃過的面），很快淡掉。「重摔」（正式遊戲用的）以上都有。
 ## 每隻角色一個，SlashShow 建；點數固定，不會每幀生新節點。時間跟一般 _process 的 delta 走。
 
 const MAX_POINTS := 14
 ## 殘影從劍身的哪裡開始（0 = 握把、1 = 劍尖）。
 const BLADE_FROM := 0.35
+## 長矛只從矛頭開始：整枝都畫會變成一大片白布。
+const SPEAR_FROM := 0.76
 const COLOR := Color(1.0, 0.95, 0.82)
 
 var _character: SlimeCharacter
@@ -46,7 +48,7 @@ func _process(delta: float) -> void:
 	if _swinging() and not frozen:
 		var line := _character.visual.sword_line()
 		if line.size() == 2:
-			_inner.append(line[0].lerp(line[1], BLADE_FROM))
+			_inner.append(line[0].lerp(line[1], SPEAR_FROM if _character.foe_kind == &"lancer" or _character.elite_id == "spear" else BLADE_FROM))
 			_tips.append(line[1])
 			_ages.append(0.0)
 			if _ages.size() > MAX_POINTS:
@@ -70,11 +72,11 @@ func point_count() -> int:
 	return _ages.size()
 
 
-## 正在往下砸（「裂地」以上才有）。
+## 正在往下砸。
 func _swinging() -> bool:
 	var slash := _character.slash
 	return (
-		SlashStyle.cracking() and slash.is_heavy_cast()
+		SlashStyle.heavy() and slash.is_heavy_cast()
 		and _character.state == SlimeCharacter.State.AIRBORNE and slash.air_phase() == 2
 	)
 

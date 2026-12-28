@@ -1,7 +1,8 @@
 """把一個角色的十一段動作加大幅度：輸入 glb，輸出動作誇張過的 glb。骨頭名字一樣的角色都能用。
-python exaggerate.py 輸入.glb 輸出.glb
+python exaggerate.py 輸入.glb 輸出.glb [--hold=one] [--floor] [--grip='{"idle":[0,0,.1]}']
+--hold=one：單手拿武器，左手不去握。--floor：整把武器都不准插進地裡（沒寫就只看武器尖，主角用）。--grip：這段動作的握把再移幾公尺，武器卡到身體時用。
 要調多誇張只改 STRENGTH；要改「誇張成什麼樣子」才改 PLAN。每段長度、劍打到的那一刻都不變。"""
-import os, sys
+import json, os, sys
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -106,6 +107,8 @@ PLAN = {
 SIZE = dict(hip=3, pelvis=3, spine=3, head=3, grip=3, blade=3, footL=4, footR=4, lhand=3, cape=1, elbow=1)
 CAPE_PIN = np.array([0, 0, -.306])      # 披風掛在脖子後面：離披風那根骨頭多遠
 FPS = 30
+DEEP = -.02                             # --floor：武器最低可以到地下幾公尺
+SLAM_LEAN = (range(2, 11), 8.6)         # 遊戲在砸地那幾格會讓整個人再往前倒 0.15 弧度（gladiator_visual.gd 的 lean_slam）：先算進去，長矛才不會插進地裡
 
 
 def curve(keys, n, wide, loop):
@@ -136,7 +139,9 @@ def limb(root, joint, end, goal, pole):
 
 
 class Maker:
-    def __init__(self, rig):
+    def __init__(self, rig, hold="two", floor=False, grip={}):
+        self.hold, self.grip = hold, grip; self.weapon = np.unique(np.round(rig.meshes["Sword"]["POSITION"].astype(float), 3), axis=0) if floor else None
+        if floor: R, T = rig.rest["handslot.r"]; self.weapon = (self.weapon - T) @ R
         self.rig = rig; self.clash = Clash(rig); self.clips = rig.clips(); self.miss = {}
         B = rig.meshes["Body"]; own = np.array([rig.joints[j] for j in B["JOINTS_0"][np.arange(len(B["WEIGHTS_0"])), B["WEIGHTS_0"].argmax(1)].astype(int)])
         self.sole = {s: np.isin(own, ["foot" + s, "toes" + s]) for s in (".l", ".r")}
@@ -146,6 +151,17 @@ class Maker:
         M = M @ m["inv"]; k = slice(None) if mask is None else mask; w = m["WEIGHTS_0"][k]
         return np.einsum("nk,nkj,nj->n", w, M[m["JOINTS_0"][k].astype(int)][..., 1, :], np.c_[m["POSITION"][k], np.ones(len(w))]).min()
 
+    def lift(self, R, T, leaning):
+        """武器最低的那一點拉回地面：長的繞著握把轉，圓的整個往上抬。"""
+        for _ in range(6):
+            X = self.weapon @ R.T; Y = X + T; y = Y[:, 1]
+            if leaning: a = np.radians(SLAM_LEAN[1]); y = np.minimum(y, 1 + (y - 1) * np.cos(a) - Y[:, 2] * np.sin(a))
+            i = y.argmin(); need = DEEP - y[i]
+            if need < .001: break
+            d = X[i]; far = np.linalg.norm(d)
+            if far > .6 and abs(d[1] + need) < far * .95: up = d.copy(); up[1] += need; R = between(d, up) @ R
+            else: T = T + [0, need, 0]
+        return R, T
     def make(self, clip, power):
         """先做一次，看劍有沒有穿過頭盔；有就讓劍往旁邊讓開，前後幾格一起順著讓，再做一次。"""
         dodge = np.zeros((len(self.clips[clip][1]), 3)); shift = dodge.copy(); held = PLAN[clip].get("hold", (-9, -9))
@@ -203,6 +219,7 @@ class Maker:
             body = q["chest"][0] @ p["chest"][0].T; SR, ST = p["handslot.r"]
             wide = expv(logv(SR @ ref["handslot.r"][0].T) * gain[1]) @ ref["handslot.r"][0] if clip != "death" and first is not None and clip != "leap_slam" and clip != "leap_start" else (big("handslot.r", p, gain[1]) if loop else SR)
             R = euler(c["blade"][k]) @ body @ wide; T = q["chest"][1] + body @ (ST - p["chest"][1]) + c["grip"][k]
+            if clip in self.grip: T = T + np.array(self.grip[clip])
             lock = 0.0
             if "hold" in plan: a, b = plan["hold"]; lock = 1.0 if a <= k <= b else (.35 if k in (a - 1, b + 1) else 0.0)
             if lock:                                   # 劍尖留在原本的地方，握把可以壓低：身體折得深，手才不會撞到臉
@@ -211,7 +228,8 @@ class Maker:
             if dodge is not None: R, T = expv(dodge[k]) @ R, T + dodge_t[k]
             low, was = (T + R @ rig.tip)[1], (ST + SR @ rig.tip)[1]    # 劍尖不插到地下（原本就比較低的照原本）
             if low < min(was, .06): d = R @ rig.tip; up = d.copy(); up[1] = min(was, .06) - T[1]; R = between(d, up) @ R
-            two = np.linalg.norm(p["handslot.l"][1] - ST) < .32
+            two = self.hold == "two" and np.linalg.norm(p["handslot.l"][1] - ST) < .32
+            if self.weapon is not None: R, T = self.lift(R, T, clip == "leap_slam" and k in SLAM_LEAN[0])
             def reach(R, T):
                 """兩隻手各要到哪：右手腕、左手腕。"""
                 r = {".r": T + R @ SR.T @ (p["wrist.r"][1] - ST)}
@@ -254,6 +272,7 @@ class Maker:
                     g = foot * [1, 1, 1] + [0, up_, 0]; g[0], g[2] = (Fp + off[:3])[0], (Fp + off[:3])[2] + (Fp[2] - mid[2]) * (stride - 1)
                 q[up] = (between(at0(lo) - q[up][1], knee - q[up][1]) @ Rl @ p[up][0], q[up][1]); worst["腳"] = max(worst["腳"], miss)
             # 四、披風：跟著胸口，再往後飄；碰到地就再往後抬
+            if "Cape" not in rig.meshes: put(q, "chest", "cloth_b"); out.append({b: q[b] for b in rig.bones}); continue
             r, t = rel("chest", "cloth_b"); extra_ = logv(q["chest"][0] @ p["chest"][0].T); heavy = expv(extra_ * [.25, 1, .6]) @ p["chest"][0]; CR = heavy @ r; CT = q["chest"][1] + q["chest"][0] @ (rig.rest["chest"][0].T @ (rig.rest["cloth_b"][1] + CAPE_PIN - rig.rest["chest"][1])) - CR @ rig.rest["cloth_b"][0].T @ CAPE_PIN; pin = CT + CR @ rig.rest["cloth_b"][0].T @ CAPE_PIN; side = unit(q["chest"][0] @ rig.rest["chest"][0].T @ np.array([1.0, 0, 0]))
             swing = float(c["cape"][k][0] - np.degrees(trail[k][0]) * .8); lowest = min(self.part_low("Cape", p), 0) if clip != "death" else -.2
             down = CR @ rig.rest["cloth_b"][0].T @ np.array([0, -1.0, 0]); rise = np.degrees(np.arcsin(np.clip(down[1], -1, 1))); swing = min(swing, max(-4 - rise, 0)) if clip != "death" else swing   # 披風不會翻到水平以上
@@ -268,5 +287,5 @@ class Maker:
 
 
 if __name__ == "__main__":
-    src, to = sys.argv[1:3]; m = Maker(Rig(src)); m.rig.save(to, m.all())
+    src, to = sys.argv[1:3]; m = Maker(Rig(src), "one" if "--hold=one" in sys.argv else "two", "--floor" in sys.argv, next((json.loads(a[7:]) for a in sys.argv if a.startswith("--grip=")), {})); m.rig.save(to, m.all())
     print("動作加大：" + " ".join("%s:%s" % (c, "/".join("%.0f" % (v * 1000) for v in w.values())) for c, w in m.miss.items()), "（右手/左手/腳 差幾公釐）")

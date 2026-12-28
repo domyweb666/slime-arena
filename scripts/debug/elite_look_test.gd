@@ -65,7 +65,12 @@ func _test(id: String) -> void:
 	var bones := ruler.get_node(GladiatorVisual.SKELETON_PATH) as Skeleton3D
 	var plain := bones.get_bone_global_rest(bones.find_bone(&"head")).origin.y
 	ruler.free()
-	_check(absf(head / plain - _elite.stats.body_scale) < 0.02, "%s：看起來的體型跟規則一樣（%.2f，規則 %.2f）" % [id, head / plain, _elite.stats.body_scale])
+	if FoeLook.has_new(id):
+		# 大頭卡通的頭身比例不一樣，不能拿頭骨的高度比：看模型有沒有照 NEW_LOOKS 定案的大小擺。
+		var size: float = FoeLook.NEW_LOOKS[StringName(id)]["size"]
+		_check(is_equal_approx(visual._model.scale.x * _elite.stats.body_scale, size), "%s：新造型照定案的大小擺（%.2f 倍）" % [id, size])
+	else:
+		_check(absf(head / plain - _elite.stats.body_scale) < 0.02, "%s：看起來的體型跟規則一樣（%.2f，規則 %.2f）" % [id, head / plain, _elite.stats.body_scale])
 
 	if _shots:
 		await _shoot_basics(id)

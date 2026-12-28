@@ -124,6 +124,8 @@ var _skeleton: Skeleton3D
 var _ragdoll: Ragdoll
 var _meshes: Array[MeshInstance3D] = []
 var _material: ShaderMaterial
+## 臉上的東西用的：跟 _material 一樣，少了描邊（FoeLook.is_smooth）。
+var _smooth_material: ShaderMaterial
 var _ghost_material: ShaderMaterial
 var _overlay: StandardMaterial3D
 ## 聯賽裝備的網格（也在 _meshes 裡）與它們的材質。
@@ -134,8 +136,8 @@ var _shield: MeshInstance3D
 
 ## 用的是菁英自己的模型；模型裡這一招的動作都齊了；模型檔已經放大了幾倍。
 var _is_elite_model := false
-## 用的是主角的新造型（FoeLook.HERO_V2）：貼圖、步幅跟舊的不一樣。
-var _is_new_hero := false
+## 用的是哪一個新造型（FoeLook.NEW_LOOKS 的名字；空的 = 舊模型）：貼圖、步幅、跳斬時身體倒幾度跟舊的不一樣。
+var _new_look := &""
 var _has_move_clips := false
 var _baked_scale := 1.0
 ## 用的是哪一種對手的造型（FoeLook）；空的 = 不是。握把到武器尖端幾公尺。
@@ -149,10 +151,6 @@ var _once_clip := &""
 var _once_mark := -1
 ## 已經印過「沒有造型」的菁英。
 static var _reported: Dictionary[String, bool] = {}
-
-## 主角新造型的動作自己就會後仰、前折，跳斬時身體再倒的角度（SlashStyle.LEAN_HANG、LEAN_SLAM）用小一點的，疊起來才不會過頭。
-const NEW_HERO_LEAN_HANG := -0.25
-const NEW_HERO_LEAN_SLAM := 0.15
 
 ## 腿的骨頭編號與 run 動作裡對應的旋轉軌。
 var _leg_bones: PackedInt32Array = PackedInt32Array()
@@ -325,22 +323,40 @@ func _lean_target() -> float:
 		SlimeCharacter.State.AIRBORNE:
 			match slash.air_phase():
 				1:
-					return NEW_HERO_LEAN_HANG if _is_new_hero else SlashStyle.LEAN_HANG
+					return FoeLook.NEW_LOOKS[_new_look]["lean_hang"] if _new_look != &"" else SlashStyle.LEAN_HANG
 				2:
 					return SlashStyle.LEAN_FALL
 		SlimeCharacter.State.RECOVERY:
 			if slash.recovery_elapsed() < SlashStyle.SLAM_HOLD:
-				return NEW_HERO_LEAN_SLAM if _is_new_hero else SlashStyle.LEAN_SLAM
+				return FoeLook.NEW_LOOKS[_new_look]["lean_slam"] if _new_look != &"" else SlashStyle.LEAN_SLAM
 	return 0.0
 
 
-## 大劍現在在哪（世界座標）：x 是握把、y 是劍尖。沒有這根骨頭（菁英自己的模型）就回傳空的。
+## 右手的武器現在在哪（世界座標）：第一個是握把、第二個是尖端。刀光照這個畫。
 func sword_line() -> Array[Vector3]:
-	var bone := _skeleton.find_bone(&"handslot_r")
-	if bone < 0:
-		return []
+	var bone := _grip_bone()
+	assert(bone >= 0, "%s 的模型找不到握武器的骨頭，刀光畫不出來" % _character.display_name)
 	var grip := _skeleton.global_transform * _skeleton.get_bone_global_pose(bone)
 	return [grip.origin, grip.origin + grip.basis.y.normalized() * _sword_reach * _grow]
+
+
+func _grip_bone() -> int:
+	var bone := _skeleton.find_bone(&"handslot.r")
+	return bone if bone >= 0 else _skeleton.find_bone(&"handslot_r")
+
+
+## 照網格量武器從握把到尖端多長（公尺，模型現在擺的大小，不含 _grow）；量不到是 0。
+func weapon_length() -> float:
+	var mesh := _skeleton.find_child("Sword", true, false) as MeshInstance3D
+	if mesh == null or mesh.skin == null:
+		return 0.0
+	for i in mesh.skin.get_bind_count():
+		if mesh.skin.get_bind_bone(i) == _grip_bone() or mesh.skin.get_bind_name(i) == _skeleton.get_bone_name(_grip_bone()):
+			var top := 0.0
+			for point in mesh.mesh.get_faces():
+				top = maxf(top, (mesh.skin.get_bind_pose(i) * point).y)
+			return top * _model.scale.y
+	return 0.0
 
 
 ## 裝上玩家的招式（空字串就是拿掉）：動作與手上的東西先準備好。
@@ -512,7 +528,7 @@ func _pick_free_clip() -> void:
 		_play(&"leap_start", BLEND, 0.0)
 		_player.seek(_clip_length(&"leap_start") * (0.25 + 0.7 * charge), true)
 		return
-	# 菁英的模型比較大，一步也比較長；主角的新造型腿短，一步比較短。
+	# 菁英的模型比較大，一步也比較長；新造型腿短，一步比較短。
 	var stride := RUN_CLIP_SPEED * _baked_scale
 	if _has_move_clips and _character.elite_id == "spear" and _character.limits.has(StatusLimits.Kind.UNARMED):
 		# 長矛還沒撿回來：空手跑、空手站。
@@ -577,7 +593,7 @@ func _step_legs(delta: float) -> void:
 	if _legs <= 0.0:
 		return
 	var backward := _character.velocity.dot(_character.facing) < 0.0
-	_run_phase = fposmod(_run_phase + delta * speed / (RUN_CLIP_SPEED * (_baked_scale if _is_new_hero else 1.0)) * (-1.0 if backward else 1.0), _run_clip.length)
+	_run_phase = fposmod(_run_phase + delta * speed / (RUN_CLIP_SPEED * (_baked_scale if _new_look != &"" else 1.0)) * (-1.0 if backward else 1.0), _run_clip.length)
 	for i in _leg_bones.size():
 		var bone := _leg_bones[i]
 		var target := _run_clip.rotation_track_interpolate(_leg_tracks[i], _run_phase)
@@ -788,11 +804,11 @@ func _throw_armor(direction: Vector3, distance: float) -> void:
 
 
 ## 這個網格是不是打得飛的盔甲：是就回傳它跟著哪根骨頭，身體與大劍回傳空的。
-## 菁英的部件在模型檔裡寫了跟著哪根骨頭（extras 的 bone）。
+## 菁英與新造型的部件在模型檔裡寫了跟著哪根骨頭（extras 的 bone）。
 func _armor_bone(mesh: MeshInstance3D) -> StringName:
 	if mesh.name in KEPT_PARTS:
 		return &""
-	if _is_elite_model:
+	if _is_elite_model or (_new_look != &"" and not mesh in _gear_meshes):
 		return StringName((mesh.get_meta(&"extras", {}) as Dictionary).get("bone", ""))
 	if mesh.name == &"Helmet":
 		return &"head"
@@ -846,7 +862,7 @@ func play_respawn() -> void:
 
 func _use_solid_material() -> void:
 	for mesh in _meshes:
-		mesh.material_override = _gear_material if mesh in _gear_meshes else _material
+		mesh.material_override = _gear_material if mesh in _gear_meshes else (_smooth_material if FoeLook.is_smooth(mesh) else _material)
 
 
 func _use_ghost_material(opacity: float) -> void:
@@ -869,9 +885,19 @@ func core() -> Node3D:
 	return _core
 
 
-## 模型現在的位置與轉向（殘影照這個擺；殘影的網格在 GladiatorBaked）。
+## 模型現在的位置與轉向。
 func model_transform() -> Transform3D:
 	return _yaw.global_transform
+
+
+## 用的是哪一個新造型（FoeLook.NEW_LOOKS 的名字；空的 = 舊模型）。
+func new_look() -> StringName:
+	return _new_look
+
+
+## 殘影照這個擺（殘影的網格由 scripts/debug/gladiator_bake.gd 烘）。新造型的剪影是原始大小，要連模型自己的縮放一起算。
+func ghost_transform() -> Transform3D:
+	return _model.global_transform if _new_look != &"" else _yaw.global_transform
 
 
 ## 身體正中央（世界座標）。
@@ -899,28 +925,37 @@ func _build_model() -> void:
 		made = _make_foe_model()
 	_is_elite_model = made != null
 	if made == null:
-		made = _make_hero_model(FoeLook.hero_id()) if _character.is_local_player else MODEL.instantiate() as Node3D
+		made = _make_hero_model(FoeLook.hero_id()) if _character.is_local_player else _make_plain_model()
 	_use_model(made)
 
 
 ## 主角的模型；沒有檔案就用一般大劍客。
 func _make_hero_model(id: String) -> Node3D:
 	var hero := FoeLook.model(id)
-	_is_new_hero = hero != null and id == FoeLook.HERO_V2
+	_new_look = &"hero_v2" if hero != null and id == FoeLook.HERO_V2 else &""
 	if hero != null:
 		_sword_reach = FoeLook.HERO_REACH
 	return (hero if hero != null else MODEL).instantiate() as Node3D
 
 
-## 商店的裝備是照舊身體做的，新造型穿不上：換回舊的主角模型。剛進場、還沒開打時才會呼叫。
-func _go_back_to_old_hero() -> void:
+## 一般大劍客；「打進羅馬」的新兵有新造型就用新的（他不設 foe_kind，名字、顏色、體型都跟一般大劍客一樣）。
+func _make_plain_model() -> Node3D:
+	if _character.kind == null or _character.kind.id != &"recruit" or not FoeLook.has_new(&"recruit"):
+		return MODEL.instantiate() as Node3D
+	_new_look = &"recruit"
+	return FoeLook.current_model(&"recruit").instantiate() as Node3D
+
+
+## 商店的裝備是照舊身體做的，新造型穿不上：換回舊模型。剛進場、還沒開打時才會呼叫。
+func _go_back_to_old_model() -> void:
 	_ragdoll.free()
 	_model.free()
 	_meshes.clear()
 	_leg_bones.clear()
 	_leg_tracks.clear()
 	_baked_scale = 1.0
-	_use_model(_make_hero_model(FoeLook.HERO))
+	_new_look = &""
+	_use_model(_make_hero_model(FoeLook.HERO) if _character.is_local_player else MODEL.instantiate() as Node3D)
 
 
 func _use_model(made: Node3D) -> void:
@@ -938,8 +973,8 @@ func _use_model(made: Node3D) -> void:
 		_set_up_foe_model()
 	elif _is_elite_model:
 		_set_up_elite_model()
-	elif _is_new_hero:
-		_baked_scale = _hips_ratio()
+	elif _new_look != &"":
+		_set_up_new_look()
 	_run_clip = _player.get_animation(&"run")
 	for bone in LEG_BONES:
 		var index := _skeleton.find_bone(bone)
@@ -951,10 +986,13 @@ func _use_model(made: Node3D) -> void:
 			_leg_tracks.append(track)
 
 	_material = team_material(_character.body_color)
-	if _is_elite_model:
-		_material = elite_material(_character.body_color)
-	elif _is_new_hero:
+	if _new_look == &"hero_v2":
 		FoeLook.paint_new_body(_material)
+	elif _new_look != &"":
+		_material = FoeLook.current_material(_new_look, _character.body_color)
+	elif _is_elite_model:
+		_material = elite_material(_character.body_color)
+	_smooth_material = FoeLook.smooth(_material)
 	_ghost_material = _material.duplicate() as ShaderMaterial
 	_ghost_material.shader = GHOST_SHADER
 	_ghost_material.next_pass = null
@@ -963,13 +1001,13 @@ func _use_model(made: Node3D) -> void:
 	_overlay.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	for node in _skeleton.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
-		mesh.material_override = _material
+		mesh.material_override = _smooth_material if FoeLook.is_smooth(mesh) else _material
 		mesh.layers = FighterLight.LAYER
 		_meshes.append(mesh)
 	_ragdoll = Ragdoll.new()
 	_ragdoll.name = "Ragdoll"
 	add_child(_ragdoll)
-	_ragdoll.setup(_skeleton, _character)
+	_ragdoll.setup(_skeleton, _character, FoeLook.thickness(_new_look))
 	_play(&"idle", 0.0)
 	_player.advance(randf() * _clip_length(&"idle"))
 
@@ -979,7 +1017,7 @@ func _make_elite_model() -> Node3D:
 	var id := _character.elite_id
 	if id.is_empty():
 		return null
-	var scene := FoeLook.model(id)
+	var scene := FoeLook.current_model(id)
 	if scene == null:
 		scene = EliteData.model(id)
 	var problem := "還沒有造型檔" if scene == null else ""
@@ -990,6 +1028,7 @@ func _make_elite_model() -> Node3D:
 		var made := scene.instantiate() as Node3D
 		problem = _model_problem(made)
 		if problem.is_empty():
+			_new_look = StringName(id) if FoeLook.has_new(id) else &""
 			return made
 		if made != null:
 			made.free()
@@ -1004,21 +1043,37 @@ func _make_foe_model() -> Node3D:
 	var kind := _character.foe_kind
 	if not FoeLook.is_kind(kind):
 		return null
-	var scene := FoeLook.model(kind)
+	var scene := FoeLook.current_model(kind)
 	if scene == null:
 		return null
 	var made := scene.instantiate() as Node3D
 	var problem := _model_problem(made)
 	assert(problem.is_empty(), "對手 %s：%s" % [kind, problem])
 	_foe_kind = kind
+	_new_look = kind if FoeLook.has_new(kind) else &""
 	return made
 
 
 ## 對手的模型照 FoeLook 定案的大小擺；HeightPivot 會照規則的體型放大，這裡先除掉。
 func _set_up_foe_model() -> void:
+	if _new_look != &"":
+		_set_up_new_look()
+		return
 	var look := FoeLook.KINDS[_foe_kind]
 	_model.scale = Vector3.ONE * float(look["size"]) / _character.stats.body_scale
 	_baked_scale = _hips_ratio() * float(look["size"])
+	_sword_reach = float(look["reach"]) / _character.stats.body_scale
+
+
+## 新造型照 FoeLook.NEW_LOOKS 的大小擺，步幅、刀光跟著算。主角本來就是定案的大小，只算步幅。
+func _set_up_new_look() -> void:
+	if _new_look == &"hero_v2":
+		_baked_scale = _hips_ratio()
+		return
+	var look := FoeLook.NEW_LOOKS[_new_look]
+	var size: float = look["size"]
+	_model.scale = Vector3.ONE * size / _character.stats.body_scale
+	_baked_scale = _hips_ratio() * size
 	_sword_reach = float(look["reach"]) / _character.stats.body_scale
 
 
@@ -1049,8 +1104,14 @@ static func _model_problem(made: Node3D) -> String:
 
 ## 造型檔已經照體型放大過，先縮回一般大小，讓 HeightPivot 照規則的體型放大：看起來多大就跟判定一樣大。
 func _set_up_elite_model() -> void:
-	_baked_scale = _hips_ratio()
-	_model.scale = Vector3.ONE / _baked_scale
+	if _new_look != &"":
+		_set_up_new_look()
+	else:
+		_baked_scale = _hips_ratio()
+		_model.scale = Vector3.ONE / _baked_scale
+		var length := weapon_length()
+		if length > 0.0:
+			_sword_reach = length
 	for clip in ELITE_LOOPING:
 		if _player.has_animation(clip):
 			_player.get_animation(clip).loop_mode = Animation.LOOP_LINEAR
@@ -1078,8 +1139,8 @@ func is_elite_model() -> bool:
 
 ## 穿上聯賽的裝備（GearLook 換部件）。裝備有自己的貼圖，閃白、變透明跟身體一起變。
 func wear(gear_ids: Array[String]) -> void:
-	if _is_new_hero:
-		_go_back_to_old_hero()
+	if _new_look != &"":
+		_go_back_to_old_model()
 	if gear_ids.any(func(id: String) -> bool: return LeagueData.gear(id)["slot"] == LeagueData.SLOT_SWORD):
 		_sword_reach = SWORD_REACH
 	_gear_material = _material.duplicate()

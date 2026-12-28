@@ -28,8 +28,8 @@ const LYING_CASES: Array[Array] = [
 	[Vector3(5.5, 0.0, 0.0), Vector3.RIGHT], [Vector3.ZERO, Vector3.ZERO],
 ]
 const LYING_ROUNDS := 12
-## 骨頭離腰最遠、離地最低、離牆最多超出多少公尺才算正常。
-const MAX_REACH := 1.45
+## 骨頭離腰最遠是這副骨架拉到筆直的幾成（從腰一節一節加到最遠的那根；每種造型手腳長短不一樣）、離地最低、離牆最多超出多少公尺才算正常。
+const MAX_REACH := 0.96
 const MAX_SINK := 0.12
 const MAX_OUT := 0.25
 ## 混戰每次打法都不一樣，一分鐘裡最極端的那一幀放寬到幾倍。
@@ -434,10 +434,14 @@ func _test_result_stage() -> void:
 
 
 ## 十個電腦對打一分鐘，每一幀檢查每根骨頭。
-## 體型大的菁英：在場中間、牆邊被打飛與打倒。身體比較厚，躺下時腰也要高一點，不然肉會埋進沙裡。
+## 體型大的菁英與大塊頭：在場中間、牆邊被打飛與打倒。身體比較厚，躺下時腰也要高一點，不然肉會埋進沙裡。
 func _test_elite() -> void:
-	for id: String in ["bull", "champion"]:
-		await _open_match(4, [id])
+	# 大塊頭只量新造型：舊的沒有設厚度，本來就會陷一點。
+	for id: String in ["bull", "champion"] + (["big"] if FoeLook.has_new(&"big") else []):
+		if id == "big":
+			await _open_match(4, [], [&"big"])
+		else:
+			await _open_match(4, [id])
 		var size := _foe.body_scale()
 		_check(_foe.visual.is_elite_model() and size > 1.15, "菁英 %s：用自己的模型（%.2f 倍）" % [id, size])
 		var worst := _new_worst()
@@ -657,17 +661,19 @@ func _new_worst() -> Dictionary:
 func _note_worst(worst: Dictionary, character: SlimeCharacter) -> void:
 	var skeleton := _skeleton_of(character)
 	var at := skeleton.global_transform
-	# 菁英的骨架本身就比較大，也要算進去。
-	var size := at.basis.get_scale().x * character.visual.ragdoll()._build
 	var hips := at * skeleton.get_bone_global_pose(skeleton.find_bone(&"hips")).origin
+	var straight := _straight_length(skeleton) * at.basis.get_scale().x
 	for bone in skeleton.get_bone_count():
 		var bone_name := skeleton.get_bone_name(bone)
 		# root 不動；大劍脫手後本來就不在身上；布片、肩甲是跟著走的。
 		if bone_name in ["root", "handslot.r", "handslot.l"]:
 			continue
+		# 瘋牛的鼻息平常縮到看不見，不是身體的一部分。
+		if skeleton.get_bone_pose_scale(bone).x < 0.05:
+			continue
 		var point := at * skeleton.get_bone_global_pose(bone).origin
 		assert(point.is_finite(), "%s 的 %s 飛走了" % [character.display_name, bone_name])
-		worst["reach"] = maxf(worst["reach"], point.distance_to(hips) / size)
+		worst["reach"] = maxf(worst["reach"], point.distance_to(hips) / straight)
 		if -point.y > worst["sink"]:
 			worst["sink"] = -point.y
 			worst["bone"] = bone_name
@@ -682,8 +688,23 @@ func _note_worst(worst: Dictionary, character: SlimeCharacter) -> void:
 			worst["knee"] = maxf(worst["knee"], rad_to_deg(asin(clampf(shin.y.dot(thigh.z), -1.0, 1.0))))
 
 
+## 從腰一節一節加到最遠的那根骨頭有多長（骨架自己的座標）。
+func _straight_length(skeleton: Skeleton3D) -> float:
+	var hips := skeleton.find_bone(&"hips")
+	var longest := 0.0
+	for bone in skeleton.get_bone_count():
+		var length := 0.0
+		var at := bone
+		while at >= 0 and at != hips:
+			length += skeleton.get_bone_rest(at).origin.length()
+			at = skeleton.get_bone_parent(at)
+		if at == hips and not skeleton.get_bone_name(bone) in ["handslot.r", "handslot.l"]:
+			longest = maxf(longest, length)
+	return longest
+
+
 func _check_worst(worst: Dictionary, label: String, slack := 1.0) -> void:
-	_check(worst["reach"] < MAX_REACH * slack, "%s：骨頭沒有飛走（離腰最遠 %.2f）" % [label, worst["reach"]])
+	_check(worst["reach"] < MAX_REACH * slack, "%s：骨頭沒有飛走（離腰最遠是拉直的 %.0f%%）" % [label, worst["reach"] * 100.0])
 	_check(worst["sink"] < MAX_SINK * slack, "%s：沒有穿進地面（最低 -%.2f，%s）" % [label, worst["sink"], worst["bone"]])
 	_check(worst["out"] < MAX_OUT * slack, "%s：沒有穿牆（%.2f）" % [label, worst["out"]])
 	_check(worst["high"] < 7.0, "%s：沒有彈到天上（最高 %.1f）" % [label, worst["high"]])
@@ -920,9 +941,10 @@ func _summary(values: Array[float]) -> String:
 # ---------- 共用 ----------
 
 ## 開一場，關掉電腦的腦袋與縮圈，只留規則。
-func _open_match(fighters: int, elites: Array[String] = []) -> void:
+func _open_match(fighters: int, elites: Array[String] = [], kinds: Array[StringName] = []) -> void:
 	MatchRules.next = MatchRules.create(fighters, 99)
 	MatchRules.next.elites.assign(elites)
+	MatchRules.next.enemy_kinds.assign(kinds)
 	get_tree().change_scene_to_file(MATCH_SCENE_PATH)
 	await _frames(6)
 	while not get_tree().current_scene is GameManager:

@@ -20,6 +20,8 @@ enum { HIP_L, HIP_R, MID, SHOULDER_L, SHOULDER_R, HEAD, ELBOW_L, HAND_L, ELBOW_R
 const POINT_COUNT := 16
 ## 身體的質點（不含劍尖、劍柄）。
 const BODY_POINTS := 14
+## 軀幹與頭的質點（HIP_L～HEAD）。
+const TORSO_POINTS := 6
 
 ## 每個質點取自哪根骨頭、在那根骨頭裡的偏移。
 const POINT_BONES: Array[StringName] = [
@@ -32,6 +34,7 @@ const POMMEL_OFFSET := Vector3(0.0, -0.43, 0.0)
 ## 一般大劍客的骨架，髖關節離地多高（公尺）。
 const PLAIN_HIP_HEIGHT := 0.95
 ## 每個質點離地、離牆至少多遠（身體的厚度，公尺）。
+## 軀幹與頭（前 TORSO_POINTS 個）用的時候要再乘 setup() 給的厚度，所以一律讀 _radii。
 const POINT_RADIUS: Array[float] = [0.17, 0.17, 0.19, 0.2, 0.2, 0.21, 0.1, 0.11, 0.1, 0.11, 0.11, 0.15, 0.11, 0.15, 0.05, 0.05]
 ## 越大越容易被拉動（質量的倒數）。
 const POINT_WEIGHT: Array[float] = [0.5, 0.5, 0.5, 0.6, 0.6, 0.9, 1.4, 1.8, 1.4, 1.8, 1.1, 1.5, 1.1, 1.5, 1.2, 1.2]
@@ -155,6 +158,8 @@ var _shown := PackedVector3Array()
 var _scale := 1.0
 ## 骨架本身是一般大劍客的幾倍：菁英的模型檔已經放大過。下面每段長度都換算成一般大小，寫死的公尺數才能一起乘 _scale。
 var _build := 1.0
+## 每個質點的厚度（POINT_RADIUS 乘上這個造型的軀幹厚度）。
+var _radii := PackedFloat32Array()
 ## 腰該在的地方（擊飛時由角色的位置決定）。
 var _anchor := Vector3.ZERO
 var _anchor_before := Vector3.ZERO
@@ -230,11 +235,14 @@ var _spring_rate := 20.0
 var _random := RandomNumberGenerator.new()
 
 
-func setup(skeleton: Skeleton3D, character: SlimeCharacter) -> void:
+## thickness：軀幹與頭的厚度是一般大劍客的幾倍（FoeLook.thickness）。
+func setup(skeleton: Skeleton3D, character: SlimeCharacter, thickness := 1.0) -> void:
 	config = load(CONFIG_PATH) as RagdollConfig
 	assert(config != null, "讀不到布娃娃設定 %s" % CONFIG_PATH)
 	_skeleton = skeleton
 	_character = character
+	for i in POINT_COUNT:
+		_radii.append(POINT_RADIUS[i] * (thickness if i < TORSO_POINTS else 1.0))
 	_random.randomize()
 	for bone in BONES:
 		_bones.append(_find(bone))
@@ -608,7 +616,7 @@ func _step(hop: Vector3) -> void:
 		var velocity := (_points[i] - _before[i]) / STEP
 		velocity.x *= tire
 		velocity.z *= tire
-		if _points[i].y <= POINT_RADIUS[i] * _scale + 0.01:
+		if _points[i].y <= _radii[i] * _scale + 0.01:
 			var grip := slide if Vector2(velocity.x, velocity.z).length() > STICK_SPEED else STICK_GRIP
 			velocity.x -= velocity.x * grip
 			velocity.z -= velocity.z * grip
@@ -750,7 +758,7 @@ func _move_tip(joint: int, tip: int, fix: Vector3) -> void:
 ## 地面、圓牆、木箱。
 func _collide() -> void:
 	for i in POINT_COUNT:
-		var radius := POINT_RADIUS[i] * _scale
+		var radius := _radii[i] * _scale
 		var point := _keep_clear(i, _points[i])
 		if _obstacle_normal != Vector3.ZERO:
 			var inside := _obstacle_at + radius - point.dot(_obstacle_normal)
@@ -760,7 +768,7 @@ func _collide() -> void:
 
 
 func _keep_clear(index: int, point: Vector3) -> Vector3:
-	var radius := POINT_RADIUS[index] * _scale
+	var radius := _radii[index] * _scale
 	var inside := _keep_inside(point, radius)
 	if _stones.is_empty():
 		return inside
@@ -779,7 +787,7 @@ func _start_laying(delta: float) -> void:
 		return
 	var touched := _time > LAY_LATEST
 	for i: int in [HIP_L, HIP_R, MID, SHOULDER_L, SHOULDER_R, HEAD]:
-		touched = touched or (_time > 0.15 and _points[i].y < POINT_RADIUS[i] * _scale + LAY_TOUCH)
+		touched = touched or (_time > 0.15 and _points[i].y < _radii[i] * _scale + LAY_TOUCH)
 	# 癱成蹲著的樣子時，折起來的腿會把腰撐在離地一點點的地方，碰不到地；不趁這時候開始攤平，腿會把人往旁邊彈開一公尺多。
 	if not touched and not (_slumping and _slump_bottomed()):
 		return
@@ -846,10 +854,10 @@ func _lay_shifts() -> PackedVector3Array:
 	var push := Vector3.ZERO
 	for i in BODY_POINTS:
 		var spot := _lay_spots[i] - Vector2(0.0, half)
-		var goal := Vector3(middle.x, POINT_RADIUS[i] * _scale, middle.z) + (left * spot.x + _lay_heading * spot.y) * _scale
+		var goal := Vector3(middle.x, _radii[i] * _scale, middle.z) + (left * spot.x + _lay_heading * spot.y) * _scale
 		goals[i] = goal
 		# 靠著牆躺：整個人往場內挪，手腳才不會抵著牆折起來。
-		var out := _keep_inside(goal, (POINT_RADIUS[i] + LAY_WALL_ROOM) * _scale) - goal
+		var out := _keep_inside(goal, (_radii[i] + LAY_WALL_ROOM) * _scale) - goal
 		out.y = 0.0
 		if out.length_squared() > push.length_squared():
 			push = out

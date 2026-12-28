@@ -23,6 +23,7 @@ const OWN_KNOCK_GHOST := 0.35
 const NEAR_KNOCK_GHOST := 0.45
 const NEAR_GHOST_DISTANCE := 3.0
 ## 殘影是兩個烘好的定格姿勢（跳斬、被打飛），不用每次現算骨架。模型改了要重跑 scenes/debug/GladiatorBake.tscn。
+## 這兩個是舊大劍客的；新造型各有自己的（FoeLook.ghost_path）。
 const LEAP_GHOST_PATH := "res://assets/gladiator_baked/ghost_leap.res"
 const HIT_GHOST_PATH := "res://assets/gladiator_baked/ghost_hit.res"
 ## 飛不到這麼遠的（輕輕推一下）不畫拖尾。
@@ -46,6 +47,8 @@ var _cfg: GameConfig
 var _core: Node3D
 var _leap_mesh: Mesh
 var _hit_mesh: Mesh
+## 現在這兩個剪影是哪一個造型的（穿上聯賽裝備會換回舊模型）。
+var _ghost_look := &""
 
 ## 光帶的點：位置與年紀（秒）。
 var _points: Array[Vector3] = []
@@ -80,9 +83,7 @@ func _ready() -> void:
 	_cfg = Cfg.data
 	name = "Trail_" + _character.name
 	_core = _character.visual.core()
-	_leap_mesh = load(LEAP_GHOST_PATH) as Mesh
-	_hit_mesh = load(HIT_GHOST_PATH) as Mesh
-	assert(_leap_mesh != null and _hit_mesh != null, "CombatTrail：殘影的網格載不到")
+	_load_ghosts(_character.visual.new_look())
 	# 拖尾點都是世界座標；這個節點自己不跟著任何東西動。
 	top_level = true
 	global_transform = Transform3D.IDENTITY
@@ -318,13 +319,22 @@ func _hash01(a: int, b: int) -> float:
 	return float(hash(Vector2i(a, b)) % 1000) / 1000.0
 
 
+func _load_ghosts(look: StringName) -> void:
+	_ghost_look = look
+	_leap_mesh = load(LEAP_GHOST_PATH if look == &"" else FoeLook.ghost_path(look, false)) as Mesh
+	_hit_mesh = load(HIT_GHOST_PATH if look == &"" else FoeLook.ghost_path(look, true)) as Mesh
+	assert(_leap_mesh != null and _hit_mesh != null, "CombatTrail：殘影的網格載不到")
+
+
 func _spawn_ghost() -> void:
+	if _ghost_look != _character.visual.new_look():
+		_load_ghosts(_character.visual.new_look())
 	var index := _next_ghost
 	_next_ghost = (_next_ghost + 1) % GHOST_COUNT
 	var ghost := _ghosts[index]
 	# 比身體小一點點：剛留下時還跟身體疊在一起，一樣大會跟身體表面搶深度、閃一下。
 	ghost.mesh = _leap_mesh if _last_mode == Mode.SLASH else _hit_mesh
-	ghost.global_transform = _character.visual.model_transform().scaled_local(Vector3.ONE * GHOST_SHRINK)
+	ghost.global_transform = _character.visual.ghost_transform().scaled_local(Vector3.ONE * GHOST_SHRINK)
 	ghost.visible = true
 	_ghost_ages[index] = 0.0
 	_ghost_strengths[index] = _ghost_strength()

@@ -48,9 +48,10 @@ func _process(delta: float) -> void:
 			_charge_rim.visible = false
 		return
 	_clock += delta
+	if SlashStyle.heavy():
+		_ensure_sword_trails()
 	if SlashStyle.cracking():
 		GroundCrack.warm_up()
-		_ensure_sword_trails()
 	_update_charge_ring()
 
 

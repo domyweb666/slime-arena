@@ -362,8 +362,8 @@ func _check_match(gm: GameManager, venue: Dictionary, progress: LeagueProgress, 
 	var helmet := gm.player.visual._skeleton.find_child("Helmet", true, false) as MeshInstance3D
 	var own_helmet := progress.gear.size() >= 2 and not ResourceLoader.exists(GearLook.model_path(progress.gear[1]))
 	_check(helmet.visible == own_helmet, "%s：頭盔外觀對（%s）" % [tag, "有" if own_helmet else "沒有或換成新的"])
-	var foe_helmet := gm.characters[1].visual._skeleton.find_child("Helmet", true, false) as MeshInstance3D
-	_check(foe_helmet.visible, "%s：對手的頭盔還在" % tag)
+	# 新造型的瘋牛沒有頭盔（牛角長在身上），所以看身上每一件。
+	_check(gm.characters[1].visual._meshes.all(func(mesh: MeshInstance3D) -> bool: return mesh.visible), "%s：對手身上的東西都還在" % tag)
 
 
 func _leave_midway(gm: GameManager) -> GameManager:

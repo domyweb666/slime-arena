@@ -66,7 +66,7 @@ const KNOCK_POWER := 3.4
 const KNOCK_HEIGHT := 2.3
 ## 打倒的人飛出去的力道是原本的幾倍（只是倒地的樣子，不影響勝負）。
 const DEATH_PUSH_SCALE := 1.35
-## 劍的殘影：一個點留幾秒、最不透明多少。
+## 刀光（重摔也有）：一個點留幾秒、最不透明多少。
 const SWORD_TRAIL_LIFE := 0.16
 const SWORD_TRAIL_ALPHA := 0.75
 

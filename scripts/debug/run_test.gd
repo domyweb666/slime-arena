@@ -635,6 +635,7 @@ func _test_kinds() -> void:
 	var foes := gm.characters.slice(1)
 	_check(foes.map(func(foe: SlimeCharacter) -> StringName: return foe.kind.id) == [&"recruit", &"shield", &"bomber", &"bull"], "每一種都站得上場")
 	_check(foes[0].foe_kind == &"" and foes[3].foe_kind == &"", "新兵、瘋牛不設 foe_kind，照原本的樣子")
+	_check(foes[0].visual._new_look == (&"recruit" if FoeLook.has_new(&"recruit") else &"") and foes[0].solid_radius() == Cfg.data.body_radius and foes[0].body_color != foes[1].body_color, "新兵：有新造型就用新的，碰撞大小不變、顏色照隊伍")
 	_check(foes.map(func(foe: SlimeCharacter) -> int: return foe.health.hp) == [Cfg.data.one_life_max_hp, 90, 55, 420], "血量照資料表 %s" % [foes.map(func(foe: SlimeCharacter) -> int: return foe.health.hp)])
 
 
@@ -644,7 +645,7 @@ func _test_kinds() -> void:
 	for foe in gm.characters.slice(1):
 		var look: StringName = foe.foe_kind
 		var own_size := is_equal_approx(foe.solid_radius(), Cfg.data.body_radius * FoeLook.body_scale(look)) and is_equal_approx(((foe.get_child(foe.get_children().find_custom(func(child: Node) -> bool: return child is CollisionShape3D)) as CollisionShape3D).shape as SphereShape3D).radius, foe.solid_radius())
-		_check(look == foe.kind.id and foe.display_name == FoeLook.display_name(look) and foe.body_color == FoeLook.color(look) and own_size and is_equal_approx(foe.visual._model.scale.x * foe.body_scale(), float(FoeLook.KINDS[look]["size"])), "%s：名字、顏色、碰撞大小、模型大小都對" % foe.display_name)
+		_check(look == foe.kind.id and foe.display_name == FoeLook.display_name(look) and foe.body_color == FoeLook.color(look) and own_size and is_equal_approx(foe.visual._model.scale.x * foe.body_scale(), float((FoeLook.NEW_LOOKS if FoeLook.has_new(look) else FoeLook.KINDS)[look]["size"])), "%s：名字、顏色、碰撞大小、模型大小都對" % foe.display_name)
 		# 體型大的被打到的範圍跟著大：剛好擦到與差一點沒擦到。
 		var reach: float = 1.8 + Cfg.data.slash_hit_leniency + foe.extra_radius()
 		_place(gm.player, Vector3(0, 0, -7))

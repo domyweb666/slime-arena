@@ -78,6 +78,7 @@ func _run() -> void:
 	await _test_monkey_pairs()
 	await _test_monkey_interrupted()
 	await _test_brawl()
+	await _test_blades()
 	print("[foekind] ===== 通過 %d 項，失敗 %d 項 =====" % [_passes, _failures.size()])
 	get_tree().quit(1 if not _failures.is_empty() else 0)
 
@@ -376,16 +377,21 @@ func _open_match() -> void:
 	var rules := MatchRules.create(5, 99, RunData.ARENA_DIAMETER)
 	rules.enemy_kinds.assign([&"big", &"monkey", &"lancer", &"recruit"])
 	rules.classic_pickups = false
-	MatchRules.next = rules
-	get_tree().change_scene_to_file(MATCH_SCENE_PATH)
-	await _wait(0.1)
-	await _until(func() -> bool: return get_tree().current_scene is GameManager, 10.0)
-	_gm = get_tree().current_scene as GameManager
+	await _load_match(rules)
 	_me = _gm.player
 	_big = _gm.characters[1]
 	_monkey = _gm.characters[2]
 	_lancer = _gm.characters[3]
 	_recruit = _gm.characters[4]
+
+
+func _load_match(rules: MatchRules) -> void:
+	var old := _gm.get_instance_id() if _gm != null else 0
+	MatchRules.next = rules
+	get_tree().change_scene_to_file(MATCH_SCENE_PATH)
+	await _wait(0.1)
+	await _until(func() -> bool: return get_tree().current_scene is GameManager and get_tree().current_scene.get_instance_id() != old, 10.0)
+	_gm = get_tree().current_scene as GameManager
 	_gm.safe_zone.lethal = false
 	_gm.respawn_manager.process_mode = Node.PROCESS_MODE_DISABLED
 	for crate in _gm.arena.get_crates():
@@ -416,6 +422,41 @@ func _reset() -> void:
 func _ally_foes() -> void:
 	for foe in _gm.characters.slice(1):
 		foe.team = 1
+
+
+## 刀光：主角與每一種對手，刀光的長度跟手上的武器一樣，往下砸的時候真的有畫出來。
+func _test_blades() -> void:
+	var rules := MatchRules.create(8, 99, RunData.ARENA_DIAMETER)
+	rules.enemy_kinds.assign([&"bull", &"recruit", &"shield", &"lancer", &"bomber", &"big", &"monkey"])
+	rules.elites.assign(["bull"])
+	rules.classic_pickups = false
+	await _load_match(rules)
+	for character in _gm.characters:
+		var ai := _controller_of(character)
+		if ai != null:
+			ai.process_mode = Node.PROCESS_MODE_DISABLED
+	for i in _gm.characters.size():
+		_place(_gm.characters[i], Vector3.RIGHT.rotated(Vector3.UP, TAU * i / _gm.characters.size()) * 6.0)
+	await _wait(0.5)
+	for character in _gm.characters:
+		var line := character.visual.sword_line()
+		var length := line[0].distance_to(line[1]) / character.visual.grow_scale()
+		var real := character.visual.weapon_length()
+		_check(real > 0.0 and absf(length - real) < 0.06, "%s：刀光跟武器一樣長（%.2f，武器 %.2f）" % [character.display_name, length, real])
+		# 其他人站到外圈，才不會被這一下砸飛、輪到自己時跳不起來。
+		for i in _gm.characters.size():
+			_place(_gm.characters[i], Vector3.RIGHT.rotated(Vector3.UP, TAU * i / _gm.characters.size()) * 7.0)
+		_place(character, Vector3(-1.0, 0.0, 0.0))
+		await _until(character.can_act, 5.0)
+		character.slash.reset()
+		_check(character.slash.release_toward(Vector3(1.0, 0.0, 0.0)), "%s：跳得起來" % character.display_name)
+		var most := 0
+		for frame in 120:
+			await get_tree().process_frame
+			most = maxi(most, _gm.feedback.slash_show._sword_trails[character].point_count())
+			if character.state == SlimeCharacter.State.RECOVERY:
+				break
+		_check(most >= 3, "%s：往下砸有刀光（%d 點）" % [character.display_name, most])
 
 
 func _place(character: SlimeCharacter, at: Vector3) -> void:
