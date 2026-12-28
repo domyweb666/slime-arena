@@ -113,6 +113,8 @@
 - 所有人離地 1 公尺以上名牌都跟著頭走，不再被上緣的牌子推到臉上（`831bb95`）。自己的名牌仍留在畫面裡，對手的可以出畫面
 - 副作用沒修：場外箭頭原本會閃開名牌，名牌出了畫面後，箭頭偶爾落在跳起來的人頭上（要動 `scripts/ui/edge_arrows.gd`）
 - 沒驗的：往旁邊跳、被打飛在空中、「變大」中戴金冠、寬螢幕
+- 瘋牛的金冠站著時坐在兩角之間的頭頂（`5241e7f`，`head_top.gd` 多量一個「頭正中間的最高點」，差值叫 dip，瘋牛 0.66 公尺、其他 0）；離地後 dip 放回 0，因為跳起來頭後仰、坐低會蓋住眼睛，所以空中金冠仍在角尖高度
+- 2026-12-28 晚上對方把鐵牆、陀螺、網手的新造型接進遊戲（`dc9bd7c`），獵人、冠軍、裂地、三連跳接著做；只換外觀，招式判定不變
 - 會話「Tripo 3D 角色對照」2026-12-28 下午在把八個角色的頭放大 1.25 倍、臉打亮（多米選的）。頭頂高度會自己重量，不用調；它驗收完會通知整批重烘牌面圖。也請它重烘頭像時讓盾兵正面朝鏡頭
 - 重拍檢查：`sh .autotest/nl_still.sh solo`，圖出在 `.autotest/watch2/新造型_單人_*.png`
 
@@ -124,9 +126,8 @@
 - 被懸賞的人站在場地最上緣時，名牌會被往下推、金冠可能被時間牌擋住
 - 假人每次起跳新建一個主角模型，手機上的負擔沒量過
 - 自己放的火的著色器是從火把那支換掉顏色那一行做的，火把那一行被改掉的話，自己的火會變回橘紅
-- 「留個假人」的牌面圖還是舊的，整批重烘時一起換
-- 盾兵頭像背對鏡頭，等另一個會話換完小兵造型再重拍
-- 牌面圖要整批重烘：等會話「Tripo 3D 角色對照」通知角色都換完。再震一次改成砸中才震，擺拍要改成有砸中人。弱的幾張（回得更快、一路放火、連鎖、留個假人、致命）順便重擺。指令：`sh .autotest/onelife-rules/g.sh cardart 500 res://scenes/debug/CardArtBake.tscn -- --autotest-run && python scripts/debug/card_art_compose.py && sh .autotest/onelife-rules/g.sh import 200 --headless --import`
+- 盾兵頭像已經是正面（對方重烘頭像時弄好的）。`scripts/debug/gladiator_bake.gd` 遇到新造型但 `FACE_VIEWS` 沒有取景的角色（鐵牆、陀螺、網手等）會跳過並印警告（`b73ba2f`，沒實際跑過烘圖）；它們的頭像由 `tools/art/leaders_v2/icons.gd` 烘
+- 牌面圖 2026-12-28 晚上已整批重烘（`235c69c` 牌 20 張、`f06e098` 強化 5 張與怪事 5 張），都是新造型。還不夠好的三張：再震一次（小格裡看不出「再震」）、連鎖（人太小）、吸過來（偏擠）；多存一跳與存四跳的小圖很像。圖裡只用到主角、新兵、大塊頭、瘦猴、炸彈兵，頭目類換造型不用重烘。指令：`sh .autotest/onelife-rules/g.sh cardart 500 res://scenes/debug/CardArtBake.tscn -- --autotest-run && python scripts/debug/card_art_compose.py && sh .autotest/onelife-rules/g.sh import 200 --headless --import`（可加 `--card=<id,id>`）
 - `follower` 這個怪事在資料表還關著；故事頁（`RunStory.READY`）關著、故事圖沒做
 - 新牌的特效沒人在實際對戰裡看過，只在擺拍圖看過
 - 站在場地最上緣起跳時名牌還是會往下讓；圍攻第一波沒有從牆邊走進來
