@@ -157,6 +157,10 @@ func _fewer_triangles(arrays: Array) -> Array:
 
 ## 頭盔與肩膀的特寫，背後一塊隊伍色的圓；big 是頭目的大頭像（透明底，拍到腰）。
 func _bake_avatar(color: Color, path: String, scene: PackedScene, plain: bool, elite := false, big := 0, foe := &"") -> void:
+	# 新造型但這裡沒有取景資料的（鐵牆、陀螺、網手等）：頭像是 tools/art/leaders_v2/icons.gd 烘的，這裡不烘也不蓋掉。
+	if FoeLook.has_new(foe) and not FACE_VIEWS.has(foe):
+		push_warning("頭像跳過 %s：FACE_VIEWS 沒有它的取景，它的頭像由 tools/art/leaders_v2/icons.gd 烘（%s 不動）" % [foe, path])
+		return
 	var size := big if big > 0 else AVATAR_SIZE
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i.ONE * size
