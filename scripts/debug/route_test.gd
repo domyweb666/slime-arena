@@ -403,9 +403,6 @@ func _check_stone_hazards(gm: GameManager) -> void:
 	_check(not foe.is_alive(), "石造場的深坑：站進洞裡就出局")
 
 
-## 從第 1 站走到第 8 站再結算。上面的路要打就打，第 5 站走怪事、第 6 站走商人，其他都打。
-func _test_walk() -> void:
-	_clean()
 ## 怪事那一頁真的按一遍（換牌的人）：先點一張牌「換」才按得下去；選了先在同一頁看結果，按了才去挑牌。
 func _test_event_page() -> void:
 	var cards := _at_event(&"trader").perks.size()
@@ -427,6 +424,9 @@ func _test_event_page() -> void:
 	_check(screen.page is RunPick, "看完結果才去挑牌")
 
 
+## 從第 1 站走到第 8 站再結算。上面的路要打就打，第 5 站走怪事、第 6 站走商人，其他都打。
+func _test_walk() -> void:
+	_clean()
 	RunProgress.forget()
 	RunProgress.playing = false
 	await _open(RUN)
@@ -446,11 +446,11 @@ func _test_event_page() -> void:
 				var page := screen.page as RunEvent
 				_check(page != null and page.option_buttons.size() == 2, "怪事：有一頁、兩個選項")
 				await _press(page.option_buttons[1], "怪事的第二個選項")
+				_check(screen.page == page and page.chosen == 1 and page.continue_button != null and run.state == State.MAP, "怪事：選了先在同一頁看結果，進度已經算好")
+				await _press(page.continue_button, "怪事的「繼續」")
 			RunData.StationKind.SHOP:
 				var page := screen.page as RunShop
 				_check(page != null and run.state == State.SHOP, "商人：有一頁")
-				_check(screen.page == page and page.chosen == 1 and page.continue_button != null and run.state == State.MAP, "怪事：選了先在同一頁看結果，進度已經算好")
-				await _press(page.continue_button, "怪事的「繼續」")
 				_check(page.buy_buttons.size() == 4 and not page.buy_buttons[&"drum"].disabled, "商人：四樣都有價錢鈕，戰鼓買得起")
 				var had := run.helmets_total
 				await _press(page.buy_buttons[&"drum"], "戰鼓的價錢鈕")
