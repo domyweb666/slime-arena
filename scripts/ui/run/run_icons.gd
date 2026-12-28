@@ -173,19 +173,21 @@ static func _ring(canvas: CanvasItem, at: Vector2, r: float) -> void:
 	shape(canvas, Array(ellipse(at, Vector2(0.4, 0.3) * r)), SAND, r * EDGE)
 
 
-## 牛欄：牆上一道門，門裡露出兩隻角與紅眼睛。
+## 牛欄：一顆正面的牛頭。兩隻往上往內彎的白角（不往兩邊張開：圓牌左上角會放硬仗的小紅牌，張太開會被蓋住一隻）、兩片耳朵、咖啡色的臉、淺色的鼻子上兩個鼻孔、一對紅眼睛。
 static func _pen(canvas: CanvasItem, at: Vector2, r: float) -> void:
-	shape(canvas, _at(at, r, [Vector2(-0.74, -0.6), Vector2(0.74, -0.6), Vector2(0.74, 0.62), Vector2(-0.74, 0.62)]), LOG, r * EDGE)
-	var door := PackedVector2Array([at + Vector2(0.46, 0.62) * r, at + Vector2(0.46, 0.0) * r])
-	for i in range(1, 12):
-		door.append(at + (Vector2(0.0, 0.0) + Vector2.from_angle(-PI * i / 12.0) * 0.46) * r)
-	door.append_array([at + Vector2(-0.46, 0.0) * r, at + Vector2(-0.46, 0.62) * r])
-	canvas.draw_colored_polygon(door, KitColors.OUTLINE)
 	for side: float in [-1.0, 1.0]:
-		canvas.draw_colored_polygon(PackedVector2Array(_at(at, r, [
-			Vector2(0.08 * side, 0.02), Vector2(0.24 * side, 0.16), Vector2(0.4 * side, -0.26),
-		])), KitColors.WHITE)
-		canvas.draw_circle(at + Vector2(0.15 * side, 0.36) * r, r * 0.07, KitColors.face(T.RED), true, -1.0, true)
+		shape(canvas, _at(at, r, [
+			Vector2(0.14 * side, -0.42), Vector2(0.4 * side, -0.32), Vector2(0.58 * side, -0.48), Vector2(0.5 * side, -0.72),
+			Vector2(0.3 * side, -0.9), Vector2(0.36 * side, -0.68), Vector2(0.32 * side, -0.54),
+		]), KitColors.WHITE, r * EDGE)
+		shape(canvas, _at(at, r, [Vector2(0.44 * side, -0.14), Vector2(0.8 * side, -0.02), Vector2(0.46 * side, 0.12)]), LOG.darkened(0.25), r * EDGE)
+	shape(canvas, _at(at, r, [
+		Vector2(-0.44, -0.42), Vector2(0.44, -0.42), Vector2(0.52, -0.06), Vector2(0.34, 0.46), Vector2(-0.34, 0.46), Vector2(-0.52, -0.06),
+	]), LOG, r * EDGE)
+	shape(canvas, Array(ellipse(at + Vector2(0.0, 0.46) * r, Vector2(0.4, 0.26) * r)), LOG_END, r * EDGE)
+	for side: float in [-1.0, 1.0]:
+		canvas.draw_circle(at + Vector2(0.15 * side, 0.46) * r, r * 0.07, KitColors.OUTLINE, true, -1.0, true)
+		_dot(canvas, at + Vector2(0.24 * side, -0.06) * r, r * 0.09, KitColors.face(T.RED), r * EDGE * 0.7)
 
 
 ## 懸賞：一頂金冠。

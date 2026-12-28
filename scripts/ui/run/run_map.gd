@@ -48,7 +48,7 @@ const NAME_FONT_SIZE := 18
 const NAME_GAP := 6.0
 const TAG_FONT_SIZE := 18
 const NOTICE_HEIGHT := 30.0
-## 右邊面板：頭像、頭像那一格多寬、名字多大；對手超過 FOES_ROOMY 種就用小一級的。
+## 右邊面板：頭像、頭像那一格多寬、名字多大；對手超過 FOES_ROOMY 種，頭像與格子用小一級的，名字的字一樣大（三個字的名字 18 級剛好放進 56 寬的格子）。
 const PORTRAIT_SIDE := 64.0
 const PORTRAIT_EDGE := 3.0
 const FOE_WIDTH := 78.0
@@ -56,7 +56,6 @@ const FOE_FONT_SIZE := 18
 const FOES_ROOMY := 4
 const SMALL_PORTRAIT_SIDE := 52.0
 const SMALL_FOE_WIDTH := 56.0
-const SMALL_FOE_FONT_SIZE := 16
 const REWARD_SIDE := 36.0
 const PRICE_SIDE := 28.0
 ## 最下面手上的牌那一列多高。
@@ -635,7 +634,7 @@ func _fill_event(entry: Dictionary) -> void:
 	_side.add_child(row)
 
 
-## 對手的頭像排一排，同一種寫 ×幾。超過四種用小一級的，才排得進一排。
+## 對手的頭像排一排，同一種寫 ×幾。超過四種頭像用小一級的，才排得進一排；名字的字不縮。
 func _make_foes(kinds: Array) -> Control:
 	var shown: Array[StringName] = []
 	for id: StringName in kinds:
@@ -652,7 +651,7 @@ func _make_foes(kinds: Array) -> Control:
 		row.add_child(box)
 		box.add_child(_make_face(id, PORTRAIT_SIDE if roomy else SMALL_PORTRAIT_SIDE))
 		var count := kinds.count(id)
-		var words := RunScreen.ink_label(_foe_name(id) + (" ×%d" % count if count > 1 else ""), FOE_FONT_SIZE if roomy else SMALL_FOE_FONT_SIZE)
+		var words := RunScreen.ink_label(_foe_name(id) + (" ×%d" % count if count > 1 else ""), FOE_FONT_SIZE)
 		words.custom_minimum_size.x = FOE_WIDTH if roomy else SMALL_FOE_WIDTH
 		box.add_child(words)
 	return row
