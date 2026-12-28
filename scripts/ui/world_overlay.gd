@@ -16,9 +16,10 @@ const BAR_BORDER := Kit.BAR_BORDER
 const NAME_GAP := 7.0
 ## 血條底邊在頭頂上方幾公尺。頭頂是每個角色自己的模型量出來的（HeadTop，含頭盔、羽冠、帽尖、牛角），高的矮的都離一樣遠。
 const BAR_LIFT := 0.12
-## 自己離地這麼高（公尺，跳斬、被打飛都算）之後，名牌整個跟著頭頂走，不再為了讓開上緣的牌子往下挪：
-## 滿射程的跳斬最高點離時間牌很近，往下讓會把名牌推到自己臉上。從地面到這個高度之間慢慢放掉，起跳時才不會跳一格。
-const OWN_AIR_RELEASE := 1.0
+## 離地這麼高（公尺，跳斬、被打飛都算）之後，名牌整個跟著頭頂走，不再為了讓開上緣的牌子、不被畫面切掉往下挪：
+## 跳到最高點頭就在畫面上緣、時間牌旁邊，往下讓會把名牌推到臉上；寧可跟牌子疊到一點、被畫面切掉一點。從地面到這個高度之間慢慢放掉，起跳時才不會跳一格。
+## 自己的只放掉讓牌子那一條，照樣留在畫面裡：頭上的箭頭被切掉就找不到自己了。
+const AIR_RELEASE := 1.0
 ## 名字：手機上 22 大約是 12 點字，看得清楚。
 const NAME_FONT_SIZE := 22
 const BOSS_NAME_FONT_SIZE := 27
@@ -41,7 +42,7 @@ const ELITE_MARK_ROOM := ELITE_MARK_GAP + ELITE_MARK_SIZE.y + ELITE_MARK_OUTLINE
 const ELITE_MARK_SHAPE: Array[Vector2] = [
 	Vector2(-0.4, 0.0), Vector2(-0.5, -0.8), Vector2(-0.22, -0.45), Vector2(0.0, -1.0), Vector2(0.22, -0.45), Vector2(0.5, -0.8), Vector2(0.4, 0.0),
 ]
-## 被懸賞的人頭上那頂立體金冠（Bounty 畫的）占掉的高度（公尺，跟著「變大」放大）：名牌再往上讓這麼多，金冠才不會被名牌蓋住。
+## 被懸賞的人頭上那頂立體金冠（Bounty 畫的）占掉的高度（公尺，跟著「變大」放大；矮的人金冠小，照 HeadTop.worn_size 縮）：名牌再往上讓這麼多，金冠才不會被名牌蓋住。
 const BOUNTY_CROWN_ROOM := 0.95
 ## 名字左邊那塊「懸賞」牌子：金底深色字、左邊一枚金幣，跟名字排同一行（不多占高度，站在場地上緣時才不會把名牌擠到臉上）。
 ## 離名字多遠、多高、字多大、描邊多粗、金幣半徑、左右留白、金幣跟字隔多遠。
@@ -274,7 +275,7 @@ func _draw() -> void:
 func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
-	var crown := BOUNTY_CROWN_ROOM * character.visual.grow_scale() if character == bounty else 0.0
+	var crown := BOUNTY_CROWN_ROOM * HeadTop.worn_size(character) * character.visual.grow_scale() if character == bounty else 0.0
 	head.y = character.visual_height + HeadTop.height(character) + crown + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
 	# 跳起來的動作頭抬得比站直高、還會後仰：離地之後名牌改跟著真正的頭走，才不會壓到臉。
@@ -284,7 +285,9 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 		anchor.y = lerpf(anchor.y, minf(anchor.y, live.y), air)
 	# 頭目的條與名字大一號，往下多讓那麼多。
 	var bigger := _bar_size(character).y - BAR_SIZE.y + _name_size(character) - NAME_FONT_SIZE
-	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + _mark_room(character) + bigger)
+	var release := _air_release(character)
+	var kept := maxf(anchor.y, BAR_MIN_BOTTOM + _mark_room(character) + bigger)
+	anchor.y = kept if character.is_local_player else lerpf(kept, anchor.y, release)
 	# 上緣的牌子（時間、還剩幾人、暫停鈕）：名牌橫向靠近哪一塊，就往下讓到那一塊的下面；同時靠近好幾塊時讓最多的那一個。
 	var tag := _tag_rect_at(character, anchor)
 	var push := 0.0
@@ -294,15 +297,13 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 		var covered := plate.end.y + PLATE_GAP - tag.position.y
 		if covered > 0.0:
 			push = maxf(push, covered * clampf(1.0 - gap / PLATE_APPROACH, 0.0, 1.0))
-	anchor.y += push * (1.0 - _air_release(character))
+	anchor.y += push * (1.0 - release)
 	return anchor
 
 
-## 自己離地多高了，換成 0（在地上，照樣讓開牌子）到 1（名牌整個跟著頭頂走）。別人一律是 0。
+## 離地多高了，換成 0（在地上，照樣讓開牌子、留在畫面裡）到 1（名牌整個跟著頭頂走）。
 func _air_release(character: SlimeCharacter) -> float:
-	if not character.is_local_player:
-		return 0.0
-	return clampf(character.visual_height / OWN_AIR_RELEASE, 0.0, 1.0)
+	return clampf(character.visual_height / AIR_RELEASE, 0.0, 1.0)
 
 
 ## 現在畫面上緣看得到的牌子：時間牌與右上角那幾塊。
