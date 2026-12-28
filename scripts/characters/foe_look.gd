@@ -24,6 +24,10 @@ const NEW_LOOKS: Dictionary[StringName, Dictionary] = {
 	&"big": {"size": 1.18, "reach": 1.48, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 2.6, "head": 3.4},
 	&"monkey": {"size": 0.78, "reach": 0.77, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 1.3, "head": 2.0},
 	&"bull": {"size": 1.2, "reach": 1.71, "lean_hang": -0.25, "lean_slam": 0.0, "thick": 1.9, "head": 2.9},
+	# 第二段的頭目鐵牆、帶隊的陀螺、小兵網手（tools/art/leaders_v2/）。
+	&"wall": {"size": 1.34, "reach": 1.03, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.9, "head": 2.4},
+	&"spin": {"size": 1.1, "reach": 0.48, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3, "head": 2.0},
+	&"net": {"size": 1.0, "reach": 0.8, "lean_hang": -0.25, "lean_slam": 0.15, "thick": 1.3, "head": 2.0},
 }
 ## size：模型要再縮放幾倍才是定案的大小（不受 body_scale 影響，規則的體型另外算）。body：規則的體型，碰撞與被打到的範圍。
 ## color：TeamPalette 的第幾個，看顏色就知道是哪一種。reach：握把到武器尖端幾公尺（刀光、墜落的武器用）。

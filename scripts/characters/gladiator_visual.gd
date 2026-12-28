@@ -53,6 +53,10 @@ const POSE_TAIL := 0.05
 const WALL_WALK_SPEED := 0.6
 ## 倒下時留在身上的：身體、手上的武器、布做的與掛在腰上的。其他的都會噴飛（盾、頭盔、肩甲、胸甲、護腿）。
 const KEPT_PARTS: Array[StringName] = [&"Body", &"Sword", &"Sword_L", &"Cape", &"Ribbons", &"NetHip", &"RopeCoil"]
+## 網手新造型丟出去的網（手上那一張飛出去）：離地幾公尺、每秒自轉幾弧度、手到網口多遠（網口對準判定的前緣）。
+const NET_FLY_HEIGHT := 0.95
+const NET_FLY_SPIN := 5.0
+const NET_DEPTH := 0.55
 const BLEND := 0.12
 const FAST_BLEND := 0.05
 ## 邊跑邊挨一下時，腿換成跑步的樣子；換過去的速度（每秒）。
@@ -146,6 +150,8 @@ var _sword_reach := SWORD_REACH
 ## 玩家招式借來的東西（SkillLook）：手上的矛或盾；放招時收起來的武器。
 var _skill_prop: Node3D
 var _put_away: Array[MeshInstance3D] = []
+## 正在飛的那張網（只有網手的新造型有）。
+var _flying_net: MeshInstance3D
 ## 這次出招已經開始播的那一段，與它屬於哪一次、第幾跳：播完停在最後一格，不重播。
 var _once_clip := &""
 var _once_mark := -1
@@ -485,14 +491,49 @@ func _play_once(clip: StringName, move: SignatureMove, seconds := 0.0) -> void:
 
 ## 獵人丟出長矛到撿回來之前手上是空的，漁夫撒出去的網也不在腰上。
 func _show_thrown_weapon() -> void:
+	var move := _character.signature
+	if _new_look == &"net":
+		_show_net(move)
+		return
 	if not _is_elite_model or not _character.is_alive() or not _character.elite_id in ["spear", "net"]:
 		return
-	var move := _character.signature
 	var away := move.phase == SignatureMove.Phase.ACTIVE or (move.id == "net" and move.phase == SignatureMove.Phase.REST)
 	away = away or (move.id == "spear" and _character.limits.has(StatusLimits.Kind.UNARMED))
 	for mesh in _meshes:
 		if mesh.name == (&"Sword" if move.id == "spear" else &"NetHip"):
 			mesh.visible = not away
+
+
+## 網手的新造型：丟出去到收完網之前手上沒有網，飛的那一段換成同一張網跟著判定的前緣往前飛。
+func _show_net(move: SignatureMove) -> void:
+	var held := _skeleton.get_node_or_null(^"Net") as MeshInstance3D
+	assert(held != null, "網手的新造型少了網（Net）")
+	var alive := _character.is_alive()
+	var flying := alive and move != null and move.phase == SignatureMove.Phase.ACTIVE and move.area != null
+	if alive:
+		held.visible = not flying and (move == null or move.phase != SignatureMove.Phase.REST)
+	if _flying_net == null:
+		if not flying:
+			return
+		_flying_net = MeshInstance3D.new()
+		_flying_net.name = "FlyingNet"
+		_flying_net.mesh = held.mesh
+		_flying_net.layers = held.layers
+		_flying_net.material_override = _material
+		_flying_net.top_level = true
+		add_child(_flying_net)
+	_flying_net.visible = flying
+	if not flying:
+		return
+	var toward := move.area.direction.normalized()
+	var size := _model.global_transform.basis.y.length()
+	var front: float = move.get(&"front")
+	var at := move.area.origin + toward * (front - NET_DEPTH * size)
+	at.y = global_position.y + NET_FLY_HEIGHT
+	# 網口（+Y）朝前，一邊飛一邊轉。
+	var basis_now := Basis(toward, _clock * NET_FLY_SPIN) * Basis(Vector3.UP.cross(toward), toward, Vector3.UP).orthonormalized()
+	var rest := _skeleton.get_bone_global_rest(_grip_bone())
+	_flying_net.global_transform = Transform3D(basis_now.scaled(Vector3.ONE * size), at) * rest.affine_inverse()
 
 
 ## 沒有菁英造型時，用一般大劍客的動作頂著：警示舉劍、衝撞用跑的、轉圈連著揮、跳起來照跳斬。
@@ -938,12 +979,13 @@ func _make_hero_model(id: String) -> Node3D:
 	return (hero if hero != null else MODEL).instantiate() as Node3D
 
 
-## 一般大劍客；「打進羅馬」的新兵有新造型就用新的（他不設 foe_kind，名字、顏色、體型都跟一般大劍客一樣）。
+## 一般大劍客；「打進羅馬」的新兵、網手有新造型就用新的（他們不設 foe_kind，體型跟一般大劍客一樣）。
 func _make_plain_model() -> Node3D:
-	if _character.kind == null or _character.kind.id != &"recruit" or not FoeLook.has_new(&"recruit"):
+	var id := _character.kind.id if _character.kind != null else &""
+	if not id in [&"recruit", &"net"] or not FoeLook.has_new(id):
 		return MODEL.instantiate() as Node3D
-	_new_look = &"recruit"
-	return FoeLook.current_model(&"recruit").instantiate() as Node3D
+	_new_look = id
+	return FoeLook.current_model(id).instantiate() as Node3D
 
 
 ## 商店的裝備是照舊身體做的，新造型穿不上：換回舊模型。剛進場、還沒開打時才會呼叫。
@@ -975,6 +1017,8 @@ func _use_model(made: Node3D) -> void:
 		_set_up_elite_model()
 	elif _new_look != &"":
 		_set_up_new_look()
+		# 網手是小兵，不是菁英，但丟網、收網的動作一樣在自己的模型裡。
+		_has_move_clips = _new_look == &"net"
 	_run_clip = _player.get_animation(&"run")
 	for bone in LEG_BONES:
 		var index := _skeleton.find_bone(bone)
