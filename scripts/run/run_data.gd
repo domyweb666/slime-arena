@@ -155,7 +155,7 @@ const STATIONS: Array[Dictionary] = [
 ## 第 8 站的頭目（KINDS 的 id），照這個順序出：還沒打倒過的先出，都打倒過就照種子抽。
 const FINAL_BOSSES: Array[StringName] = [&"wall", &"spear", &"champion"]
 
-## 規則。腳本在 Hazard.SCRIPTS。spikes、pit 是第一段做好的；後面六種的數字是第二段規格第八節的起始值（待量），腳本還是空的。
+## 規則。腳本在 Hazard.SCRIPTS。spikes、pit 是第一段做好的；後面幾種是第二段加的，數字的來由看第二段規格第八節。
 const HAZARDS: Array[Dictionary] = [
 	{"id": &"spikes", "name": "尖刺牆", "line": "撞上牆扣 30 血", "damage": 30},
 	{"id": &"pit", "name": "深坑", "line": "掉進洞裡就出局", "diameter": 4.5},

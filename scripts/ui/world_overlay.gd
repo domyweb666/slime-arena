@@ -87,6 +87,8 @@ const BOOK_DOT_LIFT := 40.0
 const STUN_TEXT_MIN_TIME := 0.3
 const STUN_TEXT := "暈"
 const STUN_FONT_SIZE := 24
+## 身體大約多寬（占身高幾成），給畫面邊的箭頭讓位用。
+const BODY_WIDTH := 0.6
 
 ## 畫面上緣中間的時間牌（GameHUD 給）：站在場地上緣時，名牌讓到它下面。
 var top_plate: Control
@@ -326,6 +328,16 @@ func is_on_screen(character: SlimeCharacter) -> bool:
 ## 頭上的名牌（自己的箭頭、名字、血條）在畫面上占的一塊。
 func tag_rect(character: SlimeCharacter) -> Rect2:
 	return _tag_rect_at(character, bar_anchor(character))
+
+
+## 身體在畫面上大約占的一塊：從頭頂到腳底，寬是高的 BODY_WIDTH 倍。
+func body_rect(character: SlimeCharacter) -> Rect2:
+	var feet := character.global_position + Vector3.UP * character.visual_height
+	var bottom := _camera.unproject_position(feet)
+	var top := _camera.unproject_position(HeadTop.point(character))
+	var tall := absf(bottom.y - top.y)
+	var wide := tall * BODY_WIDTH
+	return Rect2(minf(top.x, bottom.x) - wide * 0.5, minf(top.y, bottom.y), absf(top.x - bottom.x) + wide, tall)
 
 
 func _tag_rect_at(character: SlimeCharacter, anchor: Vector2) -> Rect2:

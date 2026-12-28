@@ -2,7 +2,7 @@ class_name EdgeArrows
 extends Control
 ## 大場地看不到全場時的指路：
 ##  - 畫面外的對手：螢幕邊緣一個小箭頭，用他的顏色、指著他。只留最近的 MAX_ARROWS 個。
-##    箭頭沿著邊緣滑開，不會蓋到搖桿、按鈕、排名板、時間牌、場上的血條與名字，彼此也不重疊。
+##    箭頭沿著邊緣滑開，不會蓋到搖桿、按鈕、排名板、時間牌、場上的人與頭上的血條、名字，彼此也不重疊。
 ##  - 縮圈：自己在安全區（或已經預告的下一圈）外面、而最近的安全地點在畫面外時，自己身邊有一支往那裡指的箭頭。
 ## 掛在 GameHUD 底下，由 GameManager 建立。
 
@@ -26,8 +26,8 @@ const ZONE_ARROW_DISTANCE := 92.0
 const ZONE_ARROW_SIZE := 24.0
 const ZONE_INSET := 1.0
 const ZONE_VIEW_MARGIN := 40.0
-## HUD 上沒有按鈕、但一樣不能蓋到的東西（節點名稱）：排名板、右上成績、技能書、時間下面的兩行字。
-const BLOCKER_NAMES: Array[StringName] = [&"Ranking", &"Score", &"BookList", &"Notice", &"RespawnLabel", &"CareerHud"]
+## HUD 上沒有按鈕、但一樣不能蓋到的東西（節點名稱）：排名板、右上成績、技能書、時間下面的兩行字、歡呼條。
+const BLOCKER_NAMES: Array[StringName] = [&"Ranking", &"Score", &"BookList", &"Notice", &"RespawnLabel", &"CareerHud", &"CrowdMeter"]
 
 ## 這一幀的對手箭頭：{ "character", "at": Vector2, "angle": float }。由近到遠。
 var arrows: Array[Dictionary] = []
@@ -114,6 +114,8 @@ func _place_arrows() -> void:
 			continue
 		if _overlay.is_on_screen(character):
 			taken.append(_overlay.tag_rect(character))
+			# 跳起來的人名牌可能出了畫面、頭還在邊上，所以身體另外算一塊。
+			taken.append(_overlay.body_rect(character))
 		elif character != viewer:
 			hidden.append(character)
 	hidden.sort_custom(func(a: SlimeCharacter, b: SlimeCharacter) -> bool:
