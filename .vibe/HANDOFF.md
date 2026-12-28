@@ -21,16 +21,8 @@
 - **花錢的**：Tripo 骨架 60 點額度用完別再送；fal 一張約 0.06 美元，要花先問。Canva 這個月 AI 額度用完，Codex 到 2027-01-12。Tripo 匯出的 GLB 有壓縮，要先用 Blender 5.3 解開（`design/頭部重做-1228/做法/render.py`）
 - **已知瑕疵**：頭放大後，瘋牛的鬍子鬃毛在砸地、起跳時插進身體比以前多，主角起跳時手碰到頭也深一點；矛兵、炸彈兵的鬍子跳起來和砸地時會插進身體（要改動作才根治）；砸地時臉被盔或木桶擋住；瘋牛趴著時臉有一部分在沙裡；主角趴著時披風硬挺挺浮著。手機效能沒量（一人約 9,400～11,800 面）
 - **跟「專案簡易啟動方式」（`local_d60648a6-e28f-44d7-9557-34572ae4eded`）的現況**：它做完了牛欄的牛 `2e37c6c`、金冠 `d7de822`、名牌 `732ab20`（高度由 `scripts/ui/head_top.gd` 從模型量，頭放大後會自己跟上；它讀 `visual._model` 與 `extras.bone`，這兩個別改名）、鐵牆不出招 `300e629`。`kind_test.gd`「瘋牛：同時出招最多 2 個」與 elite「有人貼著舉 2 秒就撞」兩項偶發它也修好了。臉的做法定案並做完後，通知它整批重烘牌面圖
-- **接手第一步（都還沒做，派一個子代理照順序收尾）**：
-  1. 舊模型每隻差 1～7 個像素：`gladiator_team.gdshader` 與 `gladiator_ghost.gdshader` 先照舊寫 `texture(base_tex, UV)`，`face > 0.0` 才另外取偏移 `-1.0` 那張給 `face_light`。驗：`sh .autotest/faces2/g.sh same 60 "res://.autotest/faces2/Same.tscn" --resolution 1280x720`，log 的 `[same]` 要全是 0
-  2. 金冠與名牌：`sh .autotest/nl_still.sh solo`，看 `.autotest/watch2/新造型_單人_*.png`。有問題請「專案簡易啟動方式」改
-  3. 開始畫面實際截圖，主角羽冠別被切到（算出來離上緣約 28 像素）
-  4. 看 `6_倒下.png` 與 `.autotest/faces2/fade.png`（閃白、半透明）；`5_八個近看.png` 跳到最高點那欄取景切到頭，改 `.autotest/faces2/shoot.gd` 的 `_one()` 重拍，再跑 `python .autotest/faces2/sheets.py 5`
-  5. `NEW_HERO`、`NEW_FOES` 各改 `false` 試一次再改回來
-  6. 整套 29 組：`sh .autotest/foes_v2/all.sh`
-  7. 重錄 `design/角色接進遊戲-1228/5_實戰.mp4`：`sh .autotest/foes_v2/films.sh "fry 1 110 1000 fry" "shape 2 120 900 shape" "bull 1 70 1300 bull"`，再用 ffmpeg 接；傳手機要壓到 30 MB 以下
-  8. 主對話驗收、指定檔名提交，影片和 `4_做進遊戲後.png` 傳給多米，通知「專案簡易啟動方式」整批重烘牌面圖
-  9. 之後才是第二段還用舊模型的頭目、帶隊的人、網手：先做樣張給多米看
+- **「臉更明顯」收尾做完了**（2026-12-28 傍晚）：著色器改成只有臉另外取細一級的貼圖，舊模型跟原本一個像素都不差（之前量到的 1～7 個像素是比對方式造成的）。羽冠沒切到、倒下與閃白正常、新舊造型開關都試過。foekind 94、kind 51、ragdoll 182、elitelook 57 各一輪全過；整套 29 組沒跑，留到出版前。影片 `design/角色接進遊戲-1228/5_實戰.mp4`（不進版控）。待「專案簡易啟動方式」看：瘋牛站著時金冠浮在兩角中間沒貼頭；戴冠跳到最高點時瘋牛、大塊頭的名牌超出畫面上緣
+- **第二段新造型樣張等多米點頭**：鐵牆、陀螺、網手，在 `design/第二段角色樣張-1228/`（`1_三隻正面.png`、`2_遊戲鏡頭.png`、`做法.md`）。他點頭才接進遊戲，再做獵人、冠軍、裂地、三連跳。還沒接：只有站姿，面數 12,500～17,800 要減；毛病是鐵牆眼皮重、陀螺白條紋偏灰、網手嘴被鬍子蓋住
 - `kind` 與 `elite` 兩項偶發已修（`482739c`、`b16a0d5`，都是測試的問題），之後再紅就是真的
 - 跟會話「專案簡易啟動方式」（做第二段）的分工：我們管 `gladiator_visual.gd`、`ragdoll.gd`、`gear_look.gd`、`assets/foes/`、`tools/art/hero_v2/`；`foe_look.gd` 兩邊都可加自己的列。換主角的提交編號要通知它，牌面圖重烘與開始畫面由它處理。ragdoll、kind、foekind、elitelook、perk 五組變紅由我們修
 
