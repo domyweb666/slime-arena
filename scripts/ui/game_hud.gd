@@ -515,6 +515,9 @@ func _show_result(winner: SlimeCharacter) -> void:
 	# 只有打贏頭目站先放場上慶祝，按「繼續」（GameResult 發 run_requested）才過去。
 	var game := get_parent() as GameManager
 	if game.run != null and not celebrates(game, winner):
+		# 普通站打贏沒有場上慶祝：這一場拿到的成就交給那邊的選牌頁秀。
+		if winner == game.player and game.achievements != null:
+			RunScreen.fresh_achievements.assign(game.achievements.fresh)
 		run_requested.emit()
 		return
 	# 結算是場上慶祝，對戰的介面全部收起來。

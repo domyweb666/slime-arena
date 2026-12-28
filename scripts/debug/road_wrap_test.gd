@@ -8,9 +8,11 @@ const FLAG := "--autotest-roadwrap"
 const RUN := "res://scenes/main/Run.tscn"
 const MATCH := "res://scenes/main/Main.tscn"
 const State := RunProgress.State
-## 八張牌：前五張有圖，後三張還沒有圖（畫色塊加第一個字）。
+## 八張牌（圖都有了）。
 const PERKS: Array[StringName] = [&"wall_hurt", &"wall_daze", &"wall_blast", &"crash_hurt", &"crash_far", &"combo_quick", &"trap_echo", &"risk_feast"]
 const BOON := &"boon_double"
+## 一個沒有的牌 id，測「沒有圖」的後備畫法用。
+const NO_ART := &"no_such_card"
 
 var _passes := 0
 var _failures: Array[String] = []
@@ -34,7 +36,7 @@ func _run() -> void:
 	_check(RunProgress.path_for_run() == RunProgress.TEST_PATH and AchievementProgress.path_for_run() == AchievementProgress.TEST_PATH, "測試用另一個存檔")
 	_clean()
 	_test_beaten()
-	_test_strip()
+	await _test_strip()
 	await _test_hand_in_match()
 	await _test_old_mode()
 	await _test_road()
@@ -73,10 +75,17 @@ func _test_strip() -> void:
 	_check(chips.size() == 9 and row.get_combined_minimum_size().x <= 503.0, "八張牌加一個強化：九格，寬 %.0f 放得進 503" % row.get_combined_minimum_size().x)
 	_check((chips[0] as Control).custom_minimum_size == HandStrip.ROW_CHIP, "放得下就不縮小")
 	var first: HandStrip.Chip = chips[0]
-	var bare: HandStrip.Chip = chips[5]
 	_check(HandStrip.has_art(&"wall_hurt") and first.letter == "", "有圖的牌畫圖")
-	_check(not HandStrip.has_art(&"combo_quick") and bare.letter == "回", "還沒有圖的牌：色塊加牌名第一個字（%s）" % bare.letter)
 	row.free()
+	# 20 張牌的圖後來都補齊了，沒有哪一張真的沒圖：拿一個沒有的 id 做一格沒圖的，放進畫面讓它真的畫一次，後備畫法（色塊加一個字）要還在、不報錯。
+	var box := Kit.box(KitColors.Tone.GRAY, HandStrip.ROW_RADIUS, HandStrip.ROW_DEPTH, 0.0, HandStrip.ROW_BORDER)
+	var bare := HandStrip.Chip.new(NO_ART, HandStrip.ROW_CHIP, box, null, "回")
+	var drawn := [0]
+	bare.draw.connect(func() -> void: drawn[0] += 1)
+	add_child(bare)
+	await _frames(2)
+	_check(not HandStrip.has_art(NO_ART) and bare.letter == "回" and drawn[0] > 0, "沒有圖的牌：色塊加一個字（%s），畫了 %d 次" % [bare.letter, drawn[0]])
+	bare.free()
 	var all: Array[StringName] = []
 	for entry in RunData.PERKS:
 		all.append(entry["id"])
@@ -156,8 +165,13 @@ func _test_road() -> void:
 	var shown := [false]
 	gm.hud._result.visibility_changed.connect(func() -> void: shown[0] = true)
 	_win(gm)
-	await _screen()
+	var screen := await _screen()
 	_check(not shown[0] and run.state == State.PICK, "普通站打贏：不放慶祝，直接去選牌")
+	# 第一次贏拿到「撐住了」：沒有場上慶祝，選牌頁右上要秀出來，秀過就清掉。
+	_check("hold" in _fresh_shown(screen) and RunScreen.fresh_achievements.is_empty(), "普通站打贏拿到成就：選牌頁秀出「撐住了」（%s），交接的那一份清掉了" % "、".join(_fresh_shown(screen)))
+	await _open(RUN)
+	screen = await _screen()
+	_check(screen.page is RunPick and _fresh_shown(screen).is_empty(), "同一頁再開一次：不會再秀一遍")
 	run.pick(run.offer[0])
 	_walk_to(run, 4)
 	# 第 4 站瘋牛：打贏先放場上慶祝。
@@ -183,7 +197,7 @@ func _test_road() -> void:
 	_check(fresh.is_empty() and result.find_child("Got_*", true, false) == null, "這一場沒拿到成就：慶祝這一頁不列（%s）" % "、".join(fresh))
 	_check(gm.achievements.progress.bosses == 1 and not gm.achievements.progress.has("rome"), "成就：打倒過 1 個頭目，還沒到羅馬")
 	result.again_button.pressed.emit()
-	var screen := await _screen()
+	screen = await _screen()
 	_check(screen.page is RunBoon, "按「繼續」：去選強化")
 	run.pick_boon(run.boon_offer()[0])
 	# 第 5、6 站用進度直接走過；第 7 站真的打（不是頭目站），打贏就是走到第 8 站了。
@@ -193,9 +207,10 @@ func _test_road() -> void:
 	await _open(MATCH)
 	gm = await _match()
 	_win(gm)
-	await _screen()
+	screen = await _screen()
 	var progress := AchievementProgress.load_saved()
 	_check(progress.has("rome") and not progress.has("free"), "第 7 站打贏：拿到「到羅馬了」，還沒有「自由了」")
+	_check(not screen.page is RunPick or "rome" in _fresh_shown(screen), "第 7 站打贏：選牌頁秀出「到羅馬了」（%s）" % "、".join(_fresh_shown(screen)))
 	if run.state == State.PICK:
 		run.pick(run.offer[0])
 	# 第 8 站：倒下不放慶祝，也不給「自由了」。
@@ -232,6 +247,7 @@ func _test_road() -> void:
 	result.again_button.pressed.emit()
 	screen = await _screen()
 	_check(screen.page is RunResult or screen.page is RunStory, "按「繼續」：去這一趟的結算")
+	_check(RunScreen.fresh_achievements.is_empty() and _fresh_shown(screen).is_empty(), "頭目站在慶祝那一頁秀過了：不會交給後面的頁再秀一遍")
 	RunProgress.playing = false
 
 
@@ -271,6 +287,14 @@ func _open_station(id: StringName, perks: Array[StringName], boon: StringName) -
 	MatchRules.next = RunData.match_rules(entry)
 	await _open(MATCH)
 	return await _match()
+
+
+## 這一頁右上秀了哪幾個剛拿到的成就（id）；沒秀就是空的。
+func _fresh_shown(screen: RunScreen) -> Array[String]:
+	var shown: Array[String] = []
+	for node in screen.page.find_children("Got_*", "", true, false):
+		shown.append(String(node.name).trim_prefix("Got_"))
+	return shown
 
 
 func _take_down(victim: SlimeCharacter, by: SlimeCharacter) -> void:

@@ -18,6 +18,7 @@ const SHOTS: Array[String] = [
 	"m8_6_boon", "m8_8_full", "pick_full", "result_full", "shop", "shop_bought", "shop_poor",
 	"event_veteran", "event_veteran_after", "event_veteran_weak", "event_gambler", "event_gambler_after",
 	"event_gift", "event_gift_after", "event_trader", "event_trader_on", "event_trader_after", "event_trader_no",
+	"pick_fresh", "pick_fresh_many",
 ]
 ## 另外存一份到 UIUX_DIR 的那幾張：拍哪一張 → 中文檔名。
 const UIUX_DIR := "res://.uiux/介面重做-2026-12-27/實機/"
@@ -30,6 +31,13 @@ const UIUX_NAMES := {
 	"event_gift": "怪事-貴族的禮物", "event_gift_after": "怪事-貴族的禮物-選了之後",
 	"event_trader": "怪事-換牌的人", "event_trader_on": "怪事-換牌的人-點了一張", "event_trader_after": "怪事-換牌的人-選了之後",
 	"event_trader_no": "怪事-換牌的人-不換",
+	"pick_fresh": "選牌-剛拿到成就", "pick_fresh_many": "選牌-剛拿到三個成就",
+	"m8_6_pen": "路線圖-8站-第6站-牛欄", "m8_7_siege": "路線圖-8站-第7站-圍攻",
+}
+## 選牌頁右上「剛拿到的成就」那兩張：拍哪一張 → 剛拿到哪幾個（Achievements.LIST 的 id）。第二張挑名字最長的，再多一個看「還有 1 個」。
+const FRESH_SHOTS := {
+	"pick_fresh": ["hold"],
+	"pick_fresh_many": ["four", "again", "hold"],
 }
 ## 八站版路線圖的每一張：step 是走到第幾站；lanes 是前面哪幾站走下面那條（沒寫的走上面）；want 是第 5～7 站上面那條要抽到哪幾站；
 ## tap 是點哪一站（第幾站、上面 0 或下面 1），沒寫就不點；beaten 是以前打倒過哪些頭目。
@@ -158,6 +166,10 @@ func _set_up(shot: String) -> void:
 		"pick", "pick_on":
 			_give(run, [&"sand", &"pit"], [&"wall_hurt"], 70, 6)
 			_offer(run, [&"wall_daze", &"wall_blast", &"crash_quake"])
+		"pick_fresh", "pick_fresh_many":
+			_give(run, [&"sand"], [], 95, 2)
+			_offer(run, [&"wall_daze", &"wall_blast", &"crash_quake"])
+			RunScreen.fresh_achievements.assign((FRESH_SHOTS[shot] as Array).map(func(id: String) -> Dictionary: return Achievements.find(id)))
 		"pick_wall":
 			_give(run, [&"sand"], [], 95, 2)
 			_offer(run, [&"wall_hurt", &"wall_triple", &"crash_hurt"])
@@ -241,6 +253,9 @@ func _act(shot: String) -> void:
 			(screen.page as RunPick).buttons[&"wall_blast"].pressed.emit()
 		"pick_wall":
 			(screen.page as RunPick).buttons[&"wall_triple"].pressed.emit()
+		"pick_fresh_many":
+			# 最右邊那張放大時離右上的成就最近。
+			(screen.page as RunPick).buttons[&"crash_quake"].pressed.emit()
 		"shop_bought":
 			var shop := screen.page as RunShop
 			shop.buy_buttons[&"chicken"].pressed.emit()

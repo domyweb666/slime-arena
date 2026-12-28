@@ -18,6 +18,10 @@ const INK_SUB := KitColors.CARD_TEXT
 ## 右上角那條血多大。
 const STATUS_HP_SIZE := Vector2(224.0, 38.0)
 
+## 剛打贏的那一場拿到、還沒給他看過的成就（Achievements.LIST 的那幾行）。普通站打贏沒有場上慶祝，GameHUD 換過來之前放進來；
+## 這裡 _ready 拿去給選牌頁秀一次就清掉，不會留到下一場。頭目站在場上慶祝那一頁秀過了，不會放進來。
+static var fresh_achievements: Array[Dictionary] = []
+
 var progress: RunProgress
 ## 現在這一頁：RunMap、RunPick、RunBoon、RunRest、RunShop、RunEvent、RunStory 或 RunResult。
 var page: Control
@@ -37,6 +41,10 @@ func _ready() -> void:
 	# 場地上蓋一層半透明的深紫，每一頁都疊在這上面。
 	_canvas.add_child(Kit.backdrop(false))
 	show_page()
+	var fresh := fresh_achievements.duplicate()
+	fresh_achievements.clear()
+	if page is RunPick and not fresh.is_empty():
+		(page as RunPick).show_fresh(fresh)
 
 
 ## 照現在的進度換一頁。

@@ -3,6 +3,7 @@ extends Control
 ## 打贏之後三張牌選一張：點一張會放大、外面多一圈亮邊，另外兩張變暗；再按「拿走」才算，點別張就換。
 ## 牌的上半是烘好的牌面圖（真的角色在出這一招），底是稀有度的顏色加放射線；下半是牌名與一句說明。
 ## 左上是走到第幾站，最下面一列是手上已經有的牌與這一趟帶的強化（跟路線圖同一種大小，RunTile.hand）。
+## 右上是剛打贏的那一場拿到的成就（有才放，show_fresh）。
 ## 樣子照 .uiux/介面重做-2026-12-27/B-選牌.png（新介面 Kit），位置是樣張的數字換算過來的。
 
 signal card_picked(id: StringName)
@@ -26,6 +27,12 @@ const DOT_DEPTH := 3.7
 const DOT_GAP := 7.0
 ## 說明那一行的字級：比牌框預設的小一級，最長的一句（十二個字）才不會被拆成兩行。
 const LINE_FONT_SIZE := 21
+## 右上剛拿到的成就：離這一頁上緣多遠、圓牌多大、最多列幾個（再多就寫「還有 N 個」）、小字與成就名字多大。
+const FRESH_TOP := 6.0
+const FRESH_BADGE_SIDE := 46.0
+const FRESH_MOST := 2
+const FRESH_HEAD_SIZE := 20
+const FRESH_NAME_SIZE := 23
 
 var progress: RunProgress
 ## 牌的 id → 按鈕。
@@ -40,6 +47,7 @@ var _tilts: Dictionary[StringName, float] = {}
 var _title: Control
 var _hand: Control
 var _hand_width := -1.0
+var _fresh: Control
 
 
 func _init(run: RunProgress) -> void:
@@ -113,6 +121,40 @@ func _place() -> void:
 		_frame.add_child(_hand)
 	_hand.reset_size()
 	_hand.position = Vector2(hand_left, BOTTOM_TOP + (TAKE_SIZE.y - _hand.size.y) * 0.5)
+	if _fresh != null:
+		_fresh.reset_size()
+		_fresh.position = Vector2(_frame.size.x - _fresh.size.x, FRESH_TOP)
+
+
+## 右上放剛打贏的那一場拿到的成就：一行「拿到 N 個成就」，下面一個一個圓牌加名字（跟結算頁同一種圓牌）。
+## entries 是 Achievements.LIST 的那幾行；一頁只放一次。
+func show_fresh(entries: Array[Dictionary]) -> void:
+	assert(_fresh == null and not entries.is_empty(), "剛拿到的成就一頁只放一次，而且要有東西")
+	var column := VBoxContainer.new()
+	column.name = "Fresh"
+	column.mouse_filter = MOUSE_FILTER_IGNORE
+	column.add_theme_constant_override(&"separation", 0)
+	var head := Kit.label("拿到 %d 個成就" % entries.size(), FRESH_HEAD_SIZE, KitColors.SUB_TEXT)
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	column.add_child(head)
+	var row := HBoxContainer.new()
+	row.mouse_filter = MOUSE_FILTER_IGNORE
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override(&"separation", RunScreen.GAP)
+	column.add_child(row)
+	for entry in entries.slice(0, FRESH_MOST):
+		var got := HBoxContainer.new()
+		got.name = "Got_%s" % entry["id"]
+		got.mouse_filter = MOUSE_FILTER_IGNORE
+		got.add_theme_constant_override(&"separation", RunScreen.GAP_SMALL)
+		got.add_child(AchievementBadge.make(entry, true, FRESH_BADGE_SIDE))
+		got.add_child(Kit.label(entry["name"], FRESH_NAME_SIZE))
+		row.add_child(got)
+	if entries.size() > FRESH_MOST:
+		row.add_child(Kit.label("還有 %d 個" % (entries.size() - FRESH_MOST), FRESH_HEAD_SIZE, KitColors.SUB_TEXT))
+	_fresh = column
+	_frame.add_child(column)
+	_place()
 
 
 ## 左上：四顆圓點（走過的亮起來）加「第幾站／共幾站」。
