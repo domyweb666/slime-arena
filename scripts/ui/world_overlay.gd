@@ -6,19 +6,16 @@ extends Control
 ## 自己是綠條、淺綠名字、頭上一個箭頭；頭目（菁英）是橘條、黃名字，條與字都大一號，名字上方一頂金冠。
 ## 懸賞站被懸賞的人：名牌抬到他頭上那頂立體金冠的上面，名字左邊多一塊寫著「懸賞」的金牌子（跟頭目名字上方的小金冠分得開）。
 
+const HeadTop := preload("res://scripts/ui/head_top.gd")
+
 ## 血條裡面那一段多大、外面的描邊多粗（底下另外有 Kit.BAR_DEPTH 的厚度）。頭目的大一號。
 const BAR_SIZE := Vector2(89.0, 10.0)
 const BOSS_BAR_SIZE := Vector2(147.0, 15.0)
 const BAR_BORDER := Kit.BAR_BORDER
 ## 名字的底線離血條裡面那一段的上緣多遠。
 const NAME_GAP := 7.0
-## 血條在頭頂上方幾公尺。
-const BAR_LIFT := 0.6
-## 頭頂的配件（小芽、王冠）占掉的高度（公尺，跟著「變大」一起放大），血條與名字再往上讓這麼多才不會壓到。
-const ACCESSORY_ROOM := 0.7
-## 自己（新主角）的羽冠比別人高，名牌再往上讓這麼多（公尺，一樣跟著「變大」放大）。只有自己。
-## 0.4 時血條底只離羽冠一兩像素，0.65 站著大約空 12 像素。
-const OWN_CREST_ROOM := 0.65
+## 血條底邊在頭頂上方幾公尺。頭頂是每個角色自己的模型量出來的（HeadTop，含頭盔、羽冠、帽尖、牛角），高的矮的都離一樣遠。
+const BAR_LIFT := 0.12
 ## 自己離地這麼高（公尺，跳斬、被打飛都算）之後，名牌整個跟著頭頂走，不再為了讓開上緣的牌子往下挪：
 ## 滿射程的跳斬最高點離時間牌很近，往下讓會把名牌推到自己臉上。從地面到這個高度之間慢慢放掉，起跳時才不會跳一格。
 const OWN_AIR_RELEASE := 1.0
@@ -277,10 +274,14 @@ func _draw() -> void:
 func bar_anchor(character: SlimeCharacter) -> Vector2:
 	var head := character.global_position
 	# 吃了「變大」身體比較高，血條跟著往上，才不會被身體蓋住。
-	var crest := OWN_CREST_ROOM if character.is_local_player else 0.0
-	var crown := BOUNTY_CROWN_ROOM if character == bounty else 0.0
-	head.y = character.visual_height + (_cfg.body_radius * 2.0 + ACCESSORY_ROOM + crest + crown) * character.visual.grow_scale() + BAR_LIFT
+	var crown := BOUNTY_CROWN_ROOM * character.visual.grow_scale() if character == bounty else 0.0
+	head.y = character.visual_height + HeadTop.height(character) + crown + BAR_LIFT
 	var anchor := _camera.unproject_position(head)
+	# 跳起來的動作頭抬得比站直高、還會後仰：離地之後名牌改跟著真正的頭走，才不會壓到臉。
+	var air := HeadTop.air(character)
+	if air > 0.0:
+		var live := _camera.unproject_position(HeadTop.point(character) + Vector3.UP * (crown + BAR_LIFT))
+		anchor.y = lerpf(anchor.y, minf(anchor.y, live.y), air)
 	# 頭目的條與名字大一號，往下多讓那麼多。
 	var bigger := _bar_size(character).y - BAR_SIZE.y + _name_size(character) - NAME_FONT_SIZE
 	anchor.y = maxf(anchor.y, BAR_MIN_BOTTOM + _mark_room(character) + bigger)
