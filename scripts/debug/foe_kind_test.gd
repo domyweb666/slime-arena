@@ -456,7 +456,10 @@ func _test_blades() -> void:
 			most = maxi(most, _gm.feedback.slash_show._sword_trails[character].point_count())
 			if character.state == SlimeCharacter.State.RECOVERY:
 				break
-		_check(most >= 3, "%s：往下砸有刀光（%d 點）" % [character.display_name, most])
+		if character.kind != null and character.kind.id == &"bomber":
+			_check(most == 0, "%s：手上是炸彈，沒有刀光（%d 點）" % [character.display_name, most])
+		else:
+			_check(most >= 3, "%s：往下砸有刀光（%d 點）" % [character.display_name, most])
 
 
 func _place(character: SlimeCharacter, at: Vector3) -> void:
