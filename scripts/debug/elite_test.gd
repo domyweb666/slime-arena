@@ -53,6 +53,9 @@ func _run() -> void:
 func _load_match(id: String, more: Array[String] = [], lives := 9) -> void:
 	MatchRules.next = MatchRules.create(4, 0 if lives == 1 else 6, 28.0, lives)
 	MatchRules.next.elites.assign([id] + more if not id.is_empty() else [])
+	# 場上不掉書、道具、必殺球：它們隨機掉在哪裡，剛好掉在測試擺人的位置就會被撿走。玩家撿到「致命跳斬」那一下會把鐵牆打死（150 滴），
+	# 遊戲排的復活 2 秒後把招式清掉，「有人貼著舉 2 秒就撞」就量到 0.75 或 1.50 秒（鐵牆那一段連跑 262 輪：有人撿到東西 56 次、壞 1 輪）。
+	MatchRules.next.classic_pickups = false
 	get_tree().change_scene_to_file("res://scenes/main/Main.tscn")
 	await get_tree().process_frame
 	await _until(func() -> bool: return get_tree().current_scene is GameManager and get_tree().current_scene != _gm, 5.0)
