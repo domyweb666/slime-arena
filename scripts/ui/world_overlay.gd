@@ -16,7 +16,11 @@ const BAR_LIFT := 0.6
 ## 頭頂的配件（小芽、王冠）占掉的高度（公尺，跟著「變大」一起放大），血條與名字再往上讓這麼多才不會壓到。
 const ACCESSORY_ROOM := 0.7
 ## 自己（新主角）的羽冠比別人高，名牌再往上讓這麼多（公尺，一樣跟著「變大」放大）。只有自己。
-const OWN_CREST_ROOM := 0.4
+## 0.4 時血條底只離羽冠一兩像素，0.65 站著大約空 12 像素。
+const OWN_CREST_ROOM := 0.65
+## 自己離地這麼高（公尺，跳斬、被打飛都算）之後，名牌整個跟著頭頂走，不再為了讓開上緣的牌子往下挪：
+## 滿射程的跳斬最高點離時間牌很近，往下讓會把名牌推到自己臉上。從地面到這個高度之間慢慢放掉，起跳時才不會跳一格。
+const OWN_AIR_RELEASE := 1.0
 ## 名字：手機上 22 大約是 12 點字，看得清楚。
 const NAME_FONT_SIZE := 22
 const BOSS_NAME_FONT_SIZE := 27
@@ -265,8 +269,15 @@ func bar_anchor(character: SlimeCharacter) -> Vector2:
 		var covered := plate.end.y + PLATE_GAP - tag.position.y
 		if covered > 0.0:
 			push = maxf(push, covered * clampf(1.0 - gap / PLATE_APPROACH, 0.0, 1.0))
-	anchor.y += push
+	anchor.y += push * (1.0 - _air_release(character))
 	return anchor
+
+
+## 自己離地多高了，換成 0（在地上，照樣讓開牌子）到 1（名牌整個跟著頭頂走）。別人一律是 0。
+func _air_release(character: SlimeCharacter) -> float:
+	if not character.is_local_player:
+		return 0.0
+	return clampf(character.visual_height / OWN_AIR_RELEASE, 0.0, 1.0)
 
 
 ## 現在畫面上緣看得到的牌子：時間牌與右上角那幾塊。
