@@ -4,7 +4,7 @@ import json, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)).replace("\\", "/") + "/"; ROOT = HERE + "../../../"; sys.path[:0] = [HERE, HERE + "../motion"]
 import numpy as np
 from PIL import Image
-import base, gear, view
+import base, gear, tripo, view
 from cast import CAST
 from rig import Rig, unit, turn, between, matq, logv, expv, mix
 OUT = ROOT + ".autotest/leaders_v2/"; X, Y, Z = np.eye(3); LIFT = 31.0                     # 抬頭幾度，跟 hero_v2/build.py 一樣
@@ -17,15 +17,15 @@ smooth = lambda x: x * x * (3 - 2 * x)
 
 class Leader:
     def __init__(s, who):
-        s.who, s.c = who, CAST[who]; s.r = Rig(base.bake(who, s.c["head"], s.c["face"], s.c["left"])); r = s.r; s.rest = dict(r.rest); s.up = dict(r.up); s.names = list(r.joints); s.extra = []
-        s.gear = s.c["gear"](s.look()); s.add_bones(); s.meshes = {}; s.body(); s.dress(); s.clips = s.moves()
+        s.who, s.c = who, CAST[who]; s.r = Rig(base.bake(who, s.c["head"], s.c["face"], s.c["left"])); r = s.r; s.t = tripo.Skin(HERE + s.c["body"], r) if "body" in s.c else None; s.rest = dict(s.t.rest if s.t else r.rest); s.waist, s.hem = s.c.get("skirt", (WAIST, HEM)); s.up = dict(r.up); s.names = list(r.joints); s.extra = []
+        s.gear = s.c["gear"](s.t or s.look()); s.add_bones(); s.meshes = {}; s.body(); s.dress(); s.clips = s.moves()
 
     # ---------- 骨頭 ----------
     def bone(s, name, up, at): s.rest[name] = (np.eye(3), np.asarray(at, float)); s.up[name] = up; s.names.append(name); s.extra.append(name)
     def add_bones(s):
         kinds = {k for parts in s.gear.values() for k, _ in parts if isinstance(k, str)}
-        if "skirt" in kinds:
-            for n, (x, z) in SKIRT.items(): s.bone(n, "hips", (x * WAIST[0], WAIST[1], z * WAIST[0]))
+        if "skirt" in kinds or "skirt" in s.c:
+            for n, (x, z) in SKIRT.items(): s.bone(n, "hips", (x * s.waist[0], s.waist[1], z * s.waist[0]))
         if "braid" in kinds:
             s.path = gear.braid_path(20); s.joint = (2, 8, 14)
             for i, k in enumerate(s.joint): s.bone("braid_%d" % (i + 1), "head" if i == 0 else "braid_%d" % i, s.path[k])
@@ -44,7 +44,18 @@ class Leader:
             u = ((x - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (y - a[:, 1])) / d; v = ((b[:, 0] - a[:, 0]) * (y - a[:, 1]) - (x - a[:, 0]) * (b[:, 1] - a[:, 1])) / d; on = (u >= 0) & (v >= 0) & (u + v <= 1)
             z = (T[:, 0, 2] + u * (T[:, 1, 2] - T[:, 0, 2]) + v * (T[:, 2, 2] - T[:, 0, 2]))[on]; return np.array([x, y, (z.max() if len(z) else .20) + out])
         print(s.who, "眼睛", {k: (np.round(m, 3).tolist(), round(float(q), 3)) for k, (m, q) in eyes.items()}); return dict(eyes=eyes, at=at, mouth=s.c.get("mouth", 1.655))
+    def new_body(s):
+        """Tripo 的身體：裙片交給裙子的骨頭，被鐵甲蓋住的面拿掉。"""
+        t = s.t; W = np.zeros((len(t.P), len(s.names)))
+        for b, w in t.W.items(): W[:, s.idx[b]] = w
+        if "skirt" in s.c:
+            on = t.flap; r = np.hypot(t.P[:, 0], t.P[:, 2]); loose = np.clip((s.waist[1] + .03 - t.P[:, 1]) / .10, 0, 1) * on; W[:, s.idx["hips"]] -= loose; D = np.stack([np.maximum((t.P[:, 0] * x + t.P[:, 2] * z) / np.maximum(r, .01), 0) ** 2 for x, z in SKIRT.values()], 1)
+            leg = .5 * np.clip((s.waist[1] - .08 - t.P[:, 1]) / .18, 0, 1) * on; left = np.clip(t.P[:, 0] / .50 + .5, 0, 1); W[:, s.idx["upperleg.l"]] += leg * left; W[:, s.idx["upperleg.r"]] += leg * (1 - left)       # 裙片跟著大腿走一半，腿才不會穿出來
+            for k, n in enumerate(SKIRT): W[:, s.idx[n]] = (loose - leg) * D[:, k] / D.sum(1)
+        I = t.I[~t.gone]; use = np.unique(I); new = np.full(len(W), -1); new[use] = np.arange(len(use)); s.meshes["Body"] = s.pack(t.Q[use], t.N[use], t.b.UV[use], t.C[use], W[use], new[I])
+        s.skin = np.array([t.bind(b) if b in t.rest else s.inv(b) for b in s.names]); s.bind = np.array([s.inv(b) for b in s.names]); s.tex = t.texture()
     def body(s):
+        if s.t: return s.new_body()
         r = s.r; many = len(s.names)
         for m in ("Body", "Face"):
             g = r.meshes[m]; W = np.zeros((len(g["POSITION"]), many))
@@ -77,6 +88,13 @@ class Leader:
         for m, parts in s.gear.items():
             got = []
             for on, bag in parts:
+                if isinstance(bag, dict):                                                     # 貼著身體推出來的鐵甲：跟底下的皮膚同一組權重
+                    W = np.zeros((len(bag["P"]), len(s.names)))
+                    if on: W[:, s.idx[on]] = 1
+                    else:
+                        for b, w in s.t.W.items(): W[:, s.idx[b]] = w[bag["src"]]
+                        arm = [s.idx[b + q] for b in ("upperarm", "lowerarm", "wrist", "hand") for q in (".l", ".r")]; W[np.ix_(bag["P"][:, 1] < 1.22, arm)] = 0; low = bag["P"][:, 1] < 1.0; W[low] = 0; W[low, s.idx["spine"]] = 1; W /= np.maximum(W.sum(1, keepdims=True), 1e-6)      # 鐵甲下緣是硬的，不跟手臂走
+                    got.append((bag["P"], bag["N"], bag["U"], bag["C"], W, bag["I"])); continue
                 if isinstance(on, tuple):                                                     # 護腕：沿著前臂，從手腕往手肘
                     _, b, k = on; side = b[-1]; a, e = s.rest["wrist." + side][1], s.rest[b][1]; bag.move(between(Y, unit(e - a)), a + (e - a) * .02, k); on = b
                 if on in ("hold", "hold_l", "handslot.l"): on = "handslot." + ("r" if on == "hold" else "l"); R, T = s.rest[on]; bag.move(R, T)
@@ -124,10 +142,10 @@ class Leader:
         elif s.who == "net" and side == "r": z = F @ np.array([.2, .9, -.3]); z = unit(z - aim * (z @ aim)); p[slot] = (np.stack([np.cross(aim, z), aim, z], 1), p[slot][1])       # 網不要自己打轉
     def borrow(s):
         """專屬招式從舊模型搬：骨頭的方向照抄，骨盆高度照腿長比例，再補抬頭。"""
-        old = Rig(ROOT + s.c["moves"]); all_ = old.clips(); k = s.r.rest["hips"][1][1] / old.rest["hips"][1][1]; out = {}; off = {b: (None, None) if s.r.up[b] is None else s.r.rest[s.r.up[b]][0].T @ (s.r.rest[b][1] - s.r.rest[s.r.up[b]][1]) for b in s.r.bones}
+        old = Rig(ROOT + s.c["moves"]); all_ = old.clips(); s.r.rest = dict(s.r.rest, **s.t.rest) if s.t else s.r.rest; k = s.r.rest["hips"][1][1] / old.rest["hips"][1][1]; out = {}; off = {b: (None, None) if s.r.up[b] is None else s.r.rest[s.r.up[b]][0].T @ (s.r.rest[b][1] - s.r.rest[s.r.up[b]][1]) for b in s.r.bones}
         s.lows = {}
         for clip in s.c["extra"]:
-            ts, poses = all_[clip]; made = []; s.lows[clip] = [old.low(q) / (old.rest["hips"][1][1] / .95) for q in poses]
+            ts, poses = all_[clip]; made = []; s.lows[clip] = [old.low(q) / (old.rest["hips"][1][1] / (s.rest["hips"][1][1] if s.t else .95)) for q in poses]
             for q in poses:
                 p = {}
                 for b in s.r.bones:
@@ -139,7 +157,10 @@ class Leader:
             out[clip] = (ts, made)
         return out
     def moves(s):
-        clips = s.r.clips(); clips.update(s.borrow()); done = {}
+        clips = s.r.clips(); lows = {}
+        if s.t:
+            for clip, (ts, poses) in clips.items(): made, lows[clip] = s.t.poses(s.r, poses); clips[clip] = (ts, made)
+        clips.update(s.borrow()); s.lows.update(lows); done = {}
         for clip, (ts, poses) in clips.items():
             out = []
             for k, (t, p) in enumerate(zip(ts, poses)):
@@ -156,13 +177,13 @@ class Leader:
     def swing(s, clip, ts, poses):
         """裙子與辮子：裙擺被腿頂起來、跟著上下跑動飄；辮子慢半拍。倒地時裙子收起來貼著腿。"""
         n = len(poses); loop = clip in ("idle", "run", "leap_air", "victory", "spin_loop"); dt = ts[1] - ts[0]; hip = np.array([p["hips"][1] for p in poses]); head = np.array([p["head"][1] for p in poses])
-        v = (np.roll(head, -1, 0) - np.roll(head, 1, 0)) / (2 * dt) if loop else np.gradient(head, dt, axis=0); slope = np.arctan2(WAIST[1] - HEM[1], HEM[0] - WAIST[0]); raw = np.zeros((n, 4))
+        v = (np.roll(head, -1, 0) - np.roll(head, 1, 0)) / (2 * dt) if loop else np.gradient(head, dt, axis=0); WAIST, HEM = s.waist, s.hem; slope = np.arctan2(WAIST[1] - HEM[1], HEM[0] - WAIST[0]); raw = np.zeros((n, 4))
         for i, p in enumerate(poses):
             H = p["hips"][0] @ s.rest["hips"][0].T; at = lambda b: (p[b][1] - p["hips"][1]) @ H + s.rest["hips"][1]
             legs = np.concatenate([[at("upperleg." + q) * (1 - u) + at("lowerleg." + q) * u for u in (.4, .7, 1)] + [at("lowerleg." + q) * (1 - u) + at("foot." + q) * u for u in (.35, .7, 1)] for q in "lr"])
             for j, (x, z) in enumerate(SKIRT.values()):
                 along = legs[:, 0] * x + legs[:, 2] * z; aside = np.abs(legs[:, 0] * z - legs[:, 2] * x); ok = (along > .16) & (aside < along * 1.3 + .1)
-                if ok.any(): ang = np.arctan2(WAIST[1] - legs[ok, 1], np.maximum(along[ok] - WAIST[0] + .12, .02)); raw[i, j] = max(slope - ang.min() + .30, 0)
+                if ok.any(): ang = np.arctan2(WAIST[1] - legs[ok, 1], np.maximum(along[ok] - WAIST[0] + .12, .02)); raw[i, j] = max(slope - ang.min() + s.c.get("room", .30), 0)
             air = {"leap_air": .45, "spin_loop": .30, "spin_dizzy": .05}.get(clip, 0) + (np.interp(ts[i], [0, .1, .2, .5], [.45, .75, .25, 0]) if clip == "leap_slam" else 0) + (np.interp(ts[i], [.08, .2], [0, .45]) if clip == "leap_start" else 0) + (.12 * np.sin(np.pi * 4 * ts[i] / ts[-1]) if clip == "run" else 0)
             raw[i] = np.minimum(raw[i] + air * np.array([1, 1, 1, 1]), 1.15)
             if clip == "death": raw[i] = raw[i] * (1 - min(ts[i] / .3, 1)) - .80 * smooth(min(ts[i] / .35, 1))
@@ -171,6 +192,7 @@ class Leader:
             HR = p["hips"][0] @ s.rest["hips"][0].T
             for j, (b, (x, z)) in enumerate(SKIRT.items()):
                 p[b] = (HR @ turn(np.cross((x, 0, z), Y), np.degrees(raw[i, j])), p["hips"][1] + HR @ (s.rest[b][1] - s.rest["hips"][1]))
+            if not hasattr(s, "path"): continue
             D = p["head"][0] @ s.rest["head"][0].T; pull = D.T @ np.clip(-drift[i], -2.5, 2.5) * .10; phase = 2 * np.pi * ts[i] / ts[-1]; sway = .07 * np.sin(phase) if loop else 0
             if clip == "spin_loop": pull = np.array([0, .10, 0])                              # 轉起來甩平
             u, at = "head", p["head"][1]

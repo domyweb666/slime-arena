@@ -37,6 +37,14 @@ python tools/art/leaders_v2/shots.py 輸出.png wall              # 把上一行
 
 用到雙手武器的人（冠軍的大劍、裂地的石劍）：`base.py` 現在固定單手，左手要自己在 `hands` 寫到握把上。
 
+## 用 Tripo 素體的人（目前只有鐵牆）
+
+1. Tripo 匯出的 glb 先用 Blender 解壓（`design/頭部重做-1228/做法/render.py`）。
+2. `bodies.json` 加一格：關節位置（整隻約 1 高、腳底 0，只寫左邊）、手指、裙片每片幾面、皮帶高度、哪裡減面。
+3. `python tools/art/leaders_v2/bind.py <名字> --look` 綁骨架，輸出 `bodies/<名字>.glb`，彎折圖在 `.autotest/leaders_v2/bind_<名字>.png`。
+4. `cast.py` 加 `body="bodies/<名字>.glb"`，有裙片再加 `skirt=((腰半徑, 腰高), (裙擺半徑, 裙擺高))`。
+5. 裝備函式收到的是 `tripo.Skin`：`shell` 把身體的面推成鐵甲、`radius` 量粗細、`cover` 刪掉被蓋住的皮膚。眼珠在 `texture` 重畫。
+
 ## 踩過的坑
 
 - 打光的白色最多只到六成多亮，會變灰。要乾淨的白，用 `gear.py` 的 `white()`，它不打光。

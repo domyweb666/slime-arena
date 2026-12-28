@@ -15,66 +15,65 @@ def dot(r, color, flat=1.0): return ball(r, r, r * flat, color, 5, 3)           
 def merlons(b, r, y, w, h, d, color, cap, many, start=0):
     for k in range(many): a = start + 360 * k / many; b.join(block(w, d, h, color, .16, cap).move(yaw(a) @ spin(X, -90), around(a, r, y)))
 
-# ================= 鐵牆：整個人是一座碉堡 =================
-def wall(face):
-    head = Bag()
-    head.join(lathe([(.36, 1.97, BRASS), (.405, 1.98, BRASS), (.405, 2.045, IRON), (.375, 2.06, IRON), (.352, 2.20, IRON), (.435, 2.29, BRASS), (.450, 2.31, BRASS), (.440, 2.36, IRON), (.36, 2.365, IRON), (.35, 2.30, DARK), (.004, 2.31, DARK)], IRON, 20))
-    head.join(lathe([(.325, 1.97), (.31, 2.12), (.004, 2.16)], DARK, 12))                   # 盔的裡面
-    head.join(shell([(.36, 1.62), (.385, 1.72), (.385, 1.98)], .045, IRON, 76, 284, 12))
-    for s in (-1, 1): head.join(block(.10, .35, .08, BRASS, .15).move(yaw(s * 74), around(s * 74, .335, 1.80)))
-    merlons(head, .392, 2.35, .20, .16, .10, IRON, STEEL, 8, 22.5)
-    for a in (-30, 0, 30): head.join(block(.05, .09, .02, rgb("14161b"), .1).move(yaw(a) @ spin(X, -6), around(a, .352, 2.13)))
-    for k in range(8): head.join(dot(.020, STEEL).move(t=around(k * 45 + 22.5, .405, 2.012)))
-    head.warp(lambda p: MID + (p - MID) @ spin(X, -7).T + [0, .03, -.03])                 # 整頂往後推，露出眉眼
-    beard = Bag(); dark, lite = rgb("3b3f49"), rgb("5d6370")
-    for row, (many, y, r, w) in enumerate(((5, 1.610, .350, .128), (4, 1.528, .368, .128), (3, 1.446, .375, .124), (2, 1.366, .375, .112))):
-        for k in range(many): a = (k - (many - 1) / 2) * 23.5; beard.join(block(w, .082, .10, lite if (row + k) % 2 else dark, .14).move(yaw(a) @ spin(X, -8), around(a, r - .08, y, .98)))
-    for s in (-1, 1):
-        beard.join(block(.15, .05, .075, dark, .14).move(yaw(s * 20) @ spin(Z, -s * 14), (s * .105, 1.700, .285)))
-        beard.join(block(.20, .058, .085, rgb("23262d"), .14).move(yaw(s * 26) @ spin(Z, s * 24), face["at"](s * .118, 1.945, -.030)))   # 眉：往鼻子斜下去，壓在眼睛上緣
-    eyes = angry_eyes(face)
-    chest = lathe([(.335, .985, BRASS), (.35, 1.02, IRON), (.40, 1.18, IRON), (.43, 1.32, IRON), (.36, 1.44, IRON), (.23, 1.51, BRASS), (.20, 1.52, BRASS)], IRON, 18, sx=1.08, sz=.92).move(t=(0, 0, -.03))
-    chest.join(block(.30, .24, .05, DARK, .1).move(spin(X, -10), (0, 1.20, .335))); chest.join(block(.22, .16, .05, TEAM, .12).move(spin(X, -10), (0, 1.20, .375)))
-    for x in (-.07, 0, .07): chest.join(block(.035, .11, .03, DARK, .05).move(spin(X, -10), (x, 1.20, .415)))
-    out = {"Eyes_On": [("head", eyes)], "Helmet": [("head", head)], "Outfit": [("head", beard), ("chest", chest)], "Shield": [("handslot.l", gate())], "Sword": [("hold", mace())]}
-    for side, s in (("l", 1), ("r", -1)):
-        p = lathe([(.20, -.13, BRASS), (.215, -.10, IRON), (.20, .02, IRON), (.225, .06, BRASS), (.225, .10, IRON), (.17, .10, DARK), (.004, .19, DARK)], IRON, 14)
-        merlons(p, .197, .085, .11, .095, .065, IRON, STEEL, 6); out["Pauldron_" + side.upper()] = [("pauldron." + side, p.move(spin(Z, -s * 20), (s * .45, 1.43, -.07), 1.22))]
-        c = lathe([(.105, 0, BRASS), (.115, .03, IRON), (.135, .20, BRASS), (.142, .24, BRASS), (.13, .265, BRASS)], IRON, 12); out["Outfit"].append((("cuff", "lowerarm." + side, 1.42), c))
-        g = lathe([(.155, 0, BRASS), (.165, .04, IRON), (.185, .24, BRASS), (.195, .28, BRASS), (.175, .30, BRASS)], IRON, 12); out["Outfit"].append(("lowerleg." + side, g.move(t=(s * .215, .17, .012))))
-    return out
+# ================= 鐵牆：整個人是一座碉堡（身體是 Tripo 素體，t 是 tripo.Skin） =================
+STONE, SAND, GREY = rgb("e6d9c0"), rgb("cbbda4"), rgb("b3aca2")
+def sleeve(t, mid, axis, bones, rows, seg=14, front=Z, least=.05):
+    """順著身體的粗細包一圈：rows 是 [(沿 axis 幾公尺, 離皮膚多遠, 顏色)]。"""
+    axis = unit(axis); f = unit(front - axis * (np.asarray(front) @ axis)); l = np.cross(axis, f); P, F, C = [], [], []; a = np.arange(seg) * 2 * np.pi / seg
+    far = np.array([[max(t.radius(mid, axis, np.degrees(q), h, bones), least) for q in a] for h, _, _ in rows]); far = far * .5 + (np.roll(far, 1, 1) + np.roll(far, -1, 1)) * .25
+    for (h, out, _), r in zip(rows, far): P += [mid + axis * h + (f * np.cos(q) + l * np.sin(q)) * (k + out) for q, k in zip(a, r)]
+    for i in range(len(rows) - 1): F += [(i * seg + k, i * seg + (k + 1) % seg, (i + 1) * seg + (k + 1) % seg, (i + 1) * seg + k) for k in range(seg)]; C += [rows[i][2]] * seg
+    return Bag().add(P, F, C)
+def tower(b, r, low, high, seg, rows=2):
+    """塔身的石磚：一排排錯開的方塊貼在圓筒外面。"""
+    h = (high - low) / rows
+    for k in range(rows):
+        for i in range(seg): a = 360 * (i + k * .5) / seg; b.join(block(2 * np.pi * r / seg - .014, h - .012, .045, (STONE, SAND, GREY)[(i * 2 + k) % 3], .16).move(yaw(a), around(a, r - .02, low + h * (k + .5))))
 
-def angry_eyes(face):
-    """蓋在原本眼珠前面的一對眼睛：上緣從外往鼻子斜下去，眼珠小、偏上，看起來在瞪人（原本的眼皮蓋住一半，像沒睡飽）。"""
-    b = Bag()
-    for s in (-1, 1):
-        mid, r = face["eyes"][s]; look = unit([s * .16, .10, 1]); side = unit(np.cross(Y, look)); up = np.cross(look, side)
-        def patch(wide, high, dx, dy, color, out, cut):
-            a = np.linspace(0, 2 * np.pi, 19)[:-1]; x, y = np.cos(a) * wide + dx, np.sin(a) * high + dy; y = np.minimum(y, cut + x * s * .42 * 1.0); d = np.sqrt(np.maximum(1 - x * x - y * y, .02)); P = mid + (r + out) * (np.outer(x, side) + np.outer(y, up) + np.outer(d, look))
-            c = mid + (r + out) * (dx * side + min(dy, cut + dx * s * .42 - high * .35) * up + look * np.sqrt(max(1 - dx * dx - dy * dy, .1))); n = len(P); b.add(np.r_[P, [c]], [(n, k, (k + 1) % n) for k in range(n)], solid(rgb(color)))
-        patch(.90, .80, 0, -.10, "14100f", .004, .36); patch(.80, .70, 0, -.12, "fdfbf4", .010, .24)
-        patch(.36, .40, -s * .12, -.10, "4f7fa8", .014, .24); patch(.20, .24, -s * .12, -.08, "0c0a0c", .018, .24); patch(.07, .07, -s * .12 - .10, -.02, "ffffff", .022, .24)
-    return b
+def wall(t):
+    H = np.array([0, 0, .135]); head = Bag()                                             # 頭（放大後）的中線在 z .135；眉毛上緣 1.86、頭頂 2.14
+    head.join(lathe([(.345, 1.895, BRASS), (.366, 1.905, BRASS), (.366, 1.965, IRON), (.338, 1.98, IRON), (.322, 2.13, IRON), (.395, 2.215, BRASS), (.412, 2.23, BRASS), (.405, 2.285, IRON), (.33, 2.29, IRON), (.32, 2.24, DARK), (.004, 2.25, DARK)], IRON, 18))
+    head.join(lathe([(.330, 1.895), (.312, 2.10), (.004, 2.17)], DARK, 12))                  # 盔的裡面
+    head.join(shell([(.345, 1.64), (.352, 1.75), (.350, 1.905)], .035, IRON, 82, 278, 12))
+    for s in (-1, 1): head.join(block(.075, .37, .06, BRASS, .15).move(yaw(s * 80), around(s * 80, .315, 1.73)))
+    merlons(head, .362, 2.275, .185, .15, .10, STONE, STONE, 8, 22.5)
+    for a in (-30, 0, 30): head.join(block(.05, .085, .02, rgb("14161b"), .1).move(yaw(a) @ spin(X, -5), around(a, .322, 2.055)))
+    for k in range(8): head.join(dot(.020, STEEL).move(t=around(k * 45 + 22.5, .366, 1.935)))
+    head.move(t=H).warp(lambda p: H + [0, 1.9, 0] + (p - H - [0, 1.9, 0]) @ spin(X, -5).T)      # 往後仰一點，露出眉眼
+    beard = Bag(); dark, lite = rgb("3a3d47"), rgb("595e6b"); C = np.array([0, 0, .20]); out = lambda a, y: t.radius(C, Y, a, y, ["head"])
+    for row, (angles, y, w) in enumerate((((-62, -41, 41, 62), 1.468, .105), ((-50, -25, 0, 25, 50), 1.392, .115), ((-38, -13, 13, 38), 1.322, .115))):
+        for k, a in enumerate(angles): r = out(a, max(y, 1.375)); beard.join(block(w, .066, .070, lite if (row + k) % 2 else dark, .14).move(yaw(a), C + around(a, r - .038, y)))
+    w = t.W; arms = sum(w[b + q] for b in ("upperarm", "lowerarm") for q in (".l", ".r")); y = t.R[:, 1]; pick = (arms < .42) & (w["head"] < .22) & (y > .90) & (y < 1.55) & ~t.flap & (np.abs(t.R[:, 0]) < .56)
+    plate_ = t.shell(pick, .030, IRON, BRASS, .045, rim_from=1.02); plate_["P"][:, 1] = np.maximum(plate_["P"][:, 1], .935); girdle = sleeve(t, (0, .86, -.01), Y, ["chest", "spine", "hips"], [(.035, .035, BRASS), (.095, .055, BRASS), (.105, .0, BRASS)], 16); emblem = Bag()
+    for s in (-1, 1): emblem.join(ball(.062, .062, .035, BRASS, 10, 4).move(t=t.on((s * .235, 1.36), .045)))
+    parts = {"Helmet": [("head", head)], "Outfit": [("head", beard), (None, plate_), ("chest", emblem), ("spine", girdle)], "Shield": [("handslot.l", gate())], "Sword": [("hold", mace())]}
+    for side, s in (("l", 1), ("r", -1)):
+        p = lathe([(.245, -.135, BRASS), (.245, -.085, IRON), (.222, -.075, SAND), (.222, .095, BRASS), (.250, .10, BRASS), (.250, .145, IRON), (.185, .15, DARK), (.12, .215, DARK), (.004, .245, DARK)], IRON, 12); tower(p, .218, -.075, .10, 8)
+        merlons(p, .218, .135, .13, .095, .06, STONE, STONE, 6); parts["Pauldron_" + side.upper()] = [("pauldron." + side, p.move(spin(Z, -s * 24) @ spin(X, -6), (s * .60, 1.45, -.10), 1.08))]
+        e, h = t.rest["lowerarm." + side][1], t.rest["wrist." + side][1]; L = np.linalg.norm(h - e)
+        t.cover(e, h - e, "lowerarm." + side, L * .36, L * .94); parts["Outfit"].append(("lowerarm." + side, sleeve(t, e, h - e, ["lowerarm." + side, "wrist." + side], [(L * .30, .004, BRASS), (L * .30, .034, BRASS), (L * .44, .030, IRON), (L * .86, .020, BRASS), (L * 1.0, .026, BRASS), (L * 1.0, .002, BRASS)], 12)))
+    return parts
 
 def gate():
     """城牆盾：鐵框裡一塊塊石磚，上緣是城垛，中間一顆帶尖的銅釘頭。寬 1.30、高 1.35。"""
     b = Bag(); w, h = 1.26, 1.22; b.join(block(w, h, .06, DARK, .02).move(t=(0, 0, -.05))); b.add(np.array([[-w / 2, -h / 2, -.05], [w / 2, -h / 2, -.05], [w / 2, h / 2, -.05], [-w / 2, h / 2, -.05]]), [(3, 2, 1, 0)], rgb("5a3a24"))
     for s in (-1, 1): b.join(block(.12, h + .04, .17, IRON, .16, back=True).move(t=(s * (w / 2 - .03), 0, -.085))); b.join(block(w - .06, .13, .16, IRON, .16, back=True).move(t=(0, s * (h / 2 - .03), -.085)))
-    rows = 5; hh = (h - .20) / rows; shades = [rgb("e2e4e8"), rgb("c3c7cf"), rgb("f0eee8"), rgb("d3cbbd")]
+    rows = 4; hh = (h - .20) / rows; shades = [STONE, SAND, rgb("efe6d3"), GREY]
     for r in range(rows):
         xs = np.linspace(-.51, .51, 5) if r % 2 == 0 else np.array([-.51, -.3825, -.1275, .1275, .3825, .51])
         for k in range(len(xs) - 1): b.join(block(xs[k + 1] - xs[k] - .018, hh - .018, .07 + .008 * ((r + k) % 3), shades[(r * 3 + k * 2) % 4], .14).move(t=((xs[k] + xs[k + 1]) / 2, -h / 2 + .10 + hh * (r + .5), 0)))
     for k in range(5): b.join(block(.195, .18, .25, IRON, .10, STEEL, back=True).move(spin(X, -90), ((k - 2) * .29, h / 2 + .02, 0)))
     for s in (-1, 1):
-        for y in np.linspace(-.5, .5, 5): b.join(dot(.034, BRASS, .7).move(t=(s * (w / 2 - .03), y, .083)))
-    b.join(lathe([(.27, 0, BRASS), (.27, .05, DARK), (.21, .07, BRASS), (.165, .15, BRASS), (.065, .20, STEEL), (.004, .36, STEEL)], BRASS, 16).move(spin(X, 90), (0, 0, .06)))
+        for y in np.linspace(-.42, .42, 4): b.join(dot(.036, BRASS, .7).move(t=(s * (w / 2 - .03), y, .083)))
+    b.join(lathe([(.27, 0, BRASS), (.27, .05, DARK), (.21, .07, BRASS), (.165, .15, BRASS), (.065, .20, STEEL), (.004, .36, STEEL)], BRASS, 12).move(spin(X, 90), (0, 0, .06)))
     for k in range(6): a = np.radians(k * 60 + 30); b.join(dot(.024, STEEL).move(t=(np.cos(a) * .245, np.sin(a) * .245, .118)))
-    b.warp(lambda p: np.c_[p[:, 0], p[:, 1], p[:, 2] - .22 * p[:, 0] ** 2]); return b.move(t=(.04, -.10, .24))      # 往兩側微彎；拳頭在盾的後面
+    b.warp(lambda p: np.c_[p[:, 0], p[:, 1], p[:, 2] - .22 * p[:, 0] ** 2]); return b.move(t=(.04, -.10, .24), k=.92)      # 往兩側微彎；拳頭在盾的後面
 
 def mace():
-    b = tube([(0, -.16, 0), (0, .55, 0)], .034, rgb("5a3a24"), 6).join(ball(.05, color=BRASS, seg=7, rings=4).move(t=(0, -.18, 0)))
-    b.join(lathe([(.034, .44, BRASS), (.062, .47, BRASS), (.05, .51, BRASS)], BRASS, 8)); b.join(box(.25, .25, .25, IRON, .05).move(t=(0, .64, 0))); b.join(box(.262, .06, .262, TEAM, .02).move(t=(0, .64, 0)))
-    for d in ([1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, 1, 0]): b.join(spike(.055, .13, STEEL, 6).move(swing(Y, np.array(d) + [1e-6, 0, 1e-6]), np.array([0, .64, 0]) + np.array(d) * .12))
+    """流星錘：木柄、銅箍、一顆帶尖的鐵球。球心在握把上方 .62，尖端 .87。"""
+    b = tube([(0, -.17, 0), (0, .50, 0)], .034, rgb("6b4429"), 7).join(ball(.052, color=IRON, seg=8, rings=4).move(t=(0, -.19, 0)))
+    b.join(lathe([(.034, -.10, TEAM), (.044, -.09, TEAM), (.044, -.05, TEAM), (.034, -.04, TEAM)], TEAM, 8)); b.join(lathe([(.034, .38, BRASS), (.060, .40, BRASS), (.052, .47, BRASS)], BRASS, 8)); c = np.array([0, .62, 0]); b.join(ball(.165, color=IRON, seg=12, rings=7).move(t=c))
+    for d in [(0, 1, 0)] + [(np.cos(q) * np.cos(e), np.sin(e), np.sin(q) * np.cos(e)) for e, many, o in ((.62, 5, 0), (0, 6, .5), (-.62, 5, .3)) for q in (np.arange(many) + o) * 2 * np.pi / many]: b.join(spike(.043, .105, STEEL, 5).move(swing(Y, np.array(d) + [1e-6, 0, 1e-6]), c + np.array(d) * .148))
     return b
 
 # ================= 陀螺：一圈一圈的裙擺，兩手各一片鋸齒圓刃 =================

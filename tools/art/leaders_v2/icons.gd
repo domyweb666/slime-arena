@@ -4,7 +4,7 @@ extends "res://scripts/debug/gladiator_bake.gd"
 ## 加一個人：WHO 加一格 [鏡頭裝幾公尺高, 對著 head 骨頭上面幾公尺, 往旁邊幾公尺, 鏡頭比臉高幾公尺, 身體轉幾度, 底色, 存到哪, 邊長（0＝160 的圓）]。
 
 const WHO: Dictionary[StringName, Array] = {
-	&"wall": [2.5, 0.38, 0.0, 1.9, 20.0, Color("0a7ade"), "res://assets/gladiator/elite/icons/wall.png", 512],
+	&"wall": [2.1, 0.0, 0.0, 1.9, 20.0, Color("0a7ade"), "res://assets/gladiator/elite/icons/wall.png", 512],
 	&"spin": [1.75, 0.34, 0.0, 1.9, 20.0, Color("ff4fb4"), "res://assets/foes/icons/spin.png", 0],
 	&"net": [1.75, 0.30, 0.0, 1.9, 20.0, Color("12c4cf"), "res://assets/foes/icons/net.png", 0],
 }

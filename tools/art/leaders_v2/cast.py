@@ -10,8 +10,7 @@ MACE = [(0, (-.78, 1.02, .22), (-.42, .88, .20), None)]; HOLD = (.20, 1.00, .60)
 
 CAST = {
     "wall": dict(head="shield", face="face_shield", left="GUARD", gear=gear.wall, moves="assets/foes/wall.glb", extra=("wall_up", "wall_hold", "wall_bash", "intro_wall"), size=1.34, reach=1.05,
-        tint=(.95, .98, 1.0), drop_face=True, turn=(12, -10), shield=True, elbow=((-1, -.5, -.6), (1, -.4, -.2)),
-        bulk={"chest": 1.22, "spine": 1.28, "hips": 1.18, "upperarm": 1.45, "lowerarm": 1.40, "hand": 1.30, "wrist": 1.3, "upperleg": 1.28, "lowerleg": 1.30, "foot": 1.18, "toes": 1.18},
+        body="bodies/wall.glb", skirt=((.347, .785), (.48, .50)), room=.08, turn=(12, -10), shield=True, elbow=((-1, -.5, -.6), (1, -.4, -.2)),
         hands={
             "": {"l": [(0, (.46, .90, .52), (13, -7), 0)]}, "idle": {"r": MACE, "l": [(0, (.44, .88, .52), (13, -7), 0)]}, "run": {"r": [(0, (-.72, 1.02, .16), (-.50, .82, .1), None)], "l": [(0, (.44, .92, .50), (16, -4), 0)]},
             "leap_start": {"l": [(0, (.46, .92, .50), (16, -7), 0), (.2, (.62, 1.05, .34), (38, -4), 0)]}, "leap_air": {"l": [(0, (.64, 1.10, .32), (42, -4), 0)]},
