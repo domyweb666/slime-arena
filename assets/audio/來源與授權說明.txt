@@ -4,3 +4,5 @@
 改了什麼：挑 11 個音效，剪短、轉單聲道 16-bit 44.1k、調整音量。
 （授權是 2026-12-20 到作者的 itch.io 頁面查的，下載包裡沒有授權檔。）
 jump、whoosh、land、hit、heavy_hit、kill 六個（2026-12-26 換過）：同一個音效包降音、濾波、疊加，再加上自己合成的低音、鐵聲、碎石；做法在 tools/audio/make_slash_sfx.py。
+音樂三首與九個音效：2026-12-30 用 fal 上的 ElevenLabs Music v2.5 與 Sound Effects v3 生成，商用條款還沒查
+（音樂 music/menu、battle、boss.ogg；音效 crowd_cheer、shield_block、fire_ignite、bull_charge、log_roll、card_pick、coin、win、lose。原檔裁靜音、調音量、轉檔，音樂另外做了循環接點；做法在 tools/audio/import_ai_audio.py。）

@@ -104,7 +104,7 @@ func _start_rolling() -> void:
 	_struck.clear()
 	_log.show()
 	_place_log()
-	Sfx.play(&"land", -2.0, 0.6)
+	Sfx.play(&"log_roll", -2.0)
 	_gm.camera_rig.add_shake(Cfg.data.shake_hit * 0.6)
 
 

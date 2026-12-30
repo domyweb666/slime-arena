@@ -158,7 +158,7 @@ func tip(bowl: Bowl, direction: Vector3, by: SlimeCharacter) -> void:
 	sparks.spread = 40.0
 	sparks.size = 0.14
 	ParticleBurst.spawn(self, to_local(bowl.at + Vector3.UP * 0.8), sparks)
-	Sfx.play(&"heavy_hit", -4.0, 1.5)
+	Sfx.play(&"fire_ignite", -2.0)
 
 
 # ---------- 樣子 ----------

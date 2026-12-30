@@ -28,6 +28,11 @@ func _init(run: RunProgress) -> void:
 
 
 func _ready() -> void:
+	# 倒下的那一聲在那一場的結算已經播過；打到一半關掉遊戲的沒有那一場結算，這裡補。
+	if progress.won:
+		Sfx.play(&"win", -2.0)
+	elif progress.left_mid_fight:
+		Sfx.play(&"lose", -2.0)
 	var column := RunScreen.make_column(self)
 	column.add_theme_constant_override(&"separation", RunScreen.GAP)
 	var title := Kit.ribbon("你打進羅馬了！", T.YELLOW) if progress.won else Kit.ribbon("倒在%s" % _fell_at())

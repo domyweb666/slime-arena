@@ -199,7 +199,7 @@ func show_result(game: GameManager, winner: SlimeCharacter, ranking: Array[Slime
 
 	_steps.clear()
 	_clock = 0.0
-	_add_step(_title, TITLE_AT, &"kill" if won else &"")
+	_add_step(_title, TITLE_AT, &"win" if won else &"lose")
 	_add_step(_reason, REASON_AT)
 	_add_step(_league_line, REASON_AT)
 	_add_step(_board, BUTTONS_AT)

@@ -56,5 +56,6 @@ func _update_active(delta: float) -> void:
 
 func _on_active() -> void:
 	super()
+	Sfx.play(&"bull_charge", -2.0)
 	# 衝到牆邊那一下要由撞牆收尾，時間多給一點。
 	phase_length += 0.1 if area.length < float(data["length"]) else 0.0

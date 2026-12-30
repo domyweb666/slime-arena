@@ -114,7 +114,7 @@ func add_cheer(amount: float) -> void:
 		cheer = 0.0
 		_pending.append(DROP_DELAY)
 		stands.cheer()
-		Sfx.play(&"whoosh", -4.0, 0.6)
+		Sfx.play(&"crowd_cheer", -3.0)
 		filled.emit()
 	cheer_changed.emit(cheer)
 

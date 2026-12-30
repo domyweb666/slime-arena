@@ -111,7 +111,7 @@ func _let_out() -> void:
 	_struck.clear()
 	_bull.show()
 	_place_bull()
-	Sfx.play(&"whoosh", -1.0, 0.5)
+	Sfx.play(&"bull_charge", -1.0)
 	_gm.camera_rig.add_shake(Cfg.data.shake_hit * 0.6)
 
 

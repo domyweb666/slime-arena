@@ -99,4 +99,5 @@ func _on_shield_blocked(defender: SlimeCharacter, attacker: SlimeCharacter) -> v
 		sparks.spread = 55.0
 		sparks.size = 0.14
 		ParticleBurst.spawn(character.get_parent() as Node3D, at, sparks)
-	Sfx.play(&"hit", 0.0 if attacker.is_local_player else -8.0, 1.7)
+	# ImpactFeedback 那邊同一幀也會播同一聲，Sfx 只會出一聲。
+	Sfx.play(&"shield_block", 0.0 if attacker.is_local_player else -8.0)

@@ -28,6 +28,16 @@ const SOUND_NAMES := [
 	&"pickup",  # 撿到技能書：Magic Item（往上揚的魔法道具音）
 	&"deny",  # 冷卻中被拒：Denied（介面拒絕音）
 	&"ui_click",  # 按按鈕：短短一下木頭敲擊（tools/audio/make_ui_click.py 合成的）
+	# 下面九個是 2026-12-30 用 AI 生的（tools/audio/import_ai_audio.py 轉檔），來源見 assets/audio/來源與授權說明.txt。
+	&"crowd_cheer",  # 觀眾歡呼：歡呼條滿了那一下
+	&"shield_block",  # 跳斬砸在盾上被擋開（果凍護盾、盾兵、鐵牆）
+	&"fire_ignite",  # 火盆被打翻、地上燒起來
+	&"bull_charge",  # 牛衝出來（牛欄放牛、瘋牛開衝）
+	&"log_roll",  # 滾木開始滾
+	&"card_pick",  # 選牌頁點一張牌
+	&"coin",  # 商人那裡買到東西
+	&"win",  # 打贏一站、整趟通關
+	&"lose",  # 倒下
 ]
 
 var _streams: Dictionary = {}

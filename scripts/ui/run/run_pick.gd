@@ -81,6 +81,8 @@ func _ready() -> void:
 
 
 func select(id: StringName) -> void:
+	if id != &"" and id != selected:
+		Sfx.play(&"card_pick")
 	selected = id
 	take_button.disabled = id == &""
 	take_button.text = "點一張牌" if id == &"" else "拿走"

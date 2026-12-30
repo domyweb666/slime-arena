@@ -262,6 +262,7 @@ func _buy(id: StringName) -> void:
 		push_error("[RunShop] 這一樣現在買不了：%s" % id)
 		_show_goods()
 		return
+	Sfx.play(&"coin")
 	_show_status(hp_before)
 	_show_goods()
 	_say(_bought_words(id, perk))
