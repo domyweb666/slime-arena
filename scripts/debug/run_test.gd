@@ -172,7 +172,7 @@ func _test_progress() -> void:
 	_check(run.choices().size() == 2 and not run.pick(&"wall_hurt"), "第二站二選一")
 	run.enter(&"pit")
 	run.finish_fight(true, 60, 3, 3)
-	_check(run.helmets == 7 and run.hp == 60 + roundi(most * RunData.WIN_HEAL), "深坑贏了多給 2 個頭盔；剩的血帶著、補 %d%%" % roundi(RunData.WIN_HEAL * 100.0))
+	_check(run.helmets == 7 and run.hp == 60 + roundi(most * RunData.heal_of(RunData.station(&"pit"))), "深坑贏了多給 2 個頭盔；剩的血帶著、補 %d%%" % roundi(RunData.heal_of(RunData.station(&"pit")) * 100.0))
 	run.pick(run.offer[0])
 	run.hp = 20
 	_check(run.enter(&"rest") and run.state == RunProgress.State.MAP and run.step() == 4 and run.hp == 20 + roundi(most * 0.4) and run.offer.is_empty(), "休息：補 40%，不打、不給牌，直接到第四站")
@@ -260,7 +260,7 @@ func _test_full_run() -> void:
 	_check(gm.player.health.hp == run.hp and gm.player.perks.has(card) and gm.characters[1].perks.owned.is_empty() and gm.hazards.size() == 1, "第二場：血與牌帶進場，牌只有自己有，場上有機關")
 	gm.player.health.hp = 70
 	screen = await _win(gm)
-	_check(run.hp == 70 + roundi(run.max_hp() * RunData.WIN_HEAL), "第二場贏了：剩的血帶著，補 %d%%" % roundi(RunData.WIN_HEAL * 100.0))
+	_check(run.hp == 70 + roundi(run.max_hp() * RunData.heal_of(RunData.station(&"spikes"))), "第二場贏了：剩的血帶著，補 %d%%" % roundi(RunData.heal_of(RunData.station(&"spikes")) * 100.0))
 	await _take(screen, run.offer[2], "第三張牌")
 	await _go(screen, &"rest", "休息")
 	_check(screen.page is RunRest and run.healed == (screen.page as RunRest).bar.value - (screen.page as RunRest).bar.before, "休息：看得到補了多少血")

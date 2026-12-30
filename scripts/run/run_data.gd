@@ -95,7 +95,7 @@ const STATIONS: Array[Dictionary] = [
 		"id": &"boss", "act": 0, "step": 6, "lane": 0, "venue": &"wood", "kind": StationKind.BOSS, "name": "瘋牛", "line": "他帶了兩個小兵，三個一起打你",
 		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"bull", &"recruit", &"recruit"], "elites": ["bull"], "allied": true,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.6, "difficulty": MatchSetup.Difficulty.NORMAL,
-		"heal": 1.0, "boon": true,
+		"heal": 1.0, "boon": true, "foe_damage": 0.5,
 	},
 	# ================= 第二大關：木造鬥場（1～3）、石造競技場（4～6），電腦第 1 級 =================
 	{
@@ -198,8 +198,10 @@ const STATIONS: Array[Dictionary] = [
 	{
 		"id": &"boss_champion", "act": 2, "step": 6, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "冠軍", "line": "震波來了就跳起來",
 		# 8 站版量的：新兵血 100、新兵跳斬打 8 折（ChampionKind），單站 44%（新兵血 130 時）。
-		"fighters": 4, "opponent_hp": 100, "hazards": [], "kinds": [&"champion", &"recruit", &"recruit"], "elites": ["champion"], "allied": true,
+		"fighters": 4, "opponent_hp": 130, "hazards": [], "kinds": [&"champion", &"recruit", &"recruit"], "elites": ["champion"], "allied": true,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 2,
+		# 三大關版：新兵血 100、打 5.5 折是 7 場贏 6 場（太鬆）；新兵血 130、不打折是 2 場贏 1 場（場數太少）。現在血 130、打 8 折，還沒量過。
+		"foe_damage": 0.8,
 	},
 ]
 ## 各大關的頭目（KINDS 的 id）。一關有兩個就是每趟照種子出一個。
@@ -207,9 +209,10 @@ const ACT_BOSSES: Array[Array] = [[&"bull"], [&"wall", &"spear"], [&"champion"]]
 ## 每一大關的預設數字（站上自己有寫的照站上的）：heal 打贏補多少（占血量上限）、foe_damage 對手的跳斬幾成痛。
 ## 調難度先動這裡。量到的數字在 docs/大改造-第二段規格.md「三大關」那一節。
 const ACT_TUNING: Array[Dictionary] = [
-	{"heal": 0.3, "foe_damage": 1.0},
-	{"heal": 0.3, "foe_damage": 1.0},
-	{"heal": 0.3, "foe_damage": 1.0},
+	{"heal": 0.5, "foe_damage": 0.6},
+	{"heal": 0.5, "foe_damage": 0.55},
+	# 第三大關量了兩組：補 50%、5.5 折是 10 趟過 6 趟（太鬆）；補 40%、7 折是 8 趟過 1 趟（太難）。現在取中間，還沒量過。
+	{"heal": 0.45, "foe_damage": 0.6},
 ]
 
 ## 規則。腳本在 Hazard.SCRIPTS。spikes、pit 是第一段做好的；後面幾種是第二段加的，數字的來由看第二段規格第八節。

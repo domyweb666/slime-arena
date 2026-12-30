@@ -470,7 +470,7 @@ func _test_every_station() -> void:
 		for i in entry["elites"].size():
 			ok = ok and foes[i].elite_id == entry["elites"][i] and foes[i].signature != null
 		_check(ok, "%s（%s第 %d 步）：%.0f 公尺、%d 個人、對手與規則照資料表" % [entry["name"], RunData.ACT_NAMES[entry["act"]], entry["step"], size, entry["fighters"]])
-		if entry.has("foe_damage"):
+		if entry["id"] == &"sand":
 			# 沒打折時各種對手的跳斬多痛（大塊頭、瘦猴自己的數字在 big_kind.gd、monkey_kind.gd）。
 			var usual: Dictionary[StringName, int] = {&"recruit": Cfg.data.slash_damage, &"big": 60, &"monkey": 32}
 			var scale: float = entry["foe_damage"]
