@@ -10,12 +10,15 @@ extends Node3D
 ## 透視讓跳起來的角色靠近鏡頭變大，跳斬看得出高度。
 ## 玩家不能旋轉鏡頭。畫面往上 = 世界 -Z，畫面往右 = 世界 +X。
 
+const OccluderFade := preload("res://scripts/effects/occluder_fade.gd")
 const SHAKE_NOISE_SPEED := 38.0
 ## camera_follow_max_speed 是半徑這麼大（公尺）的場地用的。
 const BASE_RADIUS := 8.0
 
 var camera: Camera3D
 var target: Node3D
+## 玩家靠近下牆時，把擋到他的前排觀眾淡掉。
+var occluders: OccluderFade
 
 var _cfg: GameConfig
 ## 看著的那一點，畫面高度涵蓋幾公尺（不含拉遠拉近）。
@@ -83,6 +86,10 @@ func _ready() -> void:
 	_follow_speed = _cfg.camera_follow_speed
 	add_child(camera)
 	camera.make_current()
+	occluders = OccluderFade.new()
+	occluders.name = "OccluderFade"
+	occluders.setup(self)
+	add_child(occluders)
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	_noise.frequency = 1.0
 	_noise.seed = randi()

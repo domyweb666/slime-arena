@@ -233,6 +233,18 @@ func _test_camera_and_arrows(tag: String) -> void:
 	_check(clear, "%s：名字沒被時間牌蓋住，箭頭沒蓋到搖桿、按鈕、時間牌、別人的血條" % tag)
 	_check(few and only_hidden and (most == EdgeArrows.MAX_ARROWS or ArenaBounds.radius < 14.0), "%s：箭頭只指畫面外的人，最多 %d 個（實際最多 %d）" % [tag, EdgeArrows.MAX_ARROWS, most])
 
+	# 靠下牆（靠鏡頭那側）：擋到自己的前排觀眾換成會淡的材質；回場中央就換回原本的。
+	var fade := _gm.camera_rig.occluders
+	_gm.player.global_position = ArenaBounds.rim(Vector3.BACK, body)
+	_gm.camera_rig.snap_to_target()
+	await get_tree().create_timer(0.5).timeout
+	var faded := fade.is_swapped() and is_equal_approx(fade.strength, 1.0)
+	var parts := fade.part_count()
+	_gm.player.global_position = Vector3.ZERO
+	_gm.camera_rig.snap_to_target()
+	await get_tree().create_timer(0.5).timeout
+	_check(faded and parts > 0 and not fade.is_swapped() and fade.strength == 0.0, "%s：靠下牆時前排觀眾淡掉（%d 塊），離開就換回來" % [tag, parts])
+
 	await _test_slash_in_view(tag)
 
 	# 下一圈整個在畫面外：自己身邊要有箭頭往那裡指；走進去就收掉。

@@ -425,6 +425,15 @@ var arena_half_size: float:
 @export var camera_follow_speed_blend := 6.0
 ## 安全框：玩家離畫面中心最多是牆邊上限（camera_wall_*）的幾倍；鏡頭跟得再慢，超過就直接跟上，人不會出畫面。
 @export var camera_safe_scale := 1.15
+## 前排觀眾擋到玩家（OccluderFade，多米 2026-12-30 定案）：玩家離下牆（靠鏡頭那側）幾公尺內才處理、淡出淡回花幾秒；
+## 淡掉的是比玩家靠近鏡頭、畫面上在他周圍這麼大一圈的東西：半徑、邊緣漸層多寬（公尺）、圈的高是寬的幾倍、圈的中心離地多高；最淡剩幾成不透明。
+@export var occluder_zone := 5.0
+@export var occluder_fade_time := 0.2
+@export var occluder_radius := 1.4
+@export var occluder_soft := 0.8
+@export var occluder_tall := 1.3
+@export var occluder_center_height := 0.9
+@export_range(0.0, 1.0) var occluder_keep := 0.3
 
 @export_group("突然死亡")
 ## 時間到，活著的人裡擊殺數最高的有好幾個人同分：這幾個人進突然死亡，其他活著的人出局。
