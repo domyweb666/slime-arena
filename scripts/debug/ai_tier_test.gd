@@ -242,7 +242,10 @@ func _test_bull() -> void:
 	var turns := _gm.get_node_or_null(^"TeamTurns") as TeamTurns
 	_check(turns != null and is_equal_approx(turns._gap, AIProfile.TIERS[0]["team_gap"]), "瘋牛那一站：同隊出手的間隔是第 0 級的 %.1f 秒" % (turns._gap if turns != null else -1.0))
 	await _frames(3)
-	_check(_foes.slice(1).all(func(foe: SlimeCharacter) -> bool: return foe.stats.slash_damage == roundi(Cfg.data.slash_damage * Bull.HELPER_DAMAGE)), "瘋牛：小兵的跳斬還是 4 折")
+	# 這一站對手的跳斬先照站上的折扣打（RunData.foe_damage_of，瘋牛那一站 5 折），小兵再乘瘋牛給的 4 折，兩次各自四捨五入（跟 boss 測試同一個算法）。
+	var helper_want := roundi(roundi(Cfg.data.slash_damage * RunData.foe_damage_of(RunData.station(&"boss"))) * Bull.HELPER_DAMAGE)
+	var helper_got := _foes.slice(1).map(func(foe: SlimeCharacter) -> int: return foe.stats.slash_damage)
+	_check(helper_got.all(func(damage: int) -> bool: return damage == helper_want), "瘋牛：小兵的跳斬是這一站的折扣再乘 4 折（要 %d，實際 %s）" % [helper_want, helper_got])
 
 
 # ---------- 共用 ----------
