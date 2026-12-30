@@ -16,9 +16,9 @@ const MIN_RED := 0.6
 const FRAME := 0.02
 ## 每個帶隊的人：在哪一站、第幾站、血、聯賽版的招式。
 const LEADERS: Dictionary[StringName, Dictionary] = {
-	&"spin": {"stations": [&"pen"], "step": 6, "hp": 156, "league": "res://scripts/elite/moves/spin_move.gd"},
-	&"crack": {"stations": [&"bounty"], "step": 6, "hp": 180, "league": "res://scripts/elite/moves/crack_move.gd"},
-	&"triple": {"stations": [&"spikepit", &"siege"], "step": 7, "hp": 180, "league": "res://scripts/elite/moves/triple_move.gd"},
+	&"spin": {"stations": [&"pen"], "act": 1, "hp": 156, "league": "res://scripts/elite/moves/spin_move.gd"},
+	&"crack": {"stations": [&"bounty"], "act": 1, "hp": 180, "league": "res://scripts/elite/moves/crack_move.gd"},
+	&"triple": {"stations": [&"spikepit"], "act": 1, "hp": 180, "league": "res://scripts/elite/moves/triple_move.gd"},
 }
 ## 有網手的站。
 const NET_STATIONS: Array[StringName] = [&"brazier", &"ring", &"pen", &"siege"]
@@ -78,7 +78,7 @@ func _test_station(id: StringName) -> void:
 	var who: String = RunData.kind(id)["name"]
 	for station_id: StringName in want["stations"]:
 		var listed := RunData.station(station_id)
-		_check(listed["step"] == want["step"] and listed["hard"] and listed["rare"] and listed["elites"] == [String(id)] and listed["kinds"][0] == id, "%s：排在第 %d 站的硬仗「%s」，帶頭" % [who, want["step"], listed["name"]])
+		_check(listed["act"] == want["act"] and listed["hard"] and listed["rare"] and listed["elites"] == [String(id)] and listed["kinds"][0] == id, "%s：排在%s的硬仗「%s」，帶頭" % [who, RunData.ACT_NAMES[want["act"]], listed["name"]])
 	await _open(want["stations"][0])
 	var lead := _foes[0]
 	var entry := RunData.station(want["stations"][0])
@@ -273,7 +273,7 @@ func _test_siege() -> void:
 func _test_net_table() -> void:
 	for station_id in NET_STATIONS:
 		var entry := RunData.station(station_id)
-		_check(&"net" in entry["kinds"] and not "net" in entry["elites"] and entry["step"] >= 5, "網手：「%s」有他，是小兵不是帶隊的" % entry["name"])
+		_check(&"net" in entry["kinds"] and not "net" in entry["elites"] and RunData.order_of(entry) >= 4, "網手：「%s」有他，是小兵不是帶隊的" % entry["name"])
 	for entry in RunData.STATIONS:
 		if RunData.is_fight(entry) and &"net" in entry["kinds"]:
 			_check(not &"log" in entry["hazards"] and not &"champion" in entry["kinds"], "網手：不跟滾木、冠軍排在一起（%s）" % entry["name"])

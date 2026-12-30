@@ -6,9 +6,13 @@ extends RefCounted
 ## 路線圖、選牌、選強化、商人、怪事這些不是對戰的畫面關掉，回來還在同一個地方。
 ## 從暫停選單走：「整趟重來」是 start_again()，「放棄這趟」照倒下記（GameManager、RunMatch.give_up）。
 ## 存檔壞掉的處理跟 CareerProgress 一樣：大聲報錯、壞的那份另外留著、從頭開始；搬不走就不再存。
-## 舊版（第一段，version 1）的存檔不算壞：走到一半的那一趟作廢，頭盔總數與走過幾趟留著。
+## 舊版（第一段 version 1、8 站版 version 2）的存檔不算壞：走到一半的那一趟對不上三大關的結構，作廢；
+## 跨趟的東西留著（頭盔總數、走過幾趟；第 2 版還有打倒過的頭目、看過的故事）。成就在另一個檔，不受影響。
+##
+## 一趟是 RunData.ACTS 大關、每大關 RunData.STEPS_PER_ACT 步。這裡的「第幾站」一律是整趟的順序（1 起算，step()）；
+## 在第幾大關、那一大關的第幾步問 act()、step_in_act()。路線圖要的東西整理在 RunMapView.build(progress)。
 
-## MAP 看路線圖選站；FIGHT 正在打；PICK 贏了還沒選牌；RESULT 這一趟結束；BOON 打贏瘋牛還沒選強化；SHOP 在商人那裡；EVENT 遇到怪事還沒選。
+## MAP 看路線圖選站；FIGHT 正在打；PICK 贏了還沒選牌；RESULT 這一趟結束；BOON 打贏第一、二大關的頭目還沒選強化；SHOP 在商人那裡；EVENT 遇到怪事還沒選。
 ## 存檔存的是這個數字，新的只能加在最後面。
 enum State { MAP, FIGHT, PICK, RESULT, BOON, SHOP, EVENT }
 
@@ -17,13 +21,13 @@ const TEST_PATH := "user://run_test.cfg"
 const BROKEN_SUFFIX := ".broken"
 const TEMP_SUFFIX := ".tmp"
 const SECTION := "run"
-const VERSION := 2
-## 第一段的版本：讀得進來，只留頭盔總數與走過幾趟。
-const OLD_VERSION := 1
+const VERSION := 3
+## 舊的版本（1 是第一段、2 是 8 站版）：讀得進來，進行中的那一趟作廢，只留跨趟的東西。
+const OLD_VERSIONS: Array[int] = [1, 2]
 ## 超過這個數字只可能是檔案被改過或壞掉。
 const NUMBER_MAX := 1000000
 ## 存成一串名字的欄位。
-const LISTS: Array[String] = ["path", "perks", "offer", "bosses_beaten", "stories", "bought"]
+const LISTS: Array[String] = ["path", "perks", "offer", "boons", "bosses_beaten", "stories", "bought"]
 ## 存成是或否的欄位。
 const FLAGS: Array[String] = ["won", "bet", "next_drum", "next_helper"]
 
@@ -35,7 +39,7 @@ const NOTICE_SAVE_FAILED := "進度沒有存成功，關掉遊戲就會不見。
 static var playing := false
 static var _current: RunProgress
 
-## 這一趟的亂數種子：後 4 站的內容、抽牌、抽強化、怪事都照它算，關掉重開也抽到一樣的。
+## 這一趟的亂數種子：每趟抽的站（第二大關的頭目）、抽牌、抽強化、怪事都照它算，關掉重開也抽到一樣的。
 var run_seed := 1
 var state := State.MAP
 ## 走過的站，照順序。
@@ -46,10 +50,16 @@ var hp := 0
 ## 手上的牌、待選的牌（state 是 PICK 才有，平常三張，牌快抽完時會少）。
 var perks: Array[StringName] = []
 var offer: Array[StringName] = []
-## 這一趟帶的跳斬強化（RunData.BOONS 的 id）；還沒拿到是空的。
-var boon := &""
-## 這一趟第 8 站的頭目（RunData.FINAL_BOSSES 其中一個），一趟開始就定了。
-var final_boss := &""
+## 這一趟帶的跳斬強化（RunData.BOONS 的 id），照拿到的順序；打贏第一、二大關的頭目各拿一個，不重複。
+var boons: Array[StringName] = []
+## 第一個強化（沒有是空的）。只給舊的測試與截圖腳本用：設它等於「只帶這一個」。新程式用 boons。
+var boon: StringName:
+	get:
+		return boons[0] if not boons.is_empty() else &""
+	set(value):
+		boons.clear()
+		if value != &"":
+			boons.append(value)
 ## 賭徒：下一場要自己打倒幾個人的賭注下了沒。
 var bet := false
 ## 下一場開打就有戰鼓（前幾次跳斬不用等）、下一場有一個新兵幫忙。打完那一場就沒了。
@@ -77,9 +87,9 @@ var left_mid_fight := false
 
 var _path := ""
 var _blocked := false
-## 這一趟的八站（RunData.draw_route），用到才算；種子或頭目換了就重算。
+## 這一趟的每一站（RunData.draw_route），用到才算；種子換了就重算。
 var _route: Array[Array] = []
-var _route_key := ""
+var _route_seed := -1
 
 
 static func current() -> RunProgress:
@@ -109,18 +119,31 @@ func max_hp() -> int:
 	return RunData.player_stats().max_hp
 
 
-## 接下來是第幾站（1 起算）；走完了就停在最後一站。
+## 接下來是整趟的第幾站（1 起算，1～RunData.STEPS）；走完了就停在最後一站。
 func step() -> int:
 	return mini(path.size() + 1, RunData.STEPS)
 
 
-## 這一趟的八站：每站一格，裡面是那一站可以選的一筆或兩筆。
+## 接下來那一站在第幾大關（0 起算）、是那一大關的第幾步（1 起算）。
+func act() -> int:
+	return RunData.act_at(step())
+
+
+func step_in_act() -> int:
+	return RunData.step_at(step())
+
+
+## 這一趟的每一站（RunData.STEPS 格）：每站一格，裡面是那一站可以選的一筆或兩筆。
 func route() -> Array[Array]:
-	var key := "%d %s" % [run_seed, final_boss]
-	if key != _route_key:
-		_route = RunData.draw_route(run_seed, final_boss)
-		_route_key = key
+	if run_seed != _route_seed:
+		_route = RunData.draw_route(run_seed)
+		_route_seed = run_seed
 	return _route
+
+
+## 這一趟第 which 大關（0 起算）的頭目站。
+func boss_station(which: int) -> Dictionary:
+	return lineup((which + 1) * RunData.STEPS_PER_ACT)[0]
 
 
 ## 這個頭目（RunData.KINDS 的 id：bull、wall、spear、champion）以前打倒過沒有。跨趟留著、存在存檔裡；
@@ -134,7 +157,7 @@ func beaten_count() -> int:
 	return bosses_beaten.size()
 
 
-## 這一趟第 which 站（1 起算）可以選哪幾個。
+## 這一趟整趟的第 which 站（1 起算）可以選哪幾個。
 func lineup(which: int) -> Array[Dictionary]:
 	var open: Array[Dictionary] = []
 	open.assign(route()[which - 1])
@@ -205,9 +228,14 @@ func finish_fight(victory: bool, hp_left: int, gained: int, downed := 0) -> void
 	if path.size() >= RunData.STEPS:
 		_end_run(true)
 	else:
-		_heal(entry.get("heal", RunData.WIN_HEAL))
+		_heal(RunData.heal_of(entry))
+		# 頭目站選強化（五個都拿過就沒得選）；不給牌的站直接回路線圖；其他三張牌選一張。
 		if entry.get("boon", false):
 			state = State.BOON
+			if boon_offer().is_empty():
+				state = State.MAP
+		elif entry.get("no_card", false):
+			state = State.MAP
 		else:
 			_offer_cards(entry["rare"])
 	save()
@@ -224,16 +252,18 @@ func pick(id: StringName) -> bool:
 	return true
 
 
-## 打贏瘋牛後擺出來選的強化（照種子，關掉重開一樣）。不是在選強化就沒有。
+## 打贏頭目後擺出來選的強化（照種子與剛打完的那一大關，關掉重開一樣；已經帶著的不會再出現）。不是在選強化就沒有。
 func boon_offer() -> Array[StringName]:
-	return RunData.draw_boons(run_seed) if state == State.BOON else ([] as Array[StringName])
+	if state != State.BOON or path.is_empty():
+		return []
+	return RunData.draw_boons(run_seed, RunData.station(path[-1])["act"], boons)
 
 
-## 選一個強化，這一趟帶著。不在擺出來的裡面就回傳 false。
+## 選一個強化，這一趟帶著（跟之前拿的一起帶）。不在擺出來的裡面就回傳 false。
 func pick_boon(id: StringName) -> bool:
 	if not id in boon_offer():
 		return false
-	boon = id
+	boons.append(id)
 	state = State.MAP
 	save()
 	return true
@@ -308,9 +338,9 @@ func _shop_card(good_id: StringName) -> StringName:
 
 # ---------- 怪事 ----------
 
-## 這一趟遇到的怪事（RunData.EVENTS 的一筆）。
-func event() -> Dictionary:
-	return RunData.event(RunData.draw_event(run_seed))
+## 這一趟第 which 大關遇到的怪事（RunData.EVENTS 的一筆）；不給就是現在這一大關的。
+func event(which := -1) -> Dictionary:
+	return RunData.event(RunData.draw_event(run_seed, act() if which < 0 else which))
 
 
 ## 這個選項（0 或 1）現在選不選得了：老兵那一下會讓你倒下就不能挨、手上沒牌就不能換。
@@ -375,10 +405,10 @@ func pending_story() -> StringName:
 	for entry in RunData.STORIES:
 		if entry["id"] in stories:
 			continue
-		var before: int = entry["before_step"]
-		if before == 0 and state == State.RESULT and won:
+		var before: Array = entry["before"]
+		if before.is_empty() and state == State.RESULT and won:
 			return entry["id"]
-		if before > 0 and state == State.MAP and path.size() == before - 1:
+		if not before.is_empty() and state == State.MAP and path.size() == (before[0] as int) * RunData.STEPS_PER_ACT + (before[1] as int) - 1:
 			return entry["id"]
 	return &""
 
@@ -394,14 +424,13 @@ func mark_story(id: StringName) -> void:
 
 func _begin_run() -> void:
 	run_seed = randi_range(1, NUMBER_MAX)
-	final_boss = RunData.pick_final_boss(run_seed, bosses_beaten)
 	state = State.MAP
 	path = []
 	station = &""
 	hp = max_hp()
 	perks = []
 	offer = []
-	boon = &""
+	boons = []
 	bet = false
 	next_drum = false
 	next_helper = false
@@ -459,8 +488,7 @@ func save() -> bool:
 	for key in FLAGS:
 		file.set_value(SECTION, key, get(key))
 	file.set_value(SECTION, "state", int(state))
-	for key: String in ["station", "boon", "final_boss"]:
-		file.set_value(SECTION, key, String(get(key)))
+	file.set_value(SECTION, "station", String(station))
 	for key: String in LISTS + (["shop_cards"] as Array[String]):
 		file.set_value(SECTION, key, (get(key) as Array).map(func(id: StringName) -> String: return String(id)))
 	var error := file.save(_path + TEMP_SUFFIX)
@@ -513,8 +541,8 @@ func _set_aside(problem: String) -> void:
 ## 讀進來，有任何一項不對就回傳哪裡不對（整份當作壞掉）。
 func _read(file: ConfigFile) -> String:
 	var version: Variant = file.get_value(SECTION, "version", null)
-	if _is_number(version, OLD_VERSION, OLD_VERSION):
-		return _read_old(file)
+	if version is int and version in OLD_VERSIONS:
+		return _read_old(file, version)
 	if not _is_number(version, VERSION, VERSION):
 		return "版本不對"
 	var least := {"run_seed": 1, "hp": 1, "helmets": 0, "takedowns": 0, "helmets_total": 0, "runs": 0}
@@ -547,36 +575,54 @@ func _read(file: ConfigFile) -> String:
 				return "%s 不對 %s" % [key, str(id)]
 			ids.append(StringName(id))
 		set(key, ids)
-	for key: String in ["station", "boon", "final_boss"]:
-		var text: Variant = file.get_value(SECTION, key, null)
-		if not text is String:
-			return "%s 不對 %s" % [key, str(text)]
-		set(key, StringName(text))
+	var text: Variant = file.get_value(SECTION, "station", null)
+	if not text is String:
+		return "station 不對 %s" % str(text)
+	station = StringName(text)
 	return _find_mismatch()
 
 
-## 第一段的存檔：走到一半的那一趟作廢，只留頭盔總數與走過幾趟。這兩個數字不對才算壞檔。
-func _read_old(file: ConfigFile) -> String:
+## 舊版的存檔：走到一半的那一趟作廢（對不上三大關），跨趟的留著：頭盔總數、走過幾趟，第 2 版還有打倒過的頭目、看過的故事。
+## 頭盔總數、走過幾趟不對才算壞檔；頭目與故事那兩串裡不認得的名字直接丟掉，不因為它整份作廢。
+func _read_old(file: ConfigFile, version: int) -> String:
 	var kept := {}
 	for key: String in ["helmets_total", "runs"]:
 		var number: Variant = file.get_value(SECTION, key, null)
 		if not _is_number(number, 0, NUMBER_MAX):
 			return "舊存檔的 %s 不對 %s" % [key, str(number)]
 		kept[key] = number
+	var beaten: Array[StringName] = []
+	var told: Array[StringName] = []
+	if version >= 2:
+		for name: Variant in _old_names(file, "bosses_beaten"):
+			if RunData.is_boss_kind(name) and not name in beaten:
+				beaten.append(name)
+		for name: Variant in _old_names(file, "stories"):
+			if not RunData.story(name).is_empty() and not name in told:
+				told.append(name)
+	_begin_run()
 	helmets_total = kept["helmets_total"]
 	runs = kept["runs"]
-	bosses_beaten = []
-	stories = []
-	_begin_run()
+	bosses_beaten = beaten
+	stories = told
 	if not save():
 		push_error("[RunProgress] 舊存檔讀進來了，但是新的存不回去")
 	return ""
 
 
+## 舊存檔裡的一串名字；不是一串、裡面不是字的都當成沒有。
+static func _old_names(file: ConfigFile, key: String) -> Array[StringName]:
+	var names: Array[StringName] = []
+	var saved: Variant = file.get_value(SECTION, key, null)
+	if saved is Array:
+		for name: Variant in saved:
+			if name is String:
+				names.append(StringName(name))
+	return names
+
+
 ## 每一項單獨看都對，合起來也要說得通。
 func _find_mismatch() -> String:
-	if not final_boss in RunData.FINAL_BOSSES:
-		return "頭目不對 %s" % final_boss
 	for id in bosses_beaten:
 		if not RunData.is_boss_kind(id):
 			return "打倒過的頭目不對 %s" % id
@@ -585,18 +631,18 @@ func _find_mismatch() -> String:
 			return "看過的故事不對 %s" % id
 	# 走過的站要是這一趟路線上的。
 	var most_cards := 0
-	var boon_station := false
+	var boon_stations := 0
 	for i in path.size():
 		if i >= RunData.STEPS:
 			return "走過的站太多"
 		var entry := RunData.station(path[i])
 		if entry.is_empty() or not lineup(i + 1).has(entry):
 			return "走過的站不對 %s" % path[i]
-		boon_station = boon_station or entry.get("boon", false)
-		# 這一站最多讓手上多幾張牌：打贏選一張（選強化的那一站、最後一站沒有），商人兩張，怪事一張。
+		boon_stations += int(entry.get("boon", false))
+		# 這一站最多讓手上多幾張牌：打贏選一張（不給牌的站、頭目站沒有），商人兩張，怪事一張。
 		match entry["kind"]:
 			RunData.StationKind.FIGHT:
-				most_cards += 1
+				most_cards += int(not entry.get("no_card", false))
 			RunData.StationKind.SHOP:
 				most_cards += 2
 			RunData.StationKind.EVENT:
@@ -615,12 +661,18 @@ func _find_mismatch() -> String:
 			return "待選的牌有 %d 張" % offer.size()
 		if path.is_empty() or not RunData.station(path[-1])["kind"] in [RunData.StationKind.FIGHT, RunData.StationKind.EVENT]:
 			return "這一站完了不會有牌選"
+		if RunData.station(path[-1]).get("no_card", false):
+			return "這一站打贏不給牌"
 	elif not offer.is_empty():
 		return "沒有在選牌，卻有待選的牌"
 	if state == State.BOON and (path.is_empty() or not RunData.station(path[-1]).get("boon", false)):
 		return "這一站完了不會有強化選"
-	if boon != &"" and (RunData.boon(boon).is_empty() or not boon_station or state == State.BOON):
-		return "強化不對 %s" % boon
+	for id in boons:
+		if RunData.boon(id).is_empty():
+			return "強化不對 %s" % id
+	# 每打贏一個給強化的頭目站最多多一個；正在選的那一個還沒拿到。
+	if boons.size() > boon_stations - int(state == State.BOON):
+		return "強化有 %d 個，比拿得到的還多" % boons.size()
 	return _find_stop_mismatch()
 
 

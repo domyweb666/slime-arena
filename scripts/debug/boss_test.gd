@@ -1,5 +1,5 @@
 extends Node
-## 第 8 站三個頭目（鐵牆、獵人、冠軍）的測試（正常遊玩不會載入）：帶誰、血量、頭目版的招式與數字、紅色警示至少 0.6 秒、
+## 第二大關（鐵牆、獵人）與第三大關（冠軍）頭目的測試（正常遊玩不會載入）：帶誰、血量、頭目版的招式與數字、紅色警示至少 0.6 秒、
 ## 血剩一半換招、換招後的新招、三個人輪流上（同時打得到玩家的最多兩個、頭目的招式一定排得到）、登場牌，還有聯賽版沒被動到。
 ## 用法：godot --headless --fixed-fps 60 --path . res://scenes/debug/BossTest.tscn -- --autotest-boss
 ## 加 --autotest-shots（不要 headless）：換招與新招截圖到 .autotest/bosses/。
@@ -82,7 +82,7 @@ func _test_station(id: StringName) -> void:
 	var want: Dictionary = BOSSES[id]
 	var entry := _station(id)
 	var who: String = RunData.kind(id)["name"]
-	_check(entry["venue"] == &"rome" and entry["fighters"] == (want["helpers"] as Array).size() + 2 and entry["allied"] and entry["elites"] == [String(id)], "%s：第 8 站、羅馬場、玩家加頭目加小兵、對手同一隊" % who)
+	_check(entry["venue"] == (&"rome" if id == &"champion" else &"stone") and entry["kind"] == RunData.StationKind.BOSS and entry["step"] == RunData.STEPS_PER_ACT and entry["act"] == (2 if id == &"champion" else 1) and entry["fighters"] == (want["helpers"] as Array).size() + 2 and entry["allied"] and entry["elites"] == [String(id)], "%s：大關的最後一步（鐵牆、獵人在第二大關石造場，冠軍在第三大關羅馬場）、玩家加頭目加小兵、對手同一隊" % who)
 	_check(_helpers.map(func(helper: SlimeCharacter) -> StringName: return helper.kind.id) == want["helpers"], "%s：帶的小兵是 %s" % [who, want["helpers"]])
 	_check(_boss.health.max_hp == want["hp"] and _boss.health.hp == want["hp"], "%s：血 %d" % [who, want["hp"]])
 	var kind := _boss.kind as BossKind

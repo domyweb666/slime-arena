@@ -1,6 +1,6 @@
 class_name RunData
 extends RefCounted
-## 「打進羅馬」的資料表：八站、場地、規則、牌、強化、對手、商人、怪事、故事、觀眾丟的東西。只有資料與查表，要調數字都改這裡。
+## 「打進羅馬」的資料表：三大關共 18 站、場地、規則、牌、強化、對手、商人、怪事、故事、觀眾丟的東西。只有資料與查表，要調數字都改這裡。
 ## 牌的效果在 Perks，強化的效果在 Boons，規則的效果在 Hazard，對手的行為在 EnemyKind，丟下來的東西在 CrowdDrop。
 ## 第二段各塊怎麼接：docs/第二段-接點說明.md。
 
@@ -8,7 +8,7 @@ extends RefCounted
 enum StationKind { FIGHT, REST, BOSS, SHOP, EVENT }
 enum Rarity { COMMON, RARE, LEGEND }
 
-## 打贏一場補多少、休息補多少（占血量上限）。站上有寫 heal 的照站上的。
+## 打贏一場補多少（沒指定大關時的預設，實際照 ACT_TUNING 與站上的 heal，問 heal_of）、休息補多少（占血量上限）。
 ## 打贏原本補 15%：整趟連打 100 趟，第 2 站只有 66% 的人過、走過瘋牛的 34%；改 30% 是 84%、42%（單站把進場血調高量不出差別，差在殘血進場的那些人）。
 const WIN_HEAL := 0.3
 const REST_HEAL := 0.4
@@ -17,9 +17,13 @@ const LOOT_NORMAL := 1
 const LOOT_BOSS := 3
 ## 沒指定場地時的直徑（測試與舊程式用）；每一站實際多大看 VENUES。
 const ARENA_DIAMETER := 16.0
-const STEPS := 8
+## 一趟分幾大關、每一大關幾步（最後一步是頭目）。別的地方不准把 18 或 6 寫死，都問這裡。
+const ACTS := 3
+const STEPS_PER_ACT := 6
+const STEPS := ACTS * STEPS_PER_ACT
+const ACT_NAMES: Array[String] = ["第一大關", "第二大關", "第三大關"]
 const OFFER_COUNT := 3
-## 打贏瘋牛後擺幾個強化出來選。
+## 打贏第一、二大關的頭目後擺幾個強化出來選。
 const BOON_OFFER_COUNT := 3
 ## 一般人的三選一，每張抽到各稀有度的機會（百分比）。
 const RARITY_CHANCE: Dictionary[Rarity, float] = {Rarity.COMMON: 70.0, Rarity.RARE: 25.0, Rarity.LEGEND: 5.0}
@@ -33,18 +37,21 @@ const VENUES: Array[Dictionary] = [
 	{"id": &"rome", "name": "羅馬大競技場", "diameter": 28.0},
 ]
 
-## 站：step 是第幾站（1 起算）；lane 是路線圖上面那條（0）還是下面那條（1）；venue 是場地（VENUES 的 id）。
-## 同一個 step、lane 有好幾筆就是「這一趟照種子抽一筆」（draw_route），第 8 站抽哪個頭目另外看 pick_final_boss。
+## 站：act 是第幾大關（0 起算）；step 是這一大關的第幾步（1 起算，最後一步是頭目）；lane 是上面那條（0）還是下面那條（1）；venue 是場地（VENUES 的 id）。
+## 同一個 act、step、lane 有好幾筆就是「這一趟照種子抽一筆」（draw_route），現在只有第二大關的頭目這樣（鐵牆或獵人）。
+## 一條路上不會走到同一個 id 兩次，所以休息、商人、怪事每一大關各有自己的一筆。
 ## 要打的站（FIGHT、BOSS）還有：fighters 含玩家；opponent_hp 是沒有自己血量的對手用的血；kinds 每個對手一格；
 ## elites 照 MatchRules.elites（頭目、帶隊的人的體型、造型、招式走原本那套），排在 kinds 的最前面幾個；allied 是對手全部同一隊；
 ## helmets 贏了多拿幾個；rare 三選一保證一張稀有以上；hard 是硬仗（路線圖上要看得出來）；
 ## zone_pace 是縮圈時間乘幾倍；difficulty 是電腦多強。
-## 有才寫的：heal 打贏補多少（沒寫是 WIN_HEAL）；boon 打贏不選牌、改選跳斬的強化；waves 圍攻每一波是 kinds 的哪幾格；
-## foe_damage 這一站對手的跳斬只有幾成痛（RunMatch.soften_foes）。
-## 前 4 站的人數、血、縮圈是第一段量好的，不准動（route 測試會比）。
+## 有才寫的：heal 打贏補多少（沒寫照 ACT_TUNING）；boon 打贏不選牌、改選跳斬的強化；no_card 打贏不選牌（拿 helmets 寫的頭盔）；
+## waves 圍攻每一波是 kinds 的哪幾格；foe_damage 這一站對手的跳斬只有幾成痛（沒寫照 ACT_TUNING；RunMatch.soften_foes）；
+## ai_tier 電腦的強度階（AIProfile.TIERS，沒寫是 0）：第一大關 0、第二大關 1、第三大關 2。
+## 第一大關前 3 步的人數、血、縮圈是第一段量好的，不准動（route 測試會比）。
 const STATIONS: Array[Dictionary] = [
+	# ================= 第一大關：鄉下沙坑（1～3）、木造鬥場（4～6），電腦第 0 級 =================
 	{
-		"id": &"sand", "step": 1, "lane": 0, "venue": &"sand", "kind": StationKind.FIGHT, "name": "沙坑", "line": "沒有特別規則",
+		"id": &"sand", "act": 0, "step": 1, "lane": 0, "venue": &"sand", "kind": StationKind.FIGHT, "name": "沙坑", "line": "沒有特別規則",
 		"fighters": 3, "opponent_hp": 100, "hazards": [], "kinds": [&"recruit", &"recruit"], "elites": [], "allied": false,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.4, "difficulty": MatchSetup.Difficulty.EASY,
 		# 對手的跳斬打 7 折、打贏補滿（整趟連打，每批 100 趟）：打 7 折這一站過關 88% 變 96%。殘血（不到 100 滴）進第 2 站的人只有一半過，
@@ -52,108 +59,158 @@ const STATIONS: Array[Dictionary] = [
 		"foe_damage": 0.7, "heal": 1.0,
 	},
 	{
-		"id": &"spikes", "step": 2, "lane": 0, "venue": &"sand", "kind": StationKind.FIGHT, "name": "尖刺牆", "line": "撞上牆會扣血，你也一樣",
+		"id": &"spikes", "act": 0, "step": 2, "lane": 0, "venue": &"sand", "kind": StationKind.FIGHT, "name": "尖刺牆", "line": "撞上牆會扣血，你也一樣",
 		"fighters": 4, "opponent_hp": 110, "hazards": [&"spikes"], "kinds": [&"big", &"monkey", &"recruit"], "elites": [], "allied": false,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
-		"id": &"pit", "step": 2, "lane": 1, "venue": &"sand", "kind": StationKind.FIGHT, "name": "深坑", "line": "掉進中間的洞就出局",
+		"id": &"pit", "act": 0, "step": 2, "lane": 1, "venue": &"sand", "kind": StationKind.FIGHT, "name": "深坑", "line": "掉進中間的洞就出局",
 		"fighters": 4, "opponent_hp": 110, "hazards": [&"pit"], "kinds": [&"big", &"monkey", &"recruit"], "elites": [], "allied": false,
 		"helmets": 2, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.EASY,
 	},
 	{
-		"id": &"hard", "step": 3, "lane": 0, "venue": &"sand", "kind": StationKind.FIGHT, "name": "硬仗", "line": "有尖刺牆，對手都不好惹",
+		"id": &"hard", "act": 0, "step": 3, "lane": 0, "venue": &"sand", "kind": StationKind.FIGHT, "name": "硬仗", "line": "有尖刺牆，對手都不好惹",
 		"fighters": 5, "opponent_hp": 110, "hazards": [&"spikes"], "kinds": [&"shield", &"bomber", &"lancer", &"recruit"], "elites": [], "allied": false,
 		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
-		"id": &"rest", "step": 3, "lane": 1, "venue": &"sand", "kind": StationKind.REST, "name": "休息", "line": "不用打，補一大口血",
+		"id": &"rest", "act": 0, "step": 3, "lane": 1, "venue": &"sand", "kind": StationKind.REST, "name": "休息", "line": "不用打，補一大口血",
 	},
 	{
-		"id": &"boss", "step": 4, "lane": 0, "venue": &"sand", "kind": StationKind.BOSS, "name": "瘋牛", "line": "他帶了兩個小兵，三個一起打你",
-		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"bull", &"recruit", &"recruit"], "elites": ["bull"], "allied": true,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.6, "difficulty": MatchSetup.Difficulty.NORMAL,
-		"heal": 1.0, "boon": true,
-	},
-	# ---------- 第 5 站：木造，上面三種規則抽一種，下面是怪事 ----------
-	{
-		"id": &"brazier", "step": 5, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "火盆", "line": "火盆倒了會燒一片",
+		"id": &"brazier", "act": 0, "step": 4, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "火盆", "line": "火盆倒了會燒一片",
 		"fighters": 5, "opponent_hp": 110, "hazards": [&"brazier"], "kinds": [&"net", &"monkey", &"lancer", &"recruit"], "elites": [], "allied": false,
 		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL,
 	},
 	{
-		"id": &"log", "step": 5, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "滾木", "line": "大木頭滾過來就跳起來",
-		# 代打（3 張牌加二段、滿血）：電腦普通是 78～82%；改困難是 66%（80 場，一場 20 秒）。
-		# 瘋牛放軟、牌砍過之後整趟連打 200 趟，這一站困難只剩 57%（8/14），第 5～7 站合起來只有一半的人活著走完，改回普通：隨機三張牌加隨機強化 82%（40 場）。
-		"fighters": 5, "opponent_hp": 110, "hazards": [&"log"], "kinds": [&"big", &"monkey", &"shield", &"recruit"], "elites": [], "allied": false,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"id": &"event", "act": 0, "step": 4, "lane": 1, "venue": &"wood", "kind": StationKind.EVENT, "name": "怪事", "line": "不用打，路上遇到一個人",
 	},
 	{
-		"id": &"ring", "step": 5, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "小擂台", "line": "圈一開始就很小，牆很遠",
+		# 頭目前一步不給牌（一趟拿太多張），改給頭盔、多補一點血。
+		"id": &"ring", "act": 0, "step": 5, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "小擂台", "line": "圈一開始就很小，牆很遠",
 		"fighters": 5, "opponent_hp": 110, "hazards": [&"ring"], "kinds": [&"net", &"bomber", &"recruit", &"recruit"], "elites": [], "allied": false,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"helmets": 3, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"no_card": true, "heal": 0.5,
 	},
 	{
-		"id": &"event", "step": 5, "lane": 1, "venue": &"wood", "kind": StationKind.EVENT, "name": "怪事", "line": "不用打，路上遇到一個人",
+		"id": &"boss", "act": 0, "step": 6, "lane": 0, "venue": &"wood", "kind": StationKind.BOSS, "name": "瘋牛", "line": "他帶了兩個小兵，三個一起打你",
+		"fighters": 4, "opponent_hp": 90, "hazards": [], "kinds": [&"bull", &"recruit", &"recruit"], "elites": ["bull"], "allied": true,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.6, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"heal": 1.0, "boon": true,
 	},
-	# ---------- 第 6 站：木造，上面兩種硬仗抽一種，下面是商人 ----------
+	# ================= 第二大關：木造鬥場（1～3）、石造競技場（4～6），電腦第 1 級 =================
 	{
-		"id": &"pen", "step": 6, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "牛欄", "line": "牛會從門衝出來，跳起來就沒事",
-		# 整趟連打 200 趟這一站電腦困難是 50%（9/18）；改普通，隨機四張牌加隨機強化、血 135 是 68%（40 場，一場 22 秒）。
+		"id": &"log", "act": 1, "step": 1, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "滾木", "line": "大木頭滾過來就跳起來",
+		"fighters": 5, "opponent_hp": 110, "hazards": [&"log"], "kinds": [&"big", &"monkey", &"shield", &"recruit"], "elites": [], "allied": false,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 1,
+	},
+	{
+		"id": &"pen", "act": 1, "step": 2, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "牛欄", "line": "牛會從門衝出來，跳起來就沒事",
 		"fighters": 5, "opponent_hp": 120, "hazards": [&"pen"], "kinds": [&"spin", &"net", &"shield", &"recruit"], "elites": ["spin"], "allied": false,
-		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 1,
 	},
 	{
-		"id": &"bounty", "step": 6, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "懸賞", "line": "打倒戴金冠的人多拿 3 個頭盔",
+		"id": &"bounty", "act": 1, "step": 2, "lane": 1, "venue": &"wood", "kind": StationKind.FIGHT, "name": "懸賞", "line": "打倒戴金冠的人多拿 3 個頭盔",
 		"fighters": 5, "opponent_hp": 120, "hazards": [&"bounty"], "kinds": [&"crack", &"lancer", &"bomber", &"big"], "elites": ["crack"], "allied": false,
-		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.HARD,
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 1,
 	},
 	{
-		"id": &"shop", "step": 6, "lane": 1, "venue": &"wood", "kind": StationKind.SHOP, "name": "商人", "line": "不用打，拿頭盔換東西",
+		"id": &"brawl", "act": 1, "step": 3, "lane": 0, "venue": &"wood", "kind": StationKind.FIGHT, "name": "亂鬥", "line": "沒有特別規則，人比較多",
+		"fighters": 5, "opponent_hp": 110, "hazards": [], "kinds": [&"net", &"bomber", &"lancer", &"monkey"], "elites": [], "allied": false,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.24, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 1,
 	},
-	# ---------- 第 7 站：石造，上面兩種硬仗抽一種，下面是休息 ----------
 	{
-		"id": &"siege", "step": 7, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "圍攻", "line": "他們同一隊，一波一波進來",
+		"id": &"shop", "act": 1, "step": 3, "lane": 1, "venue": &"wood", "kind": StationKind.SHOP, "name": "商人", "line": "不用打，拿頭盔換東西",
+	},
+	{
+		"id": &"spikepit", "act": 1, "step": 4, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "刺牆深坑", "line": "有尖刺牆，中間還有洞",
+		"fighters": 4, "opponent_hp": 120, "hazards": [&"spikes", &"pit"], "kinds": [&"triple", &"big", &"shield"], "elites": ["triple"], "allied": false,
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.34, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 1,
+	},
+	{
+		"id": &"event2", "act": 1, "step": 4, "lane": 1, "venue": &"stone", "kind": StationKind.EVENT, "name": "怪事", "line": "不用打，路上遇到一個人",
+	},
+	{
+		"id": &"stonewall", "act": 1, "step": 5, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "石牆", "line": "有尖刺牆，兩面盾擋在前面",
+		"fighters": 4, "opponent_hp": 110, "hazards": [&"spikes"], "kinds": [&"shield", &"shield", &"lancer"], "elites": [], "allied": false,
+		"helmets": 3, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 1,
+		"no_card": true, "heal": 0.5,
+	},
+	{
+		"id": &"rest2", "act": 1, "step": 5, "lane": 1, "venue": &"stone", "kind": StationKind.REST, "name": "休息", "line": "不用打，補一大口血",
+	},
+	{
+		"id": &"boss_wall", "act": 1, "step": 6, "lane": 0, "venue": &"stone", "kind": StationKind.BOSS, "name": "鐵牆", "line": "正面砸會被彈開，跳到他背後砸",
+		# 8 站版在羅馬場量的（走到的人平均 147 滴血、五張牌加一個強化）：三個新兵血 100、盾擊 30，單站 42～45%，整趟 17 場贏 10 場。
+		"fighters": 5, "opponent_hp": 100, "hazards": [], "kinds": [&"wall", &"recruit", &"recruit", &"recruit"], "elites": ["wall"], "allied": true,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 1,
+		"heal": 1.0, "boon": true,
+	},
+	{
+		"id": &"boss_spear", "act": 1, "step": 6, "lane": 0, "venue": &"stone", "kind": StationKind.BOSS, "name": "獵人", "line": "矛丟出來就閃，他去撿矛時砸他",
+		# 8 站版在羅馬場量的：瘦猴加兩個新兵（血 130）、矛 35 是 54%。
+		"fighters": 5, "opponent_hp": 130, "hazards": [], "kinds": [&"spear", &"monkey", &"recruit", &"recruit"], "elites": ["spear"], "allied": true,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 1,
+		"heal": 1.0, "boon": true,
+	},
+	# ================= 第三大關：石造競技場（1～3）、羅馬大競技場（4～6），電腦第 2 級 =================
+	{
+		"id": &"siege", "act": 2, "step": 1, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "圍攻", "line": "他們同一隊，一波一波進來",
 		"fighters": 7, "opponent_hp": 120, "hazards": [&"siege"], "kinds": [&"triple", &"lancer", &"recruit", &"monkey", &"shield", &"net"], "elites": ["triple"], "allied": true,
-		# 代打（5 張牌加二段、血 105）：電腦困難、每波 12 秒是 10～33%；改普通是 38%（40 場）；普通加每波 16 秒是 40%（80 場，一場 42 秒）。
-		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.34, "difficulty": MatchSetup.Difficulty.NORMAL,
+		# 8 站版代打（5 張牌加二段、血 105）：電腦困難、每波 12 秒是 10～33%；改普通是 38%（40 場）；普通加每波 16 秒是 40%（80 場，一場 42 秒）。
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.34, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 2,
 		"waves": [[2, 3], [4, 5], [0, 1]],
 	},
 	{
-		"id": &"spikepit", "step": 7, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "刺牆深坑", "line": "有尖刺牆，中間還有洞",
-		# 代打（5 張牌加二段、血 105）：電腦困難、4 個對手是 27.5%；改普通 35%；普通再拿掉炸彈兵（剩 3 個對手）是 52.5%（80 場，一場 16 秒）。
-		"fighters": 4, "opponent_hp": 120, "hazards": [&"spikes", &"pit"], "kinds": [&"triple", &"big", &"shield"], "elites": ["triple"], "allied": false,
-		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.34, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"id": &"firewall", "act": 2, "step": 2, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "刺牆火盆", "line": "有尖刺牆，火盆倒了會燒一片",
+		"fighters": 5, "opponent_hp": 120, "hazards": [&"spikes", &"brazier"], "kinds": [&"spin", &"bomber", &"monkey", &"shield"], "elites": ["spin"], "allied": false,
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 2,
 	},
 	{
-		"id": &"rest_stone", "step": 7, "lane": 1, "venue": &"stone", "kind": StationKind.REST, "name": "休息", "line": "不用打，補一大口血",
-	},
-	# ---------- 第 8 站：羅馬，三個頭目出一個（pick_final_boss） ----------
-	{
-		"id": &"boss_wall", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "鐵牆", "line": "正面砸會被彈開，跳到他背後砸",
-		# 整趟連打量到走到這裡的人平均還有 147 滴血、五張牌加一個強化，照這個進場狀態量（代打，各 80 場）：
-		# 原本帶炸彈兵加新兵、小兵打 6 折、盾擊 20 是 85%；改成三個新兵（血 130、不打折）、盾擊 30 是 45%，一場 39 秒。
-		# 整趟裡他比單站難打很多（走到這裡的人牌比較少）：14 場只贏 1 場。新兵血 130 改 100（兩下倒；110 還是三下，單站 44%、100 是 42%，代打量不出差別），
-		# 新兵跳斬再打 7 折（WallKind）之後整趟 17 場贏 10 場。
-		"fighters": 5, "opponent_hp": 100, "hazards": [], "kinds": [&"wall", &"recruit", &"recruit", &"recruit"], "elites": ["wall"], "allied": true,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.HARD,
+		"id": &"logbounty", "act": 2, "step": 2, "lane": 1, "venue": &"stone", "kind": StationKind.FIGHT, "name": "滾木懸賞", "line": "木頭滾過來就跳，打倒戴金冠的多拿 3 個頭盔",
+		"fighters": 5, "opponent_hp": 120, "hazards": [&"log", &"bounty"], "kinds": [&"crack", &"shield", &"lancer", &"big"], "elites": ["crack"], "allied": false,
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 2,
 	},
 	{
-		"id": &"boss_spear", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "獵人", "line": "矛丟出來就閃，他去撿矛時砸他",
-		# 同上的進場狀態：原本帶瘦猴加新兵、小兵打 6 折、矛 25 是 80%；改成瘦猴加兩個新兵（新兵血 130、不打折）、矛 35 而且丟得更勤是 54%，一場 37 秒。
-		"fighters": 5, "opponent_hp": 130, "hazards": [], "kinds": [&"spear", &"monkey", &"recruit", &"recruit"], "elites": ["spear"], "allied": true,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"id": &"duo", "act": 2, "step": 3, "lane": 0, "venue": &"stone", "kind": StationKind.FIGHT, "name": "雙雄", "line": "兩個帶隊的人一起上場",
+		"fighters": 5, "opponent_hp": 120, "hazards": [], "kinds": [&"spin", &"crack", &"recruit", &"recruit"], "elites": ["spin", "crack"], "allied": false,
+		"helmets": 0, "rare": true, "hard": true, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 2,
 	},
 	{
-		"id": &"boss_champion", "step": 8, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "冠軍", "line": "震波來了就跳起來",
-		# 同上的進場狀態：原本新兵血 90、打 6 折、招式打七折是 65%；新兵血 130、不打折、招式不打折（每跳 28、震波 22）是 44%，一場 36 秒。
-		# 整趟裡 32 場只贏 8 場。新兵血 130 改 100、新兵跳斬打 8 折（ChampionKind）之後整趟 7 場贏 6 場，場數太少，可能鬆過頭，要再單獨量。
+		"id": &"shop3", "act": 2, "step": 3, "lane": 1, "venue": &"stone", "kind": StationKind.SHOP, "name": "商人", "line": "不用打，拿頭盔換東西",
+	},
+	{
+		"id": &"melee", "act": 2, "step": 4, "lane": 0, "venue": &"rome", "kind": StationKind.FIGHT, "name": "大亂鬥", "line": "沒有特別規則，場上七個人",
+		"fighters": 7, "opponent_hp": 120, "hazards": [], "kinds": [&"net", &"big", &"shield", &"lancer", &"bomber", &"monkey"], "elites": [], "allied": false,
+		"helmets": 0, "rare": true, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 2,
+	},
+	{
+		"id": &"event3", "act": 2, "step": 4, "lane": 1, "venue": &"rome", "kind": StationKind.EVENT, "name": "怪事", "line": "不用打，路上遇到一個人",
+	},
+	{
+		"id": &"guard", "act": 2, "step": 5, "lane": 0, "venue": &"rome", "kind": StationKind.FIGHT, "name": "衛隊", "line": "他們同一隊，四個一起打你",
+		"fighters": 5, "opponent_hp": 110, "hazards": [], "kinds": [&"shield", &"lancer", &"lancer", &"net"], "elites": [], "allied": true,
+		"helmets": 4, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 2,
+		"no_card": true, "heal": 0.5,
+	},
+	{
+		"id": &"rest3", "act": 2, "step": 5, "lane": 1, "venue": &"rome", "kind": StationKind.REST, "name": "休息", "line": "不用打，補一大口血",
+	},
+	{
+		"id": &"boss_champion", "act": 2, "step": 6, "lane": 0, "venue": &"rome", "kind": StationKind.BOSS, "name": "冠軍", "line": "震波來了就跳起來",
+		# 8 站版量的：新兵血 100、新兵跳斬打 8 折（ChampionKind），單站 44%（新兵血 130 時）。
 		"fighters": 4, "opponent_hp": 100, "hazards": [], "kinds": [&"champion", &"recruit", &"recruit"], "elites": ["champion"], "allied": true,
-		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL,
+		"helmets": 0, "rare": false, "hard": false, "zone_pace": 0.3, "difficulty": MatchSetup.Difficulty.NORMAL, "ai_tier": 2,
 	},
 ]
-## 第 8 站的頭目（KINDS 的 id），照這個順序出：還沒打倒過的先出，都打倒過就照種子抽。
-const FINAL_BOSSES: Array[StringName] = [&"wall", &"spear", &"champion"]
+## 各大關的頭目（KINDS 的 id）。一關有兩個就是每趟照種子出一個。
+const ACT_BOSSES: Array[Array] = [[&"bull"], [&"wall", &"spear"], [&"champion"]]
+## 每一大關的預設數字（站上自己有寫的照站上的）：heal 打贏補多少（占血量上限）、foe_damage 對手的跳斬幾成痛。
+## 調難度先動這裡。量到的數字在 docs/大改造-第二段規格.md「三大關」那一節。
+const ACT_TUNING: Array[Dictionary] = [
+	{"heal": 0.3, "foe_damage": 1.0},
+	{"heal": 0.3, "foe_damage": 1.0},
+	{"heal": 0.3, "foe_damage": 1.0},
+]
 
 ## 規則。腳本在 Hazard.SCRIPTS。spikes、pit 是第一段做好的；後面幾種是第二段加的，數字的來由看第二段規格第八節。
 const HAZARDS: Array[Dictionary] = [
@@ -194,7 +251,7 @@ const PERKS: Array[Dictionary] = [
 	{"id": &"risk_giant", "name": "超大一跳", "line": "砸的圈大兩成半，只存一跳，砸中不還", "school": &"risk", "rarity": Rarity.LEGEND, "ready": true, "not_with": [&"combo_store", &"combo_four"]},
 ]
 
-## 跳斬的強化：就是原本的五本技能書（SkillBook），打贏瘋牛後抽三個擺出來選一個，這一趟帶著，一次只帶一個。
+## 跳斬的強化：就是原本的五本技能書（SkillBook），打贏第一、二大關的頭目後各抽三個擺出來選一個，這一趟帶著，最多帶兩個、不重複。
 ## 名字照 SkillBook；line 是選強化那一頁的一句說明；怎麼套到玩家身上在 Boons.apply，一場裡的效果在 BoonEffect。
 ## 現在的跳斬是存兩格、砸中還一格，二段、致命、連鎖照原本的書會沒感覺或太強，各多一個數字：
 ## every 瞬發每隔幾秒才有一跳；stun 震盪讓人落地暈幾秒（同一個人正暈著、剛醒 1 秒內不會再暈）；second_radius 二段送的那一跳圈大幾倍；big_hit 致命砸到頭目、帶隊的人時改扣多少血；fast_jumps 連鎖打倒人之後接下來幾跳是瞬發。
@@ -243,7 +300,7 @@ const GOODS: Array[Dictionary] = [
 	{"id": &"drum", "name": "戰鼓", "line": "下一場前三次跳斬不用等", "price": 2},
 ]
 
-## 怪事：一趟抽一件（draw_event），每件兩個選項，選了什麼的後果在 RunProgress.choose_event。數字待量。
+## 怪事：每一大關抽一件、同一趟不重複（draw_event），每件兩個選項，選了什麼的後果在 RunProgress.choose_event。數字待量。
 ## ready 是做好了沒：false 的不會被抽到。follower（帶一個新兵幫你打）要先試玩家這邊多一個同隊的電腦行不行。
 const EVENTS: Array[Dictionary] = [
 	{"id": &"veteran", "name": "老兵", "line": "挨他一下，他教你一招", "options": ["挨一下", "走了"], "ready": true, "hp_cost": 30},
@@ -253,13 +310,14 @@ const EVENTS: Array[Dictionary] = [
 	{"id": &"follower", "name": "想跟你走的新兵", "line": "下一場他幫你打，頭盔少拿一半", "options": ["帶他", "不帶"], "ready": false, "hp": 60},
 ]
 
-## 故事：每段只在第一次放。before_step 是第一次要進第幾站之前放（0 是第一次打贏第 8 站之後放）；league 是 LeagueStory.STORIES 的哪一則（圖與字沿用）。
+## 故事：每段只在第一次放。before 是第一次要進 [第幾大關（0 起算）, 第幾步] 之前放（空的是第一次通關之後放）；league 是 LeagueStory.STORIES 的哪一則（圖與字沿用）。
+## 木造、石造、羅馬三段都是第一次走進那個場地之前。
 const STORIES: Array[Dictionary] = [
-	{"id": &"sold", "before_step": 1, "league": "start"},
-	{"id": &"wood", "before_step": 5, "league": "wood"},
-	{"id": &"stone", "before_step": 7, "league": "stone"},
-	{"id": &"rome", "before_step": 8, "league": "rome"},
-	{"id": &"free", "before_step": 0, "league": "end"},
+	{"id": &"sold", "before": [0, 1], "league": "start"},
+	{"id": &"wood", "before": [0, 4], "league": "wood"},
+	{"id": &"stone", "before": [1, 4], "league": "stone"},
+	{"id": &"rome", "before": [2, 4], "league": "rome"},
+	{"id": &"free", "before": [], "league": "end"},
 ]
 
 
@@ -306,43 +364,62 @@ static func story(id: StringName) -> Dictionary:
 
 # ---------- 站與路線 ----------
 
-## 第 step 站、第 lane 條路可能出現的每一筆（一筆就是固定的，好幾筆就是每趟抽一筆）。
-static func variants(step: int, lane: int) -> Array[Dictionary]:
-	return STATIONS.filter(func(entry: Dictionary) -> bool: return entry["step"] == step and entry["lane"] == lane)
+## 這一站是整趟的第幾站（1 起算，1～STEPS）。
+static func order_of(entry: Dictionary) -> int:
+	return (entry["act"] as int) * STEPS_PER_ACT + (entry["step"] as int)
 
 
-## 這一趟的八站：每站一格，裡面是這一站可以選的（一筆或兩筆，照 lane 排）。同一個種子、同一個頭目抽出來的都一樣。
-static func draw_route(run_seed: int, final_boss: StringName) -> Array[Array]:
+## 整趟的第 order 站（1 起算）在第幾大關（0 起算）、是那一大關的第幾步（1 起算）。
+static func act_at(order: int) -> int:
+	@warning_ignore("integer_division")
+	return clampi((order - 1) / STEPS_PER_ACT, 0, ACTS - 1)
+
+
+static func step_at(order: int) -> int:
+	return order - act_at(order) * STEPS_PER_ACT
+
+
+## 第 act 大關、第 step 步、第 lane 條路可能出現的每一筆（一筆就是固定的，好幾筆就是每趟抽一筆）。
+static func variants(act: int, step: int, lane: int) -> Array[Dictionary]:
+	return STATIONS.filter(func(entry: Dictionary) -> bool: return entry["act"] == act and entry["step"] == step and entry["lane"] == lane)
+
+
+## 跟這一站同一格（同一大關、同一步、同一條路）可能出現的每一筆，含它自己。
+static func variants_of(entry: Dictionary) -> Array[Dictionary]:
+	return variants(entry["act"], entry["step"], entry["lane"])
+
+
+## 這一趟的每一站（STEPS 格，照順序）：每站一格，裡面是這一站可以選的（一筆或兩筆，照 lane 排）。同一個種子抽出來的都一樣。
+static func draw_route(run_seed: int) -> Array[Array]:
 	var route: Array[Array] = []
-	for step in range(1, STEPS + 1):
+	for order in range(1, STEPS + 1):
+		var act := act_at(order)
+		var step := step_at(order)
 		var open: Array[Dictionary] = []
 		for lane in 2:
-			var found := variants(step, lane)
-			if step == STEPS:
-				found = found.filter(func(entry: Dictionary) -> bool: return entry["kinds"][0] == final_boss)
+			var found := variants(act, step, lane)
 			if found.is_empty():
 				continue
 			var rng := RandomNumberGenerator.new()
-			rng.seed = hash([run_seed, "route", step, lane])
+			rng.seed = hash([run_seed, "route", order, lane])
 			open.append(found[rng.randi_range(0, found.size() - 1)])
-		assert(not open.is_empty(), "第 %d 站沒有東西（頭目 %s）" % [step, final_boss])
+		assert(not open.is_empty(), "第 %d 大關第 %d 步沒有東西" % [act + 1, step])
 		route.append(open)
 	return route
 
 
-## 這一趟第 8 站出哪個頭目：還沒打倒過的先出（照 FINAL_BOSSES 的順序），三個都打倒過就照種子抽。
-static func pick_final_boss(run_seed: int, beaten: Array[StringName]) -> StringName:
-	for id in FINAL_BOSSES:
-		if not id in beaten:
-			return id
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([run_seed, "boss"])
-	return FINAL_BOSSES[rng.randi_range(0, FINAL_BOSSES.size() - 1)]
+## 整趟的第 order 站在哪個場地（同一站的每一筆都在同一個場地）。
+static func venue_at(order: int) -> Dictionary:
+	return venue(variants(act_at(order), step_at(order), 0)[0]["venue"])
 
 
-## 第 step 站在哪個場地（同一站的每一筆都在同一個場地）。
-static func venue_at(step: int) -> Dictionary:
-	return venue(variants(step, 0)[0]["venue"])
+## 打贏這一站補多少血（占血量上限）、這一站對手的跳斬幾成痛：站上有寫照站上的，沒寫照那一大關的 ACT_TUNING。
+static func heal_of(entry: Dictionary) -> float:
+	return entry.get("heal", ACT_TUNING[entry["act"]]["heal"])
+
+
+static func foe_damage_of(entry: Dictionary) -> float:
+	return entry.get("foe_damage", ACT_TUNING[entry["act"]]["foe_damage"])
 
 
 static func diameter_of(entry: Dictionary) -> float:
@@ -432,24 +509,27 @@ static func draw_shop_cards(rng: RandomNumberGenerator, owned: Array[StringName]
 	return cards
 
 
-## 打贏瘋牛後擺出來的幾個強化。同一個種子抽出來的都一樣。
-static func draw_boons(run_seed: int) -> Array[StringName]:
+## 打贏第 act 大關的頭目後擺出來的幾個強化：已經帶著的（owned）不會再出現。同一個種子、同一大關抽出來的都一樣。
+static func draw_boons(run_seed: int, act := 0, owned: Array[StringName] = []) -> Array[StringName]:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([run_seed, "boon"])
-	var left := BOONS.map(func(entry: Dictionary) -> StringName: return entry["id"])
+	rng.seed = hash([run_seed, "boon", act])
+	var left: Array = BOONS.map(func(entry: Dictionary) -> StringName: return entry["id"]).filter(func(id: StringName) -> bool: return not id in owned)
 	var ids: Array[StringName] = []
 	while ids.size() < BOON_OFFER_COUNT and not left.is_empty():
 		ids.append(left.pop_at(rng.randi_range(0, left.size() - 1)))
 	return ids
 
 
-## 這一趟遇到哪一件怪事。同一個種子抽出來的都一樣。
-static func draw_event(run_seed: int) -> StringName:
-	var ready := EVENTS.filter(func(entry: Dictionary) -> bool: return entry["ready"])
+## 這一趟第 act 大關遇到哪一件怪事：照種子把做好的怪事洗一次，一大關拿一件，同一趟不重複（怪事比大關少才會輪回去）。
+static func draw_event(run_seed: int, act := 0) -> StringName:
+	var ready: Array = EVENTS.filter(func(entry: Dictionary) -> bool: return entry["ready"]).map(func(entry: Dictionary) -> StringName: return entry["id"])
 	assert(not ready.is_empty(), "沒有做好的怪事")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([run_seed, "event"])
-	return ready[rng.randi_range(0, ready.size() - 1)]["id"]
+	var order: Array[StringName] = []
+	while not ready.is_empty():
+		order.append(ready.pop_at(rng.randi_range(0, ready.size() - 1)))
+	return order[act % order.size()]
 
 
 static func _is_rare(entry: Dictionary) -> bool:

@@ -132,7 +132,7 @@ func _place() -> void:
 		if _hand != null:
 			_frame.remove_child(_hand)
 			_hand.queue_free()
-		_hand = RunTile.hand(progress.perks, hand_width, "手上還沒有牌", progress.boon)
+		_hand = RunTile.hand(progress.perks, hand_width, "手上還沒有牌", progress.boons)
 		_frame.add_child(_hand)
 	_hand.reset_size()
 	_hand.position = Vector2(0.0, BOTTOM_TOP + (LEAVE_SIZE.y - _hand.size.y) * 0.5)

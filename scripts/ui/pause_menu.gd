@@ -111,7 +111,7 @@ func use_run_labels() -> void:
 
 
 ## 「打進羅馬」的對戰：按鈕左邊列出這一趟帶著的牌與強化。一張牌、一個強化都沒有（第 1 站）就不放。
-func show_hand(perks: Array[StringName], boon: StringName) -> void:
+func show_hand(perks: Array[StringName], boon: Variant) -> void:
 	assert(hand_list == null, "帶著的牌那一塊只放一次")
 	hand_list = HandStrip.list(perks, boon)
 	if hand_list == null:

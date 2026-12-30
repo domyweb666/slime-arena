@@ -25,11 +25,11 @@ extends Node
 ## --sim-run-move=damage=28,wait=10:14 只在這次模擬改那一站帶隊的人或頭目的招式參數（EliteData 那一招本來就有的名字；兩個數字的用冒號隔開）。
 ## 開場都算完之後才蓋上去，所以圍攻那一站的打折不會再套一次，給的就是最後的數字。
 ## --sim-run-difficulty=easy|normal|hard|final 只在這次模擬改那一站電腦的強度（不寫就照那一站）。
-## --sim-tour=趟數 整趟連著打（不用寫 --sim-matches）：代打玩家從第 1 站打到第 8 站，倒下就換下一趟。照 RunProgress 的規則走：
-## 血帶到下一站、打贏補血、休息補血、每站打贏三選一隨機拿一張、打贏瘋牛隨機拿一個強化；第 8 站的頭目三個照種子抽一個。
+## --sim-tour=趟數 整趟連著打（不用寫 --sim-matches）：代打玩家從第一大關第 1 站打到第三大關的頭目（共 RunData.STEPS 站），倒下就換下一趟。照 RunProgress 的規則走：
+## 血帶到下一站、打贏補血、休息補血、每站打贏三選一隨機拿一張、打贏第一二大關的頭目各隨機拿一個強化；第二大關的頭目照種子抽。
 ## --sim-tour-path=random|fight|rest 有兩條路時怎麼選：隨機（預設）、能打就打、有不用打的路就走。
 ## 商人：買得起就依序買稀有牌、普通牌、雞腿（血不滿才買），頭盔只算這一趟賺的；怪事：貴族的禮物拿雞腿，其他一律選第二個（不要）。戰鼓不拿。
-## 彙總的 tour 有通關率、倒在第幾站、通關時平均剩幾滴血、每一站打了幾場贏幾場與進場時平均幾滴血；run_rows 是每一趟。
+## 彙總的 tour 有通關率、acts 每一大關走到幾趟贏幾趟、倒在第幾站（整趟的順序）、通關時平均剩幾滴血、每一站打了幾場贏幾場與進場時平均幾滴血；run_rows 是每一趟。
 ## 每場多 run 一欄：哪一站、有沒有贏、剩幾滴血、打倒幾個、拿到幾個頭盔；彙總的 run 有贏的比例、贏的場平均剩血、一場幾秒。
 ## run 還有 hp_in 進場幾滴血、hurt 這一場被誰扣了幾滴（對手種類、move 招式、zone 圈外與規則、bomb 炸彈）、foes 每個對手打完剩幾滴。
 ## run 另外記代打玩家「連著挨打」最長幾秒：held_longest 是連續被打飛、暈著或被網住（跳不起來）的最長一段，
@@ -163,6 +163,8 @@ static var _run_cards: Array[StringName] = []
 static var _run_hp := 0
 ## --sim-run-boon：代打玩家帶的跳斬強化（空的是沒帶）。
 static var _run_boon := &""
+## 整趟連打時這一場帶的強化（一趟最多兩個）；單站模擬用上面那一個。
+static var _run_boons: Array[StringName] = []
 ## --sim-run-cards=random:N 每場抽幾張（0 是照寫的牌）；--sim-run-boon=random 每場隨機帶一個強化。
 static var _run_random_cards := 0
 static var _run_random_boon := false
@@ -546,7 +548,7 @@ func _parse_arguments() -> bool:
 		var tour_problem := _read_tour(values)
 		if tour_problem != "":
 			return _reject(tour_problem)
-		# 一趟最多打 8 場；跑滿趟數就停（_next_match）。
+		# 一趟最多打 RunData.STEPS 場；跑滿趟數就停（_next_match）。
 		values[MATCHES_FLAG] = str(_tour_total * RunData.STEPS)
 	if values.has(RUN_DIFFICULTY_FLAG) and not values.has(RUN_FLAG):
 		return _reject("--sim-run-difficulty 要跟 --sim-run 一起用")
@@ -756,7 +758,7 @@ func _ready() -> void:
 		elif not _run_station.is_empty() and character == _chars[0]:
 			for id in _run_cards:
 				character.perks.add(id)
-			Boons.apply(character, _run_boon)
+			Boons.apply_all(character, _run_boons if _tour != null else [_run_boon])
 			if _run_hp > 0:
 				character.health.hp = _run_hp
 		if not _run_move.is_empty() and not character.elite_id.is_empty():
@@ -1733,8 +1735,7 @@ func _read_tour(values: Dictionary) -> String:
 ## 走到之後把這一場要用的站、牌、血、強化、電腦強度換好，後面照 --sim-run 的路開場。
 func _tour_enter_fight() -> void:
 	if _tour.state == RunProgress.State.RESULT:
-		# 第 8 站的頭目三個照種子抽（沒打倒過的本來會固定先出鐵牆）；頭盔只算這一趟賺的。
-		_tour.bosses_beaten.assign(RunData.FINAL_BOSSES)
+		# 頭盔只算這一趟賺的。
 		_tour.helmets_total = 0
 		_tour.start_again()
 	while _tour.state != RunProgress.State.FIGHT:
@@ -1750,6 +1751,7 @@ func _tour_enter_fight() -> void:
 	_run_station = RunData.station(_tour.station)
 	_run_cards = _tour.perks.duplicate()
 	_run_hp = _tour.hp
+	_run_boons = _tour.boons.duplicate()
 	_run_boon = _tour.boon
 	_tuning = AIProfile.DIFFICULTY_TUNING[_run_station["difficulty"]].duplicate()
 
@@ -1800,7 +1802,7 @@ func _tour_after_fight(record: Dictionary) -> void:
 		RunProgress.State.RESULT:
 			_tour_runs.append({
 				"won": _tour.won, "step": step, "station": _run_station["id"], "hp_left": hp_left if _tour.won else 0,
-				"cards": _tour.perks.duplicate(), "boon": _tour.boon, "boss": _tour.final_boss, "helmets": _tour.helmets,
+				"cards": _tour.perks.duplicate(), "boons": _tour.boons.duplicate(), "helmets": _tour.helmets,
 			})
 			print("[sim] 第 %d 趟：%s（第 %d 站 %s）" % [_tour_runs.size(), "通關" if _tour.won else "倒下", step, _run_station["id"]])
 
@@ -1822,7 +1824,14 @@ func _tour_summary() -> Dictionary:
 	for id: StringName in stations:
 		stations[id]["hp_in"] /= stations[id]["fights"]
 		stations[id]["seconds"] /= stations[id]["fights"]
+	# 每一大關：幾趟走得到、其中幾趟打贏那一關的頭目。
+	var acts: Array[Dictionary] = []
+	for act in RunData.ACTS:
+		var reached := _tour_runs.filter(func(row: Dictionary) -> bool: return row["won"] or row["step"] > act * RunData.STEPS_PER_ACT)
+		var passed := _tour_runs.filter(func(row: Dictionary) -> bool: return row["won"] or row["step"] > (act + 1) * RunData.STEPS_PER_ACT)
+		acts.append({"act": act + 1, "reached": reached.size(), "cleared": passed.size(), "ratio": passed.size() / float(maxi(reached.size(), 1))})
 	return {
+		"acts": acts,
 		"runs": _tour_runs.size(), "path": _tour_path, "clear_ratio": cleared.size() / float(maxi(_tour_runs.size(), 1)), "fell_at_step": fell,
 		"hp_left_when_cleared": _mean(cleared.map(func(row: Dictionary) -> int: return row["hp_left"])),
 		"cards_when_cleared": _mean(cleared.map(func(row: Dictionary) -> int: return (row["cards"] as Array).size())),

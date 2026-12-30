@@ -69,6 +69,8 @@ var beaten := false:
 	set(value):
 		beaten = value
 		queue_redraw()
+## 不畫角落的小牌（硬仗的劍、打倒過的勾）：圓牌很小的時候用（路線圖上面那條進度），小牌會比圓牌還搶眼。
+var no_badges := false
 
 var _chip_box: KitBox
 ## 這一格要畫的圖（牌面小圖、頭像）。自己留著：畫完就放掉的話圖會被收走，畫面上只剩一塊白的。
@@ -100,21 +102,22 @@ static func drawn(of: StringName, side: float) -> RunTile:
 	return made
 
 
-## 「手上的牌」那一列（路線圖、選牌、商人、結算共用）：前面一行小字（title 給空的就不寫），後面是牌，最後是這一趟帶的強化（boon，沒帶給空的）。
+## 「手上的牌」那一列（路線圖、選牌、商人、結算共用）：前面一行小字（title 給空的就不寫），後面是牌，最後是這一趟帶的強化（boon：一個 id 或一串，沒帶給空的）。
 ## 放得下就每張牌後面寫名字；放不下就只剩牌；再放不下，牌一起縮小（縮到 HAND_CHIP_NAMED_MIN 以下就先把強化的名字拿掉），最小縮到 HAND_CHIP_MIN；
 ## 這樣還放不下才讓牌疊起來（最多疊掉 HAND_OVERLAP），不會被切掉。一張牌都沒有就寫 empty_text。on_light 是放在米白面板上（深色字、不描邊）。
-static func hand(perks: Array[StringName], width: float, empty_text: String, boon := &"", on_light := false, title := "手上的牌") -> HBoxContainer:
+static func hand(perks: Array[StringName], width: float, empty_text: String, boon: Variant = &"", on_light := false, title := "手上的牌") -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override(&"separation", HAND_GAP)
 	var ink := KitColors.OUTLINE if on_light else KitColors.WHITE
 	var sub := KitColors.CARD_TEXT if on_light else KitColors.SUB_TEXT
 	var outline := 0 if on_light else -1
-	var has_boon := Boons.is_known(boon)
+	var boons := Boons.as_list(boon)
+	var has_boon := not boons.is_empty()
 	if perks.is_empty():
 		row.add_child(Kit.label(empty_text, HAND_FONT_SIZE, sub, outline))
-		if has_boon:
-			row.add_child(RunBoon.chip(boon, HAND_FONT_SIZE, on_light, HAND_CHIP_SIZE))
+		for boon_id in boons:
+			row.add_child(RunBoon.chip(boon_id, HAND_FONT_SIZE, on_light, HAND_CHIP_SIZE))
 		return row
 	var font: Font = preload("res://default_font.tres")
 	var measure := func(words: String) -> float: return font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, HAND_FONT_SIZE).x + 4.0
@@ -124,8 +127,10 @@ static func hand(perks: Array[StringName], width: float, empty_text: String, boo
 		room -= measure.call(title) + HAND_GAP
 	var count := perks.size()
 	# 強化也占一格；它的名字另外算。
-	var slots := count + (1 if has_boon else 0)
-	var boon_name: float = measure.call(Boons.display_name(boon)) + RunBoon.CHIP_NAME_GAP if has_boon else 0.0
+	var slots := count + boons.size()
+	var boon_name := 0.0
+	for boon_id in boons:
+		boon_name += measure.call(Boons.display_name(boon_id)) + RunBoon.CHIP_NAME_GAP
 	var with_names := HAND_CHIP_SIZE.x * slots + HAND_GAP * (slots - 1) + HAND_NAME_GAP * count + boon_name
 	for perk_id in perks:
 		with_names += measure.call(RunData.perk(perk_id)["name"])
@@ -137,8 +142,8 @@ static func hand(perks: Array[StringName], width: float, empty_text: String, boo
 			named.add_child(perk_chip(perk_id, HAND_CHIP_SIZE))
 			named.add_child(Kit.label(RunData.perk(perk_id)["name"], HAND_FONT_SIZE, ink, outline))
 			row.add_child(named)
-		if has_boon:
-			row.add_child(RunBoon.chip(boon, HAND_FONT_SIZE, on_light, HAND_CHIP_SIZE))
+		for boon_id in boons:
+			row.add_child(RunBoon.chip(boon_id, HAND_FONT_SIZE, on_light, HAND_CHIP_SIZE))
 		return row
 	# 只剩牌：每一格一樣大，照寬度算多大。
 	var gaps := float(HAND_GAP * (slots - 1))
@@ -159,8 +164,8 @@ static func hand(perks: Array[StringName], width: float, empty_text: String, boo
 	chips.add_theme_constant_override(&"separation", floori(gap))
 	for perk_id in perks:
 		chips.add_child(perk_chip(perk_id, chip_size))
-	if has_boon:
-		chips.add_child(RunBoon.chip(boon, HAND_FONT_SIZE, on_light, chip_size, boon_named))
+	for boon_id in boons:
+		chips.add_child(RunBoon.chip(boon_id, HAND_FONT_SIZE, on_light, chip_size, boon_named))
 	row.add_child(chips)
 	return row
 
@@ -305,9 +310,9 @@ func _draw_station() -> void:
 			Icons.paint(self, look, face, room)
 		else:
 			_draw_foe(face, room)
-		if entry.get("hard", false):
+		if entry.get("hard", false) and not no_badges:
 			_draw_badge(center + Vector2(-radius, -radius) * BADGE_AT, side, KitColors.Tone.RED, &"swords")
-	if beaten:
+	if beaten and not no_badges:
 		_draw_badge(center + Vector2(radius, -radius) * BADGE_AT, side, KitColors.Tone.YELLOW, &"")
 	_draw_mark(center + Vector2(radius, radius) * 0.72, side)
 

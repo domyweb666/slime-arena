@@ -117,7 +117,7 @@ func _place() -> void:
 		if _hand != null:
 			_frame.remove_child(_hand)
 			_hand.queue_free()
-		_hand = RunTile.hand(progress.perks, hand_width, "手上還沒有牌", progress.boon)
+		_hand = RunTile.hand(progress.perks, hand_width, "手上還沒有牌", progress.boons)
 		_frame.add_child(_hand)
 	_hand.reset_size()
 	_hand.position = Vector2(hand_left, BOTTOM_TOP + (TAKE_SIZE.y - _hand.size.y) * 0.5)
@@ -157,26 +157,29 @@ func show_fresh(entries: Array[Dictionary]) -> void:
 	_place()
 
 
-## 左上：四顆圓點（走過的亮起來）加「第幾站／共幾站」。
+## 左上：這一大關一步一顆圓點（走過的亮起來）加「第幾大關　第幾站／共幾站」。
 func _make_steps() -> Control:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override(&"separation", 14)
 	row.position = Vector2(0.0, 24.0)
-	var done := progress.path.size()
+	# 剛走完的那一站在第幾大關、是那一大關的第幾步。
+	var walked := maxi(progress.path.size(), 1)
+	var done := RunData.step_at(walked)
+	var steps := RunData.STEPS_PER_ACT
 	var dots := Control.new()
 	dots.mouse_filter = MOUSE_FILTER_IGNORE
-	dots.custom_minimum_size = Vector2(DOT_SIDE * RunData.STEPS + DOT_GAP * (RunData.STEPS - 1), DOT_SIDE + DOT_DEPTH)
+	dots.custom_minimum_size = Vector2(DOT_SIDE * steps + DOT_GAP * (steps - 1), DOT_SIDE + DOT_DEPTH)
 	dots.size_flags_vertical = SIZE_SHRINK_CENTER
 	dots.draw.connect(_draw_dots.bind(dots, done))
 	row.add_child(dots)
-	row.add_child(Kit.label("第 %d 站／共 %d 站" % [done, RunData.STEPS], 23))
+	row.add_child(Kit.label("%s　第 %d 站／共 %d 站" % [RunData.ACT_NAMES[RunData.act_at(walked)], done, steps], 23))
 	return row
 
 
 func _draw_dots(dots: Control, done: int) -> void:
 	var radius := DOT_SIDE * 0.5
-	for i in RunData.STEPS:
+	for i in RunData.STEPS_PER_ACT:
 		var center := Vector2(radius + (DOT_SIDE + DOT_GAP) * i, radius)
 		dots.draw_circle(center + Vector2(0.0, DOT_DEPTH), radius, KitColors.OUTLINE, true, -1.0, true)
 		dots.draw_circle(center, radius, KitColors.OUTLINE, true, -1.0, true)

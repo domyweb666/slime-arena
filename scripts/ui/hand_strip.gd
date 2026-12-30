@@ -28,9 +28,10 @@ const LIST_LINES_GAP := -5
 
 
 ## room 是這一列最多可以多寬。
-static func row(perks: Array[StringName], boon: StringName, room: float) -> HBoxContainer:
-	var has_boon := Boons.is_known(boon)
-	var slots := perks.size() + (1 if has_boon else 0)
+## boon 是這一趟帶的強化：一個 id 或一串（Boons.as_list）。
+static func row(perks: Array[StringName], boon: Variant, room: float) -> HBoxContainer:
+	var boons := Boons.as_list(boon)
+	var slots := perks.size() + boons.size()
 	if slots == 0:
 		return null
 	var made := HBoxContainer.new()
@@ -41,14 +42,14 @@ static func row(perks: Array[StringName], boon: StringName, room: float) -> HBox
 	var chip_size := (ROW_CHIP * shrink).floor()
 	for id in perks:
 		made.add_child(_chip(id, chip_size, ROW_RADIUS * shrink, ROW_BORDER, ROW_DEPTH))
-	if has_boon:
-		made.add_child(RunBoon.chip(boon, LIST_NAME_SIZE, false, chip_size, false))
+	for id in boons:
+		made.add_child(RunBoon.chip(id, LIST_NAME_SIZE, false, chip_size, false))
 	return made
 
 
-static func list(perks: Array[StringName], boon: StringName) -> PanelContainer:
-	var has_boon := Boons.is_known(boon)
-	if perks.is_empty() and not has_boon:
+static func list(perks: Array[StringName], boon: Variant) -> PanelContainer:
+	var boons := Boons.as_list(boon)
+	if perks.is_empty() and boons.is_empty():
 		return null
 	var panel := PanelContainer.new()
 	panel.name = "HandList"
@@ -69,9 +70,9 @@ static func list(perks: Array[StringName], boon: StringName) -> PanelContainer:
 			continue
 		var chip := _chip(id, LIST_CHIP, 11.0, 3.7, 3.7)
 		column.add_child(_list_row("Perk_%s" % id, chip, data["name"], data["line"]))
-	if has_boon:
-		var chip := RunBoon.chip(boon, LIST_NAME_SIZE, true, LIST_CHIP, false)
-		column.add_child(_list_row("Boon_%s" % boon, chip, "%s（%s）" % [Boons.display_name(boon), LIST_BOON_TAG], Boons.description(boon)))
+	for id in boons:
+		var chip := RunBoon.chip(id, LIST_NAME_SIZE, true, LIST_CHIP, false)
+		column.add_child(_list_row("Boon_%s" % id, chip, "%s（%s）" % [Boons.display_name(id), LIST_BOON_TAG], Boons.description(id)))
 	return panel
 
 

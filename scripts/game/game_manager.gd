@@ -258,7 +258,7 @@ func _ready() -> void:
 	add_child(pause_menu)
 	if run != null:
 		pause_menu.use_run_labels()
-		pause_menu.show_hand(run.perks, run.boon)
+		pause_menu.show_hand(run.perks, run.boons)
 	if career != null:
 		hud.add_child(CareerHud.new(self))
 	# 畫面外的對手、縮圈往哪走的箭頭掛在 HUD 底下。
@@ -391,7 +391,7 @@ func _spawn_character(
 		character.health.hp = run.hp
 		for id in run.perks:
 			character.perks.add(id)
-		Boons.apply(character, run.boon)
+		Boons.apply_all(character, run.boons)
 		# 商人或怪事給的戰鼓：這一場開打的前幾次跳斬不用等。
 		if run.next_drum:
 			character.slash.grant_free(int(RunData.drop(&"drum")["slashes"]))

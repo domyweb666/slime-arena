@@ -56,7 +56,7 @@ func _test_beaten() -> void:
 	var run := RunProgress.current()
 	run.start_again()
 	_check(not run.has_beaten(&"bull") and run.beaten_count() == 0, "還沒打倒過頭目：查到沒有、0 個")
-	_walk_to(run, 4)
+	_walk_to(run, RunData.STEPS_PER_ACT)
 	run.finish_fight(true, 100, 3, 3)
 	_check(run.has_beaten(&"bull") and not run.has_beaten(&"wall") and run.beaten_count() == 1, "打贏瘋牛：查得到打倒過瘋牛，鐵牆還沒")
 	var saved := RunProgress.load_saved()
@@ -173,8 +173,8 @@ func _test_road() -> void:
 	screen = await _screen()
 	_check(screen.page is RunPick and _fresh_shown(screen).is_empty(), "同一頁再開一次：不會再秀一遍")
 	run.pick(run.offer[0])
-	_walk_to(run, 4)
-	# 第 4 站瘋牛：打贏先放場上慶祝。
+	_walk_to(run, RunData.STEPS_PER_ACT)
+	# 第一大關的頭目瘋牛：打贏先放場上慶祝。
 	await _open(MATCH)
 	gm = await _match()
 	_win(gm)
@@ -200,21 +200,28 @@ func _test_road() -> void:
 	screen = await _screen()
 	_check(screen.page is RunBoon, "按「繼續」：去選強化")
 	run.pick_boon(run.boon_offer()[0])
-	# 第 5、6 站用進度直接走過；第 7 站真的打（不是頭目站），打贏就是走到第 8 站了。
-	_walk_to(run, 7)
-	var seventh := run.lineup(7).filter(func(entry: Dictionary) -> bool: return RunData.is_fight(entry))[0] as Dictionary
-	run.enter(seventh["id"])
+	# 第二大關用進度直接走過，頭目真的打：打贏就是走到第三大關了，「到羅馬了」在慶祝那一頁秀。
+	_walk_to(run, RunData.STEPS_PER_ACT * 2)
 	await _open(MATCH)
 	gm = await _match()
 	_win(gm)
-	screen = await _screen()
+	result = gm.hud._result
+	await _until(func() -> bool: return result.visible and result.again_button.visible)
+	result.skip()
+	await _frames(3)
 	var progress := AchievementProgress.load_saved()
-	_check(progress.has("rome") and not progress.has("free"), "第 7 站打贏：拿到「到羅馬了」，還沒有「自由了」")
-	_check(not screen.page is RunPick or "rome" in _fresh_shown(screen), "第 7 站打贏：選牌頁秀出「到羅馬了」（%s）" % "、".join(_fresh_shown(screen)))
-	if run.state == State.PICK:
-		run.pick(run.offer[0])
-	# 第 8 站：倒下不放慶祝，也不給「自由了」。
-	var last: Dictionary = run.lineup(8)[0]
+	_check(progress.has("rome") and not progress.has("free") and gm.achievements.progress.bosses == 2, "打贏第二大關的頭目：拿到「到羅馬了」，還沒有「自由了」，打倒過 2 個頭目")
+	_check(result.find_child("Got_rome", true, false) != null, "慶祝這一頁列出「到羅馬了」")
+	result.again_button.pressed.emit()
+	screen = await _screen()
+	_check(screen.page is RunBoon and run.boons.size() == 1, "按「繼續」：去選第二個強化")
+	run.pick_boon(run.boon_offer()[0])
+	# 第三大關走到頭目前面（最後一步前的那一站不給牌，打完直接在路線圖上）。
+	_walk_to(run, RunData.STEPS - 1)
+	run.enter(run.lineup(RunData.STEPS - 1)[0]["id"])
+	run.finish_fight(true, 100, 1, 1)
+	# 最後一站（冠軍）：倒下不放慶祝，也不給「自由了」。
+	var last: Dictionary = run.lineup(RunData.STEPS)[0]
 	var kept := _bytes(RunProgress.TEST_PATH)
 	# 這一場固定帶著「擋下致命一擊」（牌照種子抽，三趟大約一趟會抽到；以前抽到的那幾趟就卡在這裡）：第一下被擋掉、補第二下才倒，結算一樣要出得來。
 	# 加在 kept 之後，下面讀回去的那份存檔沒有這張。
@@ -226,16 +233,16 @@ func _test_road() -> void:
 	shown = [false]
 	gm.hud._result.visibility_changed.connect(func() -> void: shown[0] = true)
 	_take_down(gm.player, gm.characters[1])
-	_check(gm.player.perks.triggers.get(&"risk_last", 0) == 1 and not gm.player.is_alive(), "第 8 站帶著「擋下致命一擊」：第一下被擋掉，補第二下才倒")
+	_check(gm.player.perks.triggers.get(&"risk_last", 0) == 1 and not gm.player.is_alive(), "最後一站帶著「擋下致命一擊」：第一下被擋掉，補第二下才倒")
 	await _screen()
-	_check(not shown[0] and run.state == State.RESULT and not run.won and not AchievementProgress.load_saved().has("free"), "第 8 站倒下：不放慶祝，直接結算，沒有「自由了」")
-	# 回到進第 8 站之前，這次打贏。
+	_check(not shown[0] and run.state == State.RESULT and not run.won and not AchievementProgress.load_saved().has("free"), "最後一站倒下：不放慶祝，直接結算，沒有「自由了」")
+	# 回到進最後一站之前，這次打贏。
 	var file := FileAccess.open(RunProgress.TEST_PATH, FileAccess.WRITE)
 	file.store_buffer(kept)
 	file.close()
 	RunProgress.forget()
 	run = RunProgress.current()
-	_check(run.state == State.MAP and run.step() == 8, "（測試）讀回第 8 站前的存檔")
+	_check(run.state == State.MAP and run.step() == RunData.STEPS, "（測試）讀回最後一站前的存檔")
 	run.enter(last["id"])
 	await _open(MATCH)
 	gm = await _match()
@@ -245,9 +252,9 @@ func _test_road() -> void:
 	result.skip()
 	await _frames(3)
 	var boss_name: String = RunData.kind(last["kinds"][0])["name"]
-	_check((result.find_child("Beat", true, false) as Label).text == "打倒了%s" % boss_name and run.won, "打贏第 8 站：放慶祝，寫打倒了%s" % boss_name)
+	_check((result.find_child("Beat", true, false) as Label).text == "打倒了%s" % boss_name and run.won, "打贏最後一站：放慶祝，寫打倒了%s" % boss_name)
 	progress = gm.achievements.progress
-	_check(progress.has("free") and progress.bosses == 2 and not progress.has("four") and Achievements.amount(progress, Achievements.find("four")) == 2, "成就：拿到「自由了」，四個都打倒是 2／4")
+	_check(progress.has("free") and progress.bosses == 3 and not progress.has("four") and Achievements.amount(progress, Achievements.find("four")) == 3, "成就：拿到「自由了」，四個都打倒是 3／4")
 	_check(result.find_child("Got_free", true, false) != null, "慶祝這一頁列出「自由了」")
 	result.again_button.pressed.emit()
 	screen = await _screen()

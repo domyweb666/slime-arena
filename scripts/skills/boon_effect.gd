@@ -22,6 +22,7 @@ const BIG_MARGIN := 0.5
 const RING_SHADER := preload("res://shaders/style2/glow_ring.gdshader")
 ## 腳下那一圈：半徑是身體的幾倍、線多粗、離地多高。
 const FOOT_RATIO := 2.3
+const FOOT_STEP := 0.35
 const FOOT_WIDTH := 0.11
 const FOOT_HEIGHT := 0.045
 ## 落地多的那一圈：從攻擊圈的幾倍擴到幾倍、播幾秒、線多粗、離地多高。
@@ -50,6 +51,8 @@ var _damage_before := -1
 var _fast_left := 0
 ## 瞬發：還要等幾秒才又有。
 var _instant_wait := 0.0
+## 這個強化現在要放在身上的書（_hold）。
+var _held: Array[SkillBook.Type] = []
 
 
 static func attach(character: SlimeCharacter, data: Dictionary) -> BoonEffect:
@@ -187,12 +190,21 @@ func _soften_for_big_foe() -> void:
 
 
 ## 身上放哪幾本書：這個強化的那一本、連鎖打倒人之後多的那本瞬發。
+## 一趟可以帶兩個強化（身上兩個 BoonEffect）：各自記自己要放的，合起來才是身上的書，不會互相蓋掉。
 func _hold(own: bool, fast := false) -> void:
-	var books: Array[SkillBook.Type] = []
+	_held.clear()
 	if own:
-		books.append(book)
+		_held.append(book)
 	if fast:
-		books.append(SkillBook.Type.INSTANT)
+		_held.append(SkillBook.Type.INSTANT)
+	var books: Array[SkillBook.Type] = []
+	for child in _character.get_children():
+		var effect := child as BoonEffect
+		if effect == null:
+			continue
+		for held in effect._held:
+			if not held in books:
+				books.append(held)
 	_character.inventory.keep_for_match(books)
 
 
@@ -200,7 +212,9 @@ func _build_foot() -> void:
 	_foot = _make_ring(FOOT_WIDTH, 2)
 	_foot.name = "BoonRing"
 	_foot.position.y = FOOT_HEIGHT
-	_foot.set_radius(Cfg.data.body_radius * _character.body_scale() * FOOT_RATIO)
+	# 帶第二個強化時，它的圈畫在外面一圈，兩個顏色都看得到。
+	var earlier := _character.get_children().filter(func(child: Node) -> bool: return child is BoonEffect and child != self).size()
+	_foot.set_radius(Cfg.data.body_radius * _character.body_scale() * (FOOT_RATIO + FOOT_STEP * earlier))
 	_foot.visible = false
 	_character.add_child(_foot)
 

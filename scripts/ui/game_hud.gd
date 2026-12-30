@@ -16,7 +16,7 @@ extends CanvasLayer
 ## 右上角是暫停鈕（對戰進行中才有），自己的成績排在它左邊。
 ## 有瀏海的手機照 SafeArea 往內讓，轉向後重擺一次（_apply_safe_area）。
 ## 「打進羅馬」左上多一列小圖：這一趟帶著的牌與強化（HandStrip.row，2026-12-28）；名字與說明在暫停選單。舊模式沒有。
-## 「打進羅馬」打完不跳結算，直接回路線圖那邊；只有打贏頭目站（第 4、第 8 站）先放場上慶祝（GameResult），按「繼續」才回去。
+## 「打進羅馬」打完不跳結算，直接回路線圖那邊；只有打贏頭目站（每一大關的最後一步）先放場上慶祝（GameResult），按「繼續」才回去。
 
 signal restart_requested
 signal home_requested
@@ -158,7 +158,7 @@ var _book_row: HBoxContainer
 ## 「打進羅馬」這一趟帶著的牌與強化那一列小圖；別的玩法、手上什麼都沒有時是 null。
 var hand_row: HBoxContainer
 var _hand_perks: Array[StringName] = []
-var _hand_boon := &""
+var _hand_boon: Array[StringName] = []
 var _book_icons: Array[TextureRect] = []
 var _rank_rows: Array[RankRow] = []
 var _rank_board: PanelContainer
@@ -240,7 +240,7 @@ func setup(
 	var run := (get_parent() as GameManager).run
 	if run != null:
 		_hand_perks = run.perks.duplicate()
-		_hand_boon = run.boon
+		_hand_boon = run.boons.duplicate()
 		_place_hand()
 	var crowd := (get_parent() as GameManager).crowd
 	if crowd != null:
@@ -527,7 +527,7 @@ func _show_result(winner: SlimeCharacter) -> void:
 	_result.show_result(get_parent() as GameManager, winner, _match.get_ranking())
 
 
-## 這一場打完要不要放場上慶祝：「打進羅馬」只有打贏頭目站（第 4 站瘋牛、第 8 站頭目）才放；其他玩法每一場都放。
+## 這一場打完要不要放場上慶祝：「打進羅馬」只有打贏頭目站（每一大關的最後一步）才放；其他玩法每一場都放。
 static func celebrates(game: GameManager, winner: SlimeCharacter) -> bool:
 	if game.run == null:
 		return true

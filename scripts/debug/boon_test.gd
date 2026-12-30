@@ -108,7 +108,7 @@ func _test_table() -> void:
 	_check(books.size() == 5 and worded, "五個強化各是一本不同的書，名字、說明、圖示都有，說明一行放得下")
 	_check(Boons.is_known(&"boon_chain") and not Boons.is_known(&"boon_fly") and not Boons.is_known(&""), "不認得的強化認得出來")
 	_check(float(RunData.boon(&"boon_double")["second_radius"]) > 1.0 and int(RunData.boon(&"boon_lethal")["big_hit"]) > Cfg.data.slash_damage and int(RunData.boon(&"boon_chain")["fast_jumps"]) >= 1 and float(RunData.boon(&"boon_instant")["every"]) > 0.0, "瞬發、二段、致命、連鎖多出來的數字合理")
-	for id in RunData.FINAL_BOSSES + ([&"bull"] as Array[StringName]):
+	for id: StringName in [&"wall", &"spear", &"champion", &"bull"]:
 		_check(int(RunData.boon(&"boon_lethal")["big_hit"]) * 2 < int(RunData.kind(id)["hp"]), "致命對頭目扣不到一半血：%s" % RunData.kind(id)["name"])
 
 
@@ -282,7 +282,7 @@ func _test_page() -> void:
 	RunProgress.forget()
 	var run := RunProgress.current()
 	run.start_again()
-	for id: StringName in [&"sand", &"pit", &"rest", &"boss"]:
+	for id: StringName in [&"sand", &"pit", &"rest", &"brazier", &"ring", &"boss"]:
 		run.enter(id)
 		if run.state == RunProgress.State.FIGHT:
 			run.finish_fight(true, 100, 1, 1)
@@ -310,7 +310,7 @@ func _test_page() -> void:
 	await _press(page.buttons[offer[1]], "第二個強化的「拿走」")
 	_check(run.boon == offer[1] and run.state == RunProgress.State.MAP and screen.page is RunMap, "按了就拿：回路線圖")
 	_check(RunProgress.load_saved().boon == offer[1], "存檔記得帶哪個強化")
-	var fifth: Dictionary = run.lineup(5)[0]
+	var fifth: Dictionary = run.lineup(RunData.STEPS_PER_ACT + 1)[0]
 	await _go(screen, fifth["id"], fifth["name"])
 	var gm := await _match()
 	var effect := Boons.of(gm.player)

@@ -13,8 +13,8 @@ const MISS_MIN_SLASHES := 10
 const LIST: Array[Dictionary] = [
 	{"id": "hold", "name": "撐住了", "desc": "贏一場", "icon": "hold", "stat": "won", "goal": 1},
 	{"id": "three", "name": "連贏三場", "desc": "連續贏 3 場", "icon": "three", "stat": "win_streak", "goal": 3},
-	{"id": "rome", "name": "到羅馬了", "desc": "走到第 8 站", "icon": "rome", "stat": "reached_rome", "goal": 1},
-	{"id": "free", "name": "自由了", "desc": "打贏第 8 站的頭目", "icon": "free", "stat": "freed", "goal": 1},
+	{"id": "rome", "name": "到羅馬了", "desc": "走到第三大關", "icon": "rome", "stat": "reached_rome", "goal": 1},
+	{"id": "free", "name": "自由了", "desc": "打贏第三大關的頭目", "icon": "free", "stat": "freed", "goal": 1},
 	{"id": "two", "name": "一石二鳥", "desc": "一下砸中兩個", "icon": "two", "stat": "best_hit", "goal": 2},
 	{"id": "crash", "name": "撞成一團", "desc": "打飛的人又撞到別人", "icon": "crash", "stat": "crashes", "goal": 1},
 	{"id": "four", "name": "四個都打倒", "desc": "打倒過 4 個頭目", "icon": "four", "stat": "bosses", "goal": 4},
@@ -28,7 +28,7 @@ const COUNTED: Array[String] = ["win_streak", "plays", "bosses"]
 
 ## 一場打完、progress 已經把這一場加進去之後呼叫：回傳這一場才拿到的（照清單順序），並記進 progress。
 ## run 是 AchievementStats.run_of(自己) 再加上「打進羅馬」的三個數字（AchievementTracker 加的；其他玩法是 false、false、0）：
-## reached_rome 這一趟走到第 8 站了、freed 這一場打贏了第 8 站的頭目、bosses 到現在打倒過幾個不一樣的頭目。
+## reached_rome 這一趟走到最後一大關了、freed 這一場打贏了最後一大關的頭目、bosses 到現在打倒過幾個不一樣的頭目。
 static func check(progress: AchievementProgress, run: Dictionary) -> Array[Dictionary]:
 	var values := values_of(progress, run)
 	var fresh: Array[Dictionary] = []
