@@ -87,7 +87,7 @@ static func make_hero() -> TextureRect:
 	world.environment.ambient_light_energy = 0.12
 	viewport.add_child(world)
 	var camera := Camera3D.new()
-	# 新主角有羽冠、披風與大劍，比舊的高也比舊的寬：整段待機動作（劍會晃）從羽冠頂、披風角到劍尖都要在這一塊裡面，左右各留十幾像素。
+	# 新主角有羽冠與大劍，比舊的高也比舊的寬：整段待機動作（劍會晃）從羽冠頂到劍尖都要在這一塊裡面，左右各留十幾像素。披風 2026-12-30 拿掉後取景沒動，看過還在框裡。
 	camera.fov = 28.5
 	camera.transform = Transform3D(Basis.IDENTITY, Vector3(0.4, 1.33, 7.4)).looking_at(Vector3(0.4, 1.45, 0.0))
 	viewport.add_child(camera)

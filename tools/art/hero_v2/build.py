@@ -27,8 +27,7 @@ CAST = {
         "Helmet": [("helm_roman", "head"), ("crest", "head")],
         "Pauldron_L": [("pauldron", "pauldron.l")],
         "Sword": [("sword", "hold")],
-        "Cape": [("cape_roll", "skin"), ("cape", "cape")],
-    }),
+    }),      # 披風 2026-12-30 拿掉（多米：配件太多不好認，留羽冠）；要加回來：  "Cape": [("cape_roll", "skin"), ("cape", "cape")],
     "recruit": dict(hold="one", grip={"run": (-.05, -.12, .1), "victory": (-.15, 0, .12)}, outfit={
         "Body": [("neckerchief", "skin")], "Face": [],
         "Helmet": [("pot", "head")], "Sword": [("short", "hold")],

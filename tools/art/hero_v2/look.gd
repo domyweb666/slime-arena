@@ -1,7 +1,7 @@
 extends Node3D
 ## 把一個角色模型的十一段動作排成一張圖：一欄一段、由上到下三個時間點。看劍有沒有握好、關節有沒有扭爛。
-## sh .autotest/onelife-rules/g.sh look 120 "res://tools/art/hero_v2/Look.tscn" --resolution 1920x1080 -- --look [--model=hero|recruit_v2|…] [--clips=run,idle]
-## 圖存在 .autotest/hero_v2/<模型>_<正面|背面|側面>.png
+## sh .autotest/onelife-rules/g.sh look 120 "res://tools/art/hero_v2/Look.tscn" --resolution 1920x1080 -- --look [--model=hero|recruit_v2|…] [--clips=run,idle] [--pitch=0]
+## --pitch 是鏡頭往下看幾度，沒寫就是遊戲的俯角 32，0 是平視。圖存在 .autotest/hero_v2/<模型>_<正面|背面|側面>.png
 
 const DIR := "res://.autotest/hero_v2/"
 const CLIPS := ["idle", "run", "leap_start", "leap_air", "leap_slam", "hit", "attack_1", "attack_2", "attack_3", "victory", "death"]
@@ -15,11 +15,14 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR))
 	var id := FoeLook.HERO_V2
 	var clips := CLIPS
+	var pitch := PITCH
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--model="):
 			id = arg.trim_prefix("--model=")
 		elif arg.begins_with("--clips="):
 			clips = Array(arg.trim_prefix("--clips=").split(","))
+		elif arg.begins_with("--pitch="):
+			pitch = float(arg.trim_prefix("--pitch="))
 	add_child(FighterLight.new())
 	var world := WorldEnvironment.new()
 	world.environment = Environment.new()
@@ -30,7 +33,7 @@ func _ready() -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = maxf(TIMES.size() * GAP.y, clips.size() * GAP.x * 9.0 / 16.0) + 0.2
 	add_child(camera)
-	camera.rotation_degrees.x = -PITCH
+	camera.rotation_degrees.x = -pitch
 	var who := StringName(id.trim_suffix("_v2"))
 	var paint := GladiatorVisual.team_material(TeamPalette.player_color())
 	if id == FoeLook.HERO_V2:
