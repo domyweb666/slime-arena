@@ -310,7 +310,14 @@ func _test_siege() -> void:
 	var leader: SlimeCharacter = foes[0]
 	var recruit: SlimeCharacter = foes[entry["kinds"].find(&"recruit")]
 	var move_damage: int = EliteData.entry(leader.elite_id)["move"]["damage"]
-	_check(recruit.stats.slash_damage == roundi(plain * scale) and leader.signature.data["damage"] == roundi(move_damage * scale), "對手的跳斬與招式都打 %.1f 折（新兵 %d、帶隊的人的招式 %d）" % [scale * 10.0, recruit.stats.slash_damage, leader.signature.data["damage"]])
+	# 跳斬先照這一站打折（沒寫就是那一大關的，RunMatch.soften_foes），圍攻再乘一次；招式只打圍攻這一折。
+	# 自己本來就打折的網手：自己的與站上的取低的那一個（不相乘），圍攻那一折照乘。
+	var station_scale := RunData.foe_damage_of(entry)
+	var net: SlimeCharacter = foes[entry["kinds"].find(&"net")]
+	var net_plain := roundi(plain * minf(net.kind.slash_scale, station_scale))
+	_check(recruit.stats.slash_damage == roundi(roundi(plain * station_scale) * scale) and net.stats.slash_damage == roundi(net_plain * scale) and leader.signature.data["damage"] == roundi(move_damage * scale),
+		"對手的跳斬照這一站打 %.1f 折、圍攻再打 %.1f 折，招式只打圍攻那一折（新兵 %d、網手 %d、帶隊的人的招式 %d）" % [station_scale * 10.0, scale * 10.0, recruit.stats.slash_damage, net.stats.slash_damage, leader.signature.data["damage"]])
+	print("[rule2test] 圍攻站每個對手的跳斬：%s" % [foes.map(func(foe: SlimeCharacter) -> String: return "%s %d" % [foe.kind.id, foe.stats.slash_damage])])
 	var overlay := gm.hud.find_child("WorldOverlay", true, false) as WorldOverlay
 	var arrows := gm.hud.find_child("EdgeArrows", true, false) as EdgeArrows
 	_check(overlay._shown_others().all(func(who: SlimeCharacter) -> bool: return not siege.is_waiting(who)) and arrows.arrows.all(func(arrow: Dictionary) -> bool: return not siege.is_waiting(arrow["character"])), "還沒進場的人沒有名牌、畫面邊也沒有箭頭指他")
