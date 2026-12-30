@@ -1,5 +1,7 @@
 # Handoff：十項回饋做完，音樂音效已放進遊戲，等多米試聽與真機
 
+> **2026-12-30 深夜：tf-8 標籤已推（`df820d0`，分支也推了），但打包沒跑**。GitHub 回「The job was not started because an Actions budget is preventing further use」，run 52781312305 六秒就失敗，是帳號的 Actions 預算用完，不是程式問題。等多米到 GitHub 的 Billing 調高預算（或等月初重置）後，執行 `gh run rerun 52781312305` 重跑即可，不用再打標籤。出版前整套 31 組：29 組一次過，aitier 一項測試過時已改；crowd「電腦繞得過木桶」兩輪都 7／8、原因沒查到。
+
 > 2026-12-30 更新。分支 `work/road-1226`（從 `work/gladiator-1224` 開），沒併 main。**TestFlight 0.1.0（10）多米玩過並給了十項回饋，改動都在本機沒 push；下一版 tf-8 他說才出。**
 > 遠端的 `work/road-1226` 停在 `33995d6`（tf-7 那一版）。之後九筆提交（`14b2ca2` 到 `322dfd9`）加這一筆交接檔都只在本機。
 > 整套測試這一輪沒跑，出版前才跑一次。新的設計資料夾要放 `.gdignore` 並提交，不然會被包進遊戲。
