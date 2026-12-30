@@ -20,7 +20,8 @@ const RECOVERY := 2.0
 ## 電腦瞄準：落在目標前面幾公尺，讓他在線的中間；最少往前跳幾公尺（才有方向）。
 const AIM_SHORT := 2.0
 const AIM_LEAST := 0.3
-## 刺完隔幾秒才能再刺；中間的一般跳斬只有刺的幾成痛。
+## 刺完隔幾秒才能再刺；中間的一般跳斬只有刺的幾成痛。這一站本來就打折（EnemyKind.station_scale）的話，
+## 兩個折扣取比較低的那一個、不相乘：站上打 6 折以下，一般跳斬就跟刺一樣痛。
 const STAB_WAIT := 8.0
 const SLASH_SCALE := 0.6
 
@@ -100,7 +101,7 @@ func land_attack(center: Vector3, radius: float, damage: int, knock: float) -> D
 	var cfg := Cfg.data
 	var area := character.slash.cast_area()
 	if area == null:
-		return DamageSystem.circle_attack(character, center, radius, roundi(damage * SLASH_SCALE), knock)
+		return DamageSystem.circle_attack(character, center, radius, roundi(damage * minf(SLASH_SCALE / station_scale, 1.0)), knock)
 	var result := DamageSystem.AttackResult.new()
 	var blocked_by: SlimeCharacter = null
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):

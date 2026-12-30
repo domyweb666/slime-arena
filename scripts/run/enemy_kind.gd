@@ -24,6 +24,11 @@ const BEHAVIORS: Dictionary[StringName, String] = {
 
 var id := &""
 var character: SlimeCharacter
+## 這一種自己的跳斬本來就打幾折（已經算進 stats.slash_damage 的那一份；沒打折是 1）。網手、炸彈兵、瘋牛在 begin 寫。
+## 站上的折扣（RunMatch.soften_foes）跟這個取比較低的那一個，不相乘：網手自己 6 折、大關也 6 折，就是 6 折，不是 3.6 折。
+var slash_scale := 1.0
+## 這一站對手的跳斬打幾折（RunMatch.soften_foes 寫進來；沒打折是 1）。矛兵的一般跳斬在落地才打自己的折，要看這個。
+var station_scale := 1.0
 
 
 ## 把 character 變成這一種。要在加進場景之前呼叫（血量、造型都在那時候定）。

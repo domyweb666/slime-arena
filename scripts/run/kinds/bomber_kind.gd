@@ -22,6 +22,7 @@ func begin() -> void:
 		barrel.set_meta(&"extras", {})
 	GameEvents.character_hit.connect(_on_character_hit)
 	character.stats.slash_damage = roundi(character.stats.slash_damage * SLASH_SCALE)
+	slash_scale = SLASH_SCALE
 	GameEvents.slash_started.connect(_on_slash_started)
 
 

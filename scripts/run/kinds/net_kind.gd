@@ -32,6 +32,7 @@ func begin() -> void:
 	character.signature = move
 	character.add_child(move)
 	character.stats.slash_damage = roundi(character.stats.slash_damage * SLASH_SCALE)
+	slash_scale = SLASH_SCALE
 
 
 func ready_to_attack() -> bool:

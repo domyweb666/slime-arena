@@ -89,10 +89,12 @@ func _test_station(id: StringName) -> void:
 	_check(float(kind.move.data["warn"]) >= MIN_RED, "%s：第一個紅色警示至少 %.1f 秒（%.2f）" % [who, MIN_RED, kind.move.data["warn"]])
 	_check(lead.elite_id == String(id) and lead.display_name == who, "%s：名牌寫「%s」，登場牌、金色腳圈看得出他帶隊" % [who, who])
 	_check(Boons.is_big_foe(lead) and not RunData.is_boss_kind(id) and RunData.loot_for(lead) == RunData.LOOT_NORMAL, "%s：不是頭目（打倒拿 %d 個頭盔），但致命跳斬認得他" % [who, RunData.LOOT_NORMAL])
-	_check(lead.stats.slash_damage == Cfg.data.slash_damage, "%s：自己的跳斬照平常（%d）" % [who, lead.stats.slash_damage])
+	# 帶隊的人自己不打折，只照這一站（沒寫就是那一大關，RunData.foe_damage_of）的折扣；同場的小兵也一樣。
+	var station_slash := roundi(Cfg.data.slash_damage * RunData.foe_damage_of(entry))
+	_check(lead.stats.slash_damage == station_slash, "%s：自己的跳斬只照這一站打 %.2f 折（%d）" % [who, RunData.foe_damage_of(entry), lead.stats.slash_damage])
 	await _frames(3)
 	var recruits := _foes.filter(func(foe: SlimeCharacter) -> bool: return foe.kind.id == &"recruit")
-	_check(recruits.all(func(foe: SlimeCharacter) -> bool: return foe.stats.slash_damage == Cfg.data.slash_damage and foe.health.max_hp == entry["opponent_hp"]), "%s：各打各的，小兵的跳斬不打折" % who)
+	_check(recruits.all(func(foe: SlimeCharacter) -> bool: return foe.stats.slash_damage == station_slash and foe.health.max_hp == entry["opponent_hp"]), "%s：各打各的，小兵的跳斬跟他一樣只照這一站的折扣（他不另外幫小兵打折）" % who)
 
 
 ## 致命跳斬砸到帶隊的人：扣 150，不會一下就倒。
@@ -298,7 +300,12 @@ func _test_net() -> void:
 	move.cooldown_left = 0.5
 	_check(can_slash and not kind.ready_to_attack(), "網手：平常會跳斬，網快好了（剩 0.5 秒）就留給網")
 	move.cooldown_left = SignatureMove.FIRST_WAIT
-	_check(net.stats.slash_damage == roundi(LeagueData.base_stats().slash_damage * NetKind.SLASH_SCALE * float(RunData.station(&"brazier").get("foe_damage", 1.0))), "網手：跳斬只有平常的 6 折（%d）" % net.stats.slash_damage)
+	# 自己的 6 折跟這一站的折扣取比較低的那一個，不相乘（RunMatch.soften_foes）：第一大關也是 6 折，所以是 30，不是 18。
+	var net_scale := minf(NetKind.SLASH_SCALE, RunData.foe_damage_of(RunData.station(&"brazier")))
+	_check(net.stats.slash_damage == roundi(LeagueData.base_stats().slash_damage * net_scale) and net.stats.slash_damage == 30, "網手：跳斬只有平常的 6 折，跟這一站的折扣不相乘（%d）" % net.stats.slash_damage)
+	for act in RunData.ACTS:
+		var softened := _softened_slash(net, {"act": act})
+		_check(softened == roundi(LeagueData.base_stats().slash_damage * minf(NetKind.SLASH_SCALE, RunData.ACT_TUNING[act]["foe_damage"])), "網手：%s的跳斬 %d，兩個折扣取低的那一個" % [RunData.ACT_NAMES[act], softened])
 	_check(int(EliteData.entry("net")["move"]["damage"]) == 20 and (EliteData.entry("net")["move"]["wait"] as Vector2) == Vector2(8.0, 12.0), "網手：聯賽的漁夫沒動到")
 	# 站著不動：被網住。
 	_face_off(net, 5.0)
@@ -330,7 +337,7 @@ func _test_net() -> void:
 	, 6.0)
 	_check(_lost(_me) == 0 and not _me.limits.has(Limit.NETTED), "網手：看到紅條往旁邊跑就躲得掉")
 	await _until(func() -> bool: return not move.is_casting() and net.can_act(), 4.0)
-	# 交給電腦 20 秒：有丟網，一次跳斬都沒有主動放。
+	# 交給電腦 20 秒：網與跳斬輪著用（2026-12-30 起網手也會跳斬）。
 	_stand(_me, Vector3(4, 0, 0), Vector3.LEFT)
 	_stand_foe(net, Vector3(-1, 0, 0), Vector3.RIGHT)
 	_big_hp(_me)
@@ -346,7 +353,19 @@ func _test_net() -> void:
 		await get_tree().process_frame
 	GameEvents.slash_landed.disconnect(count_slash)
 	_ai(net, false)
-	_check(move.casts - int(thrown[0]) >= 1 and thrown[1] == 0, "網手：交給電腦 20 秒丟了 %d 次網，沒有用跳斬砸人" % (move.casts - int(thrown[0])))
+	_check(move.casts - int(thrown[0]) >= 1 and thrown[1] >= 1, "網手：交給電腦 20 秒丟了 %d 次網、跳斬砸中 %d 下，兩種輪著用" % [move.casts - int(thrown[0]), thrown[1]])
+
+
+## 這個對手放到別的站（entry 只要有 act 或 foe_damage）跳斬會是多少：先還原成進這一站之前的數字，照那一站再打一次，量完放回去。
+func _softened_slash(foe: SlimeCharacter, entry: Dictionary) -> int:
+	var before: Array = _foes.map(func(other: SlimeCharacter) -> Array: return [other.stats.slash_damage, other.kind.station_scale])
+	foe.stats.slash_damage = roundi(LeagueData.base_stats().slash_damage * foe.kind.slash_scale)
+	RunMatch.soften_foes(entry, _me)
+	var softened := foe.stats.slash_damage
+	for i in _foes.size():
+		_foes[i].stats.slash_damage = before[i][0]
+		_foes[i].kind.station_scale = before[i][1]
+	return softened
 
 
 ## 網住第一個碰到的人：躲在別的對手後面有用；同一隊的也照網。

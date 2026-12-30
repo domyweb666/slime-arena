@@ -33,14 +33,22 @@ func setup(match_manager: MatchManager, player: SlimeCharacter, progress: RunPro
 
 ## 這一站對手的跳斬打幾折（RunData.foe_damage_of：站上的 foe_damage，沒寫照那一大關的）：場上除了 player 以外每個人的跳斬只有那麼多成痛。開打前做一次（對手都進場、各自的種類都套好之後）。
 ## 模擬沒有 RunMatch，Sim 自己呼叫這一支。圍攻那一站的折扣另外在 Hazard 的 siege 裡（連招式一起折）。
+## 自己的跳斬本來就打折的對手（EnemyKind.slash_scale：網手、炸彈兵、瘋牛；矛兵的一般跳斬在 lancer_kind.gd）：
+## 自己的折扣跟這一站的折扣取比較低的那一個，不相乘。頭目小兵的折扣、圍攻的折扣是另外量過的，還是照乘。
 static func soften_foes(entry: Dictionary, player: SlimeCharacter) -> void:
 	var scale := RunData.foe_damage_of(entry)
 	if is_equal_approx(scale, 1.0):
 		return
 	for node in player.get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
 		var foe := node as SlimeCharacter
-		if foe != player:
-			foe.stats.slash_damage = roundi(foe.stats.slash_damage * scale)
+		if foe == player:
+			continue
+		var own := 1.0
+		if foe.kind != null:
+			foe.kind.station_scale = scale
+			own = foe.kind.slash_scale
+		# 先還原成沒打自己那一折的數字，再打兩個折扣裡比較低的那一個。
+		foe.stats.slash_damage = roundi(roundi(foe.stats.slash_damage / own) * minf(own, scale))
 
 
 ## 打到一半放棄這一趟：照倒下記，這一趟結束，打倒人的頭盔留著。勝負已經記了就不動。

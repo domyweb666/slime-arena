@@ -93,6 +93,10 @@ func _play_pending() -> void:
 	var killer := _pending_killer
 	_pending_level = 0
 	_pending_killer = null
+	# 這一支是延後到幀尾才跑的：那一殺剛好是最後一殺、同一幀整場被收掉（換場、重打、測試開下一場）的話，
+	# 播放器已經不在場景樹裡，硬播會報「Playback can only happen when a node is inside the scene tree」。場都收了就不播。
+	if not is_inside_tree() or not _player.is_inside_tree():
+		return
 	if level < 1 or level > STREAMS.size():
 		push_error("KillAnnouncer 要播的階數超出範圍：%d" % level)
 		return

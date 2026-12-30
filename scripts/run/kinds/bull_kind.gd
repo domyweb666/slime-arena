@@ -40,6 +40,7 @@ func begin() -> void:
 	var data: Dictionary = EliteData.entry("bull")["move"].duplicate()
 	data.merge(CHANGES, true)
 	data["script"] = Charge
+	slash_scale = float(SLASH_DAMAGE) / character.stats.slash_damage
 	character.stats.slash_damage = SLASH_DAMAGE
 	charge = SignatureMove.create("bull", data) as Charge
 	character.signature = charge
