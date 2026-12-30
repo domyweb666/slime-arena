@@ -175,9 +175,13 @@ func _test_pickups() -> void:
 	var most := _me.health.max_hp
 	var item := _put_item(&"chicken", _me.global_position)
 	await _frames(5)
-	_check(is_instance_valid(item) and not item.is_queued_for_deletion(), "滿血走過去，雞腿留著")
-	_check(item._ring != null and item._ring.material.get_shader_parameter(&"ring_color") == FlatPalette.GOLD, "雞腿腳下是金圈")
+	_check(not is_instance_valid(item) and _items().is_empty() and _me.health.hp == most, "滿血碰到雞腿也吃掉：雞腿消失，血不超過上限（%d／%d）" % [_me.health.hp, most])
 	_me.health.hp = 20
+	_place(_me, Vector3(-4, 0, 3))
+	item = _put_item(&"chicken", Vector3(-4, 0, -3))
+	await _frames(3)
+	_check(is_instance_valid(item) and item._ring != null and item._ring.material.get_shader_parameter(&"ring_color") == FlatPalette.GOLD, "沒碰到的雞腿留著，腳下是金圈")
+	_place(_me, item.global_position)
 	await _frames(3)
 	_check(not is_instance_valid(item) and _me.health.hp == 20 + roundi(most * 0.25), "雞腿：回血量上限的 25%%（%d）" % _me.health.hp)
 	_foes[0].health.hp = _foes[0].health.max_hp - 5

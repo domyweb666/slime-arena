@@ -2104,6 +2104,9 @@ func _test_camera_follow() -> void:
 	_park_enemies()
 	await _settle()
 	var rig := _gm.camera_rig
+	# 往對手那邊偏的先關掉（停在牆邊的假人會讓上限前的位置不固定），最後單獨測。
+	var saved_share := _cfg.camera_foe_share
+	_cfg.camera_foe_share = 0.0
 	_ready_fighter(_player, Vector3.ZERO)
 	rig.snap_to_target()
 	var rest := rig.position
@@ -2119,7 +2122,9 @@ func _test_camera_follow() -> void:
 		var wanted := Vector3(signf(side.x) * limit.end.x, 0.0, rest.z)
 		if side.z != 0.0:
 			wanted = Vector3(0.0, 0.0, limit.position.y if side.z < 0.0 else limit.end.y)
-		in_limit = in_limit and rig.position.distance_to(wanted) < 0.05
+		# 不是往牆那個方向的那一軸，可以差到緩衝區那麼多（人是從別的地方換過來的）。
+		in_limit = in_limit and absf(rig.position.x - wanted.x) < (0.05 if side.x != 0.0 else _cfg.camera_dead_zone_side + 0.05)
+		in_limit = in_limit and absf(rig.position.z - wanted.z) < (0.05 if side.z != 0.0 else _cfg.camera_dead_zone_depth + 0.05)
 		var middle := _player.global_position + Vector3.UP * _cfg.body_radius
 		for offset: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN]:
 			in_view = in_view and view.has_point(rig.camera.unproject_position(middle + rig.camera.global_basis * offset * _cfg.body_radius))
@@ -2136,6 +2141,31 @@ func _test_camera_follow() -> void:
 	_check(ahead > _cfg.camera_lead_side * 0.4, "往右跑：前方多留視野（%.2f 公尺）" % ahead)
 	await _wait(2.0)
 	_check(absf(rig._lead.x) < 0.1, "停下來：多留的視野收回（%.2f 公尺）" % rig._lead.x)
+
+	# 緩衝區：在中央小範圍內挪動，鏡頭不跟；走出去才跟。
+	_place(_player, Vector3.ZERO)
+	rig.snap_to_target()
+	await _wait(0.3)
+	var still := rig.position
+	_place(_player, Vector3(_cfg.camera_dead_zone_side * 0.8, 0, -_cfg.camera_dead_zone_depth * 0.8))
+	await _wait(0.6)
+	_check(rig.position.distance_to(still) < 0.02, "緩衝區：在中央挪一小步，鏡頭不動（動了 %.3f 公尺）" % rig.position.distance_to(still))
+	_place(_player, Vector3(_cfg.camera_dead_zone_side + 1.0, 0, 0))
+	await _wait(1.0)
+	_check(absf(rig.position.x - still.x - 1.0) < 0.05, "走出緩衝區：鏡頭跟上多走的那一段（%.2f 公尺）" % (rig.position.x - still.x))
+
+	# 往最近的對手那邊偏一點，不超過上限；對手走遠就收回。
+	_cfg.camera_foe_share = saved_share
+	_place(_player, Vector3.ZERO)
+	_place(_dummy, Vector3(-5, 0, 0))
+	rig.snap_to_target()
+	var toward := rig._foe_bias.x
+	await _wait(0.5)
+	var seen := view.has_point(rig.camera.unproject_position(_dummy.global_position)) and view.has_point(rig.camera.unproject_position(_player.global_position))
+	_check(toward < -0.5 and toward >= -_cfg.camera_foe_side - 0.001 and seen, "對手在左邊 5 公尺：畫面往左偏（%.2f 公尺，上限 %.1f），兩個人都在畫面裡" % [toward, _cfg.camera_foe_side])
+	_cfg.camera_foe_share = 0.0
+	await _wait(2.5)
+	_check(absf(rig._foe_bias.x) < 0.05, "不偏之後慢慢收回（%.2f 公尺）" % rig._foe_bias.x)
 
 	# 倒地等復活：鏡頭不動。
 	_ready_fighter(_player, Vector3(3, 0, 2))
@@ -2178,6 +2208,7 @@ func _test_camera_follow() -> void:
 	var speed := rig.position.distance_to(last) / maxf(_game_clock - last_clock, 0.0001)
 	_check(speed < rig.max_follow_speed() * 1.1, "鏡頭還在移動時開始決勝特寫：從現在的位置推出去（每秒 %.1f 公尺）" % speed)
 	rig.set_finale_focus(Vector3.ZERO, 0.0, 1.0)
+	_cfg.camera_foe_share = saved_share
 	await _settle()
 
 

@@ -2,8 +2,10 @@ class_name CameraRig
 extends Node3D
 ## 從斜前方 42 度往下看的透視鏡頭（多米 2026-12-26 看過比較圖選的），會跟著戰況拉近拉遠：角度固定，跟著目標走，並負責畫面震動。
 ## 角色在畫面上多大只看一開始的 camera_size（羅馬第二版拉遠一點，camera_size_rome）。
-## 目標一直在畫面中央，往上下左右跳滿射程的落點都在畫面裡；快到牆邊時鏡頭停在上限（_follow_limit），所以靠牆時不會露出大片場外。
-## 往前跑時往前方多偏一點（camera_lead_*），一樣不超過上限。
+## 目標在畫面中央附近，往上下左右跳滿射程的落點都在畫面裡；快到牆邊時鏡頭停在上限（_follow_limit），所以靠牆時不會露出大片場外。
+## 跟法（多米 2026-12-30 嫌跟得不好）：目標在中央一小塊緩衝區裡走動鏡頭不跟（camera_dead_zone_*）；
+## 往前跑時往前方多偏一點（camera_lead_*）、再往最近的對手那邊偏一點（camera_foe_*），兩個加起來有上限（camera_offset_max_*）；
+## 跳起來、被打飛時跟得慢（camera_follow_speed_air），畫面不甩；跟得再慢，目標也不會離開安全框（_keep_in_frame）。
 ## 目標倒地、等復活時鏡頭停在原地，復活後才滑過去。
 ## 透視讓跳起來的角色靠近鏡頭變大，跳斬看得出高度。
 ## 玩家不能旋轉鏡頭。畫面往上 = 世界 -Z，畫面往右 = 世界 +X。
@@ -27,6 +29,12 @@ var _base_distance := 0.0
 var _rest_z := 0.0
 ## 前方多留的視野現在偏多少（世界座標）。
 var _lead := Vector3.ZERO
+## 緩衝區的中心（世界座標）：目標離它超過 camera_dead_zone_* 才拖著它走，鏡頭跟的是它。
+var _anchor := Vector3.ZERO
+## 往最近的對手那邊現在偏多少（世界座標）。
+var _foe_bias := Vector3.ZERO
+## 現在跟上去的速度（每秒）：跳起來、被打飛時放慢，落地後慢慢變回來。
+var _follow_speed := 0.0
 ## 平滑跟隨走到哪（不含決勝特寫的推近，特寫從這裡出發、結束也回到這裡）。
 var _follow := Vector3.ZERO
 ## 玩家跳起來時鏡頭現在往上抬幾公尺。
@@ -72,6 +80,7 @@ func _ready() -> void:
 	camera.position = Vector3(0.0, 0.0, distance)
 	_base_distance = distance
 	_rest_z = _cfg.camera_look_ahead_z
+	_follow_speed = _cfg.camera_follow_speed
 	add_child(camera)
 	camera.make_current()
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
@@ -89,9 +98,13 @@ func _process(delta: float) -> void:
 		return
 	if target != null:
 		if not _target_is_down():
+			_update_anchor()
 			_update_lead(real_delta)
-			var step := (_focus_for(target.global_position) - _follow) * (1.0 - exp(-_cfg.camera_follow_speed * real_delta))
-			_follow += step.limit_length(max_follow_speed() * real_delta)
+			_update_foe_bias(real_delta)
+			var wanted_speed := _cfg.camera_follow_speed if _target_is_steady() else _cfg.camera_follow_speed_air
+			_follow_speed = lerpf(_follow_speed, wanted_speed, 1.0 - exp(-_cfg.camera_follow_speed_blend * real_delta))
+			var step := (_focus_for(target.global_position) - _follow) * (1.0 - exp(-_follow_speed * real_delta))
+			_follow += _keep_in_frame(step).limit_length(max_follow_speed() * real_delta)
 		_update_lift(real_delta)
 		# 決勝特寫：從現在跟到的地方往擊殺點推過去（weight 0 = 沒有特寫）。
 		position = (_follow + Vector3.UP * _lift).lerp(_finale_point, _finale_weight)
@@ -177,6 +190,9 @@ func kick(amount: float) -> void:
 func snap_to_target() -> void:
 	if target != null:
 		_lead = Vector3.ZERO
+		_anchor = Vector3(target.global_position.x, 0.0, target.global_position.z)
+		_foe_bias = _wanted_foe_bias()
+		_follow_speed = _cfg.camera_follow_speed
 		_lift = 0.0
 		_opening_left = 0.0
 		_framing = _wanted_framing()
@@ -193,6 +209,63 @@ func max_follow_speed() -> float:
 func _target_is_down() -> bool:
 	var character := target as SlimeCharacter
 	return character != null and not character.is_alive()
+
+
+## 目標在地上自己走（不是跳起來、被打飛、暈眩、放招）。
+func _target_is_steady() -> bool:
+	var character := target as SlimeCharacter
+	return character == null or character.state == SlimeCharacter.State.FREE
+
+
+## 緩衝區：目標在中心左右 camera_dead_zone_side、前後 camera_dead_zone_depth 公尺內走動，中心不動；走出去才拖著中心走。
+func _update_anchor() -> void:
+	var away := target.global_position - _anchor
+	away = Vector3(clampf(away.x, -_cfg.camera_dead_zone_side, _cfg.camera_dead_zone_side), 0.0, clampf(away.z, -_cfg.camera_dead_zone_depth, _cfg.camera_dead_zone_depth))
+	_anchor = Vector3(target.global_position.x, 0.0, target.global_position.z) - away
+
+
+## 慢慢往最近的對手那邊偏，看得到要打的人。跳斬、被打飛時維持原本偏的（跟 _update_lead 一樣），畫面才不會甩。
+func _update_foe_bias(real_delta: float) -> void:
+	if _target_is_steady():
+		_foe_bias = _foe_bias.lerp(_wanted_foe_bias(), 1.0 - exp(-_cfg.camera_foe_speed * real_delta))
+
+
+## 最近的對手在 camera_foe_range 公尺內：往他那邊偏距離的 camera_foe_share 成，最多 camera_foe_side、camera_foe_depth 公尺；
+## 快到範圍邊緣時慢慢收回 0，換人或有人走遠時不會跳一下。
+func _wanted_foe_bias() -> Vector3:
+	var me := target as SlimeCharacter
+	if me == null or not me.is_alive():
+		return Vector3.ZERO
+	var nearest := Vector3.ZERO
+	var closest := _cfg.camera_foe_range
+	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):
+		var character := node as SlimeCharacter
+		if character == null or not character.is_alive() or not me.is_foe(character):
+			continue
+		var gap := character.global_position - me.global_position
+		gap.y = 0.0
+		if gap.length() < closest:
+			closest = gap.length()
+			nearest = gap
+	if nearest == Vector3.ZERO:
+		return Vector3.ZERO
+	var fade := clampf((_cfg.camera_foe_range - closest) / (_cfg.camera_foe_range * 0.3), 0.0, 1.0)
+	var pull := nearest * _cfg.camera_foe_share * fade
+	return Vector3(clampf(pull.x, -_cfg.camera_foe_side, _cfg.camera_foe_side), 0.0, clampf(pull.z, -_cfg.camera_foe_depth, _cfg.camera_foe_depth))
+
+
+## 安全框：這一步走完，目標離鏡頭看著的那一點如果超過牆邊上限的 camera_safe_scale 倍（_follow_limit 那幾個數），就多走到剛好在框內。
+## 跳起來、被打飛時鏡頭跟得慢，靠這個保證人不會跑出畫面。
+func _keep_in_frame(step: Vector3) -> Vector3:
+	var view := get_viewport().get_visible_rect().size
+	var side := _view_size * 0.5 * view.x / view.y * _cfg.camera_wall_side_ratio * _cfg.camera_safe_scale
+	var gap := target.global_position - (_follow + step)
+	var kept := Vector3(
+		clampf(gap.x, -side, side),
+		0.0,
+		clampf(gap.z, -_cfg.camera_wall_up * _cfg.camera_safe_scale, _cfg.camera_wall_down * _cfg.camera_safe_scale),
+	)
+	return step + Vector3(gap.x - kept.x, 0.0, gap.z - kept.z)
 
 
 ## 往前跑就慢慢往前方偏；停下來慢慢收回。跳斬、被打飛、暈眩時維持原本偏的，畫面才不會跟著甩。
@@ -252,13 +325,14 @@ func _update_lift(real_delta: float) -> void:
 	_lift = lerpf(_lift, wanted, 1.0 - exp(-_cfg.camera_jump_lift_speed * real_delta))
 
 
-## 目標站在 point 時，鏡頭該看著哪一點（含往前方偏的那一點）。
+## 目標站在 point 時，鏡頭該看著哪一點：緩衝區的中心，加上往前方、往對手偏的（兩個加起來不超過 camera_offset_max_*）。
 func _focus_for(point: Vector3) -> Vector3:
 	var limit := _follow_limit(point)
+	var shift := _lead + _foe_bias
 	return Vector3(
-		clampf(point.x + _lead.x, limit.position.x, limit.end.x),
+		clampf(_anchor.x + clampf(shift.x, -_cfg.camera_offset_max_side, _cfg.camera_offset_max_side), limit.position.x, limit.end.x),
 		0.0,
-		clampf(point.z + _rest_z + _lead.z, limit.position.y, limit.end.y),
+		clampf(_anchor.z + _rest_z + clampf(shift.z, -_cfg.camera_offset_max_depth, _cfg.camera_offset_max_depth), limit.position.y, limit.end.y),
 	)
 
 

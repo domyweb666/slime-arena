@@ -94,11 +94,12 @@ func is_ready_to_use() -> bool:
 	return _fly_left <= 0.0 and not _gone
 
 
-## 這個人現在撿了有沒有用：滿血不撿雞腿（留給別人），戰鼓還沒敲完也不撿第二個。
+## 這個人碰到會不會撿：雞腿誰先碰到算誰的，滿血也照吃（多米 2026-12-30：不能自己滿血還看著對手吃），血不會超過上限；
+## 戰鼓還沒敲完不撿第二個。
 func is_wanted_by(character: SlimeCharacter) -> bool:
 	match id:
 		&"chicken":
-			return character.health.hp < character.health.max_hp and not character.health.one_hit
+			return true
 		&"drum":
 			return character.slash.free_left < int(RunData.drop(id)["slashes"])
 	return false

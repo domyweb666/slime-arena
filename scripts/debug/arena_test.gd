@@ -319,7 +319,7 @@ func _test_rome() -> void:
 	await _test_stuck_in_stone()
 	await _test_spear_and_stone()
 	await _test_body_by_stone()
-	_check(is_equal_approx(_gm.camera_rig._view_size, 12.0), "橢圓：鏡頭涵蓋 12 公尺")
+	_check(is_equal_approx(_gm.camera_rig._view_size, Cfg.data.camera_size_rome), "橢圓：鏡頭涵蓋 %.1f 公尺" % Cfg.data.camera_size_rome)
 
 
 ## 拿牆上密密麻麻的點當標準答案，比「離牆多遠、最近的點、法線」。

@@ -362,18 +362,21 @@ var arena_half_size: float:
 ## 角色在畫面上多大就調這個：鏡頭看著的那一點，畫面高度涵蓋幾公尺。越小鏡頭越近、角色越大，四種場地都一樣。
 ## 2026-12-24 多米看過樣張要人物放大：15 → 12（大 25%）。再小的話，往上往下跳 7 公尺的落點會跑出畫面（ArenaTest 會抓到）。
 ## 2026-12-26 五種視角拍給多米比過，選俯角 42 度（55 看不出跳起來的高度、30 地上的圈太扁）：人佔畫面高約 15%。
-@export var camera_size := 10.5
+## 2026-12-30 多米實機玩完嫌人偏大、想再拉遠：10.5 → 12.6（遠 20%，羅馬 12 → 14.4），人佔畫面高約 12.5%。
+## 跟畫面大小綁在一起的幾個公尺數（camera_look_ahead_z、camera_wall_up／down、camera_lead_*）一起乘 1.2，畫面上的位置才跟原本一樣。
+@export var camera_size := 12.6
 ## 羅馬大競技場第二版（橢圓、有柱子）用的：看遠一點才看得到柱子後面有誰。
-@export var camera_size_rome := 12.0
+@export var camera_size_rome := 14.4
 ## 鏡頭俯角（90 = 正上方）。
 @export_range(20.0, 90.0) var camera_pitch_deg := 42.0
 ## 鏡頭垂直視角（度）。越小越接近平行投影，越大遠近感越強。
 @export_range(20.0, 70.0) var camera_fov_deg := 35.0
 ## 鏡頭看著的點比玩家往下（靠近鏡頭）幾公尺。太小的話，往下跳滿射程的落點會跑出畫面下緣。
-@export var camera_look_ahead_z := 0.9
+@export var camera_look_ahead_z := 1.08
 ## 玩家跳起來時，鏡頭跟著往上抬高度的幾成（0 = 不抬）。低角度下不抬的話，跳到最高點人會衝出畫面上緣。
-@export_range(0.0, 1.0) var camera_jump_lift := 0.6
-@export var camera_jump_lift_speed := 14.0
+## 2026-12-30 拉遠 20% 之後頭上的空間變多：0.6 → 0.5（畫面上抬的幅度少三成），速度 14 → 10，連跳時畫面不會一直上下晃。
+@export_range(0.0, 1.0) var camera_jump_lift := 0.5
+@export var camera_jump_lift_speed := 10.0
 ## 鏡頭跟著戰況動（倍數：小於 1 是拉遠、大於 1 是拉近）。瞄準跳斬時拉遠，四面八方跳滿射程的落點都要在畫面裡。
 @export var camera_aim_zoom := 0.84
 ## 剩三個人、剩兩個人時拉近幾倍；其他人都要在自己 camera_close_range 公尺內才拉近，不然會看不到人。
@@ -390,20 +393,38 @@ var arena_half_size: float:
 ## 鏡頭跟著玩家：玩家貼到牆邊時，離畫面中心最多多遠。越小鏡頭跟得越緊、牆外露出越多。
 ## 左右寫成半個畫面寬的比例（寬的手機看得比較遠，可以晚一點跟）；往上、往下是公尺。
 ## 0.48：站在左邊牆時，名字不會被左上的排名板蓋住。
-## 往上 2.6 公尺：站在場地上緣時，名字在時間牌下面。往下 4.2 公尺：站在下緣時，腳邊的牆剛好還看得到。
+## 往上 3.1 公尺：站在場地上緣時，名字在時間牌下面。往下 5 公尺：站在下緣時，腳邊的牆剛好還看得到。
 @export var camera_wall_side_ratio := 0.48
-@export var camera_wall_up := 2.6
-@export var camera_wall_down := 4.2
+@export var camera_wall_up := 3.1
+@export var camera_wall_down := 5.0
 ## 往前跑時，畫面往前方多偏幾公尺（左右、上下），還有偏過去的速度（每秒，越小越慢、轉向時越不晃）。
-@export var camera_lead_side := 1.6
+@export var camera_lead_side := 1.9
 ## 上下只能留一點點：畫面上下看得到的剛好比跳斬射程多半公尺，偏多了另一頭的落點會出畫面。
-@export var camera_lead_depth := 0.5
+@export var camera_lead_depth := 0.6
 @export var camera_lead_speed := 2.5
 ## 鏡頭跟上去的速度（每秒，越大越緊；9 大約 0.25 秒跟到九成）。
 @export var camera_follow_speed := 9.0
 ## 鏡頭每秒最多移幾公尺（16 公尺的場地；場地越大照比例越快，滑過整個場地的時間才一樣）。
 ## 走路、跳斬都到不了這麼快；復活換到對面時才會碰到，畫面是滑過去不是甩過去。
 @export var camera_follow_max_speed := 14.0
+## 緩衝區：玩家在畫面中央左右、前後這麼多公尺內走動，鏡頭不跟（小碎步、原地閃躲時畫面不動）。0 = 沒有緩衝區。
+@export var camera_dead_zone_side := 0.6
+@export var camera_dead_zone_depth := 0.35
+## 往最近的對手那邊偏，看得到要打的人：對手在幾公尺內才偏、偏距離的幾成、左右與上下最多偏幾公尺、偏過去的速度（每秒，越小越慢）。
+@export var camera_foe_range := 9.0
+@export_range(0.0, 1.0) var camera_foe_share := 0.3
+@export var camera_foe_side := 1.5
+@export var camera_foe_depth := 0.5
+@export var camera_foe_speed := 2.0
+## 往前方偏、往對手偏兩個加起來最多幾公尺（左右、上下）。上下留得少的理由同 camera_lead_depth。
+@export var camera_offset_max_side := 2.6
+@export var camera_offset_max_depth := 0.8
+## 跳起來、被打飛、暈眩時鏡頭跟上去的速度（平常是 camera_follow_speed）：慢一點畫面才不會跟著甩。
+## 兩個速度之間換過去的快慢（每秒），落地那一下才不會突然加速。
+@export var camera_follow_speed_air := 4.0
+@export var camera_follow_speed_blend := 6.0
+## 安全框：玩家離畫面中心最多是牆邊上限（camera_wall_*）的幾倍；鏡頭跟得再慢，超過就直接跟上，人不會出畫面。
+@export var camera_safe_scale := 1.15
 
 @export_group("突然死亡")
 ## 時間到，活著的人裡擊殺數最高的有好幾個人同分：這幾個人進突然死亡，其他活著的人出局。
