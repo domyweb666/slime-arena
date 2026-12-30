@@ -32,6 +32,9 @@ const SHOTS := {
 	"第三大關-第2步-點了滾木懸賞": {"order": 14, "hp": 47, "cards": 12, "tap": 1},
 	"第三大關-第4步-大亂鬥或怪事": {"order": 16, "lanes": {15: 1}, "hp": 102, "cards": 14},
 	"第三大關-第6步-頭目冠軍": {"order": 18, "lanes": {16: 1, 17: 1}, "hp": 133, "cards": 14},
+	# 手上的牌很多：放不下的收成「+N」，不互相蓋住（有岔路時那一列比較窄）。
+	"手牌-路線圖-16張": {"order": 18, "lanes": {16: 1, 17: 1}, "hp": 133, "cards": 14},
+	"手牌-路線圖-岔路-12張": {"order": 14, "hp": 47, "cards": 12},
 }
 const PERKS: Array[StringName] = [
 	&"wall_hurt", &"wall_blast", &"crash_far", &"wall_triple", &"crash_chain", &"wall_daze", &"crash_hurt", &"crash_quake",

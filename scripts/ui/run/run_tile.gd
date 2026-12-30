@@ -20,15 +20,16 @@ const CHIP_SIZE := Vector2(81.0, 66.0)
 const CHIP_RADIUS := 12.0
 const CHIP_BORDER := 4.3
 const CHIP_DEPTH := 4.3
-## 「手上的牌」那一列用的大一級（路線圖、選牌頁）；牌跟牌、牌跟名字隔多遠；字多大；放不下時牌最多疊掉幾成。
+## 「手上的牌」那一列用的大一級（路線圖、選牌頁）；牌跟牌、牌跟名字隔多遠；字多大。
 ## 放不下時牌會縮小：最小多寬；縮到比 HAND_CHIP_NAMED_MIN 還窄，強化的名字就不寫了。
+## 縮到最小還放不下，後面的牌收成一塊「+N」（MORE_FONT_SHARE：那塊的字是牌高的幾成）。
 const HAND_CHIP_SIZE := Vector2(104.0, 82.0)
 const HAND_CHIP_NAMED_MIN := 72.0
 const HAND_CHIP_MIN := 56.0
 const HAND_GAP := 12
 const HAND_NAME_GAP := 8
 const HAND_FONT_SIZE := 23
-const HAND_OVERLAP := 0.45
+const MORE_FONT_SHARE := 0.42
 ## 圓牌：厚度、面下緣那條各是邊長的幾分之幾；選到時外面的亮邊、亮邊外的深色邊多粗。
 const BALL_DEPTH := 0.066
 const BALL_LIP := 0.09
@@ -104,7 +105,7 @@ static func drawn(of: StringName, side: float) -> RunTile:
 
 ## 「手上的牌」那一列（路線圖、選牌、商人、結算共用）：前面一行小字（title 給空的就不寫），後面是牌，最後是這一趟帶的強化（boon：一個 id 或一串，沒帶給空的）。
 ## 放得下就每張牌後面寫名字；放不下就只剩牌；再放不下，牌一起縮小（縮到 HAND_CHIP_NAMED_MIN 以下就先把強化的名字拿掉），最小縮到 HAND_CHIP_MIN；
-## 這樣還放不下才讓牌疊起來（最多疊掉 HAND_OVERLAP），不會被切掉。一張牌都沒有就寫 empty_text。on_light 是放在米白面板上（深色字、不描邊）。
+## 這樣還放不下就只放前幾張，後面接一塊「+N」（N 是沒放出來的張數；強化一定都放），牌不會互相蓋住。一張牌都沒有就寫 empty_text。on_light 是放在米白面板上（深色字、不描邊）。
 static func hand(perks: Array[StringName], width: float, empty_text: String, boon: Variant = &"", on_light := false, title := "手上的牌") -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
@@ -152,22 +153,38 @@ static func hand(perks: Array[StringName], width: float, empty_text: String, boo
 	if has_boon and wide < HAND_CHIP_NAMED_MIN:
 		boon_named = false
 		wide = (room - gaps) / slots
-	var gap := float(HAND_GAP)
+	var shown := count
 	if wide < HAND_CHIP_MIN:
-		wide = HAND_CHIP_MIN
-		if slots > 1:
-			gap = clampf((room - wide * slots) / (slots - 1), -wide * HAND_OVERLAP, HAND_GAP)
+		# 最小的牌放得下幾格：強化全放、留一格給「+N」，剩下的給前幾張牌。
+		var fit := floori((room + HAND_GAP) / (HAND_CHIP_MIN + HAND_GAP))
+		shown = clampi(fit - boons.size() - 1, 0, count - 1)
+		slots = shown + boons.size() + 1
+		wide = maxf((room - HAND_GAP * (slots - 1)) / slots, HAND_CHIP_MIN)
 	wide = floorf(minf(wide, HAND_CHIP_SIZE.x))
 	var chip_size := Vector2(wide, floorf(wide * HAND_CHIP_SIZE.y / HAND_CHIP_SIZE.x))
 	var chips := HBoxContainer.new()
 	chips.mouse_filter = MOUSE_FILTER_IGNORE
-	chips.add_theme_constant_override(&"separation", floori(gap))
-	for perk_id in perks:
+	chips.add_theme_constant_override(&"separation", HAND_GAP)
+	for perk_id in perks.slice(0, shown):
 		chips.add_child(perk_chip(perk_id, chip_size))
+	if shown < count:
+		chips.add_child(more_chip(count - shown, chip_size))
 	for boon_id in boons:
 		chips.add_child(RunBoon.chip(boon_id, HAND_FONT_SIZE, on_light, chip_size, boon_named))
 	row.add_child(chips)
 	return row
+
+
+## 「+N」：還有 N 張牌沒放出來。跟牌的小圖一樣大的深色小牌，名字是 HandMore。
+static func more_chip(hidden: int, chip_size: Vector2, radius := CHIP_RADIUS, border := CHIP_BORDER, depth := CHIP_DEPTH) -> PanelContainer:
+	var made := PanelContainer.new()
+	made.name = "HandMore"
+	made.mouse_filter = MOUSE_FILTER_IGNORE
+	made.custom_minimum_size = chip_size
+	made.size_flags_vertical = SIZE_SHRINK_CENTER
+	made.add_theme_stylebox_override(&"panel", Kit.box(KitColors.Tone.DARK, radius, depth, 0.0, border, Vector2.ZERO))
+	made.add_child(Kit.label("+%d" % hidden, roundi(chip_size.y * MORE_FONT_SHARE)))
+	return made
 
 
 ## 牌的小圖加名字。on_light 是放在米白面板上（深色字、不描邊）。

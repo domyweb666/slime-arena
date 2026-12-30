@@ -1,14 +1,16 @@
 extends RefCounted
 ## 「打進羅馬」對戰中看這一趟帶著的牌與強化（2026-12-28）。只有打進羅馬會叫，舊模式不出現。
 ## 沒有 class_name，要用的檔自己 preload：const HandStrip := preload("res://scripts/ui/hand_strip.gd")
-##   HandStrip.row(牌, 強化, 最寬多少)   GameHUD 左上那一列小圖，只有圖沒有字。放不下就整列一起縮小，不會被切掉。
-##   HandStrip.list(牌, 強化)            暫停選單左邊那一塊米白面板：一張一列，小圖、名字、一句說明。
+##   HandStrip.row(牌, 強化, 最寬多少)   GameHUD 左上那一列小圖，只有圖沒有字。放不下就整列一起縮小；縮到認不出來（比 ROW_CHIP_MIN 窄）就只放前幾張，後面接一塊「+N」。
+##   HandStrip.list(牌, 強化)            暫停選單左邊那一塊米白面板：一張一列，小圖、名字、一句說明。超過 LIST_COLUMN_ROWS 列就分兩欄，不會長出畫面。
 ## 牌的小圖是 assets/run/perks/<id>_s.png；還沒有圖的牌，畫稀有度顏色的色塊加牌名第一個字頂著（有圖之後不用改這裡）。
 ## 強化的小牌子叫 RunBoon.chip（跟路線圖「手上的牌」那一列同一個）。一張牌、一個強化都沒有時兩個都回傳 null。
 
 const PERK_DIR := "res://assets/run/perks/"
 ## HUD 那一列：一張最大多大、彼此隔多遠；小圖的圓角、描邊、底下的厚度。
 const ROW_CHIP := Vector2(50.0, 40.0)
+## 縮到比這個還窄，小圖就認不出來了。
+const ROW_CHIP_MIN := 36.0
 const ROW_GAP := 5
 const ROW_RADIUS := 9.0
 const ROW_BORDER := 3.2
@@ -25,6 +27,9 @@ const LIST_TEXT_GAP := 12
 const LIST_PAD := Vector2(18.0, 12.0)
 ## 名字跟說明兩行貼近一點（預設的行距在這麼小的字太鬆，十列會太高）。
 const LIST_LINES_GAP := -5
+## 一欄最多幾列（再多就分兩欄）；兩欄隔多遠。
+const LIST_COLUMN_ROWS := 9
+const LIST_COLUMN_GAP := 22
 
 
 ## room 是這一列最多可以多寬。
@@ -38,10 +43,18 @@ static func row(perks: Array[StringName], boon: Variant, room: float) -> HBoxCon
 	made.name = "HandRow"
 	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	made.add_theme_constant_override(&"separation", ROW_GAP)
+	var shown := perks.size()
+	if (room - ROW_GAP * (slots - 1)) / slots < ROW_CHIP_MIN:
+		# 最小的小圖放得下幾格：強化全放、留一格給「+N」，剩下的給前幾張牌。
+		var fit := floori((room + ROW_GAP) / (ROW_CHIP_MIN + ROW_GAP))
+		shown = clampi(fit - boons.size() - 1, 0, perks.size() - 1)
+		slots = shown + boons.size() + 1
 	var shrink := minf((room - ROW_GAP * (slots - 1)) / (ROW_CHIP.x * slots), 1.0)
 	var chip_size := (ROW_CHIP * shrink).floor()
-	for id in perks:
+	for id in perks.slice(0, shown):
 		made.add_child(_chip(id, chip_size, ROW_RADIUS * shrink, ROW_BORDER, ROW_DEPTH))
+	if shown < perks.size():
+		made.add_child(RunTile.more_chip(perks.size() - shown, chip_size, ROW_RADIUS * shrink, ROW_BORDER, ROW_DEPTH))
 	for id in boons:
 		made.add_child(RunBoon.chip(id, LIST_NAME_SIZE, false, chip_size, false))
 	return made
@@ -63,16 +76,37 @@ static func list(perks: Array[StringName], boon: Variant) -> PanelContainer:
 	var title := _ink(LIST_TITLE, LIST_TITLE_SIZE, KitColors.CARD_TEXT)
 	title.name = "Title"
 	column.add_child(title)
+	var rows: Array[Control] = []
 	for id in perks:
 		var data := RunData.perk(id)
 		if data.is_empty():
 			push_error("[HandStrip] 沒有這張牌，不列：%s" % id)
 			continue
 		var chip := _chip(id, LIST_CHIP, 11.0, 3.7, 3.7)
-		column.add_child(_list_row("Perk_%s" % id, chip, data["name"], data["line"]))
+		rows.append(_list_row("Perk_%s" % id, chip, data["name"], data["line"]))
 	for id in boons:
 		var chip := RunBoon.chip(id, LIST_NAME_SIZE, true, LIST_CHIP, false)
-		column.add_child(_list_row("Boon_%s" % id, chip, "%s（%s）" % [Boons.display_name(id), LIST_BOON_TAG], Boons.description(id)))
+		rows.append(_list_row("Boon_%s" % id, chip, "%s（%s）" % [Boons.display_name(id), LIST_BOON_TAG], Boons.description(id)))
+	if rows.size() <= LIST_COLUMN_ROWS:
+		for made in rows:
+			column.add_child(made)
+		return panel
+	# 太多列：分左右兩欄，左邊先排滿一半。
+	var halves := HBoxContainer.new()
+	halves.name = "Columns"
+	halves.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	halves.add_theme_constant_override(&"separation", LIST_COLUMN_GAP)
+	column.add_child(halves)
+	@warning_ignore("integer_division")
+	var left_count := (rows.size() + 1) / 2
+	var side: VBoxContainer
+	for i in rows.size():
+		if i == 0 or i == left_count:
+			side = VBoxContainer.new()
+			side.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			side.add_theme_constant_override(&"separation", LIST_ROW_GAP)
+			halves.add_child(side)
+		side.add_child(rows[i])
 	return panel
 
 

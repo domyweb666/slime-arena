@@ -1,9 +1,10 @@
 extends Node
-## 第二段收尾的截圖（開發用，正常遊玩不會載入）：對戰中帶著八張牌加強化、暫停看牌、頭目站慶祝（瘋牛、第 8 站）、成就頁。
+## 第二段收尾的截圖（開發用，正常遊玩不會載入）：對戰中帶著八張牌加強化、暫停看牌、頭目站慶祝（瘋牛、最後一站）、成就頁。
 ## 存到 .uiux/介面重做-2026-12-27/實機/，檔名最後是「窄」（16:9）或「寬」（19.5:9 加瀏海）。用測試的存檔，不會動到真的。
+## hand 那一組是三大關版牌很多的時候（12 張牌加 2 個強化）：對戰中左上那一列、暫停那一塊，存到 .uiux/回饋-1230/三大關/。
 ## 用法：godot --path . res://scenes/debug/RoadWrapShot.tscn --resolution 1280x720 -- --autotest-roadwrapshot
 ##       godot --path . res://scenes/debug/RoadWrapShot.tscn --resolution 1559x720 -- --autotest-roadwrapshot --safe-area=108,0,108,38
-##       後面加 --shots=fight,boss,final,page 只拍那幾組。
+##       後面加 --shots=fight,hand,boss,final,page 只拍那幾組。
 
 const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FLAG := "--autotest-roadwrapshot"
@@ -12,8 +13,14 @@ const MATCH := "res://scenes/main/Main.tscn"
 const State := RunProgress.State
 const PERKS: Array[StringName] = [&"wall_hurt", &"wall_daze", &"wall_blast", &"crash_hurt", &"crash_far", &"combo_quick", &"trap_echo", &"risk_feast"]
 const BOON := &"boon_double"
+const ACT_DIR := "res://.uiux/回饋-1230/三大關/"
+const MANY_PERKS: Array[StringName] = [
+	&"wall_hurt", &"wall_blast", &"crash_far", &"wall_triple", &"crash_chain", &"wall_daze", &"crash_hurt", &"crash_quake",
+	&"combo_four", &"combo_quick", &"combo_store", &"combo_streak",
+]
+const MANY_BOONS: Array[StringName] = [&"boon_double", &"boon_shock"]
 
-var _wanted: Array[String] = ["fight", "boss", "final", "page"]
+var _wanted: Array[String] = ["fight", "hand", "boss", "final", "page"]
 
 
 func _ready() -> void:
@@ -76,26 +83,56 @@ func _take_fight() -> void:
 	gm.resume_match()
 
 
-## 打贏第 4 站瘋牛的場上慶祝。
+## 三大關版牌很多的時候：12 張牌加 2 個強化，對戰中左上那一列、暫停那一塊。
+func _take_hand() -> void:
+	RunProgress.forget()
+	var run := RunProgress.current()
+	run.start_again()
+	var entry := RunData.station(&"ring")
+	run.station = entry["id"]
+	run.state = State.FIGHT
+	run.perks = MANY_PERKS.duplicate()
+	run.boons = MANY_BOONS.duplicate()
+	RunProgress.playing = true
+	MatchRules.next = RunData.match_rules(entry)
+	var gm := await _open_match()
+	gm.player.stand_at(Vector3(-1.5, 0, 1.5), Vector3.ZERO)
+	var foes := gm.characters.slice(1)
+	for i in foes.size():
+		foes[i].stand_at(Vector3(1.5 + 2.0 * i, 0, 0.5 - 2.2 * (i % 2)), Vector3.ZERO)
+	await _wait(2.5)
+	var row := gm.hud.hand_row
+	print("[roadwrapshot] 對戰中那一列：%d 格，每格 %s，整列 %s" % [row.get_child_count(), (row.get_child(0) as Control).size, row.get_global_rect()])
+	await _save("手牌-戰鬥中-12張", ACT_DIR)
+	gm.pause_match()
+	await _wait(0.4)
+	var area := gm.pause_menu.hand_list.get_global_rect()
+	var fits := SafeArea.rect().encloses(area) and not gm.pause_menu.resume_button.get_global_rect().intersects(area)
+	print("[roadwrapshot] 暫停那一塊：%s %s" % [area, "在畫面裡、沒擋到按鈕" if fits else "FAIL: 超出畫面或擋到按鈕"])
+	await _save("手牌-暫停-12張", ACT_DIR)
+	gm.resume_match()
+
+
+## 打贏第一大關頭目瘋牛的場上慶祝。
 func _take_boss() -> void:
 	RunProgress.forget()
 	var run := RunProgress.current()
 	run.start_again()
-	_walk_to(run, 4)
+	_walk_to(run, RunData.STEPS_PER_ACT)
 	var gm := await _open_match()
 	await _win_and_settle(gm)
 	await _save("頭目站慶祝-瘋牛")
 
 
-## 打贏第 8 站頭目的場上慶祝（這一場拿到好幾個成就）。
+## 打贏最後一站頭目的場上慶祝（這一場拿到好幾個成就）。
 func _take_final() -> void:
 	RunProgress.forget()
 	var run := RunProgress.current()
 	run.start_again()
-	_walk_to(run, 8)
+	_walk_to(run, RunData.STEPS)
 	var gm := await _open_match()
 	await _win_and_settle(gm)
-	await _save("頭目站慶祝-第8站")
+	await _save("頭目站慶祝-最後一站")
 
 
 ## 成就頁：新的三個，兩個拿到了、「四個都打倒」打到一半。
@@ -171,10 +208,10 @@ func _win_and_settle(gm: GameManager) -> void:
 	await _wait(1.2)
 
 
-func _save(shot: String) -> void:
+func _save(shot: String, dir := DIR) -> void:
 	await DrawnFrame.wait(get_tree())
 	var ratio := "寬" if SafeArea.canvas_size.x > 1400.0 else "窄"
-	var path := ProjectSettings.globalize_path("%s%s-%s.png" % [DIR, shot, ratio])
+	var path := ProjectSettings.globalize_path("%s%s-%s.png" % [dir, shot, ratio])
 	var error := get_viewport().get_texture().get_image().save_png(path)
 	if error != OK:
 		push_error("[roadwrapshot] 存不了：%s（%d）" % [path, error])

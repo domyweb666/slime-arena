@@ -157,12 +157,13 @@ func show_fresh(entries: Array[Dictionary]) -> void:
 	_place()
 
 
-## 左上：這一大關一步一顆圓點（走過的亮起來）加「第幾大關　第幾站／共幾站」。
+## 左上：這一大關一步一顆圓點（走過的亮起來），底下一行「第幾大關　第幾站／共幾站」。
+## 分兩行：排成一行在 16:9 會伸到中間的標題緞帶底下。
 func _make_steps() -> Control:
-	var row := HBoxContainer.new()
+	var row := VBoxContainer.new()
 	row.mouse_filter = MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override(&"separation", 14)
-	row.position = Vector2(0.0, 24.0)
+	row.add_theme_constant_override(&"separation", 2)
+	row.position = Vector2(0.0, 20.0)
 	# 剛走完的那一站在第幾大關、是那一大關的第幾步。
 	var walked := maxi(progress.path.size(), 1)
 	var done := RunData.step_at(walked)
@@ -170,10 +171,12 @@ func _make_steps() -> Control:
 	var dots := Control.new()
 	dots.mouse_filter = MOUSE_FILTER_IGNORE
 	dots.custom_minimum_size = Vector2(DOT_SIDE * steps + DOT_GAP * (steps - 1), DOT_SIDE + DOT_DEPTH)
-	dots.size_flags_vertical = SIZE_SHRINK_CENTER
+	dots.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	dots.draw.connect(_draw_dots.bind(dots, done))
 	row.add_child(dots)
-	row.add_child(Kit.label("%s　第 %d 站／共 %d 站" % [RunData.ACT_NAMES[RunData.act_at(walked)], done, steps], 23))
+	var words := Kit.label("%s　第 %d 站／共 %d 站" % [RunData.ACT_NAMES[RunData.act_at(walked)], done, steps], 23)
+	words.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	row.add_child(words)
 	return row
 
 

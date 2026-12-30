@@ -90,7 +90,11 @@ func _test_strip() -> void:
 	for entry in RunData.PERKS:
 		all.append(entry["id"])
 	var tight := HandStrip.row(all, BOON, 503.0)
-	_check(tight.get_child_count() == 21 and tight.get_combined_minimum_size().x <= 503.0, "牌再多也不會超出去，整列一起縮小（%.0f）" % tight.get_combined_minimum_size().x)
+	# 20 張全放會縮到認不出來：只放前幾張，後面一塊「+N」，強化還在最後。
+	var more := tight.get_node_or_null(^"HandMore")
+	var hidden := all.size() - (tight.get_child_count() - 2)
+	_check(more != null and hidden > 0 and (more.get_child(0) as Label).text == "+%d" % hidden and tight.get_child(tight.get_child_count() - 1).name == &"BoonChip", "牌太多：放前 %d 張加一塊「+%d」，強化照樣放" % [all.size() - hidden, hidden])
+	_check(tight.get_combined_minimum_size().x <= 503.0 and (tight.get_child(0) as Control).custom_minimum_size.x >= HandStrip.ROW_CHIP_MIN, "牌再多也不會超出去（%.0f），每格不小於 %.0f" % [tight.get_combined_minimum_size().x, HandStrip.ROW_CHIP_MIN])
 	tight.free()
 	var only_boon := HandStrip.row([], BOON, 503.0)
 	_check(only_boon != null and only_boon.get_child_count() == 1, "只有強化沒有牌：只放強化")

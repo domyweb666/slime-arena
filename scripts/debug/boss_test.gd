@@ -88,6 +88,7 @@ func _test_station(id: StringName) -> void:
 	var kind := _boss.kind as BossKind
 	_check(kind != null and _boss.signature == kind.move and kind.move.get_script() == want["move"] and kind.move.id == String(id), "%s：招式是頭目版那一支" % who)
 	# 這一站對手的跳斬照大關打折（RunData.foe_damage_of），頭目自己與小兵都算；招式不打折。
+	# 順序：開場先打這一站的折（RunMatch.soften_foes），頭目登場時再打他小兵的折，兩次各自四捨五入。
 	var station_scale := RunData.foe_damage_of(entry)
 	_check(_boss.stats.slash_damage == roundi(want["slash"] * station_scale), "%s：自己的跳斬 %d 傷，這一站再打 %.2f 折" % [who, want["slash"], station_scale])
 	_check(entry["zone_pace"] <= 0.3, "%s：羅馬場人少，圈比聯賽早縮" % who)
@@ -96,7 +97,7 @@ func _test_station(id: StringName) -> void:
 	var tamed := true
 	for helper in _helpers:
 		var usual := 32 if helper.kind.id == &"monkey" else Cfg.data.slash_damage
-		tamed = tamed and helper.stats.slash_damage == roundi(roundi(usual * float(want["helper_damage"])) * station_scale)
+		tamed = tamed and helper.stats.slash_damage == roundi(roundi(usual * station_scale) * float(want["helper_damage"]))
 	_check(tamed, "%s：小兵的跳斬是平常的 %.1f 倍（%s）" % [who, want["helper_damage"], _helpers.map(func(helper: SlimeCharacter) -> int: return helper.stats.slash_damage)])
 	_check(RunData.loot_for(_boss) == RunData.LOOT_BOSS, "%s：打倒拿 %d 個頭盔" % [who, RunData.LOOT_BOSS])
 	_check(float(kind.move.data["warn"]) >= MIN_RED or float(kind.move.data.get("red", 0.0)) >= MIN_RED, "%s：第一個紅色警示至少 %.1f 秒" % [who, MIN_RED])
