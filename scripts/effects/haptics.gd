@@ -1,7 +1,7 @@
 class_name Haptics
 extends Node
 ## 手機震動：只管本機玩家自己參與的事件（起跳、打中人、被打、擊殺），別人打別人不震。
-## 電腦上 Input.vibrate_handheld 什麼都不做，所以桌機照常跑。數字在 game_config「操作手感」。
+## 電腦上 Input.vibrate_handheld 什麼都不做，所以桌機照常跑。玩家在設定頁關掉（Prefs.haptics）就不震。數字在 game_config「操作手感」。
 ## 戰鬥邏輯不知道這個檔案存在，拿掉它遊戲照樣能玩。
 
 ## 自動試玩用：最近一次要求的震動（毫秒、強度），以及總共震過幾次。
@@ -53,7 +53,7 @@ func _on_character_died(victim: SlimeCharacter, killer: SlimeCharacter) -> void:
 
 
 func _buzz(ms: int, amplitude: float) -> void:
-	if not _cfg.haptics_enabled or ms <= 0:
+	if not _cfg.haptics_enabled or not Prefs.haptics or ms <= 0:
 		return
 	last_ms = ms
 	last_amplitude = amplitude

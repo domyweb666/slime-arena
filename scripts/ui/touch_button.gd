@@ -3,7 +3,7 @@ extends Button
 ## 選單與結算用的按鈕，直接認手指，不靠「第一根手指模擬滑鼠」。
 ## 引擎內建的 Button 只認模擬出來的滑鼠，而那只給第一根手指：左拇指還壓著搖桿時，
 ## 用右手點「暫停」「繼續」會完全沒反應。這裡每根手指都認（電腦上滑鼠左鍵會模擬成觸控，照樣能點）。
-## 按下去變暗縮一點，在按鈕上放開才算點到，滑出去放開就是取消。按到一樣發 pressed。
+## 按下去變暗縮一點，在按鈕上放開才算點到，滑出去放開就是取消。按到一樣發 pressed，並播一聲點擊。
 
 enum Look {
 	## 這一頁最主要的那顆（琥珀石板）。
@@ -22,6 +22,9 @@ enum Look {
 const MIN_TOUCH_SIZE := 88.0
 const PRESSED_SCALE := 0.95
 const PRESSED_TINT := Color(0.82, 0.82, 0.82)
+## 點到的時候那一聲（每一顆按鈕都有）。
+const CLICK_SOUND := &"ui_click"
+const CLICK_VOLUME_DB := -4.0
 
 var _touch_index := -1
 
@@ -85,6 +88,7 @@ func _input(event: InputEvent) -> void:
 			_release()
 			get_viewport().set_input_as_handled()
 			if hit:
+				Sfx.play(CLICK_SOUND, CLICK_VOLUME_DB)
 				pressed.emit()
 	elif event is InputEventScreenDrag and event.index == _touch_index:
 		_show_pressed(touch_rect().has_point(event.position))

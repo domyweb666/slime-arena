@@ -9,6 +9,7 @@ extends RefCounted
 ##   大按鈕   var go := Kit.button("拿走", T.GREEN)；go.pressed.connect(...)；go.disabled = true 就變灰
 ##   小圓鈕   var back := Kit.round_button("←", T.WHITE)；角落的小方鈕用 Kit.small_button("", T.WHITE)
 ##   血條     var hp := Kit.bar()；hp.ratio = 0.5；hp.fill = KitColors.OWN_BAR
+##   滑桿     var volume := Kit.slider(380.0, 0.8)；volume.value_changed.connect(...)；放開手指發 released
 ##   標題緞帶 var title := Kit.ribbon("選一張牌")
 ##   牌框     var card := Kit.card(稀有度 0～2, "撞牆爆炸", "說明", "稀有", "撞牆")；圖放進 card.art；card.selected = true
 ##   頁面底色 add_child(Kit.backdrop())                             # 蓋在場地上用 Kit.backdrop(false)
@@ -166,6 +167,11 @@ static func small_button(text: String, tone := Tone.WHITE, button_size := Vector
 ## 小圓鈕：圓的面上一個字或符號。radius 是面的半徑。
 static func round_button(text: String, tone := Tone.WHITE, radius := 34.0, font_size := 30) -> KitRoundButton:
 	return KitRoundButton.make(text, tone, radius, font_size)
+
+
+## 滑桿（設定頁的音量）：一條槽加一顆圓鈕，value 是 0～1。width 是整條多寬。
+static func slider(width := 380.0, start := 0.0) -> KitSlider:
+	return KitSlider.make(width, start)
 
 
 ## 血條。bar_size 含描邊與底下的厚度。

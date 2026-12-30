@@ -1,8 +1,9 @@
 class_name PauseMenu
 extends CanvasLayer
-## 暫停選單（GameManager 建、開、關）：畫面壓暗，中間一條「暫停」的標題緞帶，下面三顆大按鈕：繼續／重新開始／回主畫面。
+## 暫停選單（GameManager 建、開、關）：畫面壓暗，中間一條「暫停」的標題緞帶，下面四顆大按鈕：繼續／重新開始／回主畫面／設定。
+## 「設定」打開設定頁（SettingsScreen，音量與震動）：選單先收起來，設定頁關掉再回來；選單被關掉時設定頁也一起關。
 ## 停不停住遊戲是 GameManager 的事，這裡只發訊號。
-## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：只有「繼續」是綠的，另外兩顆是白的。
+## 樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）：只有「繼續」是綠的，其他都是白的。
 ## 「打進羅馬」一條命、不能重打同一站：GameManager 會叫 use_run_labels()，後兩顆的字換成「整趟重來」「放棄這趟」；
 ## 再叫 show_hand()，按鈕左邊多一塊米白面板列出這一趟帶著的牌與強化（名字加一句說明，HandStrip.list）。舊模式沒有這一塊。
 
@@ -29,9 +30,12 @@ const HAND_GAP := 40.0
 var resume_button: TouchButton
 var restart_button: TouchButton
 var home_button: TouchButton
+var settings_button: TouchButton
+var settings: SettingsScreen
 ## 「打進羅馬」這一趟帶著的牌與強化那一塊；別的玩法、手上什麼都沒有時是 null。
 var hand_list: PanelContainer
 
+var _backdrop: Control
 var _safe: Control
 ## 左邊「帶著的牌」、右邊標題與按鈕，整排放在畫面中間。
 var _row: HBoxContainer
@@ -41,7 +45,8 @@ func _ready() -> void:
 	layer = LAYER
 	# 整棵樹停住時，選單自己要能按。
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(Kit.backdrop(false))
+	_backdrop = Kit.backdrop(false)
+	add_child(_backdrop)
 	_safe = CenterContainer.new()
 	add_child(_safe)
 	_row = HBoxContainer.new()
@@ -64,6 +69,14 @@ func _ready() -> void:
 	resume_button = _add_button(buttons, "ResumeButton", "繼續", KitColors.Tone.GREEN, MAIN_FONT_SIZE, resume_requested)
 	restart_button = _add_button(buttons, "RestartButton", "重新開始", KitColors.Tone.WHITE, BUTTON_FONT_SIZE, restart_requested)
 	home_button = _add_button(buttons, "HomeButton", "回主畫面", KitColors.Tone.WHITE, BUTTON_FONT_SIZE, home_requested)
+	settings_button = Kit.button("設定", KitColors.Tone.WHITE, BUTTON_SIZE, BUTTON_FONT_SIZE)
+	settings_button.name = "SettingsButton"
+	settings_button.pressed.connect(_open_settings)
+	buttons.add_child(settings_button)
+	settings = SettingsScreen.new()
+	settings.name = "SettingsScreen"
+	settings.closed.connect(_show_menu.bind(true))
+	add_child(settings)
 
 	SafeArea.changed.connect(_apply_safe_area)
 	_apply_safe_area()
@@ -71,11 +84,24 @@ func _ready() -> void:
 
 
 func open() -> void:
+	_show_menu(true)
 	show()
 
 
 func close() -> void:
+	settings.close()
 	hide()
+
+
+## 設定頁有自己的壓暗與面板：選單的按鈕收起來，才不會兩層疊在一起、手指也點不到底下的按鈕。
+func _open_settings() -> void:
+	_show_menu(false)
+	settings.open()
+
+
+func _show_menu(shown: bool) -> void:
+	_backdrop.visible = shown
+	_safe.visible = shown
 
 
 ## 「打進羅馬」的對戰：只換後兩顆的字，按下去發的訊號一樣，做什麼由 GameManager 決定。

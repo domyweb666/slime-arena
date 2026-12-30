@@ -63,7 +63,7 @@ gh secret list -R domyweb666/slime-arena
 ## 每次出新版
 
 1. 改 `tools/ios/testflight_notes.txt`，寫這版要你測什麼。
-2. 要換版號的話，改 `export_presets.cfg` 的 `short_version`。括號裡的建置號會自己加一。
+2. 要換版號的話，改 `export_presets.cfg` 的 `short_version`，還有 `project.godot` 的 `config/version`（遊戲裡設定頁顯示的是這個），兩邊寫一樣。括號裡的建置號會自己加一。
 3. 提交，然後貼標籤推上去。第一版用 `tf-1`，下一版 `tf-2`，不能重複：
 
 ```powershell

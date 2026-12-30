@@ -4,9 +4,15 @@ extends Node
 ## 跳斬用的六個（jump、whoosh、land、hit、heavy_hit、kill）2026-12-26 換成「厚重」那套，用 tools/audio/make_slash_sfx.py 做的。
 ## 檔名就是音效名稱，例如 &"hit" 對應 hit.wav。要換某個音效，換掉同名檔即可。
 
-## 全部聲音的總開關（音效與連殺播報）。多米 2026-12-24 說先關掉，要開回來改成 false。
-const MUTE_ALL := true
+## 聲音預設是開的（2026-12-30 多米實機玩完說要有聲音）。音效都走 SFX 音軌，音量由玩家在設定頁調（Prefs）。
+## 自動測試與模擬（Prefs.is_test_run()）整個靜音，免得開著視窗跑測試時電腦一直響。
+const SFX_BUS := &"SFX"
 const VOICE_COUNT := 12
+## 同一個聲音、差不多的音高，這麼短的時間內（毫秒）只播一次：一刀砍中好幾個人、同一幀好幾個機關一起響，疊起來會爆音。
+## 被擋掉的那一次如果比較大聲，已經在播的那一聲會調成它的音量。
+const REPEAT_GUARD_MSEC := 40
+## 音高差多少以內算同一個（刻意疊不同音高的，例如命中的本體加低頻，不會被擋）。
+const REPEAT_PITCH_STEP := 0.05
 const AUDIO_DIR := "res://assets/audio/"
 ## 遊戲用到的所有音效名稱；每個名稱在 AUDIO_DIR 都要有一個同名 .wav。
 const SOUND_NAMES := [
@@ -21,18 +27,23 @@ const SOUND_NAMES := [
 	&"respawn",  # 復活：Sphere Up（往上衝的能量音）
 	&"pickup",  # 撿到技能書：Magic Item（往上揚的魔法道具音）
 	&"deny",  # 冷卻中被拒：Denied（介面拒絕音）
+	&"ui_click",  # 按按鈕：短短一下木頭敲擊（tools/audio/make_ui_click.py 合成的）
 ]
 
 var _streams: Dictionary = {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next_voice := 0
+## 「聲音 音高那一格」→ 上次播是幾毫秒、用哪個播放器。
+var _last_played_msec: Dictionary[String, int] = {}
+var _last_voice: Dictionary[String, AudioStreamPlayer] = {}
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Master"), MUTE_ALL)
+	AudioServer.set_bus_mute(AudioServer.get_bus_index(&"Master"), Prefs.is_test_run())
 	for i in VOICE_COUNT:
 		var voice := AudioStreamPlayer.new()
+		voice.bus = SFX_BUS
 		add_child(voice)
 		_voices.append(voice)
 	_build_all()
@@ -43,7 +54,16 @@ func play(sound: StringName, volume_db := 0.0, pitch := 1.0, pitch_jitter := 0.0
 	if not _streams.has(sound):
 		push_error("沒有這個音效：%s" % sound)
 		return
+	var key := "%s %d" % [sound, roundi(pitch / REPEAT_PITCH_STEP)]
+	var now := Time.get_ticks_msec()
+	if now - _last_played_msec.get(key, -REPEAT_GUARD_MSEC) < REPEAT_GUARD_MSEC:
+		var playing := _last_voice[key]
+		if playing.stream == _streams[sound]:
+			playing.volume_db = maxf(playing.volume_db, volume_db)
+		return
 	var voice := _voices[_next_voice]
+	_last_played_msec[key] = now
+	_last_voice[key] = voice
 	_next_voice = (_next_voice + 1) % VOICE_COUNT
 	voice.stream = _streams[sound]
 	voice.volume_db = volume_db

@@ -46,6 +46,7 @@ func _ready() -> void:
 	assert(_cfg.streak_sound_window > 0.0, "streak_sound_window 要大於 0")
 	_player = AudioStreamPlayer.new()
 	_player.name = "StreakSound"
+	_player.bus = Sfx.SFX_BUS
 	add_child(_player)
 	_match.death_resolved.connect(_on_death_resolved)
 

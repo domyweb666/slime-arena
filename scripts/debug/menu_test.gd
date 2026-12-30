@@ -12,7 +12,7 @@ const SHOT_DIR := "res://.autotest/"
 const STICK_FINGER := 0
 const TAP_FINGER := 1
 ## 會動到的存檔，測完還原。
-const SAVE_PATHS: Array[String] = [MatchSetup.TEST_PATH, PlayerNames.SAVE_PATH]
+const SAVE_PATHS: Array[String] = [MatchSetup.TEST_PATH, PlayerNames.SAVE_PATH, Prefs.TEST_PATH]
 const LONG_NAME := "阿嬤的拖鞋最厲害"
 ## 模擬的鍵盤高度（畫布座標）：iPhone 橫拿的中文鍵盤連選字列大約佔畫面六成。
 const KEYBOARD_HEIGHT := 430.0
@@ -121,6 +121,7 @@ func _test_start_screen() -> void:
 	_check_layout("開始畫面")
 	await _test_rename(start)
 	await _test_page_from_start(start)
+	await _test_settings_from_start(start)
 	# 單場練習那一頁（入口藏起來了，程式還在）。先選簡單，等一下改成困難，才看得出真的有存。
 	await _open_practice(start)
 	await _tap(start.difficulty_buttons[MatchSetup.Difficulty.EASY])
@@ -172,6 +173,7 @@ func _test_pause_and_resume() -> void:
 	_check(is_equal_approx(gm.match_manager.time_left, time_left), "暫停：對戰時間不走")
 	_check_layout("暫停")
 	await _shot("3_pause")
+	await _test_settings_from_pause(gm)
 
 	# 右手在暫停中放開（遊戲收不到），左手一直壓著，用另一根手指點繼續。
 	_touch(2, aim_home, false)
@@ -458,6 +460,77 @@ func _prepare_progress() -> void:
 	progress.save()
 
 
+## 開始畫面右上的「設定」：滑桿拖得動、馬上生效、放開有存；震動開關按了有存；返回回到開始畫面。
+func _test_settings_from_start(start: StartScreen) -> void:
+	_check(Prefs.path == Prefs.TEST_PATH, "設定：測試用另一個存檔，不動真的")
+	await _tap(start.settings_button)
+	var page := start.settings_page
+	_check(page.visible and not start.run_button.is_visible_in_tree(), "開始畫面點「設定」打開設定頁，選單收起來")
+	_check(page.version_label.text.length() > 3, "設定頁：有版本號「%s」" % page.version_label.text)
+	_check_layout("設定頁")
+	await _shot("1c_settings")
+	await _slide(page.sfx_slider, 0.25)
+	_check(absf(Prefs.sfx_volume - 0.25) < 0.03, "設定頁：音效滑桿拖到四分之一，音量是 %.2f" % Prefs.sfx_volume)
+	_check(absf(_bus_linear(Prefs.SFX_BUS) - Prefs.sfx_volume * Prefs.sfx_volume) < 0.01, "設定頁：音效音軌馬上跟著變小")
+	_check(absf(_saved_pref(Prefs.KEY_SFX) - Prefs.sfx_volume) < 0.001, "設定頁：放開滑桿有存")
+	await _slide(page.music_slider, 0.0)
+	_check(Prefs.music_volume == 0.0 and AudioServer.is_bus_mute(AudioServer.get_bus_index(Prefs.MUSIC_BUS)), "設定頁：音樂拖到最左邊就是靜音")
+	await _slide(page.music_slider, 1.0)
+	_check(Prefs.music_volume == 1.0 and not AudioServer.is_bus_mute(AudioServer.get_bus_index(Prefs.MUSIC_BUS)), "設定頁：音樂拖到最右邊是最大聲")
+	_check(Prefs.haptics and page.haptics_button.text == "開", "設定頁：震動本來是開的")
+	await _tap(page.haptics_button)
+	_check(not Prefs.haptics and page.haptics_button.text == "關" and _saved_pref(Prefs.KEY_HAPTICS) == false, "設定頁：按一下震動變「關」，有存")
+	await _shot("1d_settings_changed")
+	await _tap(page.haptics_button)
+	_check(Prefs.haptics and page.haptics_button.text == "開", "設定頁：再按一下震動變回「開」")
+	await _tap(page.back_button)
+	_check(not page.visible and start.run_button.is_visible_in_tree(), "設定頁點「返回」回到開始畫面")
+	Prefs.set_music_volume(Prefs.DEFAULT_MUSIC)
+	Prefs.set_sfx_volume(Prefs.DEFAULT_SFX)
+
+
+## 暫停選單的「設定」：選單收起來換成設定頁，遊戲照樣停著；返回回到暫停選單。
+func _test_settings_from_pause(gm: GameManager) -> void:
+	var menu := gm.pause_menu
+	await _tap(menu.settings_button)
+	_check(menu.settings.visible and not menu.resume_button.is_visible_in_tree() and get_tree().paused, "暫停選單點「設定」打開設定頁，選單收起來，遊戲還是停著")
+	_check_layout("暫停中的設定頁")
+	await _shot("3b_pause_settings")
+	await _slide(menu.settings.music_slider, 0.5)
+	_check(absf(Prefs.music_volume - 0.5) < 0.03, "暫停中的設定頁：滑桿拖得動（音樂 %.2f）" % Prefs.music_volume)
+	await _tap(menu.settings.back_button)
+	_check(not menu.settings.visible and menu.resume_button.is_visible_in_tree() and get_tree().paused, "設定頁點「返回」回到暫停選單")
+	Prefs.set_music_volume(Prefs.DEFAULT_MUSIC)
+
+
+## 手指按在滑桿現在的圓鈕上，拖到 ratio（0～1）的位置放開。
+func _slide(slider: KitSlider, ratio: float) -> void:
+	var box := slider.get_global_rect()
+	var left := box.position.x + KitSlider.KNOB_RADIUS
+	var right := box.end.x - KitSlider.KNOB_RADIUS
+	var y := box.get_center().y
+	_touch(TAP_FINGER, Vector2(lerpf(left, right, slider.value), y), true)
+	await _frames(2)
+	# 最左、最右多拖一點出去，確定到底。
+	var to := Vector2(lerpf(left - 30.0, right + 30.0, ratio) if ratio <= 0.0 or ratio >= 1.0 else lerpf(left, right, ratio), y)
+	_drag(TAP_FINGER, to)
+	await _frames(2)
+	_touch(TAP_FINGER, to, false)
+	await _frames(3)
+
+
+func _bus_linear(bus_name: StringName) -> float:
+	return db_to_linear(AudioServer.get_bus_volume_db(AudioServer.get_bus_index(bus_name)))
+
+
+## 設定存檔裡這一欄現在是什麼（沒有就是 null）。
+func _saved_pref(key: String) -> Variant:
+	var file := ConfigFile.new()
+	if file.load(Prefs.path) != OK:
+		return null
+	return file.get_value(Prefs.SECTION, key, null)
+
+
 func _test_page_from_start(start: StartScreen) -> void:
 	var dot := start.achievements_button.get_node("Dot") as Control
 	_check(dot.is_visible_in_tree(), "開始畫面：有還沒看過的成就，「成就」鈕上有紅點")
@@ -586,7 +659,7 @@ func _check_layout(where: String) -> void:
 			continue
 		if not (
 			control is Label or control is TouchButton or control is TouchStick or control is ItemButton
-			or control is ScrollContainer
+			or control is ScrollContainer or control is KitSlider
 		):
 			continue
 		# 捲動清單裡的東西會被裁在清單裡，看清單本身就好。
@@ -602,6 +675,8 @@ func _check_layout(where: String) -> void:
 				scope = scene.hud._result
 		elif scene is StartScreen and scene.achievement_page.visible:
 			scope = scene.achievement_page
+		elif scene is StartScreen and scene.settings_page.visible:
+			scope = scene.settings_page
 		if scope != null and not scope.is_ancestor_of(control):
 			continue
 		var box := control.get_global_rect()

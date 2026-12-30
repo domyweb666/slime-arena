@@ -1,7 +1,7 @@
 class_name StartScreen
 extends Node3D
 ## 開始畫面（App 一打開就是這裡）：遊戲名、站在旁邊的大劍客、一顆大大的「打進羅馬」。
-## 角落：左上自己的名字與「改名」、右上「成就」（AchievementPage）、右下「授權」（LicensePage）；後兩個打開時選單整個收起來。
+## 角落：左上自己的名字與「改名」、右上「設定」（SettingsScreen）與「成就」（AchievementPage）、右下「授權」（LicensePage）；後三個打開時選單整個收起來。
 ## 背景是真的場地（跟對戰同一個 Arena，改了場地這裡也跟著變），上面淡淡壓暗一層。
 ## 遊戲名與大劍客在 StartTitle。樣子是新介面（Kit，2026-12-27 B 粗描邊卡通）。
 ## 舊的三個入口（「新玩法：打上去」「進聯賽」「單場練習」）2026-12-27 起藏起來，見 OLD_MODES_SHOWN；單場練習那一頁還是舊的樣子。
@@ -61,6 +61,8 @@ const RENAME_FONT_SIZE := 26
 const CONFIRM_SIZE := Vector2(124.0, TOP_BUTTON_HEIGHT)
 const ACHIEVEMENTS_SIZE := Vector2(132.0, TOP_BUTTON_HEIGHT)
 const ACHIEVEMENTS_FONT_SIZE := 28
+## 「設定」在「成就」左邊。
+const SETTINGS_SIZE := Vector2(108.0, TOP_BUTTON_HEIGHT)
 
 var run_button: TouchButton
 var career_button: TouchButton
@@ -74,6 +76,8 @@ var license_button: TouchButton
 var license_page: LicensePage
 var achievements_button: TouchButton
 var achievement_page: AchievementPage
+var settings_button: TouchButton
+var settings_page: SettingsScreen
 var name_label: Label
 var rename_button: TouchButton
 var name_edit: LineEdit
@@ -139,6 +143,7 @@ func _build_menu() -> void:
 	_build_license()
 	_build_name()
 	_build_achievements()
+	_build_settings()
 	SafeArea.changed.connect(_apply_safe_area)
 	_apply_safe_area()
 
@@ -365,6 +370,27 @@ func _build_achievements() -> void:
 		achievement_page.open(progress)
 	)
 	achievement_page.closed.connect(_menu.show)
+
+
+## 右上角「成就」左邊的「設定」：音量與震動。
+func _build_settings() -> void:
+	settings_button = Kit.small_button("設定", KitColors.Tone.WHITE, SETTINGS_SIZE, ACHIEVEMENTS_FONT_SIZE)
+	settings_button.name = "SettingsButton"
+	_corner.add_child(settings_button)
+	settings_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	settings_button.offset_right = -ACHIEVEMENTS_SIZE.x - TOP_GAP
+	settings_button.offset_left = settings_button.offset_right - SETTINGS_SIZE.x
+	settings_button.offset_top = 0.0
+	settings_button.offset_bottom = SETTINGS_SIZE.y
+
+	settings_page = SettingsScreen.new()
+	settings_page.name = "SettingsScreen"
+	add_child(settings_page)
+	settings_button.pressed.connect(func() -> void:
+		_menu.hide()
+		settings_page.open()
+	)
+	settings_page.closed.connect(_menu.show)
 
 
 func _apply_safe_area() -> void:
