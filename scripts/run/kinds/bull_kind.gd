@@ -1,6 +1,6 @@
 extends EnemyKind
 ## 瘋牛（頭目）：血剩一半就發狂，吼一聲、變色、地上震一下，之後每次都連衝三次（bull_charge.gd）。
-## 他不主動跳斬，只會衝撞（閃躲時還是會跳）；小兵跟他輪流上（TeamTurns）。
+## 衝撞之外也會跳斬（多米 2026-12-30：每個角色都要有原本的跳斬）：衝撞快好了就留給衝撞，其餘時間跟小兵輪流跳（TeamTurns）。
 
 const Charge := preload("res://scripts/run/kinds/bull_charge.gd")
 const MAD_RATIO := 0.5
@@ -9,7 +9,10 @@ const MAD_RATIO := 0.5
 ## 衝撞 20、小兵 4 折是 70%（80 場，一場 47 秒）。只降小兵是 52%，只把血 420 降到 340 是 52%，進場血多 22 滴沒差。
 ## 衝撞 20、小兵 4 折放進整趟是 85% 的人過，比第 2、3 站還好打，所以衝撞改回 25、小兵留 4 折：單站 62%（80 場），整趟連打 300 趟裡 70%（175 場贏 123 場）。
 const CHANGES := {"wait": Vector2(9.0, 12.0), "damage": 25, "wall_rest": 2.0}
-const SLASH_DAMAGE := 25
+## 他自己的跳斬：平常 50 的 4 折。衝撞一下 25，跳斬不能比招牌還痛。
+const SLASH_DAMAGE := 20
+## 衝撞的冷卻剩不到這麼多秒（或正在衝）就不起跳，留給衝撞。
+const SLASH_BEFORE_CHARGE := 1.5
 ## 他的小兵跳斬只有平常的幾成痛：三個打一個，照平常的三下就倒。
 const HELPER_DAMAGE := 0.4
 const MAD_COLOR := Color(1.0, 0.16, 0.02)
@@ -58,7 +61,7 @@ func _process(delta: float) -> void:
 
 
 func ready_to_attack() -> bool:
-	return false
+	return not charge.is_casting() and charge.cooldown_left > SLASH_BEFORE_CHARGE
 
 
 ## 開打第一幀做一次（begin 的時候小兵還沒進場）。

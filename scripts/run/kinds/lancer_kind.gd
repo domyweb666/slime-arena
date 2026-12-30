@@ -1,6 +1,8 @@
 extends EnemyKind
-## 矛兵：跳得遠，落地往前刺一條線，不打圓圈；刺完硬直是一般人的兩倍，從旁邊繞過去打他。
-## 判定、紅色警示、電腦閃避都看 JumpSlash.cast_area() 那一塊地（這裡的 landing_area 算的）。
+## 矛兵：兩種跳法輪著用。招牌是「刺」：跳得遠，落地往前刺一條線，不打圓圈；刺完硬直是一般人的兩倍，從旁邊繞過去打他。
+## 刺完要等 stab_wait 秒才能再刺，中間用一般的跳斬（圓圈、平常的距離與硬直，比別人輕）。多米 2026-12-30：每個角色都要有原本的跳斬。
+## 刺的判定、紅色警示、電腦閃避都看 JumpSlash.cast_area() 那一塊地（這裡的 landing_area 算的）；一般跳斬那一下 cast_area 是 null，全部照圓圈。
+## 換跳法只在站著、沒在瞄準的時候換（改 stats 的距離與圈），所以一下跳斬從瞄準到收招都是同一種。
 
 const SPEED := 0.95
 const RANGE := 9.5
@@ -18,10 +20,24 @@ const RECOVERY := 2.0
 ## 電腦瞄準：落在目標前面幾公尺，讓他在線的中間；最少往前跳幾公尺（才有方向）。
 const AIM_SHORT := 2.0
 const AIM_LEAST := 0.3
+## 刺完隔幾秒才能再刺；中間的一般跳斬只有刺的幾成痛。
+const STAB_WAIT := 8.0
+const SLASH_SCALE := 0.6
+
+## 測試把它設成 0 就每一下都是刺。
+var stab_wait := STAB_WAIT
+
+var _stab_left := 0.0
+## 現在這一下（或下一下）是不是刺。
+var _stabbing := true
+var _slash_range := 0.0
+var _slash_radius := 0.0
 
 
 func begin() -> void:
 	var stats := character.stats
+	_slash_range = stats.slash_range
+	_slash_radius = stats.slash_radius
 	stats.move_speed *= SPEED
 	stats.slash_range = RANGE
 	stats.slash_radius = NO_RING
@@ -29,17 +45,41 @@ func begin() -> void:
 	stats.slash_charges = CHARGES
 	stats.slash_charge_time = CHARGE_TIME
 	add_child(LaneMark.new(character))
+	GameEvents.slash_landed.connect(_on_slash_landed)
+
+
+func is_stabbing() -> bool:
+	return _stabbing
+
+
+func _process(delta: float) -> void:
+	_stab_left = maxf(_stab_left - delta, 0.0)
+	if character.state != SlimeCharacter.State.FREE or character.slash.is_aiming:
+		return
+	var stab := _stab_left <= 0.0
+	if stab == _stabbing:
+		return
+	_stabbing = stab
+	character.stats.slash_range = RANGE if stab else _slash_range
+	character.stats.slash_radius = NO_RING if stab else _slash_radius
+
+
+func _on_slash_landed(attacker: SlimeCharacter, _center: Vector3, _victims: Array, _kills: int) -> void:
+	if attacker == character and _stabbing:
+		_stab_left = stab_wait
 
 
 func cast_pace() -> float:
-	return PACE
+	return PACE if _stabbing else 1.0
 
 
 func recovery_scale() -> float:
-	return RECOVERY
+	return RECOVERY if _stabbing else 1.0
 
 
 func aim_point(point: Vector3) -> Vector3:
+	if not _stabbing:
+		return point
 	var offset := point - character.global_position
 	offset.y = 0.0
 	return character.global_position + offset.normalized() * maxf(offset.length() - AIM_SHORT, AIM_LEAST)
@@ -47,6 +87,8 @@ func aim_point(point: Vector3) -> Vector3:
 
 ## 碰到圍牆就只到牆邊。
 func landing_area(target: Vector3) -> MoveArea:
+	if not _stabbing:
+		return null
 	var at := Vector3(target.x, 0.0, target.z)
 	var toward := character.facing
 	return MoveArea.lane(at, toward, minf(LENGTH, ArenaBounds.distance_to_wall(at, toward, 0.0)), WIDTH)
@@ -54,9 +96,11 @@ func landing_area(target: Vector3) -> MoveArea:
 
 ## 打線上的每一個人，往刺的方向打飛。規矩跟圓圈一樣（DamageSystem.circle_attack）：同隊、無敵的打不到，
 ## 飛在空中的打得到，被盾擋下就彈開，手上的牌照算（move_attack 裡）。
-func land_attack(_center: Vector3, _radius: float, damage: int, knock: float) -> DamageSystem.AttackResult:
+func land_attack(center: Vector3, radius: float, damage: int, knock: float) -> DamageSystem.AttackResult:
 	var cfg := Cfg.data
 	var area := character.slash.cast_area()
+	if area == null:
+		return DamageSystem.circle_attack(character, center, radius, roundi(damage * SLASH_SCALE), knock)
 	var result := DamageSystem.AttackResult.new()
 	var blocked_by: SlimeCharacter = null
 	for node in get_tree().get_nodes_in_group(SlimeCharacter.GROUP):

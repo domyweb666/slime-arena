@@ -39,4 +39,5 @@ one boss 400 --headless --fixed-fps 60 res://scenes/debug/BossTest.tscn -- --aut
 one roadwrap 300 --headless res://scenes/debug/RoadWrapTest.tscn -- --autotest-roadwrap
 one leader 400 --headless --fixed-fps 60 res://scenes/debug/LeaderTest.tscn -- --autotest-leader
 one prefs 200 --headless res://scenes/debug/PrefsTest.tscn -- --autotest-prefs
+one aitier 200 --headless --fixed-fps 60 res://scenes/debug/AiTierTest.tscn -- --autotest-aitier
 echo ALLDONE

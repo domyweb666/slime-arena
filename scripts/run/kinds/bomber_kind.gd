@@ -1,12 +1,18 @@
 extends EnemyKind
-## 炸彈兵：不跳斬，背著炸藥桶追人，靠近就停下來點火；被砸飛、倒下也會點著。點了火就停不了，把他砸進人堆最划算。
+## 炸彈兵：背著炸藥桶追人，跳得到就先跳斬一下（比別人輕，一場只跳這一下），落地接著追，靠近就停下來點火；被砸飛、倒下也會點著。點了火就停不了，把他砸進人堆最划算。
 ## 血比一下跳斬多一點點：第一下砸不死、剩一口氣，才會真的飛出去炸別人。
 ## 倒數、紅圈與爆炸在 bomber_fuse.gd。
 
 const Fuse := preload("res://scripts/run/kinds/bomber_fuse.gd")
 const LIGHT_DISTANCE := 2.0
+## 他的跳斬只有平常的幾成痛：後面還接一顆 45 的炸彈。
+const SLASH_SCALE := 0.5
 
 var fuse: Fuse
+## 會不會跳斬。測試關掉它來單看追人、點火。
+var slashes := true
+## 跳過那一下了：之後只追人點火。不這樣他每一下都把人砸飛 7 公尺，永遠走不到點火的距離。
+var _slashed := false
 
 
 func begin() -> void:
@@ -15,6 +21,8 @@ func begin() -> void:
 	if barrel != null:
 		barrel.set_meta(&"extras", {})
 	GameEvents.character_hit.connect(_on_character_hit)
+	character.stats.slash_damage = roundi(character.stats.slash_damage * SLASH_SCALE)
+	GameEvents.slash_started.connect(_on_slash_started)
 
 
 ## 背上那個桶；沒有造型檔就是 null。
@@ -23,16 +31,22 @@ func barrel_mesh() -> MeshInstance3D:
 
 
 func think(ai: AIController, _delta: float) -> bool:
-	character.slash.cancel_aim()
-	character.move_input = Vector2.ZERO
 	if fuse != null:
+		character.slash.cancel_aim()
+		character.move_input = Vector2.ZERO
 		return true
 	var target := _nearest_foe()
 	if target == null:
 		return false
 	if character.flat_distance_to(target.global_position) <= LIGHT_DISTANCE:
+		character.slash.cancel_aim()
+		character.move_input = Vector2.ZERO
 		light()
 		return true
+	# 跳斬放得出來、也輪到他：這一幀照一般電腦打（走進射程、瞄準、跳過去），落地冷卻中再回來追人點火。
+	if slashes and not _slashed and character.can_slash() and ai.wants_to_slash():
+		return false
+	character.slash.cancel_aim()
 	var toward := target.global_position - character.global_position
 	toward.y = 0.0
 	ai.go(toward.normalized())
@@ -46,6 +60,11 @@ func light() -> void:
 	fuse.name = "BomberFuse"
 	fuse.bomber = self
 	character.get_parent().add_child(fuse)
+
+
+func _on_slash_started(who: SlimeCharacter, _at: Vector3) -> void:
+	if who == character:
+		_slashed = true
 
 
 func _on_character_hit(victim: SlimeCharacter, _attacker: SlimeCharacter, _damage: int, lethal: bool) -> void:

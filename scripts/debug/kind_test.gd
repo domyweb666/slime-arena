@@ -38,6 +38,7 @@ func _run() -> void:
 	await _test_shield()
 	await _test_shield_turn()
 	await _test_bomber()
+	await _test_bomber_slash()
 	await _test_bomber_down()
 	await _test_bomber_dodge()
 	await _test_bull()
@@ -140,6 +141,8 @@ func _test_bomber() -> void:
 	await _open([&"bomber", &"recruit"])
 	var foe := _foes[0]
 	var kind := foe.kind as Bomber
+	# 這一段單看追人、點火：先關掉他的跳斬（會跳斬的樣子在 _test_bomber_slash）。
+	kind.slashes = false
 	var slashes: Array[int] = [0]
 	var on_slash := func(who: SlimeCharacter, _at: Vector3) -> void: slashes[0] += int(who == foe)
 	GameEvents.slash_started.connect(on_slash)
@@ -167,10 +170,36 @@ func _test_bomber() -> void:
 	await _frames(3)
 	await _shot("bomber_3_blast")
 	_check(_me.health.hp == _me.health.max_hp - 45 and not foe.is_alive() and _foes[1].health.hp == _foes[1].health.max_hp, "炸彈兵：旁邊的人扣 45，自己倒下，遠的沒事")
-	_check(slashes[0] == 0, "炸彈兵：從頭到尾沒有跳斬")
+	_check(slashes[0] == 0, "炸彈兵：關掉跳斬時從頭到尾沒有跳")
 	await _seconds(1.5)
 	_check(_me.health.hp == _me.health.max_hp - 45, "炸彈兵：只炸一次")
 	GameEvents.slash_started.disconnect(on_slash)
+
+
+## 2026-12-30 多米：每個角色都要有原本的跳斬。炸彈兵跳得到就先跳一下（5 折），落地接著追上去點火。
+func _test_bomber_slash() -> void:
+	await _open([&"bomber", &"recruit"])
+	var foe := _foes[0]
+	var kind := foe.kind as Bomber
+	_check(kind.slashes and foe.stats.slash_damage == roundi(Cfg.data.slash_damage * Bomber.SLASH_SCALE), "炸彈兵：會跳斬，只有平常的 5 折（%d）" % foe.stats.slash_damage)
+	var events: Array[String] = []
+	var on_slash := func(who: SlimeCharacter, _at: Vector3) -> void:
+		if who == foe:
+			events.append("slash" if kind.fuse == null else "slash_lit")
+	GameEvents.slash_started.connect(on_slash)
+	_stand(foe, Vector3(-5, 0, 0), Vector3.RIGHT)
+	_stand(_me, Vector3(2, 0, 0), Vector3.LEFT)
+	_stand(_foes[1], Vector3(7, 0, 5), Vector3.LEFT)
+	_me.health.max_hp = 1000
+	_me.health.hp = 1000
+	var ai := _ai_of(foe)
+	ai._profile = AIProfile.new()
+	ai._profile.aim_error = 0.0
+	_ai(foe, true)
+	await _until(func() -> bool: return kind.fuse != null or not foe.is_alive(), 12.0)
+	GameEvents.slash_started.disconnect(on_slash)
+	_check(events == (["slash"] as Array[String]), "炸彈兵：點火前先跳斬一下，點了火就不再跳（%s）" % [events])
+	_check(kind.fuse != null and foe.flat_distance_to(_me.global_position) <= 2.0 + 0.3, "炸彈兵：跳完接著追上去點火")
 
 
 ## 被打倒、砸進人堆：引信照走，在身體落地的地方炸，炸倒人算打倒他的人的。

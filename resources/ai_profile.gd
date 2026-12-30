@@ -82,6 +82,33 @@ const DIFFICULTY_TUNING := {
 
 const STEADY_EASE := 0.4
 
+## 強度階（打進羅馬的對手用，疊在難度表之後）：0、1、2 對應第一、二、三大關。關卡在站的資料寫 "ai_tier": 1 就是第 1 級，不寫是第 0 級。
+## dodge_scale／dodge_floor 閃避機率乘幾倍、至少多少；hesitation_scale／hesitation_cap 冷卻好了愣幾秒：乘幾倍、最多幾秒；
+## lead_scale 預判乘幾倍；aim_time_scale、aim_error_scale 瞄準時間與落點偏差乘幾倍；reaction_add 閃避反應加幾秒（負的是變快）；
+## punish_add／punish_floor 罰打空的機率加多少、至少多少；open_wait_scale 目標落地硬直、暈著、剛砸空時，愣的時間只剩幾成；
+## slam_chance 出手時把落點挪到「會把人往尖刺牆、洞、火、木桶、圈外砸」那一側的機率；snatch_chance 自己滿血也去搶雞腿的機率；
+## team_gap 同隊有人跳出去之後，其他人隔幾秒才能再出手（TeamTurns）。同時出手的名額不分級，一律 2 個。
+## 第 0 級全部用倍數、不設下限：簡單難度的站（第 1～3 站）只會強一點點。
+const TIERS: Array[Dictionary] = [
+	{
+		"dodge_scale": 1.3, "dodge_floor": 0.0, "hesitation_scale": 0.75, "hesitation_cap": 3.0, "lead_scale": 1.25,
+		"aim_time_scale": 1.0, "aim_error_scale": 1.0, "reaction_add": 0.0, "punish_add": 0.1, "punish_floor": 0.0,
+		"open_wait_scale": 0.6, "slam_chance": 0.3, "snatch_chance": 0.2, "team_gap": 3.2,
+	},
+	{
+		"dodge_scale": 1.3, "dodge_floor": 0.3, "hesitation_scale": 0.75, "hesitation_cap": 1.0, "lead_scale": 1.6,
+		"aim_time_scale": 0.9, "aim_error_scale": 0.85, "reaction_add": -0.05, "punish_add": 0.1, "punish_floor": 0.5,
+		"open_wait_scale": 0.35, "slam_chance": 0.6, "snatch_chance": 0.45, "team_gap": 2.9,
+	},
+	{
+		"dodge_scale": 1.3, "dodge_floor": 0.45, "hesitation_scale": 0.75, "hesitation_cap": 0.5, "lead_scale": 2.0,
+		"aim_time_scale": 0.75, "aim_error_scale": 0.7, "reaction_add": -0.1, "punish_add": 0.1, "punish_floor": 0.7,
+		"open_wait_scale": 0.0, "slam_chance": 0.9, "snatch_chance": 0.75, "team_gap": 2.5,
+	},
+]
+## 量測用：命令列（-- 後面）加 --ai-tier=0～2，這次執行每一站都用這一級，不看站的資料。
+const TIER_FLAG := "--ai-tier="
+
 @export var style := Style.HUNTER
 @export_group("出手")
 ## 瞄準多久才出手（秒，隨機落在這個區間）。
@@ -134,6 +161,15 @@ const STEADY_EASE := 0.4
 ## 平均每隔幾秒站著不動幾秒，被打到就醒。daze_time 是 0 就不發呆。
 @export var daze_interval := 60.0
 @export var daze_time := 0.0
+
+@export_group("強度階")
+## 下面三個由 for_tier 填；預設值是「沒有分級」（聯賽、單場練習、代打玩家），行為跟分級之前一樣。
+## 目標落地硬直、暈著、剛砸空時，hesitation 只剩幾成。
+@export_range(0.0, 1.0) var open_wait_scale := 1.0
+## 出手時挑「把人往危險的地方砸」的落點的機率。
+@export_range(0.0, 1.0) var slam_chance := 0.0
+## 自己滿血也去搶雞腿的機率；負的是完全不理雞腿。
+@export var snatch_chance := -1.0
 
 ## 每隻電腦各自隨機乘上 VARIED_SCALE 範圍裡的倍數（只動個性，不動反應快慢），同一種打法的兩隻才不會一模一樣。
 const VARIED_KEYS: Array[String] = [
@@ -210,6 +246,35 @@ func tuned(tuning: Dictionary) -> AIProfile:
 	result.max_on_target = tuning["max_on_target"]
 	result.daze_interval = tuning["daze_interval"]
 	result.daze_time = tuning["daze_time"]
+	result._clamp_to_limits()
+	return result
+
+
+## 這一站的對手用第幾級：站的資料有 "ai_tier" 就照它，沒有是第 0 級；命令列有 --ai-tier= 就一律照命令列。
+static func station_tier(station: Dictionary) -> int:
+	var tier := int(station.get("ai_tier", 0))
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with(TIER_FLAG):
+			tier = argument.trim_prefix(TIER_FLAG).to_int()
+	assert(tier >= 0 and tier < TIERS.size(), "強度階要是 0～%d，收到 %d" % [TIERS.size() - 1, tier])
+	return clampi(tier, 0, TIERS.size() - 1)
+
+
+## 照強度階調一份新的（已經照難度調過的拿來再調），調完收回合法範圍內。
+func for_tier(tier: int) -> AIProfile:
+	var data: Dictionary = TIERS[tier]
+	var result := duplicate() as AIProfile
+	result.dodge_chance = maxf(dodge_chance * data["dodge_scale"], data["dodge_floor"])
+	result.hesitation = minf(hesitation * data["hesitation_scale"], data["hesitation_cap"])
+	result.lead_factor = lead_factor * data["lead_scale"]
+	result.aim_time_min = aim_time_min * data["aim_time_scale"]
+	result.aim_time_max = aim_time_max * data["aim_time_scale"]
+	result.aim_error = aim_error * data["aim_error_scale"]
+	result.dodge_reaction = dodge_reaction + data["reaction_add"]
+	result.punish_chance = maxf(punish_chance + data["punish_add"], data["punish_floor"])
+	result.open_wait_scale = data["open_wait_scale"]
+	result.slam_chance = data["slam_chance"]
+	result.snatch_chance = data["snatch_chance"]
 	result._clamp_to_limits()
 	return result
 

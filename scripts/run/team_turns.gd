@@ -7,7 +7,7 @@ extends Node
 
 const ATTACKERS := 2
 const WATCHERS := 9.0
-## 有人跳出去之後，其他人隔幾秒才能再開始瞄準（衝撞不受這個限制）。
+## 有人跳出去之後，其他人隔幾秒才能再開始瞄準（衝撞不受這個限制）。打進羅馬照這一站的強度階（AIProfile.TIERS 的 team_gap），其他場次用這個。
 const ATTACK_GAP := 3.5
 ## 排不到的人離能出手還差幾秒：輪到他不用從頭等。
 const TURN_WAIT := 0.4
@@ -15,6 +15,7 @@ const TURN_WAIT := 0.4
 const HEAD_START := 1.0
 
 var _team := 0
+var _gap := ATTACK_GAP
 var _gap_left := 0.0
 var _clock := 0.0
 ## 每個人上一次出手是第幾秒。
@@ -30,12 +31,15 @@ static func create(team: int) -> TeamTurns:
 
 
 func _ready() -> void:
+	var gm := get_parent() as GameManager
+	if gm != null and not gm.station.is_empty():
+		_gap = AIProfile.TIERS[AIProfile.station_tier(gm.station)]["team_gap"]
 	GameEvents.slash_started.connect(_on_slash_started)
 
 
 func _on_slash_started(who: SlimeCharacter, _at: Vector3) -> void:
 	if who.team == _team:
-		_gap_left = ATTACK_GAP
+		_gap_left = _gap
 		_last_turn[who] = _clock
 
 
@@ -75,6 +79,7 @@ func _process(delta: float) -> void:
 			continue
 		ai._ready_time = minf(ai._ready_time, ai._profile.hesitation - TURN_WAIT)
 		ai._punish_left = 0.0
+		ai._turn_hold = 0.1
 		if busy.size() >= (ATTACKERS if ai == keeper else room):
 			ai._crowd_wait = maxf(ai._crowd_wait, 0.1)
 			var move := ai._character.signature

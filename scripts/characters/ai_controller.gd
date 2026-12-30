@@ -15,6 +15,8 @@ extends Node
 ## 人多時：同一個人最多被 max_on_target 隻同時盯上，其他的去找別人打；被圍住會先跳開。
 ## 只透過 move_input 與 JumpSlash 的 begin_aim / update_aim / release 操作角色，
 ## 所以血量、傷害、冷卻跟玩家完全同一套規則。
+## 打進羅馬的對手另外照這一站的強度階調（AIProfile.for_tier，setup 裡套）：更常躲、愣得短、抓落地硬直出手、
+## 挑會把人往尖刺牆／洞／火／木桶／圈外砸的落點、搶雞腿。代打玩家與其他模式不套。
 
 const GROUP := &"ai_controllers"
 ## 全場的人每隔這麼多秒才掃一次（_scan），中間都用掃到的名單；人越多越省。
@@ -96,6 +98,29 @@ const HAZARD_LOOKAHEAD := 1.0
 const HAZARD_LANDING_MARGIN := 0.7
 ## 發呆多久一次：照 daze_interval 乘上這個範圍裡隨機的倍數。
 const DAZE_SPREAD := Vector2(0.6, 1.4)
+## 把人往危險的地方砸（AIProfile.slam_chance）：繞著目標看幾個方向、沿著擊飛的路每隔幾公尺看一點。
+const SLAM_DIRECTIONS := 12
+const SLAM_STEP := 1.4
+## 各種下場值幾分：撞上尖刺牆、飛進洞／火／木桶、落在毒圈外。
+const SLAM_SPIKES := 3.0
+const SLAM_HAZARD := 3.0
+const SLAM_OUTSIDE := 2.0
+## 落點往反方向挪多少：攻擊圈半徑的幾成，最多幾公尺（挪太多會砸不到）。
+const SLAM_OFFSET_RATIO := 0.55
+const SLAM_OFFSET_MAX := 1.1
+## 瞄準中每隔幾秒重算一次要往哪邊砸。
+const SLAM_REFRESH := 0.3
+## 尖刺牆那支機關的檔名（撞牆會扣血的場地才值得往牆上砸）。
+const SPIKES_SCRIPT := "spikes.gd"
+## 有人砸空之後這麼多秒內都算「剛砸空」（AIProfile.open_wait_scale）。
+const WHIFF_WINDOW := 1.0
+## 躲落點圈：往外跑的方向前面這麼遠是洞、火、圈外，就改走偏一點的方向（依序試這幾個角度，左右都試）。
+const DODGE_LOOKAHEAD := 1.6
+const DODGE_TURNS_DEG: Array[float] = [40.0, 75.0, 110.0]
+## 雞腿：血不滿就去撿；滿血的看 AIProfile.snatch_chance 擲一次骰子（對手有人缺血就多加這麼多，雞腿離那個人比離我近再加一次）。
+## 血剩 LOW_HP_RATIO 以下、雞腿在這麼近以內：放下手邊的事先去吃。其他時候只在冷卻中順路撿，不會丟下戰鬥整場追。
+const SNATCH_HURT_BONUS := 0.2
+const CHICKEN_RUSH_DISTANCE := 6.0
 
 var _character: SlimeCharacter
 var _cfg: GameConfig
@@ -150,6 +175,16 @@ var _crowd_wait := 0.0
 ## 幾秒後開始發呆、還要發呆幾秒。
 var _daze_in := INF
 var _daze_left := 0.0
+## 同隊輪流（TeamTurns）還沒輪到我：這段時間不抓落地硬直搶著出手。
+var _turn_hold := 0.0
+## 誰最後一次砸空是第幾秒。
+var _whiffed_at := {}
+## 這一下要把目標往哪邊砸（零向量是照平常瞄）、幾秒後重算、這一次瞄準擲到要不要挑落點。
+var _slam_direction := Vector3.ZERO
+var _slam_refresh := 0.0
+var _slam_on := false
+## 每一隻雞腿（instance id）滿血時要不要去搶，一隻擲一次。
+var _snatch := {}
 
 
 func _ready() -> void:
@@ -170,6 +205,10 @@ func _ready() -> void:
 func setup(safe_zone: SafeZone, profile: AIProfile) -> void:
 	_zone = safe_zone
 	_profile = profile
+	# 打進羅馬的對手照這一站的強度階再調一次；代打玩家不調。
+	var gm := _character.get_parent() as GameManager
+	if gm != null and not gm.station.is_empty() and _character != gm.player:
+		_profile = profile.for_tier(AIProfile.station_tier(gm.station))
 	_retarget_left = randf() * _profile.retarget_interval
 	if _character.signature != null:
 		_character.signature.keep_safe = _landing_inside_zone
@@ -227,7 +266,7 @@ func _process(delta: float) -> void:
 	# 必殺球出現時，離球最近的幾隻去搶（其他照常打人）。
 	if _chase_orb(delta, zone_move, dodge_move):
 		return
-	if _seek_loot(zone_move, dodge_move):
+	if _seek_loot(zone_move, dodge_move) or _rush_chicken(zone_move, dodge_move):
 		return
 	if _target == null:
 		var idle_move := _pickup_direction()
@@ -270,8 +309,14 @@ func leap_at(at: SlimeCharacter) -> bool:
 	_character.slash.cancel_aim()
 	_target = at
 	_aim_error = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * _profile.aim_error
+	_plan_slam()
 	var landing := _character.slash.clamp_target(_attack_point(_character.flat_distance_to(at.global_position)))
 	return not _landing_is_deadly(landing) and _character.slash.release_toward(landing - _character.global_position)
+
+
+## 給 EnemyKind.think 用：照一般電腦的判斷，現在是不是該出手了（有目標、愣夠了、同隊也輪到他）。
+func wants_to_slash() -> bool:
+	return _target != null and (_character.slash.is_aiming or _should_engage())
 
 
 ## 現在盯著誰；沒有就是 null。
@@ -385,6 +430,8 @@ func _jump_over_sweep(delta: float) -> bool:
 
 ## 附近有人跳斬打空：現在跳得過去，就看機率決定要不要馬上罰他。已經夠多隻盯著他就算了。
 func _on_slash_landed(attacker: SlimeCharacter, _at: Vector3, victims: Array, _kills: int) -> void:
+	if victims.is_empty():
+		_whiffed_at[attacker] = _clock
 	if attacker == _character or not victims.is_empty() or _punish_left > 0.0 or not _character.can_slash() or not _is_valid_enemy(attacker):
 		return
 	if _character.flat_distance_to(attacker.global_position) > _character.stats.slash_range * _profile.attack_range_ratio:
@@ -503,11 +550,22 @@ func _should_engage() -> bool:
 		return false
 	if _character.slash.is_aiming or _character.slash.finisher.is_active() or _punish_left > 0.0:
 		return true
-	if _ready_time < _profile.hesitation:
+	var wait := _profile.hesitation
+	# 目標落地硬直、暈著、剛砸空：不愣那麼久，抓這個空檔出手（同隊還沒輪到就照常等）。
+	if _turn_hold <= 0.0 and _is_vulnerable(_target):
+		wait *= _profile.open_wait_scale
+	if _ready_time < wait:
 		return false
 	if _ready_time >= _profile.engage_patience:
 		return true
 	return _is_open(_target)
+
+
+## 現在打他幾乎躲不掉：落地收招中、暈著、或剛砸空。
+func _is_vulnerable(other: SlimeCharacter) -> bool:
+	if other.state == SlimeCharacter.State.RECOVERY or other.state == SlimeCharacter.State.STUNNED:
+		return true
+	return _clock - float(_whiffed_at.get(other, -INF)) < WHIFF_WINDOW
 
 
 ## 有破綻：跳斬用光了還在冷卻、暈著、或血剩一擊。
@@ -558,7 +616,12 @@ func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Ve
 		slash.begin_aim()
 		_aim_left = randf_range(_profile.aim_time_min, _profile.aim_time_max) * _aim_time_scale()
 		_aim_error = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU) * randf() * _profile.aim_error
+		_plan_slam()
 
+	_slam_refresh -= delta
+	if _slam_on and _slam_refresh <= 0.0:
+		_slam_refresh = SLAM_REFRESH
+		_slam_direction = _slam_direction_for(_target)
 	slash.update_aim(_attack_point(distance))
 	_aim_left -= delta
 	# 落點是炸彈預告圈：先不放，繼續瞄到目標離開那裡。
@@ -570,7 +633,56 @@ func _update_attack(delta: float, distance: float, toward: Vector3, sideways: Ve
 ## 要打目標該跳到哪：預判的位置加上準頭，矛兵那種再自己挪一下，最後拉回圈內。
 func _attack_point(distance: float) -> Vector3:
 	var point := _predicted_position(distance) + _aim_error
+	# 要把他往 _slam_direction 砸：落在他的另一側（打飛的方向是從落點往他身上）。
+	if _slam_direction != Vector3.ZERO:
+		point -= _slam_direction * minf(_character.slash.next_cast_radius() * SLAM_OFFSET_RATIO, SLAM_OFFSET_MAX)
 	return _landing_inside_zone(_character.kind.aim_point(point) if _character.kind != null else point)
+
+
+## 開始瞄準（或直接起跳）時擲一次骰子：這一下要不要挑「把人往危險的地方砸」的落點。沒有圓圈的跳法（矛兵的刺）不挑。
+func _plan_slam() -> void:
+	_slam_on = _target != null and randf() < _profile.slam_chance and _character.slash.next_cast_radius() > 0.5
+	_slam_refresh = SLAM_REFRESH
+	_slam_direction = _slam_direction_for(_target) if _slam_on else Vector3.ZERO
+
+
+## 把 other 往哪個方向打飛最划算（長度 1）；每個方向都沒有危險的東西就是零向量。
+## 沿著擊飛的路看：先撞到圍牆而且這一場有尖刺牆、飛過洞／火／木桶、停下來的地方在毒圈外（圈還蓋住整個地板就不算）。
+func _slam_direction_for(other: SlimeCharacter) -> Vector3:
+	if other == null or not is_instance_valid(other):
+		return Vector3.ZERO
+	var tree := get_tree()
+	var from := other.global_position
+	from.y = 0.0
+	var knock := _cfg.knockback_distance * (other.kind.knock_taken() if other.kind != null else 1.0)
+	var spiked := false
+	for node in tree.get_nodes_in_group(Hazard.GROUP):
+		var script := node.get_script() as Script
+		spiked = spiked or (script != null and script.resource_path.ends_with(SPIKES_SCRIPT))
+	var zone_matters := not _covers_floor(_safe_center, _safe_radius)
+	var best := Vector3.ZERO
+	var best_score := 0.0
+	for k in SLAM_DIRECTIONS:
+		var direction := Vector3.RIGHT.rotated(Vector3.UP, TAU * k / SLAM_DIRECTIONS)
+		var score := 0.0
+		var wall := ArenaBounds.distance_to_wall(from, direction, _cfg.body_radius)
+		var reach := minf(knock, wall)
+		var travelled := SLAM_STEP
+		while travelled <= reach and score == 0.0:
+			if Hazard.deadly_at(tree, from + direction * travelled, 0.0) != null:
+				# 越近越穩（準頭有偏差，遠的容易擦過去）。
+				score = SLAM_HAZARD * (1.0 - 0.4 * travelled / knock)
+			travelled += SLAM_STEP
+		if score == 0.0 and spiked and wall < knock:
+			score = SLAM_SPIKES * (1.0 - 0.4 * wall / knock)
+		if score == 0.0 and zone_matters and not ArenaBounds.oval_contains(_safe_center, _safe_radius, from + direction * reach):
+			score = SLAM_OUTSIDE
+		# 我得落在他的另一側：那裡是洞、炸彈圈或圈外就不行。
+		var landing := from - direction * SLAM_OFFSET_MAX
+		if score > best_score and not _landing_is_deadly(landing) and ArenaBounds.oval_contains(_safe_center, _safe_radius, landing, ZONE_LANDING_MARGIN):
+			best_score = score
+			best = direction
+	return best
 
 
 func _landing_is_deadly(point: Vector3) -> bool:
@@ -674,6 +786,7 @@ func _update_memory(delta: float) -> void:
 	_ready_time = _ready_time + delta if _character.can_slash() else 0.0
 	_punish_left = maxf(_punish_left - delta, 0.0)
 	_crowd_wait = maxf(_crowd_wait - delta, 0.0)
+	_turn_hold = maxf(_turn_hold - delta, 0.0)
 	_scan_left -= delta
 	if _scan_left <= 0.0:
 		_scan()
@@ -724,12 +837,31 @@ func _dodge_direction(delta: float) -> Vector3:
 	if not _will_dodge or _dodge_delay > 0.0:
 		return Vector3.ZERO
 	if threat.slash.cast_area() != null:
-		return threat.slash.cast_area().way_out(_character.global_position)
+		return _safe_dodge(threat.slash.cast_area().way_out(_character.global_position))
 	var away := _character.global_position - threat.slash.cast_target
 	away.y = 0.0
 	if away.length() < 0.05:
 		away = Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU)
-	return away.normalized()
+	return _safe_dodge(away.normalized())
+
+
+## 往 direction 躲會不會跑進洞、火、木桶、圈外或撞牆：會就改走偏一點、沒問題的方向（偏最少的先）。都不行就照原本的。
+func _safe_dodge(direction: Vector3) -> Vector3:
+	if _dodge_way_is_safe(direction):
+		return direction
+	for degrees in DODGE_TURNS_DEG:
+		for side: float in [_strafe_sign, -_strafe_sign]:
+			var turned := direction.rotated(Vector3.UP, deg_to_rad(degrees) * side)
+			if _dodge_way_is_safe(turned):
+				return turned
+	return direction
+
+
+func _dodge_way_is_safe(direction: Vector3) -> bool:
+	var point := _character.global_position + direction * DODGE_LOOKAHEAD
+	if not ArenaBounds.contains(point, _cfg.body_radius) or Hazard.deadly_at(get_tree(), point, _character.solid_radius()) != null:
+		return false
+	return _covers_floor(_safe_center, _safe_radius) or ArenaBounds.oval_contains(_safe_center, _safe_radius, point)
 
 
 ## 存兩格（實驗規則）：決定要閃、手上又有格子，就直接往圈外跳走（比用走的快），跟人留一格逃命一樣。
@@ -828,6 +960,45 @@ func _seek_loot(zone_move: Vector3, dodge_move: Vector3) -> bool:
 	return true
 
 
+## 這隻雞腿要不要去拿：血不滿就要；滿血的擲一次骰子（強度階越高越會搶；對手有人缺血更想截走，雞腿離他比離我近再多一點）。
+## snatch_chance 是負的（沒分級的電腦、代打玩家）完全不理雞腿。
+func _wants_chicken(drop: CrowdDrop) -> bool:
+	if _profile.snatch_chance < 0.0 or drop.id != &"chicken" or not drop.is_ready_to_use():
+		return false
+	if _character.health.ratio() < 1.0:
+		return true
+	var key := drop.get_instance_id()
+	if not _snatch.has(key):
+		var chance := _profile.snatch_chance
+		var mine := _character.flat_distance_to(drop.global_position)
+		for other in _enemies:
+			if other.health.ratio() < 1.0:
+				chance += SNATCH_HURT_BONUS * (2.0 if other.flat_distance_to(drop.global_position) < mine else 1.0)
+				break
+		_snatch[key] = randf() < chance
+	return _snatch[key]
+
+
+## 血剩一半以下、附近有雞腿：先去吃，吃到再打（已經在瞄準就把這一下打完）。這一幀在這裡處理完就回傳 true。
+func _rush_chicken(zone_move: Vector3, dodge_move: Vector3) -> bool:
+	if _profile.snatch_chance < 0.0 or _character.health.ratio() > LOW_HP_RATIO or _character.slash.is_aiming:
+		return false
+	var nearest := CHICKEN_RUSH_DISTANCE
+	var move := Vector3.ZERO
+	for node in get_tree().get_nodes_in_group(CrowdDrop.GROUP):
+		var drop := node as CrowdDrop
+		if drop.id != &"chicken" or not drop.is_ready_to_use() or not _zone.is_inside(drop.global_position):
+			continue
+		var distance := _character.flat_distance_to(drop.global_position)
+		if distance < nearest:
+			nearest = distance
+			move = _walk_to(drop.global_position)
+	if move == Vector3.ZERO:
+		return false
+	_set_move(_by_priority(move, zone_move, dodge_move))
+	return true
+
+
 ## 最近一個「在附近、在安全區內、撿得起來」的東西的方向：自己還沒有的技能書，
 ## 或身上沒道具時的問號箱。沒有就回傳零向量。
 func _pickup_direction() -> Vector3:
@@ -839,6 +1010,9 @@ func _pickup_direction() -> Vector3:
 	if not _character.items.has_item():
 		for node in get_tree().get_nodes_in_group(ItemBox.GROUP):
 			candidates.append(node as ItemBox)
+	for node in get_tree().get_nodes_in_group(CrowdDrop.GROUP):
+		if _wants_chicken(node as CrowdDrop):
+			candidates.append(node as CrowdDrop)
 	var nearest := _profile.pickup_seek
 	var direction := Vector3.ZERO
 	for pickup in candidates:

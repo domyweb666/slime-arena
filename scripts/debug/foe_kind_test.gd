@@ -4,6 +4,7 @@ extends Node
 ## 截圖：godot --path . --resolution 1280x720 res://scenes/debug/FoeKindTest.tscn -- --autotest-foe-kind --shots（存到 .autotest/foe_kind/）
 ## 參數用 --autotest 開頭，成就才會寫到測試用的存檔。
 
+const Lancer := preload("res://scripts/run/kinds/lancer_kind.gd")
 const DrawnFrame := preload("res://scripts/debug/drawn_frame.gd")
 const FrameClock := preload("res://scripts/debug/frame_clock.gd")
 const FLAG := "--autotest-foe-kind"
@@ -75,6 +76,7 @@ func _run() -> void:
 	await _test_lane_warning()
 	await _test_lane_dodge()
 	await _test_lancer_aim()
+	await _test_lancer_turns()
 	await _test_monkey_pairs()
 	await _test_monkey_interrupted()
 	await _test_brawl()
@@ -281,6 +283,42 @@ func _test_lancer_aim() -> void:
 		_check(_lost(_me) == 50, "電腦矛兵：玩家在 %.1f 公尺外站著，刺得到" % distance)
 
 
+## 矛兵兩種跳法輪著用：刺完要等，中間是一般的跳斬（圓圈、比較輕、硬直跟一般人一樣），等夠了又是刺。
+func _test_lancer_turns() -> void:
+	var kind := _lancer.kind as Lancer
+	var base := LeagueData.base_stats()
+	kind.stab_wait = Lancer.STAB_WAIT
+	_reset()
+	_place(_me, Vector3(2.0, 0.0, 0.0))
+	_thrust()
+	_check(kind.is_stabbing() and _lancer.slash.cast_area() != null, "矛兵輪著用：第一下是刺")
+	await _until_landed(_lancer)
+	await _until(func() -> bool: return _lancer.state == SlimeCharacter.State.FREE, 3.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(not kind.is_stabbing() and is_equal_approx(_lancer.stats.slash_radius, base.slash_radius) and is_equal_approx(_lancer.stats.slash_range, base.slash_range), "矛兵輪著用：刺完換成一般跳斬（圈 %.1f、距離 %.1f）" % [_lancer.stats.slash_radius, _lancer.stats.slash_range])
+	# 一般跳斬：站在落點旁邊（線打不到、圓圈才打得到的地方）會中，扣 6 折。
+	_reset()
+	_place(_lancer, Vector3(-3.0, 0.0, 0.0))
+	_place(_me, Vector3(0.0, 0.0, 1.45))
+	_lancer.slash.release_toward(Vector3(3.0, 0.0, 0.0))
+	_check(_lancer.slash.cast_area() == null and is_equal_approx(_lancer.slash.cast_radius(), base.slash_radius), "矛兵輪著用：這一下是圓圈，沒有長條")
+	await _until_landed(_lancer)
+	var soft := roundi(Lancer.DAMAGE * Lancer.SLASH_SCALE)
+	_check(_lost(_me) == soft and soft == 30, "矛兵輪著用：一般跳斬砸到圈裡的人，扣 %d（刺的 6 折）" % _lost(_me))
+	kind._stab_left = 30.0
+	var mine := await _time_jump(_lancer, 4.0)
+	var normal := await _time_jump(_recruit, 4.0)
+	# 起跳到落地各種造型自己差一點（矛兵 0.72、新兵 0.67），看的是硬直不再是兩倍。
+	_check(absf(mine.x - normal.x) < 0.1 and absf(mine.y - normal.y) < 0.03, "矛兵輪著用：一般跳斬的硬直跟新兵一樣、快慢差不多（%.2f、%.2f 秒對 %.2f、%.2f 秒）" % [mine.x, mine.y, normal.x, normal.y])
+	_check(not kind.is_stabbing(), "矛兵輪著用：還沒等夠，下一下還是一般跳斬")
+	kind._stab_left = 0.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(kind.is_stabbing() and is_equal_approx(_lancer.stats.slash_radius, Lancer.NO_RING) and is_equal_approx(_lancer.stats.slash_range, Lancer.RANGE), "矛兵輪著用：等夠了又換回刺")
+	kind.stab_wait = 0.0
+
+
 func _test_monkey_pairs() -> void:
 	_reset()
 	_place(_monkey, Vector3(-3.0, 0.0, 0.0))
@@ -382,6 +420,8 @@ func _open_match() -> void:
 	_big = _gm.characters[1]
 	_monkey = _gm.characters[2]
 	_lancer = _gm.characters[3]
+	# 下面那幾段都在測「刺」：先讓他每一下都刺；輪著用的規矩在 _test_lancer_turns 測。
+	(_lancer.kind as Lancer).stab_wait = 0.0
 	_recruit = _gm.characters[4]
 
 

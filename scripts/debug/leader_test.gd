@@ -292,7 +292,13 @@ func _test_net() -> void:
 	_check(move != null and move == kind.move and move.get_script() == Throw and move.id == "net", "網手：招式是小兵版的網")
 	var wait: Vector2 = move.data["wait"]
 	_check(int(move.data["damage"]) == 10 and wait == Vector2(5.0, 7.0) and float(move.data["warn"]) >= MIN_RED, "網手：網 10 傷、5 到 7 秒丟一次、紅條至少 %.1f 秒" % MIN_RED)
-	_check(not kind.ready_to_attack(), "網手：不跳斬，只丟網")
+	# 2026-12-30 多米：每個角色都要有原本的跳斬。網手也會跳，只是比較輕；網快好了就不起跳，留給網。
+	move.cooldown_left = 5.0
+	var can_slash := kind.ready_to_attack()
+	move.cooldown_left = 0.5
+	_check(can_slash and not kind.ready_to_attack(), "網手：平常會跳斬，網快好了（剩 0.5 秒）就留給網")
+	move.cooldown_left = SignatureMove.FIRST_WAIT
+	_check(net.stats.slash_damage == roundi(LeagueData.base_stats().slash_damage * NetKind.SLASH_SCALE * float(RunData.station(&"brazier").get("foe_damage", 1.0))), "網手：跳斬只有平常的 6 折（%d）" % net.stats.slash_damage)
 	_check(int(EliteData.entry("net")["move"]["damage"]) == 20 and (EliteData.entry("net")["move"]["wait"] as Vector2) == Vector2(8.0, 12.0), "網手：聯賽的漁夫沒動到")
 	# 站著不動：被網住。
 	_face_off(net, 5.0)
